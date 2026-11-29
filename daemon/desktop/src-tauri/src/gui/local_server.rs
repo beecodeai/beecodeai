@@ -82,8 +82,6 @@ pub struct LocalServerStatus {
     pub local_only: bool,
     pub bootstrap_code: Option<String>,
     pub deployment: String,
-    /// 环境不支持托管 Docker（例如 WSL 没开 systemd）：界面据此显示统一说明与安装指引。
-    pub env_unsupported: bool,
     pub error: Option<String>,
 }
 
@@ -107,7 +105,6 @@ impl LocalServerStatus {
             local_only: false,
             bootstrap_code: None,
             deployment: deployment(),
-            env_unsupported: false,
             error: None,
         }
     }
@@ -253,8 +250,6 @@ fn detect() -> LocalServerStatus {
     let mut status = LocalServerStatus::empty();
     let probe = r#"
 printf 'distro=%s\n' "$WSL_DISTRO_NAME"
-# 环境能不能托管 Docker：PID 1 不是 systemd 时不能（不重启 WSL、也不裸起 dockerd）。
-if [ "$(ps -p 1 -o comm= 2>/dev/null | tr -d '[:space:]')" = "systemd" ]; then echo 'systemd=yes'; else echo 'systemd=no'; fi
 if command -v sudo >/dev/null 2>&1; then
   if sudo -n true >/dev/null 2>&1; then echo 'sudo=nopass'; else echo 'sudo=password'; fi
 else
@@ -295,15 +290,11 @@ fi
     let has_docker = vars.get("docker").map(String::as_str) == Some("found");
     let access = vars.get("access").cloned().unwrap_or_default();
     let compose = vars.get("compose").map(String::as_str) == Some("ok");
-    // 不能托管 Docker、且目标用户现在也用不了它 → 界面给「换标准 WSL2 环境」的说明。
-    let systemd_missing = vars.get("systemd").map(String::as_str) == Some("no");
-    let env_unsupported = systemd_missing && access != "user";
     status.wsl = Some(WslStatus {
         available: true,
         distro,
         stopped: false,
     });
-    status.env_unsupported = env_unsupported;
     let running = has_docker && (access == "user" || access == "sudo");
     status.docker = DockerStatus {
         found: has_docker,
@@ -812,12 +803,13 @@ fn tail_text(lines: &[String]) -> String {
         .join("\n")
 }
 
-fn run_install(app: &tauri::AppHandle) -> Result<LocalServerStatus, String> {
-    let script = install_script()?;
+fn run_install(app: &tauri::AppHandle) -> Result<LocalServerStatus, CommandError> {
+    let script = install_script().map_err(CommandError::from)?;
     // 端口/地址已有值就以配置为准：只在缺键时补默认，绝不覆盖用户已保存的值。
     let config = read_env_text().map(|text| parse_env(&text));
     emit_line(app, "开始安装本机服务端…");
-    let (mut child, script_path) = spawn_installer(&script, &install_args(config.as_ref()))?;
+    let (mut child, script_path) =
+        spawn_installer(&script, &install_args(config.as_ref())).map_err(CommandError::from)?;
     let tail = Arc::new(Mutex::new(Vec::<String>::new()));
 
     let stderr = child.stderr.take();
@@ -840,7 +832,7 @@ fn run_install(app: &tauri::AppHandle) -> Result<LocalServerStatus, String> {
     let _ = stderr_thread.join();
     let exit = child
         .wait()
-        .map_err(|error| format!("等待安装结束失败：{error}"))?;
+        .map_err(|error| CommandError::new("internal_error", format!("等待安装结束失败：{error}")))?;
     if let Some(path) = script_path {
         let _ = std::fs::remove_file(path);
     }
@@ -851,13 +843,14 @@ fn run_install(app: &tauri::AppHandle) -> Result<LocalServerStatus, String> {
         // 退出码 4 是安装器给的界面信号（环境不支持托管 Docker）：带上稳定 token，
         // 前端据此显示统一的说明 + 安装指引，而不是一条泛化的失败。
         if exit.code() == Some(EXIT_ENV_UNSUPPORTED) {
-            return Err(format!("{ENV_UNSUPPORTED_TOKEN}: {ENV_UNSUPPORTED_TEXT}"));
+            return Err(CommandError::new(ENV_UNSUPPORTED_TOKEN, ENV_UNSUPPORTED_TEXT));
         }
-        return Err(if detail.is_empty() {
+        let message = if detail.is_empty() {
             format!("安装脚本退出码 {exit}")
         } else {
             detail
-        });
+        };
+        return Err(CommandError::new("install_failed", message));
     }
     Ok(read_status(detect()))
 }
@@ -872,13 +865,15 @@ fn push_tail(tail: &Arc<Mutex<Vec<String>>>, line: &str) {
 }
 
 #[tauri::command]
-pub async fn local_server_install(app: tauri::AppHandle) -> Result<LocalServerStatus, String> {
+pub async fn local_server_install(
+    app: tauri::AppHandle,
+) -> Result<LocalServerStatus, CommandError> {
     if INSTALLING.swap(true, Ordering::SeqCst) {
-        return Err("正在安装，请稍候".to_owned());
+        return Err(CommandError::new("installing", "正在安装，请稍候"));
     }
     let joined = tauri::async_runtime::spawn_blocking(move || run_install(&app))
         .await
-        .map_err(|error| format!("安装任务失败：{error}"));
+        .map_err(|error| CommandError::new("internal_error", format!("安装任务失败：{error}")));
     INSTALLING.store(false, Ordering::SeqCst);
     joined?
 }
@@ -947,6 +942,29 @@ fn run_script(script: &str) -> Result<(i32, String), String> {
         output.status.code().unwrap_or(-1),
         String::from_utf8_lossy(&output.stderr).trim().to_owned(),
     ))
+}
+
+/// 命令错误：把「本次操作的业务结果」用稳定 code 传给前端，不靠中文或刷新后的状态推断。
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CommandError {
+    pub code: String,
+    pub message: String,
+}
+
+impl CommandError {
+    fn new(code: &str, message: impl Into<String>) -> Self {
+        Self {
+            code: code.to_owned(),
+            message: message.into(),
+        }
+    }
+}
+
+impl From<String> for CommandError {
+    fn from(message: String) -> Self {
+        Self::new("internal_error", message)
+    }
 }
 
 /// 安装器用这个退出码表示「环境不支持托管 Docker」（普通失败是 1）。
@@ -1071,7 +1089,7 @@ pub fn local_server_stop() -> Result<LocalServerStatus, String> {
 
 /// 启动本机服务端：按 compose 声明的终态拉起，等 health 就绪才返回。
 #[tauri::command(async)]
-pub fn local_server_start() -> Result<LocalServerStatus, String> {
+pub fn local_server_start() -> Result<LocalServerStatus, CommandError> {
     // 只有启动链路准备 Docker；停止/退出保持原行为（v10）。
     // 环境不支持托管时必须在 compose 之前停：否则会白等 30 秒再报一条泛化的 compose 错误。
     // 先看装没装过：没装过就按「未安装 + 一键安装」返回，不去碰 Docker，
@@ -1085,19 +1103,22 @@ pub fn local_server_start() -> Result<LocalServerStatus, String> {
     #[cfg(windows)]
     match ensure_docker_running() {
         DockerReady::EnvUnsupported => {
-            return Err(format!("{ENV_UNSUPPORTED_TOKEN}: {ENV_UNSUPPORTED_TEXT}"))
+            return Err(CommandError::new(ENV_UNSUPPORTED_TOKEN, ENV_UNSUPPORTED_TEXT))
         }
         DockerReady::StartFailed => {
-            return Err("Docker 没有启动起来，请稍后重试".to_owned())
+            return Err(CommandError::new(
+                "docker_start_failed",
+                "Docker 没有启动起来，请稍后重试",
+            ))
         }
         DockerReady::Usable | DockerReady::Started => {}
     }
-    if run_compose("up -d")? == ComposeOutcome::NotInstalled {
+    if run_compose("up -d").map_err(CommandError::from)? == ComposeOutcome::NotInstalled {
         // 没装过不是错误：WSL 停着时界面读不到安装状态，点「启动」先拉起 WSL 才知道真相。
         // 返回最新状态，页面直接落到「未安装 + 一键安装」，不弹一条误导的错误。
         return Ok(read_status(detect()));
     }
-    wait_ready(Duration::from_secs(60))?;
+    wait_ready(Duration::from_secs(60)).map_err(CommandError::from)?;
     Ok(read_status(detect()))
 }
 

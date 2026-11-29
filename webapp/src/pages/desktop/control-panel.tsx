@@ -35,6 +35,7 @@ import {
 } from '@/services/remote-computer'
 import { getServerUrl } from '@/services/server-url'
 import { openLink } from '@/utils/open-link'
+import { ENV_UNSUPPORTED_TEXT, isEnvUnsupported } from './env-unsupported'
 
 /** 装不了时的官网安装指引（独立文档页；页面暂未上线时 404 允许）。 */
 const INSTALL_GUIDE_URL =
@@ -53,20 +54,6 @@ interface LocalFailure {
   detail: string
   /** 环境不支持托管 Docker：显示统一说明 + 安装指引，而不是一条泛化失败。 */
   envUnsupported?: boolean
-}
-
-// 与 Rust 侧约定的稳定 token，不匹配中文文案。
-const ENV_UNSUPPORTED_TOKEN = 'env_unsupported'
-// 与安装器 / Rust 侧同一句用户文案（不含 systemd / PID 1 这类术语）。
-const ENV_UNSUPPORTED_TEXT =
-  '这台电脑的 WSL 不能自动安装或启动 Docker，无法继续安装或启动服务。请改用标准 Ubuntu 的 WSL2 环境后重试；需要帮助可以查看安装指引。'
-
-function isEnvUnsupported(cause: unknown): boolean {
-  const detail = errorText(cause)
-  return (
-    detail.includes(ENV_UNSUPPORTED_TOKEN) ||
-    detail.includes('这台电脑的 WSL 不能自动安装或启动 Docker')
-  )
 }
 
 function Dot({ tone }: { tone: Tone }) {
@@ -1081,9 +1068,8 @@ export function ControlPanel() {
   const search = searchText(localServer.searchState)
   // 装不了（缺 WSL2 / 默认发行版是 WSL1）：动作换成官网安装指引，不给注定失败的「安装并启动」。
   const cannotInstall = localServer.wsl?.available === false
-  // 环境不支持托管 Docker：安装/启动失败时用同一句说明 + 「查看安装指引」。
-  const envUnsupported =
-    localServer.envUnsupported === true || localFailure?.envUnsupported === true
+  // 只看这次操作的结果：环境不支持时用统一说明 + 「查看安装指引」。
+  const envUnsupported = localFailure?.envUnsupported === true
   const publicLabel = localServer.publicUrl
     ? urlIsLoopback(localServer.publicUrl) || localServer.localOnly
       ? '本机'
