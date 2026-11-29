@@ -32,7 +32,6 @@ import {
   withExtensionFallback,
 } from '@/utils/file-resource-url'
 import { openFileRef } from '@/utils/open-file-ref'
-import { isCapacitor } from '@/utils/platform'
 import { CodeBlock } from './code-block'
 import { DiffBlock } from './diff-block'
 import { InlineCode } from './inline-code'
@@ -454,9 +453,9 @@ function createMarkdownComponents(read: () => MarkdownRenderContext) {
           href={href}
           onClick={(event) => {
             event.preventDefault()
-            // 手机 App 的任务页：外链直接进内容区预览（输入栏保持可用），不再弹操作面板。
-            // 有宿主（onPreviewRequest 只在任务详情页传入）才成立；桌面端、网页端维持操作面板。
-            if (onPreviewRequest && isCapacitor() && /^https?:/i.test(href)) {
+            // 任务详情页：外链直接进内容区预览（输入栏保持可用），不再弹操作面板。
+            // 有宿主（onPreviewRequest 只在任务详情页传入）才成立；桌面 / 网页 / 手机同一行为。
+            if (onPreviewRequest && /^https?:/i.test(href)) {
               onPreviewRequest({
                 kind: 'url',
                 url: href,
