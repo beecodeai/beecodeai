@@ -535,10 +535,11 @@ if [ -n "$RUN_AS_ARG" ]; then
     Linux) ;;
     *) fail config.invalid_flag "--run-as 只在 Linux（WSL）上使用" ;;
   esac
+  # 用户名只做最小校验：非空、不以 - 开头（避免被 sudo/id 当成选项）。
+  # 是否合法交给系统判断（id -u 能查到即可）：不按字符集白名单限制，
+  # 否则系统里已有的大写、带点号的账户会被误拒。
   case "$RUN_AS_ARG" in
-    ""|*[!a-z0-9_-]*) fail config.invalid_flag "非法的用户名：${RUN_AS_ARG}（只允许小写字母、数字、下划线、连字符）" ;;
-    [a-z_]*) ;;
-    *) fail config.invalid_flag "非法的用户名：${RUN_AS_ARG}（要以字母或下划线开头）" ;;
+    -*) fail config.invalid_flag "非法的用户名：${RUN_AS_ARG}（不能以 - 开头）" ;;
   esac
   id -u "$RUN_AS_ARG" >/dev/null 2>&1 || fail config.invalid_user "用户不存在：${RUN_AS_ARG}"
   if [ "$(id -u)" -eq 0 ]; then
