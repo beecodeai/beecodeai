@@ -942,7 +942,11 @@ fn ensure_docker_running() {
             "bash",
             "-lc",
             // 没有 systemd 的 WSL：systemctl/service 都拉不起来，只能自己起 dockerd 并脱离会话。
-            "systemctl enable --now docker >/dev/null 2>&1 || service docker start >/dev/null 2>&1 || { [ -d /run/systemd/system ] || setsid nohup dockerd >/tmp/dockerd.log 2>&1 </dev/null & } || true",
+            // 条件与安装器一致：PID 1 不是 systemd、且 Docker 确实还不可用；输出直接丢弃。
+            "systemctl enable --now docker >/dev/null 2>&1 || service docker start >/dev/null 2>&1 || true; \
+             if ! docker info >/dev/null 2>&1 && [ \"$(ps -p 1 -o comm= 2>/dev/null | tr -d '[:space:]')\" != systemd ]; then \
+               setsid nohup dockerd >/dev/null 2>&1 </dev/null & \
+             fi",
         ])
         .status();
 }
