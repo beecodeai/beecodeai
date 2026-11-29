@@ -147,9 +147,6 @@ DEPLOYMENT_ARG=""
 PORT_ARG=""
 PUBLIC_URL_ARG=""
 RUN_AS_ARG=""
-# 无 systemd 的 WSL 上裸起 dockerd 的许可位：脚本启动先归零，外部环境变量打不开，
-# 只有 --run-as 的 root 准备阶段临时置 1。
-DOCKER_BARE_START_OK=0
 INSTALL_DOCKER_ONLY=0
 INSTALL_DAEMON=1
 ONLY_SERVER=0
