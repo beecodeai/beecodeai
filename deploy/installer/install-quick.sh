@@ -310,6 +310,9 @@ user_docker_ready() { # $1=用户名；以该用户身份探测 Docker
 
 prepare_docker_for_user() { # $1=用户名；只以 root 做必要的事
   local user="$1"
+  # 只有在 WSL 的 --run-as 准备阶段，才允许“没有 systemd 时裸起 dockerd”兜底；
+  # 独立 --install-docker 与普通 Linux 安装不打开这个开关，行为不变。
+  export DOCKER_ALLOW_BARE_DOCKERD=1
   if docker_user_ok; then
     log "Docker 已经可用。"
   elif [ "$ENGINE" = "podman" ] || [ "$DOCKER_SHELL" -eq 1 ]; then

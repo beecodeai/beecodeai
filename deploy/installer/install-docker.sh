@@ -408,10 +408,19 @@ start_docker_service() {
   elif command -v service >/dev/null 2>&1; then
     $SUDO service docker start >/dev/null 2>&1 || true
   fi
-  # WSL 没开 systemd（PID 1 不是 systemd）时上面两条都拉不起 dockerd：
-  # 没有 init 代管，只能自己起一个并脱离当前会话，否则安装步骤一结束就被回收。
-  if [ ! -d /run/systemd/system ] && command -v setsid >/dev/null 2>&1 && command -v dockerd >/dev/null 2>&1; then
-    $SUDO setsid nohup dockerd >/var/log/dockerd.log 2>&1 </dev/null &
+  # 只有 WSL 的 --run-as 准备阶段（调用方显式打开）才允许裸起 dockerd：
+  # 没有 systemd 的 WSL 没有 init 代管，只能自己起一个并脱离当前会话，
+  # 否则安装步骤一结束就被回收。独立 --install-docker / 普通 Linux 安装不走这里。
+  if [ "${DOCKER_ALLOW_BARE_DOCKERD:-0}" = "1" ] && command -v dockerd >/dev/null 2>&1; then
+    if ! systemctl is-system-running >/dev/null 2>&1; then
+      if [ -z "$SUDO" ]; then
+        if ! command docker info >/dev/null 2>&1; then
+          setsid nohup dockerd >"${TMPDIR:-/tmp}/dockerd.log" 2>&1 </dev/null &
+        fi
+      elif ! command $SUDO -n docker info >/dev/null 2>&1; then
+        $SUDO setsid nohup dockerd >"${TMPDIR:-/tmp}/dockerd.log" 2>&1 </dev/null &
+      fi
+    fi
   fi
   local i
   i=0

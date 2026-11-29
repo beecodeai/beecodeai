@@ -73,6 +73,16 @@ case "$cmd" in
         *) shift ;;
       esac
     done
+    # 裸起 dockerd 之后（marker 存在）就当 Docker 已可用。
+    if [ -n "\${STUB_BARE_DOCKERD_MARKER:-}" ] && [ -f "\${STUB_BARE_DOCKERD_MARKER:-}" ]; then
+      case "$fmt" in
+        *DockerRootDir*) printf '%s\n' "\${STUB_DOCKER_ROOT:-\${HOME:?}}" ;;
+        *MemTotal*) printf '8589934592\n' ;;
+        *NCPU*) printf '4\n' ;;
+        *) exit 0 ;;
+      esac
+      exit 0
+    fi
     if [ "\${STUB_INFO_FAIL:-0}" = "1" ] && [ -z "\${STUB_VIA_SUDO:-}" ]; then exit 1; fi
     # 以普通用户身份探测（--run-as 的 sudo -u）：模拟「用户还不能用 Docker」，
     # 授权（usermod）后由 marker 文件模拟组生效。
@@ -345,6 +355,20 @@ const SYSTEMCTL_STUB = `#!/usr/bin/env bash
 echo "systemctl $*" >>"\${STUB_LOG:?}"
 # 模拟「服务已安装但没在运行」：is-active 失败。
 if [ "\${STUB_SYSTEMCTL_INACTIVE:-0}" = "1" ] && [ "\${1:-}" = "is-active" ]; then exit 3; fi
+# 模拟没有 systemd 管理（WSL 未开 systemd）。
+if [ "\${STUB_NO_SYSTEMD:-0}" = "1" ] && [ "\${1:-}" = "is-system-running" ]; then exit 1; fi
+exit 0
+`;
+
+const SETSID_STUB = `#!/usr/bin/env bash
+# setsid 替身：记录“裸起 dockerd”，并假装 dockerd 已经在后台跑起来。
+echo "setsid $*" >>"\${STUB_LOG:?}"
+[ -n "\${STUB_BARE_DOCKERD_MARKER:-}" ] && : >"\${STUB_BARE_DOCKERD_MARKER}"
+exit 0
+`;
+
+const DOCKERD_STUB = `#!/usr/bin/env bash
+echo "dockerd $*" >>"\${STUB_LOG:?}"
 exit 0
 `;
 
@@ -457,6 +481,8 @@ function makeEnv(dir) {
 	writeStub(bin, "curl", CURL_STUB);
 	writeStub(bin, "sudo", SUDO_STUB);
 	writeStub(bin, "systemctl", SYSTEMCTL_STUB);
+	writeStub(bin, "setsid", SETSID_STUB);
+	writeStub(bin, "dockerd", DOCKERD_STUB);
 	writeStub(bin, "usermod", USRMOD_STUB);
 	writeStub(bin, "getent", GETENT_STUB);
 	writeStub(bin, "df", DF_STUB);
@@ -1122,6 +1148,50 @@ test("--run-as：目标用户已能用 Docker 时不装包、不 usermod，直�
 		assert.deepEqual(readLog(env).filter((line) => line.startsWith("usermod")), [], "用户已能用 Docker，不应加组");
 		assert.deepEqual(readLog(env).filter((line) => line.startsWith("apt-get install")), [], "用户已能用 Docker，不应装包");
 		assert.ok(readLog(env).some((line) => line.startsWith("sudo -u tester")), "应切到 tester");
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+});
+
+test("--run-as：没有 systemd 时裸起 dockerd（仅此路径）", async () => {
+	const dir = makeDir();
+	try {
+		const env = makeEnv(dir);
+		writeStub(env.bin, "id", ID_STUB);
+		const marker = join(dir, "bare-dockerd");
+		const result = await runInstaller(env, ["--run-as", "tester", "--no-daemon"], {
+			STUB_NO_SYSTEMD: "1",
+			STUB_INFO_FAIL: "1",
+			STUB_USER_DOCKER_FAIL: "1",
+			STUB_USER_GRANTED_FILE: join(dir, "granted"),
+			STUB_BARE_DOCKERD_MARKER: marker,
+		});
+		assert.equal(result.code, 0, result.stderr);
+		assert.ok(existsSync(marker), "没有 systemd 时应裸起 dockerd");
+		assert.ok(
+			readLog(env).some((line) => line.startsWith("setsid")),
+			"应通过 setsid 起 dockerd",
+		);
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+});
+
+test("--install-docker：没有 systemd 也不裸起 dockerd（原行为不变）", async () => {
+	const dir = makeDir();
+	try {
+		const env = makeEnv(dir);
+		const marker = join(dir, "bare-dockerd");
+		await runInstaller(env, ["--install-docker"], {
+			STUB_NO_SYSTEMD: "1",
+			STUB_INFO_FAIL: "1",
+			STUB_BARE_DOCKERD_MARKER: marker,
+		});
+		assert.equal(existsSync(marker), false, "--install-docker 不应走裸起 dockerd 的兜底");
+		assert.equal(
+			readLog(env).some((line) => line.startsWith("setsid")),
+			false,
+		);
 	} finally {
 		rmSync(dir, { recursive: true, force: true });
 	}
