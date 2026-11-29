@@ -372,6 +372,18 @@ echo "dockerd $*" >>"\${STUB_LOG:?}"
 exit 0
 `;
 
+const UNAME_STUB = `#!/usr/bin/env bash
+# 只替换 uname -r（模拟 WSL 内核），其它参数交给真实 uname。
+if [ "\${1:-}" = "-r" ] && [ -n "\${STUB_UNAME_RE:-}" ]; then printf '%s\n' "\${STUB_UNAME_RE}"; exit 0; fi
+exec /usr/bin/uname "$@"
+`;
+
+const PS_STUB = `#!/usr/bin/env bash
+# 只替换 ps -p 1 -o comm=（PID 1 是谁），其它参数交给真实 ps。
+if [ "\${1:-}" = "-p" ] && [ "\${2:-}" = "1" ]; then printf '%s\n' "\${STUB_PID1:-systemd}"; exit 0; fi
+exec /usr/bin/ps "$@"
+`;
+
 const DF_STUB = `#!/usr/bin/env bash
 echo "df $*" >>"\${STUB_LOG:?}"
 [ "\${STUB_DF_FAIL:-0}" = "1" ] && exit 1
@@ -483,6 +495,8 @@ function makeEnv(dir) {
 	writeStub(bin, "systemctl", SYSTEMCTL_STUB);
 	writeStub(bin, "setsid", SETSID_STUB);
 	writeStub(bin, "dockerd", DOCKERD_STUB);
+	writeStub(bin, "uname", UNAME_STUB);
+	writeStub(bin, "ps", PS_STUB);
 	writeStub(bin, "usermod", USRMOD_STUB);
 	writeStub(bin, "getent", GETENT_STUB);
 	writeStub(bin, "df", DF_STUB);
@@ -1160,7 +1174,8 @@ test("--run-as：没有 systemd 时裸起 dockerd（仅此路径）", async () =
 		writeStub(env.bin, "id", ID_STUB);
 		const marker = join(dir, "bare-dockerd");
 		const result = await runInstaller(env, ["--run-as", "tester", "--no-daemon"], {
-			STUB_NO_SYSTEMD: "1",
+			STUB_UNAME_RE: "5.15.0-microsoft-standard-WSL2",
+			STUB_PID1: "init",
 			STUB_INFO_FAIL: "1",
 			STUB_USER_DOCKER_FAIL: "1",
 			STUB_USER_GRANTED_FILE: join(dir, "granted"),
@@ -1183,7 +1198,8 @@ test("--install-docker：没有 systemd 也不裸起 dockerd（原行为不变�
 		const env = makeEnv(dir);
 		const marker = join(dir, "bare-dockerd");
 		await runInstaller(env, ["--install-docker"], {
-			STUB_NO_SYSTEMD: "1",
+			STUB_UNAME_RE: "5.15.0-microsoft-standard-WSL2",
+			STUB_PID1: "init",
 			STUB_INFO_FAIL: "1",
 			STUB_BARE_DOCKERD_MARKER: marker,
 		});
@@ -1192,6 +1208,46 @@ test("--install-docker：没有 systemd 也不裸起 dockerd（原行为不变�
 			readLog(env).some((line) => line.startsWith("setsid")),
 			false,
 		);
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+});
+
+test("--run-as：普通 Linux（非 WSL）不裸起 dockerd", async () => {
+	const dir = makeDir();
+	try {
+		const env = makeEnv(dir);
+		writeStub(env.bin, "id", ID_STUB);
+		const marker = join(dir, "bare-dockerd");
+		await runInstaller(env, ["--run-as", "tester", "--no-daemon"], {
+			STUB_UNAME_RE: "6.5.0-27-generic",
+			STUB_PID1: "init",
+			STUB_INFO_FAIL: "1",
+			STUB_USER_DOCKER_FAIL: "1",
+			STUB_USER_GRANTED_FILE: join(dir, "granted"),
+			STUB_BARE_DOCKERD_MARKER: marker,
+		});
+		assert.equal(existsSync(marker), false, "普通 Linux 不应裸起 dockerd");
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+});
+
+test("--run-as：WSL 由 systemd 管理时不裸起 dockerd（degraded 也不算无 systemd）", async () => {
+	const dir = makeDir();
+	try {
+		const env = makeEnv(dir);
+		writeStub(env.bin, "id", ID_STUB);
+		const marker = join(dir, "bare-dockerd");
+		await runInstaller(env, ["--run-as", "tester", "--no-daemon"], {
+			STUB_UNAME_RE: "5.15.0-microsoft-standard-WSL2",
+			STUB_PID1: "systemd",
+			STUB_INFO_FAIL: "1",
+			STUB_USER_DOCKER_FAIL: "1",
+			STUB_USER_GRANTED_FILE: join(dir, "granted"),
+			STUB_BARE_DOCKERD_MARKER: marker,
+		});
+		assert.equal(existsSync(marker), false, "PID 1 是 systemd 时不应裸起 dockerd");
 	} finally {
 		rmSync(dir, { recursive: true, force: true });
 	}

@@ -125,6 +125,9 @@ DEPLOYMENT_ARG=""
 PORT_ARG=""
 PUBLIC_URL_ARG=""
 RUN_AS_ARG=""
+# 无 systemd 的 WSL 上裸起 dockerd 的许可位：脚本启动先归零，外部环境变量打不开，
+# 只有 --run-as 的 root 准备阶段临时置 1。
+DOCKER_BARE_START_OK=0
 INSTALL_DOCKER_ONLY=0
 INSTALL_DAEMON=1
 ONLY_SERVER=0
@@ -310,9 +313,9 @@ user_docker_ready() { # $1=用户名；以该用户身份探测 Docker
 
 prepare_docker_for_user() { # $1=用户名；只以 root 做必要的事
   local user="$1"
-  # 只有在 WSL 的 --run-as 准备阶段，才允许“没有 systemd 时裸起 dockerd”兜底；
-  # 独立 --install-docker 与普通 Linux 安装不打开这个开关，行为不变。
-  export DOCKER_ALLOW_BARE_DOCKERD=1
+  # 只有这段 WSL 的 root 准备才允许“没有 systemd 时裸起 dockerd”兜底；
+  # 独立 --install-docker 与普通 Linux 安装不置位，行为不变。
+  DOCKER_BARE_START_OK=1
   if docker_user_ok; then
     log "Docker 已经可用。"
   elif [ "$ENGINE" = "podman" ] || [ "$DOCKER_SHELL" -eq 1 ]; then
@@ -333,6 +336,7 @@ prepare_docker_for_user() { # $1=用户名；只以 root 做必要的事
     usermod -aG docker "$user" || fail docker.install_failed "把 ${user} 加入 docker 组失败"
     log "已把 Docker 权限授予 ${user}。"
   fi
+  DOCKER_BARE_START_OK=0
 }
 
 if [ -n "$RUN_AS_ARG" ]; then
