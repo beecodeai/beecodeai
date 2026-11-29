@@ -888,7 +888,7 @@ if [ ! -f "$COMPOSE" ] || [ ! -f "$ENV" ]; then
   echo "本机还没有安装服务端" >&2
   exit 3
 fi
-# WSL 冷启动 / Docker 没启动：免密 sudo 可用时先拉起 dockerd，再等它就绪。
+# WSL 冷启动 / Docker 没启动：免密 sudo 可用时先启动 Docker 服务，再等它就绪。
 if ! docker info >/dev/null 2>&1 && ! sudo -n docker info >/dev/null 2>&1; then
   if sudo -n true >/dev/null 2>&1; then
     sudo -n service docker start >/dev/null 2>&1 || sudo -n systemctl start docker >/dev/null 2>&1 || true
