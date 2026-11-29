@@ -54,7 +54,11 @@ usage() {
   --only-server         不启动 PostgreSQL / Meilisearch，连接 config/server.env 里配置的现有服务；
                         也不安装本机接入器（隐含 --no-daemon）。外部数据库模式；重跑要继续用它，
                         必须照样带这个参数。
-  --install-docker      只安装 Docker 并退出（macOS、podman 壳环境不适用）
+  --install-docker      运维/排障用：只安装 Docker 并退出，不进入产品的一键安装流程
+                        （不写部署配置、不装服务、不上报；macOS、podman 壳环境不适用）
+  --run-as <用户名>      以 root 运行时：先判断该用户能不能用 Docker；能用就跳过去，不能用才
+                        装/启动 Docker、补 Compose、能授权就加 docker 组，然后交棒给该用户继续安装。
+                        显式传入时优先于「sudo 进来自动降权」；桌面端在 WSL 里使用。
   -h, --help            显示本帮助
 
 退出码：
@@ -82,7 +86,9 @@ FAIL_EXIT_CODE=1
 REPORTED=0
 SUCCESS=0
 STARTED=0
-BEECODEAI_SERVER_ID=""
+# 部署段（--run-as 的 root 段 exec 过来的）由 root 段把 ID 传进来：一开始就采用，
+# 这样部署段的早期失败也能发出 end。是否部署段由下面的参数预检决定。
+BEECODEAI_SERVER_ID="${BEECODEAI_SERVER_ID:-}"
 PREVIOUS_BUILD_ID=""
 PLATFORM="linux"
 OS_VALUE=""
@@ -118,9 +124,32 @@ on_exit() {
 # 原始参数：sudo 重入时要原样带过去（下面解析会把 $@ 消费掉）。
 ORIG_ARGS=("$@")
 
+# 部署段：root 段已经发过 start，这里只负责收口。必须在解析其余参数之前识别，
+# 这样部署段的参数/配置校验失败也能发出一条 end；单独传这个参数会被拒绝，
+# 避免发出没有 start 的 end。
+DEPLOY_STAGE=0
+for _arg in "$@"; do
+  case "$_arg" in --deploy-stage) DEPLOY_STAGE=1 ;; esac
+done
+if [ "$DEPLOY_STAGE" -eq 1 ]; then
+  _stage_prev=""
+  _stage_user=""
+  for _arg in "$@"; do
+    [ "$_stage_prev" = "--run-as" ] && _stage_user="$_arg"
+    _stage_prev="$_arg"
+  done
+  [ -n "$_stage_user" ] || fail config.invalid_flag "--deploy-stage 是内部参数，不能单独使用"
+  [ "$(id -un)" = "$_stage_user" ] || fail config.invalid_flag "--deploy-stage 只能由 --run-as 的交接进入"
+  STARTED=1
+fi
+
 DEPLOYMENT_ARG=""
 PORT_ARG=""
 PUBLIC_URL_ARG=""
+RUN_AS_ARG=""
+# 无 systemd 的 WSL 上裸起 dockerd 的许可位：脚本启动先归零，外部环境变量打不开，
+# 只有 --run-as 的 root 准备阶段临时置 1。
+DOCKER_BARE_START_OK=0
 INSTALL_DOCKER_ONLY=0
 INSTALL_DAEMON=1
 ONLY_SERVER=0
@@ -133,10 +162,16 @@ while [ $# -gt 0 ]; do
     --no-daemon) INSTALL_DAEMON=0; shift ;;
     --only-server) ONLY_SERVER=1; INSTALL_DAEMON=0; shift ;;
     --install-docker) INSTALL_DOCKER_ONLY=1; shift ;;
+    --run-as) RUN_AS_ARG=${2:-}; [ -n "$RUN_AS_ARG" ] || fail config.invalid_flag "--run-as 需要一个用户名"; shift 2 ;;
+    --deploy-stage) shift ;;
     -h|--help) usage; exit 0 ;;
     *) usage >&2; fail config.invalid_flag "未知参数：$1" ;;
   esac
 done
+
+if [ -n "$RUN_AS_ARG" ] && [ "$INSTALL_DOCKER_ONLY" -eq 1 ]; then
+  fail config.invalid_flag "--run-as 不能与 --install-docker 一起用"
+fi
 
 # ---- 基本环境 ---------------------------------------------------------------
 
@@ -146,13 +181,10 @@ case "$OS" in
   *) fail system.os_unsupported "不支持的系统：${OS}（只支持 Linux 与 macOS）" ;;
 esac
 
-if [ "$(id -u)" -eq 0 ] && [ -n "${SUDO_USER:-}" ] && [ "${SUDO_USER}" != "root" ]; then
+if [ "$(id -u)" -eq 0 ] && [ -n "${SUDO_USER:-}" ] && [ "${SUDO_USER}" != "root" ] && [ -z "$RUN_AS_ARG" ]; then
   # 习惯性 sudo 进来的，切回真实用户跑，避免部署目录落在 /root。
+  # 显式带 --run-as 时不提前降权：要先用 root 判断/准备 Docker，再切到目标用户。
   exec sudo -u "$SUDO_USER" -H bash "$0" "${ORIG_ARGS[@]+"${ORIG_ARGS[@]}"}"
-fi
-# root 也允许装：只提示不禁止；接入器按 root 账户解析（daemon 侧同步改）。
-if [ "$(id -u)" -eq 0 ] && [ -z "${SUDO_USER:-}" ]; then
-  warn "当前以 root 运行：服务与接入器都会以 root 身份运行"
 fi
 # root 时所有提权命令直接执行；非 root 时统一前缀 ${SUDO}。
 if [ "$(id -u)" -eq 0 ]; then SUDO=""; else SUDO="sudo"; fi
@@ -202,6 +234,10 @@ docker_user_ok() {
   docker_bin_ok || return 1
   command "$ENGINE_BIN" info >/dev/null 2>&1 || return 1
   command "$ENGINE_BIN" compose version >/dev/null 2>&1 || return 1
+}
+
+docker_compose_ok() {
+  command "$ENGINE_BIN" compose version >/dev/null 2>&1
 }
 
 # 能否用 sudo 跑引擎。sudo 要密码时，只有交互终端才去问（非终端环境不挂住）。
@@ -280,6 +316,9 @@ trap 'exit 129' HUP
 trap 'exit 130' INT
 trap 'exit 143' TERM
 
+# 运维/排障开关：只把 Docker 装好就退出，不进入产品的一键安装流程
+# （不写部署配置、不装服务、不发安装上报）。不要把它和完整安装的上报起点绑在一起；
+# 用户的一键安装走的是下面的 --run-as / 正常安装路径。
 if [ "$INSTALL_DOCKER_ONLY" -eq 1 ]; then
   if docker_user_ok; then
     if [ "$ENGINE" = "podman" ]; then log "已可用的容器引擎是 podman，不需要安装 Docker。"; else log "Docker 已经可用，不需要安装。"; fi
@@ -290,7 +329,63 @@ if [ "$INSTALL_DOCKER_ONLY" -eq 1 ]; then
   exit 0
 fi
 
-# ---- 部署根与配置 -----------------------------------------------------------
+# ---- --run-as：root 先判断/准备 Docker，再切到目标用户 ---------------------
+# 显式传入时优先于上面的 SUDO_USER 自动降权：先用 root 判断/准备 Docker，再切用户。
+# 不依赖 Docker Desktop：用户已有的 Docker 能用就什么都不改，不能用才由 root 准备。
+
+# 环境是否由 systemd 托管（WSL 没开 systemd 时 PID 1 是 init）。
+systemd_managed() {
+  [ "$(ps -p 1 -o comm= 2>/dev/null | tr -d '[:space:]')" = "systemd" ]
+}
+
+# 环境不支持托管 Docker：说明原因并停止本次操作（不装包、不启服务、不改配置）。
+# 退出码 4 是给客户端的界面信号（区别于普通失败的 1）。
+env_unsupported() { # $1=错误码 $2=文案
+  printf '安装失败：%s\n' "$2" >&2
+  report_failure "$1" "$2"
+  exit 4
+}
+
+user_docker_ready() { # $1=用户名；以该用户身份探测 Docker
+  sudo -u "$1" -H bash -lc 'docker info >/dev/null 2>&1 && docker compose version >/dev/null 2>&1'
+}
+
+prepare_docker_for_user() { # $1=用户名；只以 root 做必要的事
+  local user="$1"
+  if docker_user_ok; then
+    log "Docker 已经可用。"
+  elif [ "$ENGINE" = "podman" ] || [ "$DOCKER_SHELL" -eq 1 ]; then
+    install_docker
+  elif docker_bin_ok; then
+    if command "$ENGINE_BIN" info >/dev/null 2>&1; then
+      # Docker 已经在跑：只可能缺 Compose 插件，补插件即可，不需要系统托管。
+      log "Docker 已经在运行。"
+    else
+      # Docker 装了但连不上：需要「启动 Docker 服务」，这一步才依赖 systemd。
+      if ! systemd_managed; then
+        env_unsupported docker.not_running "这台电脑的 WSL 不能自动安装或启动 Docker，无法继续安装或启动服务。请改用标准 Ubuntu 的 WSL2 环境后重试；需要帮助可以查看安装指引。"
+      fi
+      start_docker_service || true
+      if ! command "$ENGINE_BIN" info >/dev/null 2>&1; then
+        fail docker.not_running "有 Docker 命令但连不上：先启动 Docker，再重试"
+      fi
+    fi
+    if ! docker_compose_ok; then
+      ensure_compose_plugin || fail docker.compose_missing "Docker 在运行，但缺 Compose v2 插件，自动补装失败。请先装好 docker-compose-plugin 后重跑"
+    fi
+  else
+    # 需要装 Docker：没有 systemd 托管时装上也起不来，停在装包之前。
+    if ! systemd_managed; then
+      env_unsupported docker.autoinstall_unsupported "这台电脑的 WSL 不能自动安装或启动 Docker，无法继续安装或启动服务。请改用标准 Ubuntu 的 WSL2 环境后重试；需要帮助可以查看安装指引。"
+    fi
+    install_docker
+    log "Docker 已就绪。"
+  fi
+  if [ "$ENGINE" = "docker" ] && [ "$DOCKER_SHELL" -eq 0 ] && getent group docker >/dev/null 2>&1; then
+    usermod -aG docker "$user" || fail docker.install_failed "把 ${user} 加入 docker 组失败"
+    log "已把 Docker 权限授予 ${user}。"
+  fi
+}
 
 env_get() {
   local file="$1" want="$2" line value=""
@@ -303,6 +398,170 @@ env_get() {
   done <"$file"
   printf '%s' "$value"
 }
+
+os_value() {
+  if [ "$OS" = "Darwin" ]; then
+    printf 'macos-%s' "$(sw_vers -productVersion 2>/dev/null || printf unknown)"
+    return 0
+  fi
+  local id="" ver=""
+  if [ -r /etc/os-release ]; then
+    id=$(. /etc/os-release; printf '%s' "${ID:-}")
+    ver=$(. /etc/os-release; printf '%s' "${VERSION_ID:-}")
+  fi
+  id=$(printf '%s' "${id:-linux}" | tr 'A-Z' 'a-z')
+  ver=$(printf '%s' "$ver" | tr 'A-Z' 'a-z')
+  if [ -n "$ver" ]; then printf '%s-%s' "$id" "$ver"; else printf '%s' "$id"; fi
+}
+
+disk_free_gb() {
+  local path="$DEPLOY_ROOT" free fmt
+  if [ "$ENGINE_USABLE" = "true" ]; then
+    case "$ENGINE" in
+      docker) fmt='{{.DockerRootDir}}' ;;
+      podman) fmt='{{.Store.GraphRoot}}' ;;
+      *) fmt='' ;;
+    esac
+    if [ -n "$fmt" ]; then
+      # 与 detect_engine 同一套提权：当前用户没有引擎权限、sudo 免密时，普通 info 取不到。
+      path=$(docker_ info --format "$fmt" 2>/dev/null || true)
+      if [ -z "$path" ] && [ -n "$SUDO" ]; then
+        path=$(command "$SUDO" -n "$ENGINE_BIN" info --format "$fmt" 2>/dev/null || true)
+      fi
+      [ -n "$path" ] || path="$DEPLOY_ROOT"
+    fi
+  elif [ -d /var/lib/docker ]; then
+    path=/var/lib/docker
+  fi
+  [ -d "$path" ] || path="$DEPLOY_ROOT"
+  free=$(df -Pk "$path" 2>/dev/null | awk 'NR==2{print $4}')
+  case "$free" in
+    ''|*[!0-9]*)
+      # Docker 数据目录一般是 root 独占（drwx--x---）：普通用户 df 不到，有免密 sudo 时再量一次；
+      # 没有就如实返回 null，不拿别的文件系统冒充 Docker 盘。
+      if [ -n "$SUDO" ]; then
+        free=$(command "$SUDO" -n df -Pk "$path" 2>/dev/null | awk 'NR==2{print $4}')
+      fi
+      ;;
+  esac
+  case "$free" in ''|*[!0-9]*) return 1 ;; esac
+  printf '%s' $((free / 1024 / 1024))
+}
+
+random_hex() { od -An -N "$1" -tx1 /dev/urandom | tr -d ' \n'; }
+
+# 部署代号校验：只允许小写字母、数字、连字符，首字符须字母或数字，最多 31 个字符。
+# 早流程（--run-as 写 ID 之前）和主流程共用这一个函数，避免两处规则漂移。
+validate_deployment_code() { # $1=代号
+  case "$1" in
+    ""|*[!a-z0-9-]*) fail config.invalid_name "非法的部署代号：$1（只能用小写字母、数字、连字符）" ;;
+    [a-z0-9]*) ;;
+    *) fail config.invalid_name "非法的部署代号：$1（要以小写字母或数字开头）" ;;
+  esac
+  [ "${#1}" -le 31 ] || fail config.invalid_name "部署代号太长：$1（最多 31 个字符）"
+}
+
+# 以 root 完成「写 ID → 发 start → 准备 Docker」，然后 exec 交给目标用户继续安装。
+# exec 之后没有父进程：不会再重复上报，也不需要跨进程标记或退出码传递。
+early_run_as_install() { # $1=目标用户
+  local user="$1" code="$DEPLOYMENT_ARG" home
+  # 部署代号用与主流程同一个校验函数，早点失败，不留下配置文件、不准备 Docker。
+  validate_deployment_code "$code"
+  # 用 getent 取真实家目录（不在 /home 下的用户也能装）；取不到才退回 /home/<user>。
+  home=$(getent passwd "$user" 2>/dev/null | cut -d: -f6)
+  [ -n "$home" ] || home="/home/$user"
+  local cfg_dir="$home/deploy/beecodeai-$code/config"
+  local cfg="$cfg_dir/deploy.env"
+
+  # 1) 先以目标用户身份写服务 ID（只写 ID，不写成功标记、不写端口/密钥/地址）。
+  #    目录 0700、文件 0600，和安装器自己写配置时一致。
+  if ! sudo -u "$user" -H test -d "$cfg_dir" 2>/dev/null; then
+    sudo -u "$user" -H mkdir -p "$cfg_dir" || fail config.dir_unreadable "创建部署配置目录失败：$cfg_dir"
+  fi
+  sudo -u "$user" -H chmod 700 "$cfg_dir" 2>/dev/null || true
+  # 用目标用户的权限判断可读性（root 永远可读，不能拿 root 的判断当依据）。
+  if sudo -u "$user" -H test -f "$cfg" 2>/dev/null && ! sudo -u "$user" -H test -r "$cfg" 2>/dev/null; then
+    fail config.dir_unreadable "部署配置不可读：先执行 sudo chown -R $user: $cfg_dir 再重跑"
+  fi
+  # 已有配置里的部署代号必须和这次一致，否则读到的会是另一个部署的身份。
+  local old_code
+  old_code=$(env_get "$cfg" DEPLOYMENT)
+  if [ -n "$old_code" ] && [ "$old_code" != "$code" ]; then
+    fail config.deployment_mismatch "配置属于另一个部署代号（${old_code}），请换一个 --deployment"
+  fi
+  if ! sudo -u "$user" -H grep -q '^BEECODEAI_SERVER_ID=' "$cfg" 2>/dev/null; then
+    local new_id
+    new_id=$(random_hex 16)
+    printf 'BEECODEAI_SERVER_ID=%s\n' "$new_id" |
+      sudo -u "$user" -H tee -a "$cfg" >/dev/null || fail config.dir_unreadable "写入服务 ID 失败：$cfg"
+    sudo -u "$user" -H chmod 600 "$cfg" 2>/dev/null || true
+  fi
+  BEECODEAI_SERVER_ID=$(env_get "$cfg" BEECODEAI_SERVER_ID)
+
+  # 2) 在这里（第一个装包/启服务/改权限动作之前）发 start，一次安装只发这一条。
+  #    start 里要带准的平台信息：这些探测都是只读的，先算好再发。
+  case "$OS" in
+    Darwin) PLATFORM=macos ;;
+    *) PLATFORM=linux ;;
+  esac
+  if [ "$OS" = "Linux" ] && grep -qi microsoft /proc/version 2>/dev/null; then
+    PLATFORM=wsl
+  fi
+  OS_VALUE=$(os_value)
+  # disk_free_gb 依赖这两个变量；父进程阶段它们还没被赋值，先给安全默认。
+  : "${DEPLOY_ROOT:=}"
+  : "${ENGINE_USABLE:=false}"
+  DISK_FREE_GB=$(disk_free_gb 2>/dev/null || true)
+  PREVIOUS_BUILD_ID=$(env_get "$cfg" INSTALLED_BUILD_ID)
+  STARTED=0
+  report_start
+
+  # 3) 准备 Docker：需要装/启而环境不支持时，这里会以退出码 4 停（不装包、不启服务）。
+  if user_docker_ready "$user"; then
+    log "当前用户已经可以直接使用 Docker，跳过准备。"
+  else
+    prepare_docker_for_user "$user"
+  fi
+
+  # 4) 交棒：exec 到目标用户继续安装。成功后本进程已被替换，没有父进程；
+  #    失败（sudo 不可用、脚本读不到）按约定不补发 end，客户端按实际非零退出报失败。
+  REPORTED=1
+  exec sudo -u "$user" -H env BEECODEAI_SERVER_ID="$BEECODEAI_SERVER_ID" \
+    bash "$0" "${ORIG_ARGS[@]+"${ORIG_ARGS[@]}"}" --deploy-stage
+}
+
+if [ -n "$RUN_AS_ARG" ]; then
+  case "$OS" in
+    Linux) ;;
+    *) fail config.invalid_flag "--run-as 只在 Linux（WSL）上使用" ;;
+  esac
+  case "$RUN_AS_ARG" in
+    ""|*[!a-z0-9_-]*) fail config.invalid_flag "非法的用户名：${RUN_AS_ARG}（只允许小写字母、数字、下划线、连字符）" ;;
+    [a-z_]*) ;;
+    *) fail config.invalid_flag "非法的用户名：${RUN_AS_ARG}（要以字母或下划线开头）" ;;
+  esac
+  id -u "$RUN_AS_ARG" >/dev/null 2>&1 || fail config.invalid_user "用户不存在：${RUN_AS_ARG}"
+  if [ "$(id -u)" -eq 0 ]; then
+    if [ "$RUN_AS_ARG" != "root" ]; then
+      command -v sudo >/dev/null 2>&1 || fail docker.sudo_missing "切换到 ${RUN_AS_ARG} 需要 sudo，但系统里没有 sudo"
+      # 早失败（用户不存在、没有 sudo）不发 start；到这里才算真正开始安装。
+      [ -n "$DEPLOYMENT_ARG" ] || fail config.invalid_flag "--run-as 需要同时给 --deployment（桌面端会传）"
+      early_run_as_install "$RUN_AS_ARG"
+      exit $?
+    fi
+    # --run-as root：不切换；后续流程按 root 处理 Docker
+  elif [ "$(id -un)" != "$RUN_AS_ARG" ]; then
+    fail config.invalid_flag "--run-as 需要以 root 运行（或由该用户自己运行）"
+  fi
+fi
+
+# root 也允许装：只提示不禁止；接入器按 root 账户解析（daemon 侧同步改）。
+if [ "$(id -u)" -eq 0 ]; then
+  warn "当前以 root 运行：服务与接入器都会以 root 身份运行"
+fi
+
+# ---- 部署根与配置 -----------------------------------------------------------
+
 
 DEPLOYMENT=${DEPLOYMENT_ARG:-prod}
 
@@ -331,12 +590,7 @@ if [ -z "$DEPLOYMENT_ARG" ]; then
   fi
 fi
 
-case "$DEPLOYMENT" in
-  ""|*[!a-z0-9-]*) fail config.invalid_name "非法的部署代号：${DEPLOYMENT}（只能用小写字母、数字、连字符）" ;;
-  [a-z0-9]*) ;;
-  *) fail config.invalid_name "非法的部署代号：${DEPLOYMENT}（要以小写字母或数字开头）" ;;
-esac
-[ "${#DEPLOYMENT}" -le 31 ] || fail config.invalid_name "部署代号太长：${DEPLOYMENT}（最多 31 个字符）"
+validate_deployment_code "$DEPLOYMENT"
 
 DEPLOY_ROOT="$HOME/deploy/beecodeai-$DEPLOYMENT"
 CONFIG_DIR="$DEPLOY_ROOT/config"
@@ -385,8 +639,6 @@ env_set() {
   mv -f -- "$tmp" "$file"
   chmod 600 "$file"
 }
-
-random_hex() { od -An -N "$1" -tx1 /dev/urandom | tr -d ' \n'; }
 
 random_code() {
   local hex code="" i ch
@@ -632,68 +884,18 @@ if [ "$OS" = "Linux" ] && grep -qi microsoft /proc/version 2>/dev/null; then
   PLATFORM=wsl
 fi
 
-os_value() {
-  if [ "$OS" = "Darwin" ]; then
-    printf 'macos-%s' "$(sw_vers -productVersion 2>/dev/null || printf unknown)"
-    return 0
-  fi
-  local id="" ver=""
-  if [ -r /etc/os-release ]; then
-    id=$(. /etc/os-release; printf '%s' "${ID:-}")
-    ver=$(. /etc/os-release; printf '%s' "${VERSION_ID:-}")
-  fi
-  id=$(printf '%s' "${id:-linux}" | tr 'A-Z' 'a-z')
-  ver=$(printf '%s' "$ver" | tr 'A-Z' 'a-z')
-  if [ -n "$ver" ]; then printf '%s-%s' "$id" "$ver"; else printf '%s' "$id"; fi
-}
-
-
-disk_free_gb() {
-  local path="$DEPLOY_ROOT" free fmt
-  if [ "$ENGINE_USABLE" = "true" ]; then
-    case "$ENGINE" in
-      docker) fmt='{{.DockerRootDir}}' ;;
-      podman) fmt='{{.Store.GraphRoot}}' ;;
-      *) fmt='' ;;
-    esac
-    if [ -n "$fmt" ]; then
-      # 与 detect_engine 同一套提权：当前用户没有引擎权限、sudo 免密时，普通 info 取不到。
-      path=$(docker_ info --format "$fmt" 2>/dev/null || true)
-      if [ -z "$path" ] && [ -n "$SUDO" ]; then
-        path=$(command "$SUDO" -n "$ENGINE_BIN" info --format "$fmt" 2>/dev/null || true)
-      fi
-      [ -n "$path" ] || path="$DEPLOY_ROOT"
-    fi
-  elif [ -d /var/lib/docker ]; then
-    path=/var/lib/docker
-  fi
-  [ -d "$path" ] || path="$DEPLOY_ROOT"
-  free=$(df -Pk "$path" 2>/dev/null | awk 'NR==2{print $4}')
-  case "$free" in
-    ''|*[!0-9]*)
-      # Docker 数据目录一般是 root 独占（drwx--x---）：普通用户 df 不到，有免密 sudo 时再量一次；
-      # 没有就如实返回 null，不拿别的文件系统冒充 Docker 盘。
-      if [ -n "$SUDO" ]; then
-        free=$(command "$SUDO" -n df -Pk "$path" 2>/dev/null | awk 'NR==2{print $4}')
-      fi
-      ;;
-  esac
-  case "$free" in ''|*[!0-9]*) return 1 ;; esac
-  printf '%s' $((free / 1024 / 1024))
-}
 
 OS_VALUE=$(os_value)
 DISK_FREE_GB=$(disk_free_gb || true)
 
 # 每次运行都上报开始：安装、升级、重跑一个都不漏；失败与否由后续 fail 行表达。
-report_start
+# 例外：--run-as 的部署段不再发 start（root 段已经在准备 Docker 之前发过）。
+if [ "$DEPLOY_STAGE" -eq 0 ]; then
+  report_start
+fi
 
 
 # ---- Docker 可用性判定 -------------------------------------------------------
-
-docker_compose_ok() {
-  command "$ENGINE_BIN" compose version >/dev/null 2>&1
-}
 
 docker_usable() {
   docker_bin_ok && command "$ENGINE_BIN" info >/dev/null 2>&1 && docker_compose_ok

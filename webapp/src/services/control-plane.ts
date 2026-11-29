@@ -59,7 +59,7 @@ export interface LocalServerWslStatus {
 
 /** 本机服务端状态：环境 + 安装结果 + 服务端 health。 */
 export interface LocalServerStatus {
-  ready: boolean
+  /** 装不了时的用户可见原因（目前只有 Windows 缺 WSL2 / 默认发行版是 WSL1）；能装时为空。 */
   guidance: string
   wsl: LocalServerWslStatus | null
   docker: LocalServerDockerStatus

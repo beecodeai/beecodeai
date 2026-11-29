@@ -39,6 +39,11 @@ const PORT: u16 = 19630;
 #[cfg(not(windows))]
 const PORT: u16 = 9630;
 const LOG_EVENT: &str = "local-server-log";
+/// 缺 WSL2（没装 / 默认发行版是 WSL1）时的用户可见提示。
+///
+/// 这是本页唯一的「装不了」出口：只有 `wsl.available == false` 时才非空，前端据此把
+/// 「安装并启动」换成「查看安装指引」。
+const WSL2_MISSING_GUIDANCE: &str = "这台电脑还没有 WSL2，需要先完成系统设置，才能安装服务。";
 
 static INSTALLING: AtomicBool = AtomicBool::new(false);
 
@@ -63,7 +68,6 @@ pub struct WslStatus {
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LocalServerStatus {
-    pub ready: bool,
     pub guidance: String,
     pub wsl: Option<WslStatus>,
     pub docker: DockerStatus,
@@ -84,7 +88,6 @@ pub struct LocalServerStatus {
 impl LocalServerStatus {
     fn empty() -> Self {
         Self {
-            ready: false,
             guidance: String::new(),
             wsl: None,
             docker: DockerStatus {
@@ -123,18 +126,6 @@ fn deploy_env_path_for(deployment: &str) -> String {
 
 fn deploy_env_path() -> String {
     deploy_env_path_for(&deployment())
-}
-
-/// 能否一键安装。
-///
-/// Docker 已经在跑：只要 Compose v2 在就行。
-/// 没有 Docker：站点脚本会在 Ubuntu 上自动装，前提是 WSL 里 sudo 免密；
-///   Docker 命令在但跑不起来（没启动 / 没权限）不算可用，安装必然失败。
-fn install_ready(has_docker: bool, running: bool, compose: bool, sudo_nopass: bool) -> bool {
-    if running && compose {
-        return true;
-    }
-    !has_docker && sudo_nopass
 }
 
 /// 运行一条命令并取 UTF-8 输出（Windows 下不弹控制台窗口）。
@@ -176,11 +167,12 @@ fn wsl(command: &str) -> Result<String, String> {
     run_output(&mut cmd)
 }
 
-/// 默认发行版的（名称，STATE）。`wsl -l -v` 只读，不会把发行版拉起来。
+/// 默认发行版的（名称，STATE，VERSION）。`wsl -l -v` 只读，不会把发行版拉起来。
 ///
 /// 输出是 UTF-16LE，复用 `lan_sharing` 的解码与解析，不在这里再写一份。
+///
 #[cfg(windows)]
-fn wsl_default() -> Option<(String, String)> {
+fn wsl_default() -> Option<(String, String, Option<u8>)> {
     let output = hidden_command(std::ffi::OsStr::new("wsl.exe"))
         .args(["-l", "-v"])
         .output()
@@ -191,7 +183,7 @@ fn wsl_default() -> Option<(String, String)> {
 
 #[cfg(windows)]
 fn wsl_stopped() -> bool {
-    wsl_default().is_some_and(|(_, state)| state.eq_ignore_ascii_case("Stopped"))
+    wsl_default().is_some_and(|(_, state, _)| state.eq_ignore_ascii_case("Stopped"))
 }
 
 /// WSL 停着时的一屏：读不到安装状态，所以只说清楚发生了什么、下一步点哪。
@@ -210,7 +202,35 @@ fn wsl_stopped_status(distro: String) -> LocalServerStatus {
         compose: false,
         detail: "WSL 已停止".to_owned(),
     };
-    status.guidance = "WSL 已停止。启动服务器后会自动恢复。".to_owned();
+    status
+}
+
+/// 没有可用的 WSL2（没装、进不去、或读不到发行版）：装不了，给安装指引。
+///
+/// `stopped` 保留真实状态：停着的发行版不读配置（读它会把 WSL 拉起来）。
+#[cfg_attr(not(windows), allow(dead_code))]
+fn wsl2_missing_status(distro: String, stopped: bool) -> LocalServerStatus {
+    let mut status = LocalServerStatus::empty();
+    status.wsl = Some(WslStatus {
+        available: false,
+        distro,
+        stopped,
+    });
+    status.docker = DockerStatus {
+        found: false,
+        running: false,
+        compose: false,
+        detail: "没有可用的 WSL2".to_owned(),
+    };
+    status.guidance = WSL2_MISSING_GUIDANCE.to_owned();
+    status
+}
+
+/// 默认发行版是 WSL1：装不了，按「还没有 WSL2」展示，并给安装指引。
+#[cfg_attr(not(windows), allow(dead_code))]
+fn wsl1_status(distro: String, stopped: bool) -> LocalServerStatus {
+    let mut status = wsl2_missing_status(distro, stopped);
+    status.docker.detail = "默认发行版是 WSL1".to_owned();
     status
 }
 
@@ -218,7 +238,11 @@ fn wsl_stopped_status(distro: String) -> LocalServerStatus {
 fn detect() -> LocalServerStatus {
     // 打开本机页就会走到这里。`wsl -e` 会把被系统回收的发行版重新拉起来，
     // 探测不该有这种副作用：先看只读的 `wsl -l -v`，明确停着就不进 WSL。
-    if let Some((distro, state)) = wsl_default() {
+    if let Some((distro, state, version)) = wsl_default() {
+        // 先判 WSL1：WSL1 无论运行还是停止都装不了，不能让它落到「安装并启动」。
+        if version == Some(1) {
+            return wsl1_status(distro, state.eq_ignore_ascii_case("Stopped"));
+        }
         if state.eq_ignore_ascii_case("Stopped") {
             return wsl_stopped_status(distro);
         }
@@ -250,29 +274,25 @@ fi
     let output = match wsl(probe) {
         Ok(value) => value,
         Err(error) => {
-            status.wsl = Some(WslStatus {
-                available: false,
-                distro: String::new(),
-                stopped: false,
-            });
+            // 进不了 WSL：和「没有 WSL2」是同一件事，文案与指引必须一致。
+            let mut status = wsl2_missing_status(String::new(), false);
             status.error = Some(error);
-            status.guidance = "没有检测到可用的 WSL2。先安装 WSL2：以管理员身份运行 wsl --install，重启后再回来检测。".to_owned();
             return status;
         }
     };
     let vars = parse_env(&output);
     let distro = vars.get("distro").cloned().unwrap_or_default();
+    if distro.is_empty() {
+        // 探测成功但读不到发行版名：同样没有可用的 WSL2，不能给空文案。
+        return wsl2_missing_status(String::new(), false);
+    }
     let sudo = vars.get("sudo").cloned().unwrap_or_default();
     let has_docker = vars.get("docker").map(String::as_str) == Some("found");
     let access = vars.get("access").cloned().unwrap_or_default();
     let compose = vars.get("compose").map(String::as_str) == Some("ok");
     status.wsl = Some(WslStatus {
-        available: !distro.is_empty(),
-        distro: if distro.is_empty() {
-            "WSL".to_owned()
-        } else {
-            distro
-        },
+        available: true,
+        distro,
         stopped: false,
     });
     let running = has_docker && (access == "user" || access == "sudo");
@@ -290,21 +310,7 @@ fi
             "Docker 在运行，但当前用户没有权限".to_owned()
         },
     };
-    status.ready = install_ready(has_docker, running, compose, sudo == "nopass");
-    status.guidance = wsl_guidance(&status);
     status
-}
-
-#[cfg(windows)]
-fn wsl_guidance(status: &LocalServerStatus) -> String {
-    if status.ready {
-        return String::new();
-    }
-    if status.docker.found {
-        return "Docker 没有在运行，或当前用户没有权限。先在 WSL 里启动 Docker 并让当前用户能直接运行 docker，再点「重新检测」。"
-            .to_owned();
-    }
-    "WSL 里还没有 Docker。安装器会在安装时补装；如果提示权限不足，先在 WSL 里装好 Docker 再回来检测。".to_owned()
 }
 
 #[cfg(not(windows))]
@@ -339,7 +345,6 @@ fn detect() -> LocalServerStatus {
             compose: false,
             detail: "没有检测到 Docker".to_owned(),
         };
-        status.guidance = "先安装并启动 Docker，再点「重新检测」。".to_owned();
         return status;
     };
     let mut info = Command::new(&docker);
@@ -363,14 +368,6 @@ fn detect() -> LocalServerStatus {
         } else {
             "Docker 已安装，但没有运行".to_owned()
         },
-    };
-    status.ready = install_ready(true, running, compose, false);
-    status.guidance = if !running {
-        "Docker 没在运行。先启动 Docker，再点「重新检测」。".to_owned()
-    } else if !compose {
-        "Docker 缺 Compose v2，请先装好 Docker Compose v2。".to_owned()
-    } else {
-        String::new()
     };
     status
 }
@@ -509,8 +506,16 @@ fn is_loopback_url(url: &str) -> bool {
 }
 
 fn read_status(mut status: LocalServerStatus) -> LocalServerStatus {
-    // WSL 停着时读不到配置：读它要进 WSL，会把发行版拉起来。
+    // WSL2 停着：保持原保护——读配置要进 WSL（`wsl -e`），会把发行版、Docker 和服务
+    // 一起拉起来。停止状态等用户点「启动」，这里什么都不读。
     if status.wsl.as_ref().is_some_and(|wsl| wsl.stopped) {
+        return status;
+    }
+    // 不是 WSL2（WSL1 / 没有可用发行版）：装不了，但配置里的**访问地址**是判断
+    // 「保存的业务地址是不是这台机器」的唯一依据；缺了它，本机用户转 WSL1 后会被判成
+    // 远程，安装指引消失（真机踩到）。没有发行版时进不去，直接返回。
+    let not_installable = status.wsl.as_ref().is_some_and(|wsl| !wsl.available);
+    if not_installable && status.wsl.as_ref().is_none_or(|wsl| wsl.distro.is_empty()) {
         return status;
     }
     let Some(text) = read_env_text() else {
@@ -527,7 +532,15 @@ fn read_status(mut status: LocalServerStatus) -> LocalServerStatus {
     let port = first_value(&vars, &["PORT"])
         .and_then(|value| value.parse::<u16>().ok())
         .unwrap_or(PORT);
-    status.installed = true;
+    if not_installable {
+        // 只带地址，不标已安装、不带登录码：页面仍走「装不了 + 安装指引」。
+        status.public_url = url;
+        return status;
+    }
+    // 「装成过」只看安装器在**全流程成功**时写的 INSTALLED_BUILD_ID。
+    // 安装器在装容器之前就写了 deploy.env，若按「有配置」判已装，装失败会显示成
+    // 「已安装 / 已停止」，把失败藏起来、还让用户失去「安装并启动」入口。
+    status.installed = first_value(&vars, &["INSTALLED_BUILD_ID"]).is_some_and(|id| !id.is_empty());
     if let Some(deployment) = deployment {
         status.deployment = deployment;
     }
@@ -661,18 +674,29 @@ pub(crate) fn windows_lan_ip() -> Option<String> {
 /// 安装器参数。`existing` = 部署根下已经有 `config/deploy.env`：
 /// 这时端口与访问地址**以配置为准**（不带 `--port`/`--public-url`，安装器沿用配置里的值），
 /// 避免 App 把用户改过的端口或对外地址覆盖回去；只有首次安装才给平台默认值。
-fn install_args_for(deployment: &str, existing: bool) -> Vec<String> {
+/// 安装参数：`--port` / `--public-url` 是**显式覆盖**，只在配置里还没有对应值时才补默认。
+///
+/// 不能按「装成过 / 没装成过」决定：首装失败时配置里可能已经存了用户填过的端口和地址，
+/// 再传一次默认值会把它们覆盖掉。
+fn install_args_for(deployment: &str, config: Option<&BTreeMap<String, String>>) -> Vec<String> {
     #[allow(unused_mut)]
     let mut args = vec![
         "--no-daemon".to_owned(),
         "--deployment".to_owned(),
         deployment.to_owned(),
     ];
-    if !existing {
+    let has = |key: &str| {
+        config
+            .and_then(|vars| first_value(vars, &[key]))
+            .is_some_and(|value| !value.is_empty())
+    };
+    if !has("PORT") {
         args.push("--port".to_owned());
         args.push(PORT.to_string());
-        #[cfg(windows)]
-        {
+    }
+    #[cfg(windows)]
+    {
+        if !has("PUBLIC_URL") {
             let url = format!("http://localhost:{PORT}");
             // 安装脚本只解析空格分隔的参数；传 `--public-url=...` 会被当成未知参数。
             args.push("--public-url".to_owned());
@@ -682,8 +706,43 @@ fn install_args_for(deployment: &str, existing: bool) -> Vec<String> {
     args
 }
 
-fn install_args(existing: bool) -> Vec<String> {
-    install_args_for(&deployment(), existing)
+fn install_args(config: Option<&BTreeMap<String, String>>) -> Vec<String> {
+    install_args_for(&deployment(), config)
+}
+
+/// Windows：以 root 跑安装器，脚本放在 **root 创建、用户不可写** 的临时目录里。
+///
+/// 为什么不用固定的 /tmp 文件名：本地用户能预创建或替换同名文件，root 执行它等于提权。
+/// 这里用 `mktemp -d`（0700 起、随机名）→ 放开成 0755 + 脚本 0644（降权后的用户要能读），
+/// 结束后由外层 shell 删除；安装器内部的 `exec sudo -u` 只替换自己，外层照常收尾。
+const WINDOWS_INSTALL_WRAPPER: &str = r#"set -eu
+d=$(mktemp -d /tmp/beecodeai-install.XXXXXX)
+trap 'rm -rf "$d"' EXIT
+chmod 755 "$d"
+cat >"$d/install.sh"
+chmod 644 "$d/install.sh"
+bash "$d/install.sh" "$@"
+"#;
+
+/// 安装器的独立参数：`--run-as` 在前，其余原样。由调用方作为 argv 传给 wsl.exe。
+#[cfg_attr(not(windows), allow(dead_code))]
+fn windows_install_args(user: &str, args: &[String]) -> Vec<String> {
+    let mut all = vec!["--run-as".to_owned(), user.to_owned()];
+    all.extend(args.iter().cloned());
+    all
+}
+
+#[cfg(windows)]
+fn wsl_default_user() -> Result<String, String> {
+    let output = hidden_command(std::ffi::OsStr::new("wsl.exe"))
+        .args(["-e", "id", "-un"])
+        .output()
+        .map_err(|error| format!("读取 WSL 默认用户失败：{error}"))?;
+    let user = String::from_utf8_lossy(&output.stdout).trim().to_owned();
+    if !output.status.success() || user.is_empty() {
+        return Err("读取 WSL 默认用户失败：请确认 WSL 已安装并能启动".to_owned());
+    }
+    Ok(user)
 }
 
 fn spawn_installer(
@@ -692,13 +751,16 @@ fn spawn_installer(
 ) -> Result<(std::process::Child, Option<std::path::PathBuf>), String> {
     #[cfg(windows)]
     {
-        // stdin 喂脚本、落盘后再执行：安装脚本会检查 $0 是文件，不能直接 bash -s。
-        let command = format!(
-            "cat > /tmp/beecodeai-local-server-install.sh && bash /tmp/beecodeai-local-server-install.sh {}",
-            args.join(" ")
-        );
+        // 以 root 跑：脚本先落盘（安装脚本会检查 $0 是文件，不能直接 bash -s），
+        // 再由安装器自己切回默认用户继续装。
+        let user = wsl_default_user()?;
+        let install_args = windows_install_args(&user, args);
         let mut cmd = hidden_command(std::ffi::OsStr::new("wsl.exe"));
-        cmd.args(["-e", "bash", "-lc", &command])
+        // `bash -lc <固定脚本> <$0> <参数…>`：脚本是常量，用户名与参数走独立 argv，
+        // 不参与 root shell 的语法解析。
+        cmd.args(["-u", "root", "-e", "bash", "-lc", WINDOWS_INSTALL_WRAPPER])
+            .arg("beecodeai-install")
+            .args(&install_args)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
@@ -741,12 +803,13 @@ fn tail_text(lines: &[String]) -> String {
         .join("\n")
 }
 
-fn run_install(app: &tauri::AppHandle) -> Result<LocalServerStatus, String> {
-    let script = install_script()?;
-    // 已有部署时端口/地址以配置为准：不带 --port/--public-url，安装器沿用 config/deploy.env 里的值。
-    let existing = read_env_text().is_some();
+fn run_install(app: &tauri::AppHandle) -> Result<LocalServerStatus, CommandError> {
+    let script = install_script().map_err(CommandError::from)?;
+    // 端口/地址已有值就以配置为准：只在缺键时补默认，绝不覆盖用户已保存的值。
+    let config = read_env_text().map(|text| parse_env(&text));
     emit_line(app, "开始安装本机服务端…");
-    let (mut child, script_path) = spawn_installer(&script, &install_args(existing))?;
+    let (mut child, script_path) =
+        spawn_installer(&script, &install_args(config.as_ref())).map_err(CommandError::from)?;
     let tail = Arc::new(Mutex::new(Vec::<String>::new()));
 
     let stderr = child.stderr.take();
@@ -769,7 +832,7 @@ fn run_install(app: &tauri::AppHandle) -> Result<LocalServerStatus, String> {
     let _ = stderr_thread.join();
     let exit = child
         .wait()
-        .map_err(|error| format!("等待安装结束失败：{error}"))?;
+        .map_err(|error| CommandError::new("internal_error", format!("等待安装结束失败：{error}")))?;
     if let Some(path) = script_path {
         let _ = std::fs::remove_file(path);
     }
@@ -777,11 +840,17 @@ fn run_install(app: &tauri::AppHandle) -> Result<LocalServerStatus, String> {
     if !exit.success() {
         let lines = tail.lock().map(|lines| lines.clone()).unwrap_or_default();
         let detail = tail_text(&lines);
-        return Err(if detail.is_empty() {
+        // 退出码 4 是安装器给的界面信号（环境不支持托管 Docker）：带上稳定 token，
+        // 前端据此显示统一的说明 + 安装指引，而不是一条泛化的失败。
+        if exit.code() == Some(EXIT_ENV_UNSUPPORTED) {
+            return Err(CommandError::new(ENV_UNSUPPORTED_TOKEN, ENV_UNSUPPORTED_TEXT));
+        }
+        let message = if detail.is_empty() {
             format!("安装脚本退出码 {exit}")
         } else {
             detail
-        });
+        };
+        return Err(CommandError::new("install_failed", message));
     }
     Ok(read_status(detect()))
 }
@@ -796,13 +865,15 @@ fn push_tail(tail: &Arc<Mutex<Vec<String>>>, line: &str) {
 }
 
 #[tauri::command]
-pub async fn local_server_install(app: tauri::AppHandle) -> Result<LocalServerStatus, String> {
+pub async fn local_server_install(
+    app: tauri::AppHandle,
+) -> Result<LocalServerStatus, CommandError> {
     if INSTALLING.swap(true, Ordering::SeqCst) {
-        return Err("正在安装，请稍候".to_owned());
+        return Err(CommandError::new("installing", "正在安装，请稍候"));
     }
     let joined = tauri::async_runtime::spawn_blocking(move || run_install(&app))
         .await
-        .map_err(|error| format!("安装任务失败：{error}"));
+        .map_err(|error| CommandError::new("internal_error", format!("安装任务失败：{error}")));
     INSTALLING.store(false, Ordering::SeqCst);
     joined?
 }
@@ -873,6 +944,107 @@ fn run_script(script: &str) -> Result<(i32, String), String> {
     ))
 }
 
+/// 命令错误：把「本次操作的业务结果」用稳定 code 传给前端，不靠中文或刷新后的状态推断。
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CommandError {
+    pub code: String,
+    pub message: String,
+}
+
+impl CommandError {
+    fn new(code: &str, message: impl Into<String>) -> Self {
+        Self {
+            code: code.to_owned(),
+            message: message.into(),
+        }
+    }
+}
+
+impl From<String> for CommandError {
+    fn from(message: String) -> Self {
+        Self::new("internal_error", message)
+    }
+}
+
+/// 安装器用这个退出码表示「环境不支持托管 Docker」（普通失败是 1）。
+pub const EXIT_ENV_UNSUPPORTED: i32 = 4;
+/// 「环境不支持托管 Docker」的稳定错误 token（前端按它渲染指引，不匹配中文）。
+pub const ENV_UNSUPPORTED_TOKEN: &str = "env_unsupported";
+/// 与安装器同一句用户文案（不含 systemd / PID 1 这类术语）。
+pub const ENV_UNSUPPORTED_TEXT: &str =
+    "这台电脑的 WSL 不能自动安装或启动 Docker，无法继续安装或启动服务。请改用标准 Ubuntu 的 WSL2 环境后重试；需要帮助可以查看安装指引。";
+
+/// Windows 启动链路的 Docker 准备结果。
+#[cfg(windows)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum DockerReady {
+    /// 默认用户已经能用 Docker。
+    Usable,
+    /// 由 root 拉起了 Docker 服务。
+    Started,
+    /// 环境不支持托管 Docker（例如 WSL 没开 systemd），需要停下来给用户提示。
+    EnvUnsupported,
+    /// 环境能托管，但这次没启动起来：按普通失败处理。
+    StartFailed,
+}
+
+/// 启动前的环境判定：不能为了「让 Docker 起来」去重启 WSL，也不裸起无人托管的 dockerd。
+#[cfg(windows)]
+fn wsl_systemd_missing() -> bool {
+    hidden_command(std::ffi::OsStr::new("wsl.exe"))
+        .args([
+            "-e",
+            "sh",
+            "-lc",
+            "ps -p 1 -o comm= 2>/dev/null | tr -d '[:space:]'",
+        ])
+        .output()
+        .map(|output| {
+            let pid1 = String::from_utf8_lossy(&output.stdout).trim().to_owned();
+            !pid1.is_empty() && pid1 != "systemd"
+        })
+        .unwrap_or(false)
+}
+
+/// 启动本机服务前准备 Docker：能用就不动；不能托管就报「环境不支持」。
+#[cfg(windows)]
+fn ensure_docker_running() -> DockerReady {
+    let usable = hidden_command(std::ffi::OsStr::new("wsl.exe"))
+        .args(["-e", "sh", "-lc", "docker info >/dev/null 2>&1"])
+        .status()
+        .map(|status| status.success())
+        .unwrap_or(false);
+    if usable {
+        return DockerReady::Usable;
+    }
+    // 环境不支持托管时，原路径什么都拉不起来，直接给出可区分的信号。
+    if wsl_systemd_missing() {
+        return DockerReady::EnvUnsupported;
+    }
+    let _ = hidden_command(std::ffi::OsStr::new("wsl.exe"))
+        .args([
+            "-u",
+            "root",
+            "-e",
+            "bash",
+            "-lc",
+            "systemctl enable --now docker >/dev/null 2>&1 || service docker start >/dev/null 2>&1 || true",
+        ])
+        .status();
+    let now_usable = hidden_command(std::ffi::OsStr::new("wsl.exe"))
+        .args(["-e", "sh", "-lc", "docker info >/dev/null 2>&1"])
+        .status()
+        .map(|status| status.success())
+        .unwrap_or(false);
+    if now_usable {
+        DockerReady::Started
+    } else {
+        // 环境本身支持托管，只是这次没起来：按普通启动失败处理，别让用户去换环境。
+        DockerReady::StartFailed
+    }
+}
+
 fn run_compose(action: &str) -> Result<ComposeOutcome, String> {
     let (code, stderr) = run_script(&compose_script(action))?;
     match code {
@@ -917,13 +1089,36 @@ pub fn local_server_stop() -> Result<LocalServerStatus, String> {
 
 /// 启动本机服务端：按 compose 声明的终态拉起，等 health 就绪才返回。
 #[tauri::command(async)]
-pub fn local_server_start() -> Result<LocalServerStatus, String> {
-    if run_compose("up -d")? == ComposeOutcome::NotInstalled {
+pub fn local_server_start() -> Result<LocalServerStatus, CommandError> {
+    // 只有启动链路准备 Docker；停止/退出保持原行为（v10）。
+    // 环境不支持托管时必须在 compose 之前停：否则会白等 30 秒再报一条泛化的 compose 错误。
+    // 先看装没装过：没装过就按「未安装 + 一键安装」返回，不去碰 Docker，
+    // 免得用户在一台没装过的机器上先看到一条 Docker 环境错误。
+    if read_env_text()
+        .map(|text| parse_env(&text))
+        .is_none_or(|vars| first_value(&vars, &["INSTALLED_BUILD_ID"]).is_none_or(|id| id.is_empty()))
+    {
+        return Ok(read_status(detect()));
+    }
+    #[cfg(windows)]
+    match ensure_docker_running() {
+        DockerReady::EnvUnsupported => {
+            return Err(CommandError::new(ENV_UNSUPPORTED_TOKEN, ENV_UNSUPPORTED_TEXT))
+        }
+        DockerReady::StartFailed => {
+            return Err(CommandError::new(
+                "docker_start_failed",
+                "Docker 没有启动起来，请稍后重试",
+            ))
+        }
+        DockerReady::Usable | DockerReady::Started => {}
+    }
+    if run_compose("up -d").map_err(CommandError::from)? == ComposeOutcome::NotInstalled {
         // 没装过不是错误：WSL 停着时界面读不到安装状态，点「启动」先拉起 WSL 才知道真相。
         // 返回最新状态，页面直接落到「未安装 + 一键安装」，不弹一条误导的错误。
         return Ok(read_status(detect()));
     }
-    wait_ready(Duration::from_secs(60))?;
+    wait_ready(Duration::from_secs(60)).map_err(CommandError::from)?;
     Ok(read_status(detect()))
 }
 
@@ -996,36 +1191,51 @@ mod tests {
     }
 
     #[test]
-    fn install_args_only_give_defaults_on_first_install() {
-        let first = install_args_for("qa", false);
+    fn install_args_only_give_defaults_when_config_lacks_them() {
+        // 还没有配置：补默认端口（Windows 上还会补访问地址）。
+        let first = install_args_for("qa", None);
         assert_eq!(first[0], "--no-daemon");
         assert_eq!(first[1], "--deployment");
         assert_eq!(first[2], "qa");
         assert!(first
             .windows(2)
             .any(|pair| pair[0] == "--port" && pair[1] == PORT.to_string()));
-        // 已有配置：不带 --port/--public-url，端口与地址由 config/deploy.env 说了算。
+        // 配置里已有端口和地址：不再传，避免覆盖用户已保存的值。
+        let mut configured = BTreeMap::new();
+        configured.insert("PORT".to_owned(), "19631".to_owned());
+        configured.insert("PUBLIC_URL".to_owned(), "http://localhost:19631".to_owned());
         assert_eq!(
-            install_args_for("qa", true),
+            install_args_for("qa", Some(&configured)),
             vec![
                 "--no-daemon".to_owned(),
                 "--deployment".to_owned(),
                 "qa".to_owned()
             ]
         );
-        assert_eq!(install_args_for("prod", true)[2], "prod");
+        assert_eq!(install_args_for("prod", Some(&configured))[2], "prod");
+
+        // 只有 ID、缺端口和地址（首装失败重试）：仍要补默认值。
+        let mut id_only = BTreeMap::new();
+        id_only.insert("BEECODEAI_SERVER_ID".to_owned(), "abc".to_owned());
+        let retry = install_args_for("qa", Some(&id_only));
+        assert!(retry
+            .windows(2)
+            .any(|pair| pair[0] == "--port" && pair[1] == PORT.to_string()));
     }
 
     #[cfg(windows)]
     #[test]
     fn install_args_pass_public_url_only_on_first_install() {
-        let first = install_args_for("qa", false);
+        let first = install_args_for("qa", None);
         let url = format!("http://localhost:{PORT}");
         assert!(first
             .windows(2)
             .any(|pair| pair[0] == "--public-url" && pair[1] == url));
         assert!(!first.iter().any(|arg| arg.starts_with("--public-url=")));
-        assert!(install_args_for("qa", true)
+        let mut configured = BTreeMap::new();
+        configured.insert("PORT".to_owned(), "19631".to_owned());
+        configured.insert("PUBLIC_URL".to_owned(), "http://localhost:19631".to_owned());
+        assert!(install_args_for("qa", Some(&configured))
             .iter()
             .all(|arg| arg != "--public-url" && arg != "--port"));
     }
@@ -1091,18 +1301,6 @@ mod tests {
     }
 
     #[test]
-    fn install_ready_covers_environment_matrix() {
-        // 有 Docker 在跑 + Compose：可用。
-        assert!(install_ready(true, true, true, false));
-        // 有 Docker 但没运行 / 没 Compose：不可用（装也起不来）。
-        assert!(!install_ready(true, false, true, true));
-        assert!(!install_ready(true, true, false, true));
-        // 没有 Docker：站点脚本能自动装，但需要 WSL 里 sudo 免密。
-        assert!(install_ready(false, false, false, true));
-        assert!(!install_ready(false, false, false, false));
-    }
-
-    #[test]
     fn wsl_stopped_status_is_readable() {
         let status = wsl_stopped_status("Ubuntu-24.04".to_owned());
         let wsl = status.wsl.expect("wsl 段要保留发行版信息");
@@ -1111,9 +1309,96 @@ mod tests {
         assert_eq!(wsl.distro, "Ubuntu-24.04");
         // 停着时读不到安装状态，不能谎称装过或没装过。
         assert!(!status.installed);
-        assert!(!status.ready);
         assert_eq!(status.docker.detail, "WSL 已停止");
-        assert!(status.guidance.contains("启动"));
+        // WSL2 停止仍可一键安装（点安装会拉起 WSL），不给「装不了」的提示。
+        assert!(status.guidance.is_empty());
+    }
+
+    #[test]
+    fn windows_install_uses_fixed_wrapper_and_argv() {
+        let args = windows_install_args(
+            "tester",
+            &[
+                "--no-daemon".to_owned(),
+                "--deployment".to_owned(),
+                "prod".to_owned(),
+            ],
+        );
+        // 用户名与参数是独立 argv，不拼进 root shell 源码。
+        assert_eq!(
+            args,
+            vec!["--run-as", "tester", "--no-daemon", "--deployment", "prod"]
+        );
+        // wrapper 是常量：随机目录、降权后可读、EXIT trap 清理、参数只经 "$@" 转交。
+        assert!(WINDOWS_INSTALL_WRAPPER.contains("d=$(mktemp -d /tmp/beecodeai-install.XXXXXX)"));
+        assert!(!WINDOWS_INSTALL_WRAPPER.contains("/tmp/beecodeai-local-server-install.sh"));
+        assert!(WINDOWS_INSTALL_WRAPPER.contains("chmod 755 \"$d\""));
+        assert!(WINDOWS_INSTALL_WRAPPER.contains("chmod 644 \"$d/install.sh\""));
+        assert!(WINDOWS_INSTALL_WRAPPER.contains("trap 'rm -rf \"$d\"' EXIT"));
+        assert!(WINDOWS_INSTALL_WRAPPER.contains("bash \"$d/install.sh\" \"$@\""));
+        // 调用方数据不出现在 wrapper 里。
+        assert!(!WINDOWS_INSTALL_WRAPPER.contains("tester"));
+    }
+
+    #[test]
+    fn real_wsl1_output_is_detected_as_not_installable() {
+        // 真机真实输出（UTF-16LE）：默认发行版是 WSL1，且处于 Stopped。
+        let captured = "  NAME            STATE           VERSION\r\n* Ubuntu-QA       Stopped         1\r\n  Ubuntu-24.04    Stopped         2\r\n";
+        let bytes: Vec<u8> = captured
+            .encode_utf16()
+            .flat_map(|unit| unit.to_le_bytes())
+            .collect();
+        let text = crate::lan_sharing::decode_wsl_list(&bytes);
+        let (distro, state, version) =
+            crate::lan_sharing::parse_wsl_default_line(&text).expect("解析默认发行版");
+        assert_eq!(distro, "Ubuntu-QA");
+        assert_eq!(state, "Stopped");
+        assert_eq!(version, Some(1), "真实输出里的 VERSION 列要读到");
+        // 版本优先于 Stopped：WSL1 停止也按「装不了」处理。
+        let status = wsl1_status(distro, false);
+        assert!(!status.wsl.as_ref().unwrap().available);
+        assert_eq!(status.guidance, WSL2_MISSING_GUIDANCE);
+    }
+
+    #[test]
+    fn read_status_does_not_touch_stopped_wsl() {
+        // WSL2 停着：保持 v10 的「不读配置、不唤醒」。读配置要进 WSL（`wsl -e`），
+        // 会顺带把发行版、Docker 和服务拉起来。
+        let status = read_status(wsl_stopped_status("Ubuntu-24.04".to_owned()));
+        assert!(!status.installed);
+        assert!(status.public_url.is_none());
+        assert!(status.guidance.is_empty());
+        assert!(status.wsl.as_ref().unwrap().stopped);
+    }
+
+    #[test]
+    fn read_status_does_not_touch_stopped_wsl1() {
+        // 停着的 WSL1：装不了，但也不能为了读地址把它拉起来。
+        let status = read_status(wsl1_status("Ubuntu-QA".to_owned(), true));
+        assert!(!status.installed);
+        assert!(status.public_url.is_none(), "停着的 WSL1 不该读配置");
+        assert_eq!(status.guidance, WSL2_MISSING_GUIDANCE);
+    }
+
+    #[test]
+    fn read_status_keeps_wsl1_state_uninstalled() {
+        // 真机踩到的路径：WSL1 被正确识别后，read_status 仍去读转换前留下的配置，
+        // 把页面覆盖成「已安装 + 已停止」，安装指引消失。这里固化「不读」。
+        let status = read_status(wsl1_status("Ubuntu-QA".to_owned(), false));
+        assert!(!status.installed, "WSL1 不能被标成已安装");
+        assert_eq!(status.guidance, WSL2_MISSING_GUIDANCE);
+        assert!(!status.wsl.as_ref().unwrap().available);
+    }
+
+    #[test]
+    fn wsl1_status_is_not_installable_and_has_guidance() {
+        let status = wsl1_status("Ubuntu-20.04".to_owned(), false);
+        let wsl = status.wsl.expect("wsl 段要保留发行版信息");
+        // WSL1 装不了：前端靠 available=false 换成「查看安装指引」。
+        assert!(!wsl.available);
+        assert!(!wsl.stopped);
+        assert_eq!(status.guidance, WSL2_MISSING_GUIDANCE);
+        assert_eq!(status.docker.detail, "默认发行版是 WSL1");
     }
 
     #[test]

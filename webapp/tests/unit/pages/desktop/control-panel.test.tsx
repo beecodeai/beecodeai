@@ -19,6 +19,7 @@ const mocks = vi.hoisted(() => ({
   enableSharing: vi.fn(),
   disableSharing: vi.fn(),
   ensureLocalComputerAccess: vi.fn(),
+  openLink: vi.fn(),
   connectRemoteComputer: vi.fn(),
   readConfiguredComputer: vi.fn(),
   leaveServer: vi.fn(),
@@ -37,6 +38,7 @@ vi.mock('@/app/app-controller', () => ({
   }),
 }))
 vi.mock('@/services/server-url', () => ({ getServerUrl: () => mocks.serverUrl.value }))
+vi.mock('@/utils/open-link', () => ({ openLink: mocks.openLink }))
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
 vi.mock('@/services/control-plane', () => ({
   controlPlane: {
@@ -69,16 +71,15 @@ vi.mock('@/services/remote-computer', async (importOriginal) => {
   }
 })
 
-function renderPanel() {
+function renderPanel(path = '/desktop') {
   return render(
-    <MemoryRouter>
+    <MemoryRouter initialEntries={[path]}>
       <ControlPanel />
     </MemoryRouter>,
   )
 }
 
 const localServer = {
-  ready: true,
   guidance: '',
   wsl: null,
   docker: { found: true, running: true, compose: true, detail: '' },
@@ -204,6 +205,157 @@ describe('ControlPanel local mode', () => {
         '12345678',
       ),
     )
+  })
+
+  it('honours the explicit local entry even when a saved address is remote', async () => {
+    // 「在本机创建服务器」进入 = 明确本机意图；装不了也要看到安装指引。
+    mocks.serverUrl.value = 'http://192.168.1.20:9630'
+    mocks.status.mockResolvedValue(remoteStatus)
+    mocks.localServerStatus.mockResolvedValue({
+      ...localServer,
+      installed: false,
+      running: false,
+      publicUrl: 'http://192.0.2.10:19631',
+      serverBuildId: null,
+      wsl: { available: false, distro: 'Ubuntu-QA', stopped: false },
+      guidance: '这台电脑还没有 WSL2，需要先完成系统设置，才能安装服务。',
+    })
+    renderPanel('/desktop?mode=local')
+    expect(await screen.findByRole('button', { name: '查看安装指引' })).toBeInTheDocument()
+    expect(screen.queryByText('已接入服务器')).not.toBeInTheDocument()
+  })
+
+  it('keeps the remote card when only a remote server is saved and WSL2 is missing', async () => {
+    // 只接入远程服务器的电脑不需要 WSL2：保存的地址和本机地址不同，仍进远程。
+    mocks.serverUrl.value = 'http://192.168.1.20:9630'
+    mocks.status.mockResolvedValue(remoteStatus)
+    mocks.localServerStatus.mockResolvedValue({
+      ...localServer,
+      installed: false,
+      running: false,
+      publicUrl: 'http://192.0.2.10:19631',
+      serverBuildId: null,
+      wsl: { available: false, distro: 'Ubuntu-QA', stopped: false },
+      guidance: '这台电脑还没有 WSL2，需要先完成系统设置，才能安装服务。',
+    })
+    renderPanel()
+    // 远程接入卡片（已接入服务器），不是本机安装指引。
+    expect(await screen.findByText('已接入服务器')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '查看安装指引' })).not.toBeInTheDocument()
+    expect(screen.queryByText('本机服务')).not.toBeInTheDocument()
+  })
+
+  it('stays on the local page when the saved address is this machine and WSL2 is missing', async () => {
+    // 真机路径：装过服务后把发行版转成 WSL1；配置里保留用户自定的局域网地址，
+    // WebView 里存的也是同一个地址——必须仍判成本机，给出安装指引。
+    mocks.serverUrl.value = 'http://192.0.2.10:19631'
+    mocks.localServerStatus.mockResolvedValue({
+      ...localServer,
+      installed: false,
+      running: false,
+      // 后端只带地址、不标已安装（read_status 对不可安装状态的处理）。
+      publicUrl: 'http://192.0.2.10:19631',
+      serverBuildId: null,
+      wsl: { available: false, distro: 'Ubuntu-QA', stopped: false },
+      guidance: '这台电脑还没有 WSL2，需要先完成系统设置，才能安装服务。',
+    })
+    renderPanel()
+    expect(
+      await screen.findByText('这台电脑还没有 WSL2，需要先完成系统设置，才能安装服务。'),
+    ).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '查看安装指引' })).toBeInTheDocument()
+    expect(screen.queryByText('这台电脑还没有接入')).not.toBeInTheDocument()
+  })
+
+  it('offers the install guide instead of install when WSL2 is missing', async () => {
+    mocks.serverUrl.value = null
+    mocks.localServerStatus.mockResolvedValue({
+      ...localServer,
+      installed: false,
+      running: false,
+      publicUrl: null,
+      serverBuildId: null,
+      // 缺 WSL2 / 默认发行版是 WSL1：后端给 guidance，前端不给注定失败的「安装并启动」。
+      wsl: { available: false, distro: 'Ubuntu-20.04', stopped: false },
+      guidance: '这台电脑还没有 WSL2，需要先完成系统设置，才能安装服务。',
+    })
+    renderPanel()
+    expect(
+      await screen.findByText('这台电脑还没有 WSL2，需要先完成系统设置，才能安装服务。'),
+    ).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '安装并启动' })).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: '查看安装指引' }))
+    await waitFor(() =>
+      expect(mocks.openLink).toHaveBeenCalledWith(
+        expect.stringMatching(/\/docs\/install-windows\/$/),
+      ),
+    )
+  })
+
+  it('keeps install when WSL2 is stopped (still installable)', async () => {
+    mocks.serverUrl.value = null
+    mocks.localServerStatus.mockResolvedValue({
+      ...localServer,
+      installed: false,
+      running: false,
+      publicUrl: null,
+      serverBuildId: null,
+      wsl: { available: true, distro: 'Ubuntu-24.04', stopped: true },
+      guidance: '',
+    })
+    renderPanel()
+    expect(await screen.findByRole('button', { name: '安装并启动' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '查看安装指引' })).not.toBeInTheDocument()
+  })
+
+  it('keeps retry next to the install guide when the environment cannot host Docker', async () => {
+    // 环境不支持是「这次操作」的结果：修好环境后原页就能重试，不用重启 App。
+    mocks.serverUrl.value = null
+    mocks.localServerStatus.mockResolvedValue({
+      ...localServer,
+      installed: false,
+      running: false,
+      publicUrl: null,
+      serverBuildId: null,
+      wsl: { available: true, distro: 'Ubuntu-QA', stopped: false },
+    })
+    mocks.localServerInstall.mockRejectedValue({
+      code: 'env_unsupported',
+      message: 'Docker 环境不支持',
+    })
+    renderPanel()
+    fireEvent.click(await screen.findByRole('button', { name: '安装并启动' }))
+    expect(await screen.findByText(/不能自动安装或启动 Docker/)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '重试' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '查看安装指引' })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: '重试' }))
+    await waitFor(() => expect(mocks.localServerInstall).toHaveBeenCalledTimes(2))
+    expect(mocks.localServerStart).not.toHaveBeenCalled()
+  })
+
+  it('retries the failed action when starting the service hits an unsupported environment', async () => {
+    mocks.status.mockResolvedValue({ ...localStatus, configured: true, computer_id: 12 })
+    mocks.localServerStatus.mockResolvedValue({ ...localServer, running: false })
+    mocks.localServerStart.mockRejectedValue({
+      code: 'env_unsupported',
+      message: 'Docker 环境不支持',
+    })
+    renderPanel()
+    fireEvent.click(await screen.findByRole('button', { name: '启动服务' }))
+    expect(await screen.findByText(/不能自动安装或启动 Docker/)).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: '重试' }))
+    await waitFor(() => expect(mocks.localServerStart).toHaveBeenCalledTimes(2))
+    expect(mocks.localServerInstall).not.toHaveBeenCalled()
+  })
+
+  it('shows only retry for an ordinary failure', async () => {
+    mocks.status.mockResolvedValue({ ...localStatus, configured: true, computer_id: 12 })
+    mocks.localServerStatus.mockResolvedValue({ ...localServer, running: false })
+    mocks.localServerStart.mockRejectedValue({ message: 'docker：连接失败' })
+    renderPanel()
+    fireEvent.click(await screen.findByRole('button', { name: '启动服务' }))
+    expect(await screen.findByRole('button', { name: '重试' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '查看安装指引' })).not.toBeInTheDocument()
   })
 
   it('treats a localhost business URL as local when the public URL is a LAN IP', async () => {

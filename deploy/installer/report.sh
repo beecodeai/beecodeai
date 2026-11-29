@@ -111,6 +111,7 @@ report_failure() {
   LAST_CODE="$code"
   LAST_ERROR="$msg"
   if [ -z "$BEECODEAI_SERVER_ID" ] || [ "$STARTED" -eq 0 ]; then
+    # start 之前就失败了：只给本地联系行。
     REPORTED=1
     print_contact
     return 0
