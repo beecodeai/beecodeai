@@ -119,7 +119,7 @@ export function ShareToTaskPanel({
               const size = formatSize(item.sizeBytes)
               const large = (item.sizeBytes ?? 0) > ATTACHMENT_UPLOAD_MAX_BYTES
               return (
-                <div key={item.uri} className="flex w-[72px] shrink-0 flex-col items-center gap-1">
+                <div key={item.uri} className="flex w-[88px] shrink-0 flex-col items-center gap-1">
                   {showImage ? (
                     <img
                       src={Capacitor.convertFileSrc(item.uri)}
@@ -136,13 +136,18 @@ export function ShareToTaskPanel({
                       <Icon size={26} strokeWidth={1.6} aria-hidden="true" />
                     </span>
                   )}
-                  <span className="w-[72px] truncate text-center text-[11px] leading-4 text-slate-400">
+                  <span className="w-[88px] truncate text-center text-[11px] leading-4 text-slate-400">
                     {item.name}
                   </span>
-                  <span className="w-[72px] text-center text-[11px] leading-4 text-slate-400">
+                  <span className="w-[88px] text-center text-[11px] leading-4 text-slate-400">
                     {size}
-                    {large ? ' · 保存到任务电脑' : ''}
                   </span>
+                  {/* 72px 卡里放不下「{大小} · 保存到任务电脑」一行，拆成两行避免词中断行 */}
+                  {large && (
+                    <span className="w-[88px] text-center text-[11px] leading-4 text-slate-400">
+                      保存到任务电脑
+                    </span>
+                  )}
                 </div>
               )
             })}
