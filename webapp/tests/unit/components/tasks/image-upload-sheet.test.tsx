@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react'
+import { act, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ImageUploadSheet } from '@/components/tasks/image-upload-sheet.js'
 
@@ -18,6 +18,37 @@ describe('ImageUploadSheet', () => {
 
   afterEach(() => {
     vi.restoreAllMocks()
+    Reflect.deleteProperty(window, 'matchMedia')
+  })
+
+  function mockDesktopViewport() {
+    Object.defineProperty(window, 'matchMedia', {
+      writable: true,
+      configurable: true,
+      value: vi.fn().mockImplementation((query: string) => ({
+        matches: query === '(min-width: 768px)',
+        media: query,
+        onchange: null,
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+        addListener: vi.fn(),
+        removeListener: vi.fn(),
+        dispatchEvent: vi.fn(),
+      })),
+    })
+  }
+
+  it('desktop mask click does not discard already selected files', async () => {
+    mockDesktopViewport()
+    const onCancel = vi.fn()
+    render(<ImageUploadSheet open files={[file('a.jpg')]} onCancel={onCancel} onUpload={vi.fn()} />)
+    // Radix 的 outside 监听在挂载后 setTimeout(0) 才注册。
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0))
+    })
+    fireEvent.pointerDown(document.body)
+    fireEvent.mouseDown(document.body)
+    expect(onCancel).not.toHaveBeenCalled()
   })
 
   it('defaults to compression, keeps the original copy on one line, and can upload originals', () => {

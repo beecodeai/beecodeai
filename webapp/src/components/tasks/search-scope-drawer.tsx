@@ -103,6 +103,8 @@ export function SearchScopeDrawer({
       open={open}
       onOpenChange={onOpenChange}
       variant="content"
+      // 已勾选的团队 / 时间还没点应用，点遮罩关闭会丢掉。
+      maskClosable={false}
       title="筛选搜索"
       description={<span className="sr-only">选择搜索团队和内容时间</span>}
       footer={
