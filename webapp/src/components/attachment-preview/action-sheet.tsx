@@ -158,13 +158,8 @@ export function ActionSheet() {
       >
         {/* Radix 的 virtualRef 类型不接受 null，但运行时允许触发元素被移除。 */}
         <PopoverAnchor virtualRef={anchorRef as unknown as React.RefObject<HTMLElement>} />
-        {/*
-          动作面板最多 4 个动作（preview + download + copy-link + copy-reference），
-          320px 装不下（约 332px）会裁掉最后一个按钮；按可用高度撑开，上限 512。
-        */}
-        <PopoverContent className="w-80 max-h-[min(32rem,var(--radix-popover-content-available-height))] p-0">
-          {target && body('menu')}
-        </PopoverContent>
+        {/* 高度由共享 PopoverContent 兜底（min(32rem, 70vh, 可用高度)）；这里只管宽度与内边距。 */}
+        <PopoverContent className="w-80 p-0">{target && body('menu')}</PopoverContent>
       </Popover>
     )
   }

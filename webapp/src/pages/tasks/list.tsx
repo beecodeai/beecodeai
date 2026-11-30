@@ -48,6 +48,7 @@ import { isRepoSelectable } from '@/lib/repo-source.js'
 import type { Computer } from '@/lib/schemas/computers-api'
 import type { ConnectionStatus } from '@/lib/sdk'
 import { sortTeamsByOpenTaskCount } from '@/lib/team-order.js'
+import { cn } from '@/lib/utils'
 import { onStatus } from '@/services/agent-client'
 import { useAgentStore } from '@/services/agent-store'
 import { refreshAppData } from '@/services/app-data'
@@ -325,13 +326,19 @@ ${errorDetail || '无详细信息'}`
           }
           onClick={() => handleSelectTeam(team.id)}
         >
-          <span className="flex items-center gap-2">
+          <span className="flex min-w-0 items-center gap-2">
             {isActive ? (
               <Check size={16} className="text-primary" />
             ) : (
-              <span className={variant === 'menu' ? 'w-4' : 'w-[18px]'} />
+              <span className={`shrink-0 ${variant === 'menu' ? 'w-4' : 'w-[18px]'}`} />
             )}
-            <span className={isActive ? 'font-semibold text-foreground' : 'text-foreground'}>
+            {/* 名称单行横向滚动：不折行、不截断，长名不会把行高撑开。 */}
+            <span
+              className={cn(
+                'text-scroll',
+                isActive ? 'font-semibold text-foreground' : 'text-foreground',
+              )}
+            >
               {team.name}
             </span>
           </span>

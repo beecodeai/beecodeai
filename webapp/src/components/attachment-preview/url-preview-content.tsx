@@ -133,7 +133,7 @@ function UrlPreviewActions({
             <MoreHorizontal size={18} />
           </button>
         </PopoverTrigger>
-        <PopoverContent align="end" sideOffset={8} className="w-44 p-1.5">
+        <PopoverContent align="end" sideOffset={8} className="w-48 p-1.5">
           <MenuButton
             onClick={() => {
               onClose()

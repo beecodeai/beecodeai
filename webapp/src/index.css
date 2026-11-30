@@ -624,6 +624,14 @@
   margin-bottom: 8px;
 }
 
+/*
+ * 月份网格宽度由 7 个日格（fit-content）决定，默认在卡片里左对齐，
+ * 右侧会多出一块空白；居中后左右留白相等（任务 45307）。
+ */
+.search-range-calendar .rdp-months {
+  margin-inline: auto;
+}
+
 /* ─── WS 订阅加载条动画 ─────────────────────────────────────────── */
 
 @keyframes indeterminate-bar {

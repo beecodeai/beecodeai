@@ -121,3 +121,16 @@ if (typeof Range !== 'undefined' && typeof Range.prototype.getClientRects !== 'f
   Range.prototype.getClientRects = () => [] as unknown as DOMRectList
   Range.prototype.getBoundingClientRect = () => new DOMRect(0, 0, 0, 0)
 }
+
+// Radix 的 Presence 用 `animationName` 判断是否需要等退场动画；jsdom 不会派发
+// animationend，关闭的抽屉就会一直挂载，并把页面其余部分保持 aria-hidden——
+// 「选完一项后点页面按钮」的用例会因此查不到元素。
+//
+// 这里只对「选择器」外壳（PickerModal 的 data-picker 抽屉）把关闭态动画置空，
+// 等价于浏览器里退场瞬间完成；通用 Modal 抽屉保持原语义，用例仍按关闭态在 DOM 里断言。
+if (typeof document !== 'undefined') {
+  const style = document.createElement('style')
+  style.textContent =
+    "[data-vaul-drawer][data-picker][data-state='closed'] { animation-name: none !important; }"
+  document.head.appendChild(style)
+}
