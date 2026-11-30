@@ -110,6 +110,14 @@ describe('ShareToTaskPanel', () => {
     expect(screen.getByText('分享内容能力')).toBeInTheDocument()
   })
 
+  it('0 字节文件不算未知，照常交接', () => {
+    const zeroShare = { ...sharing, items: [{ ...sharing.items[0], sizeBytes: 0 }] }
+    render(<ShareToTaskPanel sharing={zeroShare} onClose={() => {}} />)
+    fireEvent.click(screen.getByText('订阅源发现'))
+    expect(toastError).not.toHaveBeenCalled()
+    expect(useShareTargetStore.getState().pending).toMatchObject({ taskId: 2 })
+  })
+
   it('任务列表加载中显示加载文字与转圈，不显示「还没有任务」', () => {
     taskState.openTaskIds = []
     taskState.loading = true

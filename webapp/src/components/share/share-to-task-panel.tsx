@@ -12,6 +12,7 @@ import { TaskCard } from '@/components/tasks/task-card'
 import { Button } from '@/components/ui'
 import { filterShareTargetTasks } from '@/lib/share-target'
 import { pushOverlayBackHandler } from '@/navigation/overlay-back'
+import { normalizeSharedSize } from '@/services/large-file-source'
 import { useRepoStore } from '@/services/repo-store'
 import { clearPendingShare, type SharePayload } from '@/services/share-target-native'
 import { handOffTaskShare } from '@/services/share-target-store'
@@ -80,7 +81,8 @@ export function ShareToTaskPanel({
 
   const pick = (taskId: number) => {
     // 大文件要不要走任务电脑工作区，取决于大小；未知就现在拦下，别等进了任务再失败。
-    const unknown = items.find((item) => item.sizeBytes === null || item.sizeBytes < 0)
+    // 只有缺失 / -1 算未知；0 字节是合法空文件，照常走附件上传。
+    const unknown = items.find((item) => normalizeSharedSize(item.sizeBytes) === null)
     if (unknown) {
       toast.error('无法确定「' + unknown.name + '」的大小，请改用任务电脑上的文件')
       return
