@@ -97,6 +97,30 @@ afterEach(() => {
 })
 
 describe('大文件上传队列', () => {
+  it('读取失败进入失败态时关闭输入流，重试后重新打开', async () => {
+    let reads = 0
+    const source = {
+      name: 'flaky.bin',
+      size: 10,
+      read: async (offset: number, length: number) => {
+        reads += 1
+        if (reads === 1) throw new Error('boom')
+        return new Uint8Array(length)
+      },
+      close: vi.fn(),
+    }
+    registerInserter(1, () => true)
+    useLargeFileUploadStore.getState().enqueueSources(1, [source])
+
+    await vi.waitFor(() => expect(jobs()[0]?.status).toBe('failed'))
+    expect(source.close).toHaveBeenCalled()
+
+    source.close.mockClear()
+    useLargeFileUploadStore.getState().retry(jobs()[0]!.id)
+    await vi.waitFor(() => expect(jobs()).toEqual([]))
+    expect(source.close).toHaveBeenCalled()
+  })
+
   it('按 source 顺序读分片：先读 0，再读 offset', async () => {
     mocks.uploadChunk
       .mockResolvedValueOnce({ receivedBytes: 8 })

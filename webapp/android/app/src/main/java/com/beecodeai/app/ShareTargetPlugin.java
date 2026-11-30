@@ -205,7 +205,6 @@ public class ShareTargetPlugin extends Plugin {
                 return;
             }
             byte[] slice = total == length ? buffer : java.util.Arrays.copyOf(buffer, total);
-            closeStreamIfDone(uri, state);
             JSObject result = new JSObject();
             result.put("data", Base64.encodeToString(slice, Base64.NO_WRAP));
             call.resolve(result);
@@ -221,10 +220,6 @@ public class ShareTargetPlugin extends Plugin {
         String uri = call.getString("uri");
         if (uri != null) closeStream(uri);
         call.resolve();
-    }
-
-    private void closeStreamIfDone(String uri, StreamState state) {
-        // 文件大小未知时无法判断读完，由调用方在读到空串时收尾。
     }
 
     private void closeStream(String uri) {

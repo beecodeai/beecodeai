@@ -200,6 +200,10 @@ export function formatLargeFileUploadError(error: LargeFileUploadError | undefin
       return '文件已失效，请重试上传'
     case 'ClientUnavailable':
       return '上传服务未就绪，请稍后重试'
+    case 'SourceReadFailed':
+      return '读取分享的文件失败，可以重试'
+    case 'SourceGone':
+      return '源文件已不可读，请重新分享'
     default:
       return '上传失败，请重试'
   }
@@ -295,6 +299,8 @@ function failJob(jobId: string, error: unknown, options: { removeRemote: boolean
   const job = getJob(jobId)
   if (!job) return
   const workfileRef = job.workfileRef
+  // 失败就释放输入流：卡片可能长期挂着，不能每条失败漏一个流（重试时会重新打开）。
+  job.source.close()
   patchJob(jobId, {
     status: 'failed',
     error: toUploadError(error),
