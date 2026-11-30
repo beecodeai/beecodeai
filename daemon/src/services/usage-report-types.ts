@@ -28,10 +28,14 @@ export type UsageSource =
   | 'pi'
   | 'qwencode'
   | 'kimicode'
+  | 'codebuddy'
+  | 'mimocode'
   | 'deepseekharness'
 
-/** 只有这些来源由外部 `ccusage` 提供；DSH 由 daemon 自己的 collector 取数。 */
-export type CcusageSource = Exclude<UsageSource, 'deepseekharness'>
+/** 这些来源由 daemon 自己的 collector 取数；其余由外部 `ccusage` 提供。 */
+export type NativeUsageSource = 'deepseekharness' | 'codebuddy' | 'mimocode'
+
+export type CcusageSource = Exclude<UsageSource, NativeUsageSource>
 
 export type UsageReportKind = 'daily' | 'session'
 

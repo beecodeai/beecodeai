@@ -16,7 +16,9 @@ import {
   UsageReportSchema,
 } from '../schemas/wire-outbound/usage'
 import { CCUSAGE_SOURCES, CCUSAGE_VERSION, createCcusageRunner } from '../services/ccusage-runner'
+import { createCodeBuddyUsageCollector } from '../services/codebuddy-usage'
 import { createDeepSeekHarnessUsageCollector } from '../services/deepseekharness-usage'
+import { createMimoUsageCollector } from '../services/mimo-usage'
 import { getToolInstaller } from '../services/tool-installer'
 import {
   type GenerateUsageDependencies,
@@ -57,9 +59,11 @@ export function createUsageGenerateHandler(
           runCommand: dependencies.runCommand,
           nativeCollectors: dependencies.nativeCollectors ?? {
             deepseekharness: createDeepSeekHarnessUsageCollector(),
+            codebuddy: createCodeBuddyUsageCollector(),
+            mimocode: createMimoUsageCollector(),
           },
           sessions: dependencies.listSessions(dependencies.getDatabase()),
-          sources: [...CCUSAGE_SOURCES, 'deepseekharness'],
+          sources: [...CCUSAGE_SOURCES, 'deepseekharness', 'codebuddy', 'mimocode'],
           tasks: [],
           agents: [],
           ccusageVersion: CCUSAGE_VERSION,
