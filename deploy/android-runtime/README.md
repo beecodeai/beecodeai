@@ -18,6 +18,7 @@
 | `web/` | 不随 runtime 打包：安装器首装时把 APK 里的 `assets/public`（WebView 用的同一份产物）复制成 `runtime/web`，Server 的静态目录仍指向它 |
 | `daemon/` | 本仓库 daemon 的 JS bundle（由 `usr/bin/bun` 执行） |
 | `skills/` | 内置技能（`deploy/android-runtime/skills/`），启动时复制到 `data/home/.agents/skills` |
+| `usr/bin/browser` | 隐藏浏览器管理命令（`deploy/android-runtime/browser/`，Node，无依赖） |
 | `server-artifacts/<buildId>/metadata.json` | 本 build 的制品清单（只有 JSON，几 KB；二进制按需从 CDN 拉） |
 | `manifest.txt` | 安装清单：文件、可执行位、符号链接 |
 | `termux-bootstrap.zip` / `termux-bootstrap.version` | Termux 官方 bootstrap 与版本标记（放在 assets 根，不进 `usr/`，由 App 首次启动解包到用户前缀） |

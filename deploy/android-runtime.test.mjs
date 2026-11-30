@@ -520,6 +520,7 @@ function makeRuntime(t, mutate) {
 		'usr/bin/dig',
 		'usr/bin/python3.14',
 		'usr/bin/pip',
+		'usr/bin/browser',
 		'usr/lib/node_modules/npm/bin/npm-cli.js',
 		'usr/bin/linux-run',
 		'usr/bin/proot',
@@ -537,6 +538,7 @@ function makeRuntime(t, mutate) {
 	write(join(runtimeRoot, 'usr/lib/libtermux-exec-direct-ld-preload.so'), 'bee-exec patched')
 	write(join(runtimeRoot, 'usr/lib/libtalloc.so.2'), 'talloc')
 	write(join(runtimeRoot, 'skills/android-runtime/SKILL.md'), '---\nname: android-runtime\n---\n')
+	write(join(runtimeRoot, 'skills/android-browser/SKILL.md'), '---\nname: android-browser\n---\n')
 	write(join(runtimeRoot, 'usr/lib/libc++_shared.so'), 'lib')
 	write(join(runtimeRoot, 'usr/share/zoneinfo/UTC'), 'TZif')
 	write(join(runtimeRoot, 'usr/share/zoneinfo/Asia/Shanghai'), 'TZif')
@@ -625,6 +627,7 @@ function manifestLines(root, options = {}) {
 		'usr/bin/pi\t1',
 		'usr/bin/ccusage\t1',
 		'usr/bin/vision\t1',
+		'usr/bin/browser\t1',
 		'usr/bin/linux-run\t1',
 		'usr/bin/proot\t1',
 		'usr/bin/ssh\t1',

@@ -119,9 +119,23 @@ App 不自动发评论。
 - 调试用无 SIZE provider：`webapp/android/app/src/debug/java/com/beecodeai/app/NoSizeProvider.java`
 - 本地过滤：`webapp/src/lib/share-target.ts`
 
+## 主机版：隐藏浏览器（CDP）
+
+主机版在独立 `:browser` 进程里跑一个系统 WebView，用应用私有虚拟显示器渲染，**不出现在屏幕上**，通过本机回环端口把标准 CDP 交给 App 环境里的程序。APK 不增加浏览器体积。
+
+- 命令：`browser start / acquire / release / close`（技能 `android-browser`）。只有管理动作，页面操作由调用方用标准 CDP 自己做。
+- 入口：`browser start` 输出的 ws 地址（浏览器级 CDP 端点，`?token=` 是实例凭证）。http 入口（`browserURL`）不可用：它拿到的是不带 token 的地址。
+- 占用：`acquire` 记 holder（`agent-<agentId>/task-<taskId>`），有 CDP 流量就续期；没人占用且没有流量 5 分钟后实例自动关闭。
+- 数据：cookie、localStorage、登录态持久化；实例关闭后重建是 `about:blank`。
+- 边界：只有 Android 9+ 支持（进程隔离 API）；只有一个页面，不支持 `Target.createTarget`、下载、PDF、`file://`；page 级 `/devtools/page/<id>` 不可用（WebView 拒绝带 token 的 page 路径，`Target.*` 在那里返回 `Not allowed`），统一用浏览器级 ws 地址；App UI 的 WebView 仍然不可调试，也不在 CDP 页面列表里。
+- 客户端兼容性跟 WebView 版本走：WebView 150 上 Puppeteer 25 / Playwright 1.61 可用；WebView 114 上 Puppeteer 拿不到页面、Playwright 报 `Browser context management is not supported`，用 raw CDP（`Target.getTargets` → `attachToTarget` → `Runtime.evaluate`）驱动。
+- 退出码：`0` 成功、`1` 用法错误、`2` 被占用、`3` 系统不支持、`4` 控制面不可达、`5` controlToken 不匹配、`6` 浏览器实例起不来（稍后重试或重启 App）。脚本按退出码分支，`--json` 输出控制面原始结果。
+
 ## 代码位置
 
 - 标准版生命周期与重连：`webapp/src/services/app-lifecycle.ts`、`webapp/src/services/agent-client.ts`
 - WebSocket 建连超时/退避：`webapp/src/lib/sdk/ws-transport.ts`
 - 标准版原生入口（无前台服务）：`webapp/android/app/src/main/java/com/beecodeai/app/MainActivity.java`
 - 主机版前台服务：`webapp/android/app/src/server/java/com/beecodeai/app/server/ServerRuntimeService.java`
+- 隐藏浏览器服务（控制 API、CDP 桥、虚拟显示器）：`webapp/android/app/src/server/java/com/beecodeai/app/server/AgentBrowserService.java`
+- 隐藏浏览器命令：`deploy/android-runtime/browser/browser.mjs`；技能：`deploy/android-runtime/skills/android-browser/SKILL.md`
