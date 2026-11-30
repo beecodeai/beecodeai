@@ -107,11 +107,12 @@ describe('ShareToTaskPanel', () => {
     expect(screen.getByText('分享内容能力')).toBeInTheDocument()
   })
 
-  it('任务列表加载中先显示骨架行，不显示「还没有任务」', () => {
+  it('任务列表加载中显示加载文字与转圈，不显示「还没有任务」', () => {
     taskState.openTaskIds = []
     taskState.loading = true
     const { container } = render(<ShareToTaskPanel sharing={sharing} onClose={() => {}} />)
-    expect(container.querySelectorAll('.animate-pulse').length).toBeGreaterThan(0)
+    expect(screen.getByText('正在加载任务…')).toBeInTheDocument()
+    expect(container.querySelector('.animate-spin')).not.toBeNull()
     expect(screen.queryByText('还没有任务')).not.toBeInTheDocument()
   })
 

@@ -5,7 +5,7 @@
  * 由输入框继续处理（上传 / 大文件入队 / 用户自己发送）；面板本身不发请求、不上传。
  */
 import { Capacitor } from '@capacitor/core'
-import { X } from 'lucide-react'
+import { RefreshCw, X } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router'
 import { getFileIcon } from '@/components/tasks/attachment-utils'
@@ -97,7 +97,14 @@ export function ShareToTaskPanel({
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex flex-col bg-[#f2f3f5]">
+    <div
+      className="fixed inset-0 z-50 flex flex-col bg-[#f2f3f5]"
+      // 全屏面板从视口顶开始盖，标题栏要让开状态栏与底部手势条。
+      style={{
+        paddingTop: 'var(--safe-area-top)',
+        paddingBottom: 'var(--safe-area-bottom)',
+      }}
+    >
       <header className="flex h-12 shrink-0 items-center bg-white px-2">
         <Button variant="ghost" size="icon" aria-label="关闭" onClick={onClose}>
           <X size={22} strokeWidth={1.8} />
@@ -165,17 +172,10 @@ export function ShareToTaskPanel({
 
       <div className="min-h-0 flex-1 overflow-y-auto px-3 py-3">
         {tasksLoading && openTaskIds.length === 0 ? (
-          // 冷启动刚收到分享时任务列表还没回来：先给骨架行，不能显示「还没有任务」。
-          <div className="overflow-hidden rounded-2xl bg-white">
-            {[0, 1, 2, 3].map((row) => (
-              <div
-                key={row}
-                className={row > 0 ? 'border-t border-slate-100 px-4 py-3' : 'px-4 py-3'}
-              >
-                <div className="h-4 w-2/3 animate-pulse rounded bg-slate-100" />
-                <div className="mt-2 h-3 w-1/3 animate-pulse rounded bg-slate-100" />
-              </div>
-            ))}
+          // 冷启动刚收到分享时任务列表还没回来：用和首页一致的加载样式，不能显示「还没有任务」。
+          <div className="flex items-center justify-center gap-2 py-16 text-sm text-muted-foreground">
+            <RefreshCw size={16} className="animate-spin" />
+            正在加载任务…
           </div>
         ) : filtered.length === 0 ? (
           <div className="flex h-full flex-col items-center justify-center px-8 text-center">
