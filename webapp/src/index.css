@@ -175,6 +175,46 @@
   }
 }
 
+/*
+ * 桌面滚动条统一：系统经典滚动条在 Windows 上约 15px（灰色轨道 + 上下箭头），
+ * 放在 512px 弹层和 1px 边框旁边显得又粗又旧。这里统一成 8px 细条。
+ *
+ * - 视觉 6px（左右 / 上下各 1px 透明边），可拖区域仍是 8px；
+ * - 轨道透明、无箭头；滑块用前景色 36%，悬停 52%；
+ * - 只在鼠标 / 触控板设备生效，触摸端保持系统悬浮条；
+ * - .text-scroll / .rrule-wheel 的 display:none 优先级更高，仍保持隐藏。
+ */
+@media (hover: hover) and (pointer: fine) {
+  *::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+  }
+
+  *::-webkit-scrollbar-track {
+    background: transparent;
+  }
+
+  *::-webkit-scrollbar-thumb {
+    background: rgb(var(--foreground-rgb) / 0.36);
+    border: 1px solid transparent;
+    border-radius: 9999px;
+    background-clip: content-box;
+  }
+
+  *::-webkit-scrollbar-thumb:hover {
+    background: rgb(var(--foreground-rgb) / 0.52);
+    background-clip: content-box;
+  }
+
+  *::-webkit-scrollbar-button {
+    display: none;
+  }
+
+  *::-webkit-scrollbar-corner {
+    background: transparent;
+  }
+}
+
 /* Shared Markdown typography theme. Keep product colors independent of prose defaults. */
 .markdown-body.prose {
   --tw-prose-body: var(--foreground);
