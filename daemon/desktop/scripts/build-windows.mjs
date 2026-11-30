@@ -4,11 +4,12 @@
 // 本机 `cargo check --features gui` 走的是 `cfg(not(windows))` 分支，看不到 Windows 专属的
 // 编译错误——历史上就有过“Linux check 通过、主干 Windows 目标编不过”的回归。
 import { chmod, cp, mkdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises'
-import { readFileSync } from 'node:fs'
+import { readdirSync, readFileSync } from 'node:fs'
 import { createHash } from 'node:crypto'
 import { delimiter, join, resolve } from 'node:path'
-import { execFileSync, spawn } from 'node:child_process'
+import { execFileSync, spawn, spawnSync } from 'node:child_process'
 
+import { refreshCargoSourceMtimes, windowsCaches } from '../../../deploy/cargo-cache.mjs'
 import { packVersionFromBuildId, readVpkVersion } from './velopack-version.mjs'
 import { deploymentDisplayName } from './display-name.mjs'
 
@@ -71,6 +72,19 @@ const toolchain = {
 
 function sha256(path) {
   return createHash('sha256').update(readFileSync(path)).digest('hex')
+}
+
+/** 缓存目录是否已有内容（决定日志里打“命中”还是“首次”）。 */
+function hasEntries(dir) {
+  try {
+    return readdirSync(dir).length > 0
+  } catch {
+    return false
+  }
+}
+
+function elapsed(startedAt) {
+  return ((Date.now() - startedAt) / 1000).toFixed(1) + 's'
 }
 
 
@@ -152,34 +166,123 @@ const features =
 const rawDir = join(output, 'raw')
 await mkdir(output, { recursive: true })
 await rm(rawDir, { recursive: true, force: true })
-// 编译在 docker build 里做：crates / Windows CRT-SDK / Rust target 三个 cache mount 由 Docker 管理，
-// 容器内路径固定为 /work，所以新任务工作区也能复用编译产物（宿主 target 目录做不到）。
+await mkdir(rawDir, { recursive: true })
+
+// 编译在容器里做，但缓存目录挂在宿主机：Docker 构建缓存有 10GB 上限，会被同机其它任务
+// 的构建挤掉，宿主机目录不会被回收（原因与清理方式见 docs/release-build.md「构建缓存」）。
+const caches = windowsCaches()
+try {
+  for (const dir of [caches.registry, caches.xwin, caches.target]) await mkdir(dir, { recursive: true })
+} catch (error) {
+  throw new Error(
+    `Windows 编译缓存目录不可用：${caches.base}（${error.code ?? error.message}）；修好权限或删掉该目录后重试`,
+    { cause: error },
+  )
+}
+console.log(
+  '[windows] 缓存：' +
+    [
+      ['registry', caches.registry],
+      ['crt', caches.xwin],
+      ['target', caches.target],
+    ]
+      .map(([name, dir]) => `${name}=${hasEntries(dir) ? '命中' : '首次'}`)
+      .join(' '),
+)
+// 共享 target 时 cargo 只按 mtime 判断新旧：新工作区的旧 mtime 会被误判成“没改过”。
+const touched = refreshCargoSourceMtimes(repoRoot)
+console.log(`[windows] 刷新源码 mtime：${touched} 个文件`)
+
+// tauri_build 把生成的 schema 写进 src-tauri/gen/；挂到本次构建自己的目录，
+// 既不在仓库里留 root 所有的文件，也不让不同工作区的 gen 互相污染。
+const genDir = join(output, '.gen-' + buildId)
+await rm(genDir, { recursive: true, force: true })
+await mkdir(genDir, { recursive: true })
+
+const imageStartedAt = Date.now()
+if (spawnSync('docker', ['image', 'inspect', toolchain.cargoXwinImage], { stdio: 'ignore' }).status === 0) {
+  console.log('[windows] 工具链镜像已在本地，跳过拉取')
+} else {
+  console.log('[windows] 本地没有工具链镜像，拉取约 955MB（首次构建）')
+  await run('docker', ['pull', toolchain.cargoXwinImage], process.env, repoRoot)
+}
+console.log(`[windows] 工具链镜像就绪 ${elapsed(imageStartedAt)}`)
+
+// 代理从宿主透传：容器用 --network host，宿主 shell 里的 127.0.0.1 代理在容器内同样可达。
+const proxyArgs = []
+for (const name of ['HTTP_PROXY', 'HTTPS_PROXY', 'NO_PROXY', 'ALL_PROXY', 'http_proxy', 'https_proxy', 'no_proxy', 'all_proxy']) {
+  const value = process.env[name]
+  if (value) proxyArgs.push('-e', `${name}=${value}`)
+}
+// 容器内路径固定为 /work，Rust target 里的绝对路径因此跨工作区稳定；
+// 编译与拷贝放在同一条容器命令里，共享 target 的产物不会被别的构建插进来替换。
+const containerCommand = [
+  'set -euo pipefail',
+  'cargo-xwin build --release --target x86_64-pc-windows-msvc --locked --features "$CARGO_FEATURES"',
+  'mkdir -p /out',
+  'cp target/x86_64-pc-windows-msvc/release/beecodeai-desktop.exe /out/',
+  'cp "$(ls -d target/x86_64-pc-windows-msvc/release/build/webview2-com-sys-*/out/x64/WebView2Loader.dll | tail -1)" /out/',
+].join('\n')
+const compileStartedAt = Date.now()
 await run(
   'docker',
   [
-    'buildx',
-    'build',
-    '--target',
-    'out',
-    '--build-arg',
-    `CARGO_XWIN_IMAGE=${toolchain.cargoXwinImage}`,
-    '--build-arg',
+    'run',
+    '--rm',
+    '--network',
+    'host',
+    ...(typeof process.getuid === 'function'
+      ? ['--user', `${process.getuid()}:${process.getgid()}`]
+      : []),
+    '-e',
+    'CARGO_INCREMENTAL=0',
+    '-e',
+    'RUSTFLAGS=-C target-feature=+crt-static',
+    '-e',
+    'XWIN_CACHE_DIR=/xwin',
+    '-e',
+    'CC_x86_64_pc_windows_msvc=/usr/bin/clang',
+    '-e',
+    'CXX_x86_64_pc_windows_msvc=/usr/bin/clang++',
+    '-e',
+    'HOME=/tmp',
+    '-e',
+    'PATH=/work/daemon/desktop/toolchain/clang:/usr/local/cargo/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin',
+    '-e',
     `BEECODEAI_BUILD_ID=${buildId}`,
-    '--build-arg',
+    '-e',
     `BEECODEAI_DEPLOYMENT=${deployment}`,
-    '--build-arg',
+    '-e',
     `TAURI_CONFIG=${tauriConfig}`,
-    '--build-arg',
+    '-e',
     `CARGO_FEATURES=${features}`,
-    '--output',
-    `type=local,dest=${rawDir}`,
-    '-f',
-    'daemon/desktop/Dockerfile',
-    '.',
+    ...proxyArgs,
+    '-v',
+    `${root}:/work/daemon/desktop`,
+    '-v',
+    `${join(repoRoot, 'webapp', 'dist')}:/work/webapp/dist:ro`,
+    '-v',
+    `${caches.registry}:/usr/local/cargo/registry`,
+    '-v',
+    `${caches.xwin}:/xwin`,
+    '-v',
+    `${caches.target}:/work/daemon/desktop/src-tauri/target`,
+    '-v',
+    `${genDir}:/work/daemon/desktop/src-tauri/gen`,
+    '-v',
+    `${rawDir}:/out`,
+    '-w',
+    '/work/daemon/desktop/src-tauri',
+    toolchain.cargoXwinImage,
+    'bash',
+    '-c',
+    containerCommand,
   ],
   process.env,
   repoRoot,
 )
+console.log(`[windows] 交叉编译完成 ${elapsed(compileStartedAt)}`)
+await rm(genDir, { recursive: true, force: true })
 
 const desktopExe = join(rawDir, 'beecodeai-desktop.exe')
 const webView2Loader = join(rawDir, 'WebView2Loader.dll')

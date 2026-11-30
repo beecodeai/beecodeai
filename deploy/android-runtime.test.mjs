@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
-import { execFileSync } from 'node:child_process'
+import { execFileSync, spawn } from 'node:child_process'
 import test from 'node:test'
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import {
@@ -14,8 +14,10 @@ import {
 	parseDebFileList,
 	parseDebFileName,
 	extractSysroot,
+	materializeCache,
 	readZipEntries,
 	sha256File,
+	sysrootCacheKey,
 	verifyAssets,
 	verifyBootstrapZip,
 	verifyElfAlignment,
@@ -636,3 +638,73 @@ function manifestLines(root, options = {}) {
 	if (!options.skipDrizzle) lines.push('server/drizzle/0014_brave_legion.sql\t0')
 	return `${lines.join('\n')}\n`
 }
+test('sysroot 缓存键包含仓库内模板内容', () => {
+	const templates = mkdtempSync(join(tmpdir(), 'sysroot-templates-'))
+	try {
+		for (const name of ['nsswitch.conf', 'hosts', 'passwd', 'group']) {
+			writeFileSync(join(templates, name), name + '-v1')
+		}
+		const debs = [{ sha256: 'aaaa' }]
+		const before = sysrootCacheKey(debs, templates)
+		// 同一份输入键要稳定，否则每次构建都会重新解包。
+		assert.equal(sysrootCacheKey(debs, templates), before)
+		// 只改模板、不改 deb：必须换键，不能复用旧模板。
+		writeFileSync(join(templates, 'hosts'), 'hosts-v2')
+		assert.notEqual(sysrootCacheKey(debs, templates), before)
+	} finally {
+		rmSync(templates, { recursive: true, force: true })
+	}
+})
+
+test('同一份缓存两个进程同时冷启动不会互相删目录', async () => {
+	const cacheRoot = mkdtempSync(join(tmpdir(), 'cache-race-'))
+	const moduleUrl = new URL('./android-runtime/build.mjs', import.meta.url).href
+	// 子进程里 populate 故意停留 300ms，让两个进程都进入“解包中”，落在真实并发窗口里。
+	const script = `
+import { materializeCache } from ${JSON.stringify(moduleUrl)}
+import { writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+const [cacheRoot, payload] = process.argv.slice(1)
+const root = materializeCache({
+  cacheRoot,
+  kind: 'prefix',
+  key: 'same-key',
+  populate: (staging) => {
+    writeFileSync(join(staging, 'payload.txt'), payload)
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 300)
+  },
+})
+process.stdout.write(root)
+`
+	const runChild = (payload) =>
+		new Promise((resolve, reject) => {
+			const child = spawn(
+				process.execPath,
+				['--input-type=module', '-e', script, cacheRoot, payload],
+				{ stdio: ['ignore', 'pipe', 'pipe'] },
+			)
+			let stdout = ''
+			let stderr = ''
+			child.stdout.on('data', (chunk) => {
+				stdout += chunk
+			})
+			child.stderr.on('data', (chunk) => {
+				stderr += chunk
+			})
+			child.once('error', reject)
+			child.once('exit', (code) =>
+				code === 0 ? resolve(stdout) : reject(new Error('child failed: ' + stderr)),
+			)
+		})
+	try {
+		const [first, second] = await Promise.all([runChild('one'), runChild('two')])
+		assert.equal(first, second)
+		assert.ok(existsSync(join(first, '.complete')))
+		// 落地的内容必须是完整的一份，而不是两边交错写出来的。
+		assert.ok(['one', 'two'].includes(readFileSync(join(first, 'payload.txt'), 'utf8')))
+		const leaked = readdirSync(join(cacheRoot, 'prefix')).filter((name) => name.startsWith('.tmp-'))
+		assert.deepEqual(leaked, [])
+	} finally {
+		rmSync(cacheRoot, { recursive: true, force: true })
+	}
+})

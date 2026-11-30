@@ -200,28 +200,35 @@ describe('Velopack packVersion mapping', () => {
 })
 
 describe('Windows desktop build (Velopack)', () => {
-  test('forwards build id and deployment into the docker build', () => {
-    assert.ok(script.includes("'--build-arg'"))
+  test('runs the pinned image with build id and deployment as container env', () => {
+    assert.ok(script.includes("'docker',"))
+    assert.ok(script.includes("'run',"))
+    assert.ok(!script.includes("'buildx'"))
     assert.ok(script.includes('`BEECODEAI_BUILD_ID=${buildId}`'))
     assert.ok(script.includes('`BEECODEAI_DEPLOYMENT=${deployment}`'))
-    assert.ok(script.includes("'--output'"))
-    assert.ok(script.includes('`type=local,dest=${rawDir}`'))
+    assert.ok(script.includes('`TAURI_CONFIG=${tauriConfig}`'))
+    assert.ok(script.includes('`CARGO_FEATURES=${features}`'))
+    assert.ok(!script.includes("'--build-arg'"))
   })
 
-  test('compiles through the pinned image with three global cache mounts', async () => {
-    const dockerfile = await readFile(new URL('../Dockerfile', import.meta.url), 'utf8')
-    for (const id of [
-      'beecodeai-cargo-registry',
-      'beecodeai-cargo-xwin',
-      'beecodeai-cargo-target-windows',
-    ]) {
-      assert.ok(dockerfile.includes(`id=${id}`), id)
+  test('keeps toolchain caches on the host, outside the Docker build cache', async () => {
+    assert.ok(script.includes('windowsCaches()'))
+    assert.ok(script.includes('refreshCargoSourceMtimes(repoRoot)'))
+    assert.ok(script.includes("'image', 'inspect'"))
+    assert.ok(script.includes("'pull'"))
+    for (const mount of ['caches.registry', 'caches.xwin', 'caches.target']) {
+      assert.ok(script.includes(mount), mount)
     }
-    // 固定 WORKDIR 才能让 cache mount 里的绝对路径跨工作区复用。
+    const dockerfile = await readFile(new URL('../Dockerfile', import.meta.url), 'utf8')
+    // 发布编译不再走 docker build：Dockerfile 里只留 source/test 阶段。
+    assert.ok(!dockerfile.includes('AS build'))
+    assert.ok(!dockerfile.includes('AS out'))
+    // 固定 WORKDIR 才能让 target 里的绝对路径跨工作区复用。
     assert.ok(dockerfile.includes('WORKDIR /work'))
-    // tauri CLI 会隐式打开这个 feature；直接用 cargo 必须显式写，否则前端资源不内嵌。
-    assert.ok(dockerfile.includes('tauri/custom-protocol'))
-    assert.ok(dockerfile.includes('ghcr.io/rust-cross/cargo-xwin@sha256:'))
+    // 镜像 pin 在两处各写一次（Dockerfile 默认 ARG 给测试编译用），必须一致。
+    const pinned = /ghcr\.io\/rust-cross\/cargo-xwin@sha256:[0-9a-f]+/.exec(dockerfile)?.[0]
+    assert.ok(pinned)
+    assert.ok(script.includes(pinned))
   })
 
   test('uses vpk pack with the crate-pinned version and no stub', () => {
@@ -254,7 +261,10 @@ describe('Windows desktop build (Velopack)', () => {
     assert.ok(script.includes('BEECODEAI_PACK_VERSION'))
     assert.ok(!script.toLowerCase().includes('makensis'))
     assert.ok(!script.includes('installer.nsi'))
-    assert.ok(!script.includes('--user'))
+    // vpk pack 不接受 --user；docker run 的 --user 不在这条命令里。
+    const vpkCall = script.slice(script.indexOf('await run(vpk, ['), script.indexOf('const generatedNupkgName'))
+    assert.ok(!vpkCall.includes('--user'))
+    assert.ok(vpkCall.includes("'pack'"))
   })
 
   test('assembles the full stage with desktop + loader + daemon seed', () => {
