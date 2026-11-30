@@ -9,6 +9,7 @@
  * 双 tab：两个 panel 占同一个 grid 内容格（col-start-1 row-start-1），内容区高度取较高者，
  * 切 tab 只切 visibility；非激活用 invisible——保留布局高度，且 visibility:hidden 已移出
  * 可访问性树；不能用 hidden（display:none 不贡献高度，内容区会缩回）。
+ * 面板只在 tabPanels 里写一份，桌面浮层 / 桌面对话框 / 手机面板共用；新增外壳必须复用它。
  *
  * 默认行为是共享契约：默认高度、多选默认确认文案、header 位置等不要顺手改；新行为用新 prop
  * 门控，改默认值前先 grep 全部调用方（见 docs/development.md 送审门禁）。
@@ -491,6 +492,33 @@ export function PickerModal({
     </div>
   )
 
+  // 双 tab 内容格：两个 panel 占同一格，切 tab 只切 visibility 不卸载（保留布局高度）。
+  // 三个外壳（桌面锚定浮层 / 桌面 512 对话框 / 手机底部面板）共用这一份，避免某个外壳漏渲染次要 tab。
+  const tabPanels = (
+    <div className={cn('min-h-0 flex-1', secondaryTab ? 'grid grid-cols-1' : 'flex flex-col')}>
+      <div
+        className={cn(
+          'flex min-h-0 flex-1 flex-col',
+          secondaryTab && 'col-start-1 row-start-1',
+          secondaryTab && activeTab === 'secondary' && 'invisible',
+        )}
+      >
+        {searchBox}
+        {listContent}
+      </div>
+      {secondaryTab && (
+        <div
+          className={cn(
+            'col-start-1 row-start-1 min-h-0 overflow-auto',
+            activeTab !== 'secondary' && 'invisible',
+          )}
+        >
+          {secondaryTab.content}
+        </div>
+      )}
+    </div>
+  )
+
   const tabRow = secondaryTab ? (
     <div
       role="tablist"
@@ -566,8 +594,7 @@ export function PickerModal({
                   )}
                 </div>
               )}
-              {searchBox}
-              <div className="flex min-h-0 flex-1 flex-col">{listContent}</div>
+              {tabPanels}
               {multiFooter}
             </div>
           )}
@@ -594,8 +621,7 @@ export function PickerModal({
         {content ?? (
           <>
             {tabRow}
-            {searchBox}
-            <div className="flex min-h-0 flex-1 flex-col">{listContent}</div>
+            {tabPanels}
             {multiFooter}
           </>
         )}
@@ -646,39 +672,8 @@ export function PickerModal({
           </div>
         )}
 
-        {/* 内容区：双 tab 时两个 panel 占同一 grid 内容格，取较高者，切 tab 不改变高度 */}
-        <div
-          className={cn(
-            'min-h-0 flex-1',
-            content ? 'flex flex-col' : secondaryTab ? 'grid grid-cols-1' : 'flex flex-col',
-          )}
-        >
-          {content ?? (
-            <>
-              <div
-                className={cn(
-                  'flex min-h-0 flex-1 flex-col',
-                  secondaryTab && 'col-start-1 row-start-1',
-                  secondaryTab && activeTab === 'secondary' && 'invisible',
-                )}
-              >
-                {searchBox}
-                {listContent}
-              </div>
-
-              {secondaryTab && (
-                <div
-                  className={cn(
-                    'col-start-1 row-start-1 min-h-0 overflow-auto',
-                    activeTab !== 'secondary' && 'invisible',
-                  )}
-                >
-                  {secondaryTab.content}
-                </div>
-              )}
-            </>
-          )}
-        </div>
+        {/* 内容区：双 tab 的两个 panel 由 tabPanels 提供，三个外壳共用同一份 */}
+        <div className="flex min-h-0 flex-1 flex-col">{content ?? tabPanels}</div>
 
         {/* 多选模式：底部确认按钮 */}
         {multiFooter}
