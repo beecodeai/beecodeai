@@ -145,6 +145,7 @@ Gitea 由客户自己部署，完整步骤按 [Gitea 官方文档](https://docs.
 
 - `/dl` 404：镜像只带当前 build，升级后访问旧 buildId 的路径返回 404 属正常。当前 build 仍 404 时，确认镜像内 `/app/server-artifacts/<buildId>/metadata.json` 存在，且 `BEECODEAI_SERVER_ARTIFACTS_DIR` 指向它。
 - 安装器报镜像缺失：离线包 `images/<arch>/` 不完整；在线检查 `IMAGE_REGISTRY` 和 TCR 凭据。
+- Agent 自检在自建反代后报超时：`agent/selfTest` 客户端等待 150 秒（服务端 deadline 120 秒）；nginx 默认 `proxy_read_timeout`/`send_timeout` 60 秒会先断开。把反代读超时调到 ≥150 秒，否则界面报超时而后台仍在跑。
 - 搜索重建慢 / 增量索引慢：先看容器 swap（`docker exec <meili> cat /sys/fs/cgroup/memory.swap.current`；podman 下把 `docker exec` 换成 `podman exec`），非 0 就是索引缓冲被换出。每个索引线程固定预留 150 MiB，所以有内存上限时 `MEILI_MAX_INDEXING_THREADS` 不要超过「上限 × 40% ÷ 150 MiB」；同时让 `memswap_limit` 等于内存上限。重建批次随 `BEECODEAI_SERVER_MEILISEARCH_MEMORY_MB` 调整。同一台机器上多个部署共用一个外部 Meilisearch 时不要同时重建。
 
 端口冲突、访问地址不对、接入器没起来见 [server-install.md](./server-install.md) 的排障表。
