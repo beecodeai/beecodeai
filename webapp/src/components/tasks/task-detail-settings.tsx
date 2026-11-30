@@ -103,6 +103,7 @@ export function TaskDetailSettings({
   const [ownerPickerOpen, setOwnerPickerOpen] = useState(false)
   const [parentPickerOpen, setParentPickerOpen] = useState(false)
   const [moveConfirmOpen, setMoveConfirmOpen] = useState(false)
+  const [permanentCloseConfirmOpen, setPermanentCloseConfirmOpen] = useState(false)
 
   const [pendingOwner, setPendingOwner] = useState(false)
   const [pendingWatching, setPendingWatching] = useState(false)
@@ -231,6 +232,7 @@ export function TaskDetailSettings({
     onPermanentCloseChange?.(true)
     try {
       await closeTask(task.id, true)
+      setPermanentCloseConfirmOpen(false)
       toast.success('已永久关闭')
     } catch (error) {
       onPermanentCloseChange?.(false)
@@ -579,7 +581,7 @@ export function TaskDetailSettings({
               {task.isRecurring && (
                 <DangerRow
                   label={pendingClose ? '关闭中…' : '永久关闭'}
-                  onClick={() => void handlePermanentClose()}
+                  onClick={() => setPermanentCloseConfirmOpen(true)}
                   disabled={pendingClose}
                 />
               )}
@@ -635,6 +637,37 @@ export function TaskDetailSettings({
           setTeamPickerOpen(false)
         }}
         onClose={() => setTeamPickerOpen(false)}
+      />
+
+      <Modal
+        open={permanentCloseConfirmOpen}
+        onOpenChange={(next) => {
+          if (!next && !pendingClose) setPermanentCloseConfirmOpen(false)
+        }}
+        variant="confirm"
+        busy={pendingClose}
+        title="永久关闭"
+        description="关闭后将停止智能体、清除凭证文件，约 10 分钟后删除任务工作目录，不再生成下一个重复任务。"
+        footer={
+          <>
+            <Button
+              variant="destructive"
+              size="lg"
+              disabled={pendingClose}
+              onClick={() => void handlePermanentClose()}
+            >
+              {pendingClose ? '关闭中…' : '永久关闭'}
+            </Button>
+            <Button
+              variant="outline"
+              size="lg"
+              disabled={pendingClose}
+              onClick={() => setPermanentCloseConfirmOpen(false)}
+            >
+              取消
+            </Button>
+          </>
+        }
       />
 
       <Modal
