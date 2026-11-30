@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react'
+import { fireEvent, render, screen, within } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 
 /**
@@ -48,6 +48,65 @@ describe('PickerModal 桌面外壳（自定义内容）', () => {
     // 对话框形态有标题栏和 512 宽度；浮层形态没有 role=dialog。
     expect(screen.getByRole('dialog')).toHaveClass('max-w-lg')
     expect(screen.getByTestId('custom-body')).toBeInTheDocument()
+    anchor.remove()
+  })
+
+  it('512 对话框：双 tab 渲染次要内容，切 tab 时主面板（含搜索框）随之隐藏', () => {
+    render(
+      <PickerModal
+        visible
+        title="引用凭证"
+        items={[{ id: 1, label: '凭证 A' }]}
+        searchable
+        primaryTabLabel="凭证"
+        secondaryTab={{ label: '临时', content: <div>临时表单内容</div> }}
+        desktopDialog
+        onClose={vi.fn()}
+      />,
+    )
+
+    const dialog = screen.getByRole('dialog')
+    const search = within(dialog).getByRole('textbox')
+    const temp = within(dialog).getByText('临时表单内容')
+    const primaryItem = within(dialog).getByText('凭证 A')
+    // 默认主 tab：临时 panel 在 DOM 里但不可见（invisible，保留布局高度）
+    expect(search.closest('.invisible')).toBeNull()
+    expect(primaryItem.closest('.invisible')).toBeNull()
+    expect(temp.closest('.invisible')).not.toBeNull()
+
+    fireEvent.click(within(dialog).getByRole('tab', { name: '临时' }))
+    expect(search.closest('.invisible')).not.toBeNull()
+    expect(primaryItem.closest('.invisible')).not.toBeNull()
+    expect(temp.closest('.invisible')).toBeNull()
+
+    fireEvent.click(within(dialog).getByRole('tab', { name: '凭证' }))
+    expect(search.closest('.invisible')).toBeNull()
+    expect(temp.closest('.invisible')).not.toBeNull()
+  })
+
+  it('锚定浮层：双 tab 同样切换次要内容', () => {
+    const anchor = document.createElement('button')
+    document.body.appendChild(anchor)
+    render(
+      <PickerModal
+        visible
+        title="引用凭证"
+        items={[{ id: 1, label: '凭证 A' }]}
+        searchable
+        primaryTabLabel="凭证"
+        secondaryTab={{ label: '临时', content: <div>临时表单内容</div> }}
+        anchorRef={{ current: anchor }}
+        onClose={vi.fn()}
+      />,
+    )
+
+    const search = screen.getByRole('textbox')
+    const temp = screen.getByText('临时表单内容')
+    expect(temp.closest('.invisible')).not.toBeNull()
+
+    fireEvent.click(screen.getByRole('tab', { name: '临时' }))
+    expect(search.closest('.invisible')).not.toBeNull()
+    expect(temp.closest('.invisible')).toBeNull()
     anchor.remove()
   })
 
