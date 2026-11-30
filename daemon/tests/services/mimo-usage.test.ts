@@ -13,9 +13,25 @@ const RANGE = { since: '2026-11-24', until: '2026-11-30', timezone: 'Asia/Shangh
 const SESSION = 'ses_ffe5dd55743c1ffexdq2sb82wk'
 const roots: string[] = []
 
-afterEach(() => {
-  for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true })
+afterEach(async () => {
+  // Windows 上刚关闭的 SQLite 文件可能仍被短暂占用，删除要带重试。
+  for (const root of roots.splice(0)) await removeTempDir(root)
 })
+
+async function removeTempDir(path: string): Promise<void> {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      rmSync(path, { recursive: true, force: true })
+      return
+    } catch (error) {
+      if (attempt >= 20)
+        throw error
+        // bun:sqlite 的句柄在 Windows 上要等 GC 才彻底放掉，先强制回收再重试。
+      ;(globalThis as { Bun?: { gc?: (force: boolean) => void } }).Bun?.gc?.(true)
+      await new Promise((resolve) => setTimeout(resolve, 100))
+    }
+  }
+}
 
 function makeRoot(): string {
   const root = mkdtempSync(join(tmpdir(), 'mimocode-usage-'))
@@ -67,6 +83,8 @@ function writeDatabase(path: string, messages: MessageFixture[]): void {
 }
 
 const AT = (iso: string): number => Date.parse(iso)
+
+const canSimulateUnreadable = process.platform !== 'win32' && (process.getuid?.() ?? 1) !== 0
 const TOKENS = { input: 738, output: 269, reasoning: 0, cache: { read: 70912, write: 0 } }
 
 describe('mimocode usage collector', () => {
@@ -175,8 +193,8 @@ describe('mimocode usage collector', () => {
     expect(collection.warnings.join('\n')).toContain('缺少 tokens')
   })
 
-  it('rejects when the data directory cannot be read', async () => {
-    if (process.getuid?.() === 0) return
+  // chmod 在 Windows 上是 no-op，root 也不受权限位限制；这类权限场景只在 POSIX 非 root 下验证。
+  it.skipIf(!canSimulateUnreadable)('rejects when the data directory cannot be read', async () => {
     const xdg = makeRoot()
     const dataDir = join(xdg, 'mimocode')
     mkdirSync(dataDir)
@@ -190,8 +208,7 @@ describe('mimocode usage collector', () => {
     }
   })
 
-  it('rejects when the database file cannot be read', async () => {
-    if (process.getuid?.() === 0) return
+  it.skipIf(!canSimulateUnreadable)('rejects when the database file cannot be read', async () => {
     const databasePath = join(makeRoot(), 'mimocode.db')
     writeDatabase(databasePath, [assistant('m1', AT('2026-11-29T10:00:00+08:00'), TOKENS)])
     chmodSync(databasePath, 0o000)

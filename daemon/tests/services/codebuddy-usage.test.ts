@@ -12,7 +12,9 @@ const SESSION = '01a22a9d-eb6c-7224-9e9a-d1744dc9f180'
 const roots: string[] = []
 
 afterEach(() => {
-  for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true })
+  // Windows 上刚关闭的文件可能仍被短暂占用，删除要带重试。
+  for (const root of roots.splice(0))
+    rmSync(root, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 })
 })
 
 function makeRoot(): string {
@@ -82,6 +84,8 @@ function writeSession(
 }
 
 const AT = (iso: string): number => Date.parse(iso)
+
+const canSimulateUnreadable = process.platform !== 'win32' && (process.getuid?.() ?? 1) !== 0
 
 describe('codebuddy usage collector', () => {
   it('counts function_call and message records once each', async () => {
@@ -247,8 +251,8 @@ describe('codebuddy usage collector', () => {
     ])
   })
 
-  it('rejects when the projects root cannot be read', async () => {
-    if (process.getuid?.() === 0) return
+  // chmod 在 Windows 上是 no-op，root 也不受权限位限制；这类权限场景只在 POSIX 非 root 下验证。
+  it.skipIf(!canSimulateUnreadable)('rejects when the projects root cannot be read', async () => {
     const projectsRoot = join(makeRoot(), 'projects')
     mkdirSync(projectsRoot)
     chmodSync(projectsRoot, 0o000)
@@ -289,11 +293,13 @@ describe('resolveCodeBuddyProjectsRoot', () => {
   it('prefers CODEBUDDY_CONFIG_DIR', () => {
     expect(
       resolveCodeBuddyProjectsRoot({ CODEBUDDY_CONFIG_DIR: '/data/codebuddy', HOME: '/home/u' }),
-    ).toBe('/data/codebuddy/projects')
+    ).toBe(join('/data/codebuddy', 'projects'))
   })
 
   it('falls back to ~/.codebuddy', () => {
-    expect(resolveCodeBuddyProjectsRoot({ HOME: '/home/u' })).toBe('/home/u/.codebuddy/projects')
+    expect(resolveCodeBuddyProjectsRoot({ HOME: '/home/u' })).toBe(
+      join('/home/u', '.codebuddy', 'projects'),
+    )
   })
 
   it('uses USERPROFILE on Windows', () => {
