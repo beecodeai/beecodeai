@@ -23,6 +23,7 @@ import { SdkError } from '@/lib/sdk/errors.js'
 import { WORKFILE_UPLOAD_CHUNK_BYTES } from '@/lib/sdk/modules/workfile.js'
 import { sanitizeLinkText } from '@/utils/markdown-link-text'
 import { getClient } from './agent-client.js'
+import { fileSource, type UploadSource } from './large-file-source.js'
 import { type TaskDraftStore, useTaskDraftStore } from './task-draft-store.js'
 
 export { WORKFILE_UPLOAD_CHUNK_BYTES }
@@ -73,11 +74,14 @@ export interface LargeFileUploadError {
 export interface LargeFileUploadJob {
   id: string
   taskId: number
-  file: File
+  /** 输入源：File 或 content://（流式读）。 */
+  source: UploadSource
   filename: string
   size: number
   workfileRef?: string
   offset: number
+  /** 读取源失败的次数：第一次可重试，第二次起判定为源文件不可读。 */
+  readFailures?: number
   status: LargeFileUploadStatus
   error?: LargeFileUploadError
   controller?: AbortController
@@ -99,6 +103,8 @@ export interface LargeFileUploadState {
   /** 当前用户正盯着哪个任务（决定失败 toast 是否打扰）；null = 不在任何任务页。 */
   visibleTaskId: number | null
   enqueue: (taskId: number, files: File[], draftStore?: TaskDraftStore) => void
+  /** 直接入队已构造好的源（分享的 content:// 用这个，避免先整段读成 File）。 */
+  enqueueSources: (taskId: number, sources: UploadSource[], draftStore?: TaskDraftStore) => void
   cancel: (jobId: string) => void
   resume: (jobId: string) => void
   retry: (jobId: string) => void
@@ -133,6 +139,8 @@ function patchJob(jobId: string, patch: Partial<LargeFileUploadJob>): void {
 }
 
 function removeJob(jobId: string): void {
+  const job = getJob(jobId)
+  job?.source.close()
   useLargeFileUploadStore.setState((state) => {
     if (!(jobId in state.jobs)) return state
     const jobs = { ...state.jobs }
@@ -192,6 +200,10 @@ export function formatLargeFileUploadError(error: LargeFileUploadError | undefin
       return '文件已失效，请重试上传'
     case 'ClientUnavailable':
       return '上传服务未就绪，请稍后重试'
+    case 'SourceReadFailed':
+      return '读取分享的文件失败，可以重试'
+    case 'SourceGone':
+      return '源文件已不可读，请重新分享'
     default:
       return '上传失败，请重试'
   }
@@ -210,6 +222,17 @@ function mismatchOffset(error: unknown): number | null {
   return typeof received === 'number' && Number.isSafeInteger(received) && received >= 0
     ? received
     : null
+}
+
+function mapSourceError(error: unknown): unknown {
+  // 读取源（content://）失败：统一标记，交给上面的分类逻辑决定可恢复/致命。
+  // 原始错误挂在 data.cause，由 errorCause 统一取用（不经 UI 直出 message）。
+  return new SdkError('读取分享的文件失败', 0, 'SourceReadFailed', { cause: errorCause(error) })
+}
+
+function isSourceReadError(error: unknown): boolean {
+  const code = (error as { code?: string } | null)?.code
+  return code === 'SourceReadFailed' || code === 'SourceGone'
 }
 
 function isFatal(error: unknown): boolean {
@@ -248,6 +271,7 @@ function releaseTask(taskId: number, jobId: string): void {
 function finishJob(jobId: string): void {
   const job = getJob(jobId)
   if (!job) return
+  job.source.close()
   patchJob(jobId, {
     status: 'ready',
     offset: job.size,
@@ -275,6 +299,8 @@ function failJob(jobId: string, error: unknown, options: { removeRemote: boolean
   const job = getJob(jobId)
   if (!job) return
   const workfileRef = job.workfileRef
+  // 失败就释放输入流：卡片可能长期挂着，不能每条失败漏一个流（重试时会重新打开）。
+  job.source.close()
   patchJob(jobId, {
     status: 'failed',
     error: toUploadError(error),
@@ -371,11 +397,21 @@ async function runJob(jobId: string, runtime: UploadRuntime): Promise<void> {
     runtime.jobController.signal.addEventListener('abort', forwardAbort, { once: true })
 
     try {
+      let bytes: Uint8Array
+      try {
+        bytes = await job.source.read(offset, end - offset)
+      } catch (error) {
+        throw mapSourceError(error)
+      }
+      if (bytes.byteLength === 0 && offset < job.size) {
+        // 流提前结束：大小与实际内容不一致，按不可恢复处理。
+        throw new SdkError('源文件读取提前结束', 0, 'SourceGone')
+      }
       const result = await client.workfile.uploadChunk({
         taskId: job.taskId,
         workfileRef: job.workfileRef ?? '',
         offset,
-        chunk: job.file.slice(offset, end),
+        chunk: new Blob([bytes as Uint8Array<ArrayBuffer>], { type: 'application/octet-stream' }),
         signal: requestController.signal,
       })
       if (runtime.cancelled) return
@@ -399,6 +435,13 @@ async function runJob(jobId: string, runtime: UploadRuntime): Promise<void> {
       if (runtime.cancelled) return
       if (isReadOnly(error)) {
         removeJob(jobId)
+        return
+      }
+      if (isSourceReadError(error)) {
+        // 首次按可恢复（手动重试）；同一 job 再次读取失败升级为不可恢复。
+        const attempts = (job.readFailures ?? 0) + 1
+        patchJob(jobId, { readFailures: attempts })
+        failJob(jobId, attempts > 1 ? { code: 'SourceGone' } : error, { removeRemote: false })
         return
       }
       if (isOffsetMismatch(error)) {
@@ -514,18 +557,21 @@ export const useLargeFileUploadStore = create<LargeFileUploadState>()((set, get)
   visibleTaskId: null,
 
   enqueue: (taskId, files, draftStore) => {
-    if (files.length === 0) return
+    get().enqueueSources(taskId, files.map(fileSource), draftStore)
+  },
+  enqueueSources: (taskId, sources, draftStore) => {
+    if (sources.length === 0) return
     // 捕获入队时的 client：之后切 Server/账号不影响这批文件的目标。
     const client = getClient()
     const additions: Record<string, LargeFileUploadJob> = {}
-    for (const file of files) {
-      const id = `large-file-${nextJobId++}`
+    for (const source of sources) {
+      const id = 'large-file-' + nextJobId++
       additions[id] = {
         id,
         taskId,
-        file,
-        filename: file.name,
-        size: file.size,
+        source,
+        filename: source.name,
+        size: source.size,
         offset: 0,
         status: 'queued',
         ...(client ? { client } : {}),
@@ -569,10 +615,12 @@ export const useLargeFileUploadStore = create<LargeFileUploadState>()((set, get)
     if (job?.status !== 'failed') return
     // 正常 job 在 enqueue 时已经捕获 client；只有入队时 SDK 尚未就绪才补一次。
     const client = job.client ?? getClient() ?? undefined
+    job.source.close()
     patchJob(jobId, {
       status: 'queued',
       error: undefined,
       offset: 0,
+      // 保留 readFailures：重试后仍读不出来就判定源文件不可读，不再无限重试。
       workfileRef: undefined,
       controller: undefined,
       ...(client ? { client } : {}),

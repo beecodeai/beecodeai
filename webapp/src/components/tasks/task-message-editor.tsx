@@ -75,6 +75,13 @@ import { useCredentialCandidates } from './use-credential-candidates.js'
 const ATTACHMENT_LIMIT_MIB = ATTACHMENT_UPLOAD_MAX_BYTES / (1024 * 1024)
 
 export interface TaskMessageEditorRef {
+  /** 系统分享带来的文字：追加到正文末尾，不整段重设（保护在途附件占位） */
+  appendText: (text: string) => void
+  /**
+   * 系统分享带来的文件：≤10 MiB 走现有附件上传，>10 MiB 直接进大文件队列。
+   * 与手动选文件不同，不再弹「上传大文件?」确认——用户在分享时已经确认过。
+   */
+  attachSharedFiles: (files: File[]) => Promise<void>
   /** 插入一张图片并后台上传；返回节点 key（上传中占位已插入） */
   insertImageAndUpload: (file: File, preview?: string) => string | null
   /** 用新图替换指定节点的图片（标注完成）；成功返回 true */
@@ -1136,6 +1143,14 @@ export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEdi
     }
 
     useImperativeHandle(ref, () => ({
+      appendText: (text: string) => {
+        editorRef.current?.appendText(text)
+      },
+      // 分享路径只把 ≤10 MiB 的文件读成 File 交进来；大文件直接进队列，不经过编辑器。
+      attachSharedFiles: async (files: File[]) => {
+        if (files.length === 0) return
+        await uploadInline(files, { original: false })
+      },
       insertImageAndUpload,
       replaceInlineImage,
       insertAnnotatedImage,

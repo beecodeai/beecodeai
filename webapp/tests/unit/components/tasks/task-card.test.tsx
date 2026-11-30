@@ -83,3 +83,36 @@ describe('TaskCard 负责人失权', () => {
     expect(container.querySelector('.text-amber-700')).toBeNull()
   })
 })
+
+describe('TaskCard 负责人/创建人显示', () => {
+  it('没有负责人时显示创建人，用创建人图标区分', () => {
+    const { container } = render(
+      <TaskCard
+        timeBasis="read"
+        task={task({ ownerUserId: null, createdByUserId: 7 })}
+        isUnread={false}
+        onClick={() => {}}
+      />,
+    )
+
+    expect(container.querySelector('svg[aria-label="创建人"]')).not.toBeNull()
+    expect(container.querySelector('svg[aria-label="负责人"]')).toBeNull()
+    expect(screen.getByText('张三')).toBeInTheDocument()
+    expect(screen.queryByText('未指派')).not.toBeInTheDocument()
+  })
+
+  it('负责人和创建人都没有时显示「未指派」', () => {
+    const { container } = render(
+      <TaskCard
+        timeBasis="read"
+        task={task({ ownerUserId: null, createdByUserId: null })}
+        isUnread={false}
+        onClick={() => {}}
+      />,
+    )
+
+    expect(container.querySelector('svg[aria-label="未指派"]')).not.toBeNull()
+    expect(screen.getByText('未指派')).toBeInTheDocument()
+    expect(container.querySelector('svg[aria-label="创建人"]')).toBeNull()
+  })
+})

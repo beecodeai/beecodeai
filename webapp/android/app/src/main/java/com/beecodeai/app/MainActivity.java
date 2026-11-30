@@ -2,6 +2,7 @@ package com.beecodeai.app;
 
 import android.Manifest;
 import android.app.NotificationManager;
+import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.os.Build;
 import android.os.Bundle;
@@ -14,14 +15,24 @@ public class MainActivity extends BridgeActivity {
     private static final int NOTIFICATION_PERMISSION_REQUEST = 1001;
     private static final String LEGACY_KEEPALIVE_CHANNEL = "beecodeai-keepalive";
 
+    /** 分享插件实例；冷启动时 intent 先到、插件后加载，用 pendingShareIntent 补一次。 */
+    private ShareTargetPlugin shareTargetPlugin;
+    private Intent pendingShareIntent;
+
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         // Register custom plugins BEFORE super.onCreate()
         registerPlugin(FileDownloadPlugin.class);
         registerPlugin(ScreenshotCapturePlugin.class);
+        registerPlugin(ShareTargetPlugin.class);
         registerServerPlugins();
 
+        pendingShareIntent = getIntent();
+
         super.onCreate(savedInstanceState);
+
+        // 插件在 super.onCreate 里实例化；这里是冷启动拿到分享的第一个可投递点。
+        deliverPendingShare();
 
         // Enable edge-to-edge mode (Google recommended API)
         // Used by @capacitor-community/safe-area to handle safe area insets
@@ -36,6 +47,28 @@ public class MainActivity extends BridgeActivity {
         } else {
             removeLegacyKeepAliveChannel();
         }
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        // singleTask：App 已在运行时分享进来走这里，不重建 Activity。
+        setIntent(intent);
+        pendingShareIntent = intent;
+        deliverPendingShare();
+    }
+
+    /** ShareTargetPlugin.load() 调用：插件就绪后再投递一次，覆盖冷启动的时序差。 */
+    public void setShareTargetPlugin(ShareTargetPlugin plugin) {
+        shareTargetPlugin = plugin;
+        deliverPendingShare();
+    }
+
+    private void deliverPendingShare() {
+        if (shareTargetPlugin == null || pendingShareIntent == null) return;
+        Intent intent = pendingShareIntent;
+        pendingShareIntent = null;
+        shareTargetPlugin.handleIntent(intent);
     }
 
     @Override

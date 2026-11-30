@@ -35,7 +35,9 @@ const MiB = 1024 * 1024
 const WORKFILE_REF = 'mention://workfile/1/1.bin'
 
 function sizedFile(name: string, size: number, type = 'application/octet-stream'): File {
-  const value = new File(['x'], name, { type })
+  // >10 MiB 走分片读取：内容必须真的有这么大，否则流提前结束（源与声明大小不符）。
+  const payload = size > 10 * MiB ? new Uint8Array(size) : 'x'
+  const value = new File([payload], name, { type })
   Object.defineProperty(value, 'size', { value: size })
   return value
 }

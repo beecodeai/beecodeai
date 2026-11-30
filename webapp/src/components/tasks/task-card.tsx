@@ -1,4 +1,11 @@
-import { AlertTriangle, AtSign, CornerDownRight, UserRoundCheck, UserRoundPen } from 'lucide-react'
+import {
+  AlertTriangle,
+  AtSign,
+  CornerDownRight,
+  UserRound,
+  UserRoundCheck,
+  UserRoundPen,
+} from 'lucide-react'
 import { TaskAgentSessionBadges } from '@/components/tasks/task-agent-session-badges'
 import { TaskCardWorkflowStatus } from '@/components/tasks/task-card-workflow-status'
 import { useTaskAgentPresentations } from '@/components/tasks/use-task-agent-presentations'
@@ -134,9 +141,17 @@ export function TaskCard({
                   {getUser(task.ownerUserId)?.displayName ?? '未知用户'}
                 </span>
               </>
+            ) : task.createdByUserId != null ? (
+              // 没有负责人时显示创建人（笔形图标区分），都没有才是「未指派」。
+              <>
+                <UserRoundPen size={14} strokeWidth={1.8} aria-hidden="true" aria-label="创建人" />
+                <span className="max-w-[8rem] truncate">
+                  {getUser(task.createdByUserId)?.displayName ?? '未知用户'}
+                </span>
+              </>
             ) : (
               <>
-                <UserRoundPen size={14} strokeWidth={1.8} aria-hidden="true" aria-label="未指派" />
+                <UserRound aria-label="未指派" size={14} strokeWidth={1.8} aria-hidden="true" />
                 <span className="max-w-[8rem] truncate">未指派</span>
               </>
             )}

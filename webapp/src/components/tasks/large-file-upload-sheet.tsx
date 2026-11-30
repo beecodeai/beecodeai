@@ -35,6 +35,11 @@ function drawerStatusText(job: LargeFileUploadJob): string {
   }
 }
 
+/** 源文件不可读：重试一定再失败，只留「取消上传」并提示重新分享。 */
+function isSourceGone(job: LargeFileUploadJob): boolean {
+  return job.status === 'failed' && job.error?.code === 'SourceGone'
+}
+
 export function LargeFileUploadSheet({
   open,
   job,
@@ -68,7 +73,7 @@ export function LargeFileUploadSheet({
               继续上传
             </Button>
           )}
-          {job.status === 'failed' && (
+          {job.status === 'failed' && !isSourceGone(job) && (
             <Button size="lg" onClick={onRetry}>
               重试上传
             </Button>
@@ -82,6 +87,11 @@ export function LargeFileUploadSheet({
       <div className="rounded-lg bg-[#F8F8F8] px-3 py-2.5">
         <div className="break-all text-[13px] leading-5 text-[#1f2937]">{job.filename}</div>
         <div className="mt-0.5 text-[12px] leading-5 text-[#667085]">{drawerStatusText(job)}</div>
+        {isSourceGone(job) && (
+          <div className="mt-1 text-[12px] leading-5 text-[#667085]">
+            重新分享这个文件会重新读取一次；已写入电脑的部分会保留。
+          </div>
+        )}
       </div>
 
       {showProgress && (

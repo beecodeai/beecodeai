@@ -51,6 +51,7 @@ import { WorkflowSheet } from '@/components/tasks/workflow-sheet.js'
 import { Button } from '@/components/ui'
 import type { TaskConfig } from '@/lib/schemas/task-events.js'
 import { errorText } from '@/lib/sdk'
+import { ATTACHMENT_UPLOAD_MAX_BYTES } from '@/lib/sdk/modules/attachment.js'
 import type { TaskAgentChange } from '@/lib/sdk/modules/task.js'
 import {
   agentChangeConflictsWith,
@@ -65,8 +66,16 @@ import { getClient } from '@/services/agent-client.js'
 import { type AgentConfig, isEligibleAgent } from '@/services/agent-store.js'
 import { useComputerStore } from '@/services/computer-store.js'
 import { useCredentialStore } from '@/services/credential-store.js'
+import {
+  contentUriSource,
+  normalizeSharedSize,
+  type UploadSource,
+} from '@/services/large-file-source.js'
 import { useLargeFileUploadStore } from '@/services/large-file-upload-store.js'
 import { useRepoStore } from '@/services/repo-store.js'
+import { readSharedItem } from '@/services/share-target-native.js'
+import type { PendingTaskShare, SharedItem } from '@/services/share-target-store.js'
+import { handOffTaskShare } from '@/services/share-target-store.js'
 import {
   getTaskDraftStore,
   type TaskDraftAttachment,
@@ -127,6 +136,10 @@ interface TaskInputBarProps {
   currentUserId?: number
   /** 点输入区里的内联图片 / 文件时打开预览（任务详情页传入现有 handlePreviewRequest） */
   onAttachmentPreview?: AttachmentPreviewRequestHandler
+  /** 系统分享交接过来的内容：进入任务后写进输入框（任务详情页从交接 store 取出） */
+  incomingShare?: PendingTaskShare | null
+  /** 交接内容处理完（成功或部分失败）后通知上层清空，避免重复追加 */
+  onIncomingShareConsumed?: () => void
 }
 
 /** 待发送操作 chip 的展示文案与图标 */
@@ -179,6 +192,8 @@ export const TaskInputBar = forwardRef<TaskInputBarHandle, TaskInputBarProps>(fu
     onToggleAutoFollowUp,
     currentUserId,
     onAttachmentPreview,
+    incomingShare = null,
+    onIncomingShareConsumed,
   },
   ref,
 ) {
@@ -190,6 +205,7 @@ export const TaskInputBar = forwardRef<TaskInputBarHandle, TaskInputBarProps>(fu
   const [annotationStrokes, setAnnotationStrokes] = useState(0)
   const [annotationSaving, setAnnotationSaving] = useState(false)
   const [screenshotBusy, setScreenshotBusy] = useState(false)
+  const consumedShareIdRef = useRef<string | null>(null)
   const screenshotBusyRef = useRef(false)
   // 标注浮层要正好盖住输入卡以上的区域：用输入卡的实测顶部定位，键盘弹起、安全区变化都跟着走。
   const [cardRect, setCardRect] = useState({ top: 0, left: 0, width: 0 })
@@ -360,6 +376,55 @@ export const TaskInputBar = forwardRef<TaskInputBarHandle, TaskInputBarProps>(fu
   const clearDraft = useStore(draftStore, (s) => s.clearDraft)
   const markLargeFileSending = useLargeFileUploadStore((s) => s.markSending)
   const flushLargeFiles = useLargeFileUploadStore((s) => s.flushCompleted)
+
+  // 系统分享交接：进入任务后追加文字；大文件直接以流式源入队（不再整段读成 File），
+  // 小文件读成 File 交给编辑器现有附件上传。
+  // 依赖 incomingShare 对象本身：分享到「当前正在看的任务」时路由不变、组件不重挂，也要触发。
+  useEffect(() => {
+    if (!incomingShare || incomingShare.taskId !== taskId) return
+    if (consumedShareIdRef.current === incomingShare.id) return
+    consumedShareIdRef.current = incomingShare.id
+    const run = async () => {
+      if (incomingShare.text) editorRef.current?.appendText(incomingShare.text)
+      const small: Array<{ file: File; item: SharedItem }> = []
+      const large: UploadSource[] = []
+      for (const item of incomingShare.items) {
+        const size = normalizeSharedSize(item.sizeBytes)
+        if (size === null) {
+          toast.error('无法确定「' + item.name + '」的大小，请改用任务电脑上的文件')
+          continue
+        }
+        if (size > ATTACHMENT_UPLOAD_MAX_BYTES) {
+          large.push(contentUriSource({ uri: item.uri, name: item.name, size }))
+          continue
+        }
+        try {
+          small.push({ file: await readSharedItem(item), item })
+        } catch {
+          toast.error('无法读取「' + item.name + '」，请重新分享')
+        }
+      }
+      if (large.length > 0) {
+        useLargeFileUploadStore.getState().enqueueSources(taskId, large, draftStore)
+      }
+      if (small.length > 0) {
+        const editor = editorRef.current
+        if (editor) {
+          await editor.attachSharedFiles(small.map((entry) => entry.file))
+        } else {
+          // 编辑器已卸载：把小文件放回交接区，下次进入再消费。
+          handOffTaskShare({
+            id: incomingShare.id + '-retry-' + Date.now(),
+            taskId,
+            text: '',
+            items: small.map((entry) => entry.item),
+          })
+        }
+      }
+      onIncomingShareConsumed?.()
+    }
+    void run()
+  }, [incomingShare, taskId, onIncomingShareConsumed, draftStore])
 
   // 大文件上传不参与 isUploading：发送、审批照常。但要告诉上传队列「当前正在发送」，
   // 完成的引用等这次发送结束（clearDraft 之后）再插入草稿。

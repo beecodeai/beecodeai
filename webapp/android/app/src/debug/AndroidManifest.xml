@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  调试包专用：注册「不声明大小」和「读到一半失败」的 provider，用来复现系统分享里
+  SIZE 未知、源文件不可读这两种情况。
+  release 包不含此文件（src/debug 只在 debug 构建里合并），所以不影响正式版本。
+-->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+        <provider
+            android:name="com.beecodeai.app.NoSizeProvider"
+            android:authorities="${applicationId}.nosize"
+            android:exported="true"
+            android:grantUriPermissions="true" />
+        <provider
+            android:name="com.beecodeai.app.FlakyProvider"
+            android:authorities="${applicationId}.flaky"
+            android:exported="true"
+            android:grantUriPermissions="true" />
+    </application>
+</manifest>

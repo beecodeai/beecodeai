@@ -102,6 +102,23 @@ describe('LargeFileUploadSheet', () => {
     expect(screen.getByRole('button', { name: '取消上传' })).toBeInTheDocument()
   })
 
+  it('源文件不可读时不给重试，提示重新分享', () => {
+    renderSheet({ status: 'failed', error: { code: 'SourceGone' } })
+    expect(screen.getByText('上传失败：源文件已不可读，请重新分享')).toBeInTheDocument()
+    expect(
+      screen.getByText('重新分享这个文件会重新读取一次；已写入电脑的部分会保留。'),
+    ).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '重试上传' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '取消上传' })).toBeInTheDocument()
+  })
+
+  it('可恢复读失败仍给重试', () => {
+    const props = renderSheet({ status: 'failed', error: { code: 'SourceReadFailed' } })
+    expect(screen.getByText('上传失败：读取分享的文件失败，可以重试')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: '重试上传' }))
+    expect(props.onRetry).toHaveBeenCalledOnce()
+  })
+
   it('关抽屉只关界面，不触发取消', () => {
     const props = renderSheet({})
     // 遮罩 / 返回键走 onOpenChange(false)；这里直接调用 Drawer 的关闭等价路径不可见，
