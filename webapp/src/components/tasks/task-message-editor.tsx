@@ -55,7 +55,6 @@ import {
   ATTACHMENT_UPLOAD_MAX_BYTES,
   attachmentTooLargeMessage,
 } from '@/lib/sdk/modules/attachment.js'
-import { splitShareFiles } from '@/lib/share-target.js'
 import { getClient } from '@/services/agent-client.js'
 import {
   registerLargeFileDraftInserter,
@@ -1147,11 +1146,10 @@ export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEdi
       appendText: (text: string) => {
         editorRef.current?.appendText(text)
       },
+      // 分享路径只把 ≤10 MiB 的文件读成 File 交进来；大文件直接进队列，不经过编辑器。
       attachSharedFiles: async (files: File[]) => {
-        if (files.length === 0 || !taskId) return
-        const { attachments, large } = splitShareFiles(files, ATTACHMENT_UPLOAD_MAX_BYTES)
-        if (attachments.length > 0) await uploadInline(attachments, { original: false })
-        if (large.length > 0) enqueueLargeFiles(taskId, large, draftStore ?? useTaskDraftStore)
+        if (files.length === 0) return
+        await uploadInline(files, { original: false })
       },
       insertImageAndUpload,
       replaceInlineImage,

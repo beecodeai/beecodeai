@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { filterShareTargetTasks, splitShareFiles } from '@/lib/share-target'
+import { filterShareTargetTasks } from '@/lib/share-target'
 
 const tasks = [
   { id: 45313, title: 'APP 的分享内容能力。', repoName: 'beecodeai', teamName: 'beecodeai' },
@@ -38,17 +38,5 @@ describe('filterShareTargetTasks', () => {
   it('多词按 AND：每个词都要命中', () => {
     expect(filterShareTargetTasks(tasks, 'beecodeai 分享').map((task) => task.id)).toEqual([45313])
     expect(filterShareTargetTasks(tasks, 'beecodeai 不存在的词')).toEqual([])
-  })
-})
-
-describe('splitShareFiles', () => {
-  it('按 10 MiB 分成附件与大文件，边界值算附件', () => {
-    const limit = 10 * 1024 * 1024
-    const { attachments, large } = splitShareFiles(
-      [{ size: 1 }, { size: limit }, { size: limit + 1 }],
-      limit,
-    )
-    expect(attachments.map((file) => file.size)).toEqual([1, limit])
-    expect(large.map((file) => file.size)).toEqual([limit + 1])
   })
 })

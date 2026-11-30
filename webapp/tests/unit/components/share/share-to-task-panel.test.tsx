@@ -4,6 +4,8 @@ import { ShareToTaskPanel } from '@/components/share/share-to-task-panel'
 import { useShareTargetStore } from '@/services/share-target-store'
 
 const navigate = vi.hoisted(() => vi.fn())
+const toastError = vi.hoisted(() => vi.fn())
+vi.mock('sonner', () => ({ toast: { error: toastError } }))
 vi.mock('react-router', () => ({ useNavigate: () => navigate }))
 
 const taskState = vi.hoisted(() => ({
@@ -81,7 +83,8 @@ describe('ShareToTaskPanel', () => {
 
     expect(screen.getByText('分享内容能力')).toBeInTheDocument()
     expect(screen.getByText('订阅源发现')).toBeInTheDocument()
-    expect(screen.getByText('https://example.com/install/')).toBeInTheDocument()
+    // 面板不再预览分享内容。
+    expect(screen.queryByText('https://example.com/install/')).not.toBeInTheDocument()
 
     fireEvent.click(screen.getByText('订阅源发现'))
     expect(useShareTargetStore.getState().pending).toMatchObject({
@@ -114,6 +117,20 @@ describe('ShareToTaskPanel', () => {
     expect(screen.getByText('正在加载任务…')).toBeInTheDocument()
     expect(container.querySelector('.animate-spin')).not.toBeNull()
     expect(screen.queryByText('还没有任务')).not.toBeInTheDocument()
+  })
+
+  it('任一条目大小未知时不进任务，提示带文件名', () => {
+    const onClose = vi.fn()
+    const unknownShare = {
+      ...sharing,
+      items: [{ ...sharing.items[0], sizeBytes: null }],
+    }
+    render(<ShareToTaskPanel sharing={unknownShare} onClose={onClose} />)
+    fireEvent.click(screen.getByText('订阅源发现'))
+    expect(toastError).toHaveBeenCalledWith('无法确定「截图.png」的大小，请改用任务电脑上的文件')
+    expect(useShareTargetStore.getState().pending).toBeNull()
+    expect(navigate).not.toHaveBeenCalled()
+    expect(onClose).not.toHaveBeenCalled()
   })
 
   it('没有可见任务时显示空态，并提示先创建任务', () => {

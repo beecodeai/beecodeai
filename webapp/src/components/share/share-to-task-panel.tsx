@@ -1,17 +1,15 @@
 /**
  * 从系统分享进入的全屏「分享到任务」面板。
  *
- * 只做两件事：确认分享内容、点一个任务。点任务行就把内容交给任务详情（交接 store），
- * 由输入框继续处理（上传 / 大文件入队 / 用户自己发送）；面板本身不发请求、不上传。
+ * 只做一件事：选任务。点任务行就把内容交给任务详情（交接 store），
+ * 由输入框继续处理（上传 / 大文件入队 / 用户自己发送）；面板不预览内容、不发请求、不上传。
  */
-import { Capacitor } from '@capacitor/core'
 import { RefreshCw, X } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router'
-import { getFileIcon } from '@/components/tasks/attachment-utils'
+import { toast } from 'sonner'
 import { TaskCard } from '@/components/tasks/task-card'
 import { Button } from '@/components/ui'
-import { ATTACHMENT_UPLOAD_MAX_BYTES } from '@/lib/sdk/modules/attachment'
 import { filterShareTargetTasks } from '@/lib/share-target'
 import { pushOverlayBackHandler } from '@/navigation/overlay-back'
 import { useRepoStore } from '@/services/repo-store'
@@ -19,12 +17,6 @@ import { clearPendingShare, type SharePayload } from '@/services/share-target-na
 import { handOffTaskShare } from '@/services/share-target-store'
 import { useTaskStore } from '@/services/task-store'
 import { useTeamStore } from '@/services/team-store'
-
-function formatSize(bytes: number | null): string {
-  if (bytes === null || bytes <= 0) return ''
-  if (bytes < 1024 * 1024) return `${Math.max(1, Math.round(bytes / 1024))} KB`
-  return `${(bytes / 1024 / 1024).toFixed(1)} MB`
-}
 
 export function ShareToTaskPanel({
   sharing,
@@ -35,8 +27,6 @@ export function ShareToTaskPanel({
 }) {
   const navigate = useNavigate()
   const [query, setQuery] = useState('')
-  // 预览加载失败的条目：提供方没给读权限时 <img> 会空白，退回文件图标并保留文件名。
-  const [brokenPreviewUris, setBrokenPreviewUris] = useState<string[]>([])
   const openTaskIds = useTaskStore((state) => state.openTaskIds)
   const taskById = useTaskStore((state) => state.taskById)
   const isUnread = useTaskStore((state) => state.isUnread)
@@ -58,7 +48,6 @@ export function ShareToTaskPanel({
   // biome-ignore lint/correctness/useExhaustiveDependencies: 只按分享 id 重置，其它字段变化不需要重置
   useEffect(() => {
     setQuery('')
-    setBrokenPreviewUris([])
   }, [sharing?.id])
 
   // 返回键先关面板，不退出当前页面。
@@ -90,6 +79,12 @@ export function ShareToTaskPanel({
   const items = sharing.items
 
   const pick = (taskId: number) => {
+    // 大文件要不要走任务电脑工作区，取决于大小；未知就现在拦下，别等进了任务再失败。
+    const unknown = items.find((item) => item.sizeBytes === null || item.sizeBytes < 0)
+    if (unknown) {
+      toast.error('无法确定「' + unknown.name + '」的大小，请改用任务电脑上的文件')
+      return
+    }
     handOffTaskShare({ id: sharing.id, taskId, text, items })
     void clearPendingShare(sharing.id).catch(() => undefined)
     onClose()
@@ -113,54 +108,6 @@ export function ShareToTaskPanel({
         <span className="w-11" aria-hidden="true" />
       </header>
 
-      <section className="mx-3 mt-3 rounded-2xl bg-white p-4">
-        {text && (
-          <p className="line-clamp-4 break-words text-[15px] leading-6 text-slate-900">{text}</p>
-        )}
-        {items.length > 0 && (
-          <div className={text ? 'mt-3 flex gap-2 overflow-x-auto' : 'flex gap-2 overflow-x-auto'}>
-            {items.map((item) => {
-              const isImage = (item.mimeType ?? '').startsWith('image/')
-              const showImage = isImage && !brokenPreviewUris.includes(item.uri)
-              const Icon = getFileIcon(item.name)
-              const size = formatSize(item.sizeBytes)
-              const large = (item.sizeBytes ?? 0) > ATTACHMENT_UPLOAD_MAX_BYTES
-              return (
-                <div key={item.uri} className="flex w-[88px] shrink-0 flex-col items-center gap-1">
-                  {showImage ? (
-                    <img
-                      src={Capacitor.convertFileSrc(item.uri)}
-                      alt={item.name}
-                      className="h-[72px] w-[72px] rounded-lg object-cover"
-                      onError={() =>
-                        setBrokenPreviewUris((current) =>
-                          current.includes(item.uri) ? current : [...current, item.uri],
-                        )
-                      }
-                    />
-                  ) : (
-                    <span className="flex h-[72px] w-[72px] items-center justify-center rounded-lg bg-slate-100 text-slate-500">
-                      <Icon size={26} strokeWidth={1.6} aria-hidden="true" />
-                    </span>
-                  )}
-                  <span className="w-[88px] truncate text-center text-[11px] leading-4 text-slate-400">
-                    {item.name}
-                  </span>
-                  <span className="w-[88px] text-center text-[11px] leading-4 text-slate-400">
-                    {size}
-                  </span>
-                  {/* 72px 卡里放不下「{大小} · 保存到任务电脑」一行，拆成两行避免词中断行 */}
-                  {large && (
-                    <span className="w-[88px] text-center text-[11px] leading-4 text-slate-400">
-                      保存到任务电脑
-                    </span>
-                  )}
-                </div>
-              )
-            })}
-          </div>
-        )}
-      </section>
       <div className="shrink-0 px-3 pt-3">
         <input
           value={query}

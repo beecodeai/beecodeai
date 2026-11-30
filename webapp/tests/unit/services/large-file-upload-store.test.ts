@@ -97,6 +97,48 @@ afterEach(() => {
 })
 
 describe('大文件上传队列', () => {
+  it('按 source 顺序读分片：先读 0，再读 offset', async () => {
+    mocks.uploadChunk
+      .mockResolvedValueOnce({ receivedBytes: 8 })
+      .mockResolvedValueOnce({ receivedBytes: 10 })
+    const reads: number[] = []
+    const source = {
+      name: 'streamed.bin',
+      size: 10,
+      read: async (offset: number, length: number) => {
+        reads.push(offset)
+        return new Uint8Array(length)
+      },
+      close: vi.fn(),
+    }
+    useLargeFileUploadStore.getState().enqueueSources(1, [source])
+    await vi.waitFor(() => expect(source.close).toHaveBeenCalled())
+    expect(reads).toEqual([0, 8])
+    expect(jobs()).toEqual([])
+  })
+
+  it('读取源失败第一次进失败态可重试，重试后仍失败升级为源不可读', async () => {
+    const source = {
+      name: 'gone.bin',
+      size: 10,
+      read: vi.fn(async () => {
+        throw new Error('read failed')
+      }),
+      close: vi.fn(),
+    }
+    const draft = fakeDraftStore()
+    registerInserter(1, () => true)
+    useLargeFileUploadStore.getState().enqueueSources(1, [source], draft.store as TaskDraftStore)
+
+    await vi.waitFor(() => expect(jobs()[0]?.status).toBe('failed'))
+    expect(jobs()[0]?.error?.code).toBe('SourceReadFailed')
+
+    // 重试后再次读取失败：升级为 SourceGone
+    useLargeFileUploadStore.getState().retry(jobs()[0]!.id)
+    await vi.waitFor(() => expect(jobs()[0]?.error?.code).toBe('SourceGone'))
+    expect(mocks.cancelUpload).not.toHaveBeenCalled()
+  })
+
   it('同一任务一次只传一个：第二个文件等第一个完成', async () => {
     const gate = deferred<void>()
     mocks.startUpload

@@ -38,17 +38,3 @@ export function filterShareTargetTasks<T extends ShareTargetTask>(
   if (terms.length === 0) return [...tasks]
   return tasks.filter((task) => terms.every((term) => matchTerm(task, term)))
 }
-
-/** 按现有产品口径分流：≤10 MiB 走长期附件，>10 MiB 走任务电脑工作区。 */
-export function splitShareFiles<T extends { size: number }>(
-  files: readonly T[],
-  maxAttachmentBytes: number,
-): { attachments: T[]; large: T[] } {
-  const attachments: T[] = []
-  const large: T[] = []
-  for (const file of files) {
-    if (file.size <= maxAttachmentBytes) attachments.push(file)
-    else large.push(file)
-  }
-  return { attachments, large }
-}

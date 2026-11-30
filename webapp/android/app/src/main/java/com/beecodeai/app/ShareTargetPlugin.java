@@ -1,6 +1,7 @@
 package com.beecodeai.app;
 
 import android.content.Intent;
+import android.util.Base64;
 import android.database.Cursor;
 import android.net.Uri;
 import android.provider.OpenableColumns;
@@ -10,6 +11,9 @@ import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.CapacitorPlugin;
+import java.io.FileNotFoundException;
+import java.io.IOException;
+import java.io.InputStream;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -29,7 +33,27 @@ public class ShareTargetPlugin extends Plugin {
     /** Web 还没挂监听时也要能拿到：保存最近一次分享，由 getPendingShare 取走。 */
     private JSObject pendingShare;
 
+    /**
+     * 已打开的 content:// 输入流：分片读取要顺序读，不能每片重新 skip（1 GB 会变成 O(N²)）。
+     * 只在 offset 回退（续传/重试）时重开并丢弃前 offset 字节。
+     */
+    private final Map<String, StreamState> streams = new LinkedHashMap<>();
+
+    private static final class StreamState {
+        final InputStream input;
+        long position;
+
+        StreamState(InputStream input) {
+            this.input = input;
+        }
+    }
+
     @Override
+    protected void handleOnDestroy() {
+        for (String uri : new ArrayList<>(streams.keySet())) closeStream(uri);
+        super.handleOnDestroy();
+    }
+
     public void load() {
         super.load();
         MainActivity activity = (MainActivity) getActivity();
@@ -124,6 +148,91 @@ public class ShareTargetPlugin extends Plugin {
         String type = getContext().getContentResolver().getType(uri);
         if (type != null && !type.isEmpty()) return type;
         return fallback;
+    }
+
+    /**
+     * 分片读取分享进来的 content:// 内容。
+     *
+     * <p>不让 WebView 直接 fetch（Capacitor 的本地服务没有长度/Range 支持，大文件会先把
+     * 整个响应体塞进渲染进程，1.5 GB 起渲染进程直接 OOM）。这里按 offset 顺序读，内存只占一片。
+     *
+     * <p>调用方按 uploadChunk 的 8 MiB 分片来读；返回 base64，空串表示读完。
+     */
+    @PluginMethod
+    public void readShareChunk(PluginCall call) {
+        String uri = call.getString("uri");
+        Integer offsetArg = call.getInt("offset");
+        Integer lengthArg = call.getInt("length");
+        long offset = offsetArg == null ? 0 : offsetArg;
+        int length = lengthArg == null ? 0 : lengthArg;
+        if (uri == null || offset < 0 || length <= 0) {
+            call.reject("invalid params");
+            return;
+        }
+        try {
+            StreamState state = streams.get(uri);
+            if (state == null || offset < state.position) {
+                closeStream(uri);
+                InputStream input = getContext().getContentResolver().openInputStream(Uri.parse(uri));
+                if (input == null) throw new FileNotFoundException(uri);
+                state = new StreamState(input);
+                streams.put(uri, state);
+            }
+            // 续传：把 offset 之前的字节丢掉再继续（只在重试时发生一次）。
+            while (state.position < offset) {
+                long skipped = state.input.skip(offset - state.position);
+                if (skipped <= 0) {
+                    int byt = state.input.read();
+                    if (byt < 0) break;
+                    skipped = 1;
+                }
+                state.position += skipped;
+            }
+            byte[] buffer = new byte[length];
+            int total = 0;
+            while (total < length) {
+                int read = state.input.read(buffer, total, length - total);
+                if (read < 0) break;
+                total += read;
+            }
+            state.position += total;
+            if (total == 0) {
+                closeStream(uri);
+                JSObject empty = new JSObject();
+                empty.put("data", "");
+                call.resolve(empty);
+                return;
+            }
+            byte[] slice = total == length ? buffer : java.util.Arrays.copyOf(buffer, total);
+            closeStreamIfDone(uri, state);
+            JSObject result = new JSObject();
+            result.put("data", Base64.encodeToString(slice, Base64.NO_WRAP));
+            call.resolve(result);
+        } catch (IOException | SecurityException error) {
+            closeStream(uri);
+            call.reject("read failed", error);
+        }
+    }
+
+    /** 释放某个 URI 的输入流（取消、失败、任务结束时调用）。 */
+    @PluginMethod
+    public void closeShareStream(PluginCall call) {
+        String uri = call.getString("uri");
+        if (uri != null) closeStream(uri);
+        call.resolve();
+    }
+
+    private void closeStreamIfDone(String uri, StreamState state) {
+        // 文件大小未知时无法判断读完，由调用方在读到空串时收尾。
+    }
+
+    private void closeStream(String uri) {
+        StreamState state = streams.remove(uri);
+        if (state == null) return;
+        try {
+            state.input.close();
+        } catch (IOException ignored) {
+        }
     }
 
     @PluginMethod

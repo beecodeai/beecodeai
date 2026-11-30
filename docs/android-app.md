@@ -79,17 +79,34 @@ App 不自动发评论。
 2. `ShareTargetPlugin` 只解析元数据（文字、`content://` URI、文件名、MIME、大小），
    **不复制、不读取文件**，保存为 pending 并通过 `shareReceived` 通知网页侧。
 3. 网页侧 `ShareToTaskHost` 打开「分享到任务」面板（`ShareToTaskPanel`）：
-   内容预览 + 搜索 + 任务列表（直接复用 `TaskCard`）。
+   搜索 + 任务列表（直接复用 `TaskCard`）。**面板不预览内容**——内容马上会在任务输入框里出现，
+   那才是真正的确认点；顶部预览只会白白占掉三分之一屏。
 4. 点任务行：内容交给 `share-target-store`，导航到该任务；任务页按 `taskId` / `location.key`
-   消费交接项，文字追加到输入框，文件读成 `File` 后走现有上传链路（≤10 MiB 附件、>10 MiB 工作区）。
+   消费交接项，文字追加到输入框；≤10 MiB 的文件读成 `File` 走附件上传，>10 MiB 直接以流式源
+   （`contentUriSource`）进大文件队列，边读边传。
 
 几个容易踩的点：
 
 - **不能只靠组件挂载消费**：`TaskDetail` 在 `/tasks/:id` 之间跳转会复用组件，
   要按 `taskId` / `location.key`（以及交接 store 的 version）触发，否则「A 页分享给 B」会丢内容。
 - **追加不要整段重设输入框**：上传中/失败的附件节点不在 Markdown 里，重设会清掉占位。
-- **大文件先读后传**：`content://` 要在 WebView 里整段读进内存再构造 `File`（与大文件上传同一约束）；
-  读取期间输入区显示「准备中」占位卡，读失败提示「无法读取「文件名」，请重新分享」。
+- **大文件不再整段读进内存**：`large-file-upload-store` 的输入是 `UploadSource`（`webapp/src/services/large-file-source.ts`），
+  `contentUriSource` 用 `fetch(Capacitor.convertFileSrc(uri))` 的流按 8 MiB 顺序读，内存不随文件大小增长。
+  Capacitor 的本地服务只回 206 头、不真 seek（`accept-ranges` 为空），所以续传是「重开流 + 丢掉前 offset 字节」。
+- **读取失败分两类**：第一次读不出来按可恢复处理（`SourceReadFailed`，抽屉里可手动重试）；
+  同一个任务重试后仍读不出来，升级为 `SourceGone`，提示「源文件已不可读，请重新分享」。
+- **未知大小在面板就拦**：`OpenableColumns.SIZE` 是可选列，云盘/远程存储、SAF 虚拟文档可能不返回（插件兜底 `-1`）。
+  `normalizeSharedSize` 把缺失 / `-1` 归一成 `null`（**0 字节是合法空文件，不算未知**），
+  点任务时提示「无法确定「文件名」的大小，请改用任务电脑上的文件」，留在面板。
+- **调试包里的复现来源**：`src/debug` 注册了 `NoSizeProvider`（authorities `<applicationId>.nosize`，固定 8 MiB、不声明 SIZE），
+  只在 debug 构建存在。用它触发分享即可复现未知大小：
+  ```
+  adb shell am start -a android.intent.action.SEND -t application/octet-stream \
+    -d content://<applicationId>.nosize/thing \
+    --eu android.intent.extra.STREAM content://<applicationId>.nosize/thing \
+    --grant-read-uri-permission \
+    -n <applicationId>/com.beecodeai.app.MainActivity
+  ```
 - 面板本身不发请求（除打开时刷新一次任务列表）、不上传、不发送。
 
 代码位置：
@@ -98,6 +115,8 @@ App 不自动发评论。
 - 原生入口时序：`webapp/android/app/src/main/java/com/beecodeai/app/MainActivity.java`
 - 网页侧：`webapp/src/components/share/share-to-task-panel.tsx`、`share-to-task-host.tsx`
 - 交接与读取：`webapp/src/services/share-target-store.ts`、`share-target-native.ts`
+- 流式输入源：`webapp/src/services/large-file-source.ts`（`UploadSource` / `fileSource` / `contentUriSource` / `normalizeSharedSize`）
+- 调试用无 SIZE provider：`webapp/android/app/src/debug/java/com/beecodeai/app/NoSizeProvider.java`
 - 本地过滤：`webapp/src/lib/share-target.ts`
 
 ## 代码位置
