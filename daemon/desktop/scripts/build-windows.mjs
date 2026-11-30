@@ -168,7 +168,7 @@ await mkdir(output, { recursive: true })
 await rm(rawDir, { recursive: true, force: true })
 await mkdir(rawDir, { recursive: true })
 
-// 编译在容器里做，但缓存目录挂在宿主机：Docker 构建缓存有 10GB 上限，会被同机其它任务
+// 编译在容器里做，但缓存目录挂在宿主机：本构建机 daemon.json 的 defaultKeepStorage 为 10GB，构建缓存会被同机其它任务
 // 的构建挤掉，宿主机目录不会被回收（原因与清理方式见 docs/release-build.md「构建缓存」）。
 const caches = windowsCaches()
 try {

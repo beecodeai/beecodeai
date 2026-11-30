@@ -4,7 +4,7 @@
 #
 # 编译由 daemon/desktop/scripts/build-windows.mjs 用 `docker run` 启动，不走 `docker build`：
 # crates / MSVC CRT-SDK / Rust target 三份缓存挂在宿主机目录 `~/.cache/beecodeai/desktop-windows/`，
-# 不再住在 Docker 构建缓存里（构建缓存有 10GB 上限，会被同机其它任务的构建挤掉，
+# 不再住在 Docker 构建缓存里（本构建机 daemon.json 的 defaultKeepStorage 为 10GB，缓存会被同机其它构建挤掉，
 # 见 docs/release-build.md「构建缓存」）。容器内路径固定为 /work，target 里的绝对路径因此稳定，
 # 换任务工作区也能复用编译产物。
 #
