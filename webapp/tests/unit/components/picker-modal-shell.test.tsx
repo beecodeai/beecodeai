@@ -105,16 +105,18 @@ describe('PickerModal 的桌面外壳', () => {
 })
 
 describe('PickerModal 的手机外壳', () => {
-  it('仍是底部面板，Esc 关闭', async () => {
+  it('复用共享 Drawer（底部面板），Esc 关闭', async () => {
     const { onClose } = renderPicker(false, false)
-    expect(await screen.findByLabelText('选择团队')).toBeInTheDocument()
-    fireEvent.keyDown(window, { key: 'Escape' })
+    const dialog = await screen.findByRole('dialog', { name: '选择团队' })
+    // 共享外壳：vaul 的抽屉容器 + 拉手，不再是手写 portal。
+    expect(dialog).toHaveAttribute('data-vaul-drawer')
+    fireEvent.keyDown(dialog, { key: 'Escape' })
     await waitFor(() => expect(onClose).toHaveBeenCalled())
   })
 
   it('Android 返回键关闭', async () => {
     const { onClose } = renderPicker(false, false)
-    await screen.findByLabelText('选择团队')
+    await screen.findByRole('dialog', { name: '选择团队' })
     expect(consumeOverlayBack()).toBe(true)
     expect(onClose).toHaveBeenCalled()
   })

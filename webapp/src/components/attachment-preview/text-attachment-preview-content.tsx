@@ -160,7 +160,7 @@ function PreviewActions({
           <MoreHorizontal size={18} className="text-slate-700" />
         </button>
       </PopoverTrigger>
-      <PopoverContent align="end" sideOffset={8} className="w-44 p-1.5">
+      <PopoverContent align="end" sideOffset={8} className="w-48 p-1.5">
         {mode && (
           <>
             <MenuButton onClick={() => onModeChange('reading')}>

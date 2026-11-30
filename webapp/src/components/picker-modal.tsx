@@ -1,11 +1,10 @@
 /**
  * PickerModal — 可复用底部选择弹层：单选/多选，可选搜索、双 tab（第二个 tab 渲染自定义内容）。
  *
- * 高度与通用 DrawerContent 同一规则：min-h-[30vh] max-h-[70vh]，内容超出时内部滚动；
- * 不要在此写死高度，调用方也不要按场景改高度。
- *
- * 为什么手写 portal 而不用 vaul Drawer：选择器要在其它 bottom sheet 之上打开（z-[60]），
- * 且 vaul 打开时给 body 设了 pointer-events:none，portal 必须显式 pointer-events-auto。
+ * 手机端复用共享 Drawer / DrawerContent（与 Modal 手机端同一套外壳）：高度、
+ * 下拉关闭、遮罩、返回键 / Esc、滚动锁、安全区都由外壳提供，这里不再手写。
+ * 选择器要开在其它 bottom sheet 之上（z-[60]），用 className / overlayClassName 抬高层级；
+ * Radix 的 Content 自带 pointer-events:auto，不需要再显式声明。
  *
  * 双 tab：两个 panel 占同一个 grid 内容格（col-start-1 row-start-1），内容区高度取较高者，
  * 切 tab 只切 visibility；非激活用 invisible——保留布局高度，且 visibility:hidden 已移出
@@ -17,14 +16,13 @@
 
 import { Check, ChevronDown, ChevronUp, List, Loader2, Search, X } from 'lucide-react'
 import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react'
-import { createPortal } from 'react-dom'
 import { installPickerAnchorCapture, takePickerAnchor } from '@/components/picker-anchor'
+import { Drawer, DrawerContent, DrawerDescription, DrawerTitle } from '@/components/ui/drawer'
 import { Button } from '@/components/ui/index.js'
 import { Modal } from '@/components/ui/modal'
 import { Popover, PopoverAnchor, PopoverContent } from '@/components/ui/popover'
 import { useIsDesktop } from '@/hooks/use-media-query'
 import { cn } from '@/lib/utils'
-import { pushOverlayBackHandler } from '@/navigation/overlay-back'
 
 // 记录「产生这次点击的元素」，桌面浮层贴住它展开（见 picker-anchor.ts）。
 installPickerAnchorCapture()
@@ -229,7 +227,6 @@ export function PickerModal({
   }
   // 桌面有锚点 → 贴住触发元素的浮层；桌面无锚点 → 512 居中对话框；手机 → 底部面板。
   const anchored = desktop && !desktopDialog && Boolean(anchorElementRef.current)
-  const sheet = !desktop
   const [query, setQuery] = useState('')
   const [activeTab, setActiveTab] = useState<'primary' | 'secondary'>('primary')
   /**
@@ -239,44 +236,13 @@ export function PickerModal({
    */
   const [groupOverrides, setGroupOverrides] = useState<Record<string, boolean>>({})
 
+  // 每次打开重置搜索 / tab / 分组展开。滚动锁、返回键、Esc 由共享 Drawer 外壳负责。
   useEffect(() => {
-    // 只有底部面板锁页面滚动；桌面浮层/对话框由 Radix 自己管。
-    if (visible && sheet) {
-      document.body.style.overflow = 'hidden'
-      setQuery('')
-      setActiveTab('primary')
-      setGroupOverrides({})
-    } else if (visible) {
-      setQuery('')
-      setActiveTab('primary')
-      setGroupOverrides({})
-    } else {
-      document.body.style.overflow = ''
-    }
-    return () => {
-      document.body.style.overflow = ''
-    }
-  }, [visible, sheet])
-
-  // 手机底部面板是自建 portal，vaul 不管它：Esc 与 Android 返回键在这里补，
-  // 和遮罩点击同一语义（关闭）。
-  // 前提：当前调用点都在页面里、下面没有 Radix 层；若将来放进 Modal/Drawer，
-  // 这里的 window 冒泡会先关下层，需要改挂 document 捕获或由上层统一分发。
-  useEffect(() => {
-    if (!visible || !sheet) return
-    const offBack = pushOverlayBackHandler(() => onClose())
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        event.stopPropagation()
-        onClose()
-      }
-    }
-    window.addEventListener('keydown', onKeyDown)
-    return () => {
-      offBack()
-      window.removeEventListener('keydown', onKeyDown)
-    }
-  }, [visible, sheet, onClose])
+    if (!visible) return
+    setQuery('')
+    setActiveTab('primary')
+    setGroupOverrides({})
+  }, [visible])
 
   const keyword = query.trim().toLowerCase()
   const isGrouped = groups !== undefined
@@ -637,52 +603,45 @@ export function PickerModal({
     )
   }
 
-  return createPortal(
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-label={title}
-      aria-hidden={!visible}
-      className={cn(
-        // 必须高于同页其它 bottom sheet（任务详情 Modal 都是 z-50），
-        // 且显式 pointer-events-auto：vaul 打开时给 body 设了 pointer-events:none，
-        // portal 出来的选择器会继承而点不到。
-        'pointer-events-auto fixed inset-0 z-[60] transition-colors duration-200',
-        visible ? 'visible bg-black/40' : 'invisible bg-black/0',
-      )}
-      onClick={onClose}
-    >
-      <div
-        className={cn(
-          'absolute bottom-0 left-0 right-0 bg-background rounded-t-2xl transition-transform duration-200 flex flex-col',
-          'min-h-[30vh] max-h-[70vh]',
-          visible ? 'translate-y-0' : 'translate-y-full',
-        )}
-        onClick={(e) => e.stopPropagation()}
+  return (
+    <Drawer open={visible} onOpenChange={(next) => !next && onClose()}>
+      <DrawerContent
+        // 必须高于同页其它 bottom sheet（任务详情 Modal 都是 z-50）；遮罩沿用 40%。
+        // data-picker：选择器外壳的标记，和通用 Modal 抽屉区分开（测试按它关掉 jsdom 里的退场等待）。
+        data-picker=""
+        className="z-[60]"
+        overlayClassName="z-[60] bg-black/40"
+        // 没有说明时按 Radix 约定关掉 Description 的可访问性告警；有说明时由 DrawerDescription 关联。
+        {...(description ? {} : { 'aria-describedby': undefined })}
+        onCloseAutoFocus={onCloseAutoFocus}
       >
-        {/* 顶部拖动指示条 */}
-        <div className="flex justify-center pt-2 pb-1 shrink-0">
-          <div className="w-10 h-1 rounded-full bg-muted-foreground/30" />
-        </div>
-
+        {/* 标题必须是 DrawerTitle：Radix 按 DialogTitle 判空，缺了会报 TitleWarning，
+            弹层也没有可访问名称；tab 取代标题时用 sr-only 保留名称。 */}
         {content ? (
           <div className="shrink-0 px-4 py-3">
-            <h3 className="text-center text-[17px] font-semibold text-foreground">{title}</h3>
+            <DrawerTitle className="text-center text-[17px] font-semibold text-foreground">
+              {title}
+            </DrawerTitle>
             {description && (
-              <p className="mt-1.5 text-center text-[13px] leading-[18px] text-muted-foreground">
+              <DrawerDescription className="mt-1.5 text-center text-[13px] leading-[18px] text-muted-foreground">
                 {description}
-              </p>
+              </DrawerDescription>
             )}
           </div>
         ) : tabRow ? (
-          tabRow
+          <>
+            <DrawerTitle className="sr-only">{title}</DrawerTitle>
+            {tabRow}
+          </>
         ) : (
           <div className="shrink-0 px-4 py-3">
-            <h3 className="text-center text-[17px] font-semibold text-foreground">{title}</h3>
+            <DrawerTitle className="text-center text-[17px] font-semibold text-foreground">
+              {title}
+            </DrawerTitle>
             {description && (
-              <p className="mt-1.5 text-center text-[13px] leading-[18px] text-muted-foreground">
+              <DrawerDescription className="mt-1.5 text-center text-[13px] leading-[18px] text-muted-foreground">
                 {description}
-              </p>
+              </DrawerDescription>
             )}
           </div>
         )}
@@ -723,11 +682,7 @@ export function PickerModal({
 
         {/* 多选模式：底部确认按钮 */}
         {multiFooter}
-
-        {/* 安全区：整个弹层只在这里加一次；不要在容器或列表上重复 padding。 */}
-        <div className="shrink-0" style={{ paddingBottom: 'max(var(--safe-area-bottom), 0px)' }} />
-      </div>
-    </div>,
-    document.body,
+      </DrawerContent>
+    </Drawer>
   )
 }

@@ -32,8 +32,9 @@ describe('PickerModal 默认高度与内容区', () => {
     onClose: vi.fn(),
   }
 
+  // 手机端外壳改为共享 DrawerContent 后，role="dialog" 就是面板本身。
   function sheetElement() {
-    return screen.getByRole('dialog').firstElementChild as HTMLElement
+    return screen.getByRole('dialog') as HTMLElement
   }
 
   it('容器用共享高度区间 30/70，不写死高度（单 tab / 双 tab）', () => {
@@ -80,6 +81,26 @@ describe('PickerModal 默认高度与内容区', () => {
   it('header 渲染在列表滚动区内', () => {
     render(<PickerModal {...baseProps} selectedId={null} header={<div>列表头</div>} />)
     expect(screen.getByText('列表头').closest('.overflow-auto')).not.toBeNull()
+  })
+
+  it('弹层有可访问名称，且不触发 Radix 的 Title / Description 告警', () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    render(<PickerModal {...baseProps} selectedId={null} />)
+
+    const dialog = sheetElement()
+    expect(dialog.getAttribute('aria-labelledby')).toBeTruthy()
+    expect(document.getElementById(dialog.getAttribute('aria-labelledby')!)).toHaveTextContent(
+      '引用凭证',
+    )
+    expect(error.mock.calls.map((call) => String(call[0])).join('\n')).not.toContain(
+      'DialogTitleWarning',
+    )
+    expect(warn.mock.calls.map((call) => String(call[0])).join('\n')).not.toContain(
+      'DialogDescriptionWarning',
+    )
+    error.mockRestore()
+    warn.mockRestore()
   })
 
   it('多选不传 confirmLabel 时默认「完成 (N 个已选)」', () => {

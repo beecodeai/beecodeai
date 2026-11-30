@@ -39,10 +39,12 @@ describe('底部弹层高度规则（源级契约）', () => {
     expect(read('src/components/ui/drawer.tsx')).toContain("'min-h-[30vh] max-h-[70vh]'")
   })
 
-  it('PickerModal 用 30/70，且不再出现 40/50vh 下限', () => {
+  it('PickerModal 手机端复用共享 Drawer 外壳，不自己写高度', () => {
     const src = read('src/components/picker-modal.tsx')
-    expect(src).toContain("'min-h-[30vh] max-h-[70vh]'")
-    expect(src).not.toMatch(/min-h-\[(40|50)vh\]/)
+    expect(src).toContain('<DrawerContent')
+    expect(src).not.toContain('createPortal')
+    expect(src).not.toMatch(/min-h-\[(30|40|50)vh\]/)
+    expect(src).not.toMatch(/max-h-\[(70|85)vh\]/)
   })
 
   it('没有弹层用 min-h-0 去掉下限（全量扫描 src）', () => {

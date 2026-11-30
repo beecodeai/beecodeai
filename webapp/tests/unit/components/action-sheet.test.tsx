@@ -307,8 +307,9 @@ describe('ActionSheet', () => {
     expect(primary).not.toHaveClass('text-left')
     expect(secondary).toHaveClass('w-full')
     expect(screen.getByText('https://docs.example.com/guide')).toHaveClass('mx-4')
+    // 高度由共享 PopoverContent 兜底：512 上限、再受 70vh 与可用高度约束。
     expect(screen.getByRole('dialog')).toHaveClass(
-      'max-h-[min(32rem,var(--radix-popover-content-available-height))]',
+      'max-h-[min(32rem,70vh,var(--radix-popover-content-available-height))]',
     )
     anchor.remove()
   })
@@ -334,8 +335,9 @@ describe('ActionSheet', () => {
     expect(screen.getByRole('button', { name: /下载/ })).toHaveClass('w-full')
     expect(screen.getByRole('button', { name: /复制链接/ })).toHaveClass('w-full')
     expect(screen.getByRole('button', { name: /复制引用/ })).toHaveClass('w-full')
+    // 高度由共享 PopoverContent 兜底：512 上限、再受 70vh 与可用高度约束。
     expect(screen.getByRole('dialog')).toHaveClass(
-      'max-h-[min(32rem,var(--radix-popover-content-available-height))]',
+      'max-h-[min(32rem,70vh,var(--radix-popover-content-available-height))]',
     )
     anchor.remove()
   })

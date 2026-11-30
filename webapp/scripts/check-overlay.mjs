@@ -13,6 +13,7 @@
  *
  * 手机专用例外（桌面分别用 Popover / Modal，手机才用底部抽屉）：
  * - src/components/ui/modal.tsx（共享外壳内部）
+ * - src/components/picker-modal.tsx（共享选择器外壳，手机端复用 Drawer）
  * - src/pages/tasks/list.tsx（任务列表切团队）
  * - src/components/attachment-preview/action-sheet.tsx（附件操作面板）
  * - src/components/ui/drawer.tsx（Drawer 定义本身）
@@ -32,6 +33,7 @@ const EXTENSIONS = ['.ts', '.tsx', '.js', '.jsx']
 const DRAWER_ALLOWLIST = new Set([
   'src/components/ui/modal.tsx',
   'src/components/ui/drawer.tsx',
+  'src/components/picker-modal.tsx',
   'src/pages/tasks/list.tsx',
   'src/components/attachment-preview/action-sheet.tsx',
 ])

@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -102,8 +102,9 @@ describe('PerformancePage 个人视角', () => {
     expect(screen.getByText('请选择电脑')).toBeInTheDocument()
     expect(useModelPerformanceStore.getState().computerId).toBe(0)
     expect(summary).not.toHaveBeenCalled()
-    // PickerModal 始终渲染候选项，可直接断言同事的电脑不在候选中
-    expect(screen.getAllByText('Mine-new').length).toBeGreaterThan(0)
+    // 选择器关闭即卸载（共享 Drawer 外壳）：打开后断言候选只含我的电脑。
+    fireEvent.click(screen.getAllByRole('button', { name: '选择电脑' })[0]!)
+    expect(await screen.findByText('Mine-new')).toBeInTheDocument()
     expect(screen.queryByText('Teammate')).not.toBeInTheDocument()
   })
 

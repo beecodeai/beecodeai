@@ -520,6 +520,9 @@ describe('Agent copy through create page', () => {
     )
 
     // 「推荐」与「已选」是两个独立标记；默认态二者落在同一项。
+    // 选择器关闭即卸载，先打开接口协议选择器再断言标记。
+    const apiTrigger = await screen.findByRole('button', { name: /接口协议|Anthropic|OpenAI/ })
+    fireEvent.click(apiTrigger)
     expect(await screen.findByText('推荐')).toBeInTheDocument()
     expect(screen.getAllByText('已选').length).toBeGreaterThan(0)
     // 推荐由 Server/Daemon 按 Provider 返回，编辑入口不再传 providerId。
@@ -604,6 +607,8 @@ describe('Agent copy through create page', () => {
     )
 
     // 官方 MiMo 推荐 OpenAI 协议；推荐由 Server/Daemon 按 Provider 返回。
+    // 选择器关闭即卸载，先打开接口协议选择器再断言标记。
+    fireEvent.click(await screen.findByRole('button', { name: /接口协议|Anthropic|OpenAI/ }))
     expect(await screen.findByText('推荐')).toBeInTheDocument()
     expect(modelOptions).toHaveBeenCalledWith({ computerId: 11, runtimeType: 'mimocode' })
   })
