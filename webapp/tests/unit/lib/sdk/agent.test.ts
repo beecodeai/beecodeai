@@ -11,6 +11,26 @@ const silentLogger = {
 }
 
 describe('AgentModule', () => {
+  it('给了自检足够的等待时间：客户端超时大于服务端 120s deadline', async () => {
+    const post = vi.fn().mockResolvedValue({
+      ok: true,
+      agentComment: '收到',
+      durationMs: 1,
+      taskId: 1,
+      sessionId: 1,
+      commentObserved: true,
+      turnCompleted: true,
+      terminalClosed: true,
+      statusAcked: true,
+      relayDrained: true,
+    })
+    const agent = new AgentModule({ post } as never)
+
+    await agent.selfTest({ id: 7 })
+
+    expect(post).toHaveBeenCalledWith('agent/selfTest', { agentId: 7 }, 150_000)
+  })
+
   it('preserves code, message and data of a non-2xx RuntimeUnavailable self-test failure', async () => {
     const body = {
       code: 'RuntimeUnavailable',

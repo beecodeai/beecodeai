@@ -402,3 +402,10 @@ it('system 团队（自检任务）不发收口提醒，直接 settled', async (
     commentsSinceBriefing: 0,
   })
 })
+
+it('普通团队的同形任务仍照常提醒，豁免只对 system 团队生效', async () => {
+  await seedSession({ id: 1 })
+  await seedHuman(100)
+
+  await expect(call()).resolves.toMatchObject({ due: true, state: 'missing', reminder: 'report' })
+})
