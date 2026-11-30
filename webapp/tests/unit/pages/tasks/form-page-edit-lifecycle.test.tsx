@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { TaskFormPage } from '@/pages/tasks/form-page.js'
@@ -195,6 +195,8 @@ describe('任务编辑页生命周期变化', () => {
     renderPage()
 
     fireEvent.click(screen.getByRole('button', { name: '永久关闭' }))
+    const dialog = await screen.findByRole('dialog', { name: '永久关闭' })
+    fireEvent.click(within(dialog).getByRole('button', { name: '永久关闭' }))
 
     await waitFor(() => expect(mocks.toast.success).toHaveBeenCalledWith('已永久关闭'))
     expect(mocks.toast).not.toHaveBeenCalledWith('任务状态已更新，编辑表单已关闭')

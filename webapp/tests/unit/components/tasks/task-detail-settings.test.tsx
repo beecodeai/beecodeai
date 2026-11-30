@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { MemoryRouter } from 'react-router'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { TaskDetailSettings } from '@/components/tasks/task-detail-settings.js'
@@ -434,6 +434,72 @@ describe('TaskDetailSettings 负责人失权', () => {
     expect(screen.queryByText(/已失权/)).not.toBeInTheDocument()
   })
 })
+
+describe('TaskDetailSettings 永久关闭确认', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    mocks.closeTask.mockResolvedValue(undefined)
+  })
+
+  it('点击永久关闭先弹确认，不立即关闭；取消不提交', async () => {
+    renderSettings({ isRecurring: true })
+
+    fireEvent.click(screen.getByRole('button', { name: '永久关闭' }))
+
+    const dialog = await screen.findByRole('dialog', { name: '永久关闭' })
+    expect(
+      within(dialog).getByText(
+        '关闭后将停止智能体、清除凭证文件，约 10 分钟后删除任务工作目录，不再生成下一个重复任务。',
+      ),
+    ).toBeInTheDocument()
+    expect(mocks.closeTask).not.toHaveBeenCalled()
+
+    fireEvent.click(within(dialog).getByRole('button', { name: '取消' }))
+
+    await waitFor(() => expect(screen.getByRole('dialog')).toHaveAttribute('data-state', 'closed'))
+    expect(mocks.closeTask).not.toHaveBeenCalled()
+  })
+
+  it('确认后只提交一次永久关闭，并提示已永久关闭', async () => {
+    renderSettings({ isRecurring: true })
+
+    fireEvent.click(screen.getByRole('button', { name: '永久关闭' }))
+    const dialog = await screen.findByRole('dialog', { name: '永久关闭' })
+    const confirm = within(dialog).getByRole('button', { name: '永久关闭' })
+    fireEvent.click(confirm)
+    fireEvent.click(confirm)
+
+    await waitFor(() => expect(mocks.closeTask).toHaveBeenCalledTimes(1))
+    expect(mocks.closeTask).toHaveBeenCalledWith(5, true)
+    expect(mocks.toast.success).toHaveBeenCalledWith('已永久关闭')
+  })
+
+  it('提交失败保留弹层并可重试，提示原始错误', async () => {
+    mocks.closeTask.mockRejectedValueOnce(new Error('关闭失败')).mockResolvedValueOnce(undefined)
+    renderSettings({ isRecurring: true })
+
+    fireEvent.click(screen.getByRole('button', { name: '永久关闭' }))
+    const dialog = await screen.findByRole('dialog', { name: '永久关闭' })
+    fireEvent.click(within(dialog).getByRole('button', { name: '永久关闭' }))
+
+    await waitFor(() => expect(mocks.toast.error).toHaveBeenCalledWith('关闭失败'))
+    expect(screen.getByRole('dialog', { name: '永久关闭' })).toBeInTheDocument()
+
+    fireEvent.click(
+      within(screen.getByRole('dialog', { name: '永久关闭' })).getByRole('button', {
+        name: '永久关闭',
+      }),
+    )
+    await waitFor(() => expect(mocks.closeTask).toHaveBeenCalledTimes(2))
+  })
+
+  it('非重复任务没有永久关闭入口', () => {
+    renderSettings({ isRecurring: false })
+
+    expect(screen.queryByRole('button', { name: '永久关闭' })).toBeNull()
+  })
+})
+
 describe('TaskDetailSettings 来源行', () => {
   it('URL 来源渲染可点链接 + 复制按钮', () => {
     renderSettings({ externalSourceKey: 'https://github.com/o/r/pull/9#discussion_r1' })
