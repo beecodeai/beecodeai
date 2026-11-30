@@ -62,7 +62,8 @@ Rust 编译与 Android 解包缓存放宿主机目录，跨任务工作区复用
 - 日志会打印每项缓存是「命中」还是「首次」；Windows 工具链镜像只在本地没有时 `docker pull`。
 - 清理：删目录即可，没有别处引用——`rm -rf ~/.cache/beecodeai/desktop-windows ~/.cache/beecodeai/desktop-hosts ~/.cache/beecodeai/android-runtime-build`。首次构建重新下载与编译，会明显更慢。
 - 共享 target 时 cargo 只按源文件 mtime 判断新旧，所以构建前会把桌面端 Rust 源码的 mtime 刷到当前时间（`deploy/cargo-cache.mjs`）：新工作区里源码的 mtime 可能比缓存里的产物旧，不刷新会被误判成「没改过」，复用别的构建的产物。
-- Android 解包缓存先写临时目录再原子改名：两个工作区同时冷启动同一份缓存时，不会互相删掉对方正在读的目录；sysroot 缓存键包含仓库内的 `/etc` 模板内容，只改模板也会重建。
+- 「刷新 mtime → 编译 → 复制产物」在同一把跨工作区锁里完成（`deploy/cargo-cache.mjs`）：两个构建同时跑会排队，不会出现「后拿锁的构建沿用前一个的产物」或「复制到一半被另一个构建覆盖」。进程崩溃留下的锁 1 小时后自动失效。
+- Android 解包缓存先写临时目录、收尾完成后再原子改名发布：发布后的目录不再被任何构建修改或删除；两个工作区同时冷启动同一份缓存时先到先得，另一个复用。sysroot 缓存键包含仓库内的 `/etc` 模板内容，只改模板也会重建。
 
 ## Android 签名
 

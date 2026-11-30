@@ -213,6 +213,9 @@ describe('Windows desktop build (Velopack)', () => {
 
   test('keeps toolchain caches on the host, outside the Docker build cache', async () => {
     assert.ok(script.includes('windowsCaches()'))
+    // 刷新 mtime、编译、复制必须在同一把跨工作区锁里，否则并发构建会沿用旧产物。
+    assert.ok(script.includes('acquireBuildLock('))
+    assert.ok(script.includes('releaseBuildLock()'))
     assert.ok(script.includes('refreshCargoSourceMtimes(repoRoot)'))
     assert.ok(script.includes("'image', 'inspect'"))
     assert.ok(script.includes("'pull'"))

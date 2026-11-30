@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { execFileSync, spawn } from 'node:child_process'
 import test from 'node:test'
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import {
@@ -13,6 +13,7 @@ import {
 	normalizeAssetName,
 	parseDebFileList,
 	parseDebFileName,
+	extractPrefix,
 	extractSysroot,
 	materializeCache,
 	readZipEntries,
@@ -674,7 +675,7 @@ const root = materializeCache({
     Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 300)
   },
 })
-process.stdout.write(root)
+process.stdout.write('RESULT:' + root + '\\n')
 `
 	const runChild = (payload) =>
 		new Promise((resolve, reject) => {
@@ -697,7 +698,9 @@ process.stdout.write(root)
 			)
 		})
 	try {
-		const [first, second] = await Promise.all([runChild('one'), runChild('two')])
+		const outputs = await Promise.all([runChild('one'), runChild('two')])
+		const [first, second] = outputs.map((stdout) => /RESULT:(.*)/.exec(stdout)?.[1])
+		assert.ok(first && second)
 		assert.equal(first, second)
 		assert.ok(existsSync(join(first, '.complete')))
 		// 落地的内容必须是完整的一份，而不是两边交错写出来的。
@@ -706,5 +709,97 @@ process.stdout.write(root)
 		assert.deepEqual(leaked, [])
 	} finally {
 		rmSync(cacheRoot, { recursive: true, force: true })
+	}
+})
+
+test('prefix 缓存发布前补链，发布后不再被修改', (t) => {
+	const root = mkdtempSync(join(tmpdir(), 'android-runtime-prefix-'))
+	t.after(() => rmSync(root, { recursive: true, force: true }))
+	const deb = makeDeb(root, 'netcat', {
+		'data/data/com.termux/files/usr/bin/netcat-openbsd': 'nc',
+	})
+	const cacheRoot = join(root, 'cache')
+	const debs = [{ path: deb.path, sha256: deb.sha256 }]
+	const first = extractPrefix({ debs, cacheRoot })
+	const link = join(first, 'bin/nc')
+	assert.ok(existsSync(link), '补链必须在缓存里')
+	assert.ok(lstatSync(link).isSymbolicLink())
+	const before = statSync(link).mtimeMs
+	// 再次进入：复用同一份已发布缓存，不修改它（两个构建同时补链会 EEXIST）。
+	const second = extractPrefix({ debs, cacheRoot })
+	assert.equal(second, first)
+	assert.equal(statSync(link).mtimeMs, before)
+})
+
+test('prefix 缓存两个进程同时冷启动：都成功、只发布一份、补链完整', async (t) => {
+	const root = mkdtempSync(join(tmpdir(), 'android-runtime-prefix-race-'))
+	t.after(() => rmSync(root, { recursive: true, force: true }))
+	const deb = makeDeb(root, 'netcat', {
+		'data/data/com.termux/files/usr/bin/netcat-openbsd': 'nc',
+	})
+	const cacheRoot = join(root, 'cache')
+	const moduleUrl = new URL('./android-runtime/build.mjs', import.meta.url).href
+	const script = `
+import { extractPrefix } from ${JSON.stringify(moduleUrl)}
+const [cacheRoot, debPath, sha] = process.argv.slice(1)
+const prefix = extractPrefix({ debs: [{ path: debPath, sha256: sha }], cacheRoot })
+process.stdout.write('RESULT:' + prefix + '\\n')
+`
+	const runChild = () =>
+		new Promise((resolve, reject) => {
+			const child = spawn(process.execPath, ['--input-type=module', '-e', script, cacheRoot, deb.path, deb.sha256], {
+				stdio: ['ignore', 'pipe', 'pipe'],
+			})
+			let stdout = ''
+			let stderr = ''
+			child.stdout.on('data', (chunk) => {
+				stdout += chunk
+			})
+			child.stderr.on('data', (chunk) => {
+				stderr += chunk
+			})
+			child.once('error', reject)
+			child.once('exit', (code) => (code === 0 ? resolve(stdout) : reject(new Error('child failed: ' + stderr))))
+		})
+	const results = await Promise.all([runChild(), runChild()])
+	const [a, b] = results.map((stdout) => /RESULT:(.*)/.exec(stdout)?.[1])
+	assert.ok(a && b)
+	assert.equal(a, b)
+	assert.ok(existsSync(join(a, 'bin/nc')))
+	const leftovers = readdirSync(join(cacheRoot, 'prefix')).filter(
+		(name) => name.startsWith('.tmp-') || name.startsWith('.stale-'),
+	)
+	assert.deepEqual(leftovers, [])
+})
+
+test('半成品缓存目录被替换，已发布缓存不会被删除', () => {
+	const root = mkdtempSync(join(tmpdir(), 'android-cache-legacy-'))
+	try {
+		const cacheRoot = join(root, 'cache')
+		// 旧版本留下的半成品（没有 .complete）
+		mkdirSync(join(cacheRoot, 'k', 'key1'), { recursive: true })
+		writeFileSync(join(cacheRoot, 'k', 'key1', 'old.txt'), 'old')
+		const published = materializeCache({
+			cacheRoot,
+			kind: 'k',
+			key: 'key1',
+			populate: (staging) => writeFileSync(join(staging, 'data.txt'), 'new'),
+		})
+		assert.equal(readFileSync(join(published, 'data.txt'), 'utf8'), 'new')
+		assert.ok(!existsSync(join(published, 'old.txt')))
+		// 已发布的缓存：再次进入只复用，不产生任何删除/改写
+		const second = materializeCache({
+			cacheRoot,
+			kind: 'k',
+			key: 'key1',
+			populate: () => assert.fail('已发布缓存不应重新解包'),
+		})
+		assert.equal(second, published)
+		const leftovers = readdirSync(join(cacheRoot, 'k')).filter(
+			(name) => name.startsWith('.tmp-') || name.startsWith('.stale-'),
+		)
+		assert.deepEqual(leftovers, [])
+	} finally {
+		rmSync(root, { recursive: true, force: true })
 	}
 })

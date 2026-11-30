@@ -42,6 +42,12 @@ export const DEFAULT_ASSETS_DIR = join(homedir(), '.cache/beecodeai/android-runt
 /** 解包缓存的全局位置（prefix / sysroot）：同一台机器上的工作区共用，换工作区不用重新解包。 */
 export const DEFAULT_BUILD_CACHE_DIR = join(homedir(), '.cache/beecodeai/android-runtime-build')
 
+/**
+ * 解包缓存的布局版本：发布后的目录内容变化时递增（例如把补链从发布后挪到发布前），
+ * 旧缓存自然失效，不会被新逻辑复用。
+ */
+const CACHE_LAYOUT_VERSION = 'v2'
+
 /** sysroot 的 /etc 模板（仓库内文件，和 deb 一起决定缓存键，见 sysrootTemplatesFingerprint）。 */
 const SYSROOT_TEMPLATES = ['nsswitch.conf', 'hosts', 'passwd', 'group']
 
@@ -403,41 +409,56 @@ function ensureCompatLinks(prefixRoot) {
 /**
  * 全局解包缓存的落地：先解到临时目录，完成后原子改名到正式位置。
  *
- * 缓存目录是全局的（同一台机器上可能同时构建两个任务），不能像工作区私有缓存那样
- * 先删目标目录再原地解包：另一个构建会删掉它正在读的目录。改名是原子的，先到先得。
+ * 缓存目录是全局的（同一台机器上可能同时构建两个任务）：
+ * - 已发布的缓存不可再修改、也不可按路径删除——另一个构建可能正在读它；
+ * - 落地用 rename，先到先得；输的一方丢掉自己的临时目录，复用赢家的；
+ * - 没有 .complete 的半成品只会来自旧版本或崩溃：把它 rename 到 .stale-* 再删，
+ *   这样即使另一个构建正好在同一瞬间发布了正式目录，也不会被这次删除波及。
  */
 export function materializeCache({ cacheRoot, kind, key, populate }) {
 	const root = join(cacheRoot, kind, key)
-	if (existsSync(join(root, '.complete'))) {
-		log(`复用 ${kind} 缓存：${root}`)
-		return root
-	}
-	// 旧版本可能留下没有 .complete 的半成品目录；新逻辑只会产生完整的 root 或 .tmp-* 临时目录。
-	if (existsSync(root)) rmSync(root, { recursive: true, force: true })
-	mkdirSync(join(cacheRoot, kind), { recursive: true })
-	const staging = join(cacheRoot, kind, `.tmp-${key}-${process.pid}-${Date.now()}`)
-	rmSync(staging, { recursive: true, force: true })
-	mkdirSync(staging, { recursive: true })
-	try {
-		populate(staging)
-		mkdirSync(join(staging, '.complete'), { recursive: true })
-		try {
-			renameSync(staging, root)
-		} catch (error) {
-			// 另一个构建抢先落地了同一份缓存：复用它的结果，丢掉自己的临时目录。
-			if (!existsSync(join(root, '.complete'))) throw error
-			rmSync(staging, { recursive: true, force: true })
+	for (let attempt = 0; attempt < 5; attempt += 1) {
+		if (existsSync(join(root, '.complete'))) {
+			log(`复用 ${kind} 缓存：${root}`)
+			return root
 		}
-	} catch (error) {
+		if (existsSync(root)) {
+			// 半成品：挪走再删。rename 成功才说明这份半成品确实归我们处理。
+			const stale = join(cacheRoot, kind, `.stale-${key}-${process.pid}-${Date.now()}`)
+			try {
+				renameSync(root, stale)
+				rmSync(stale, { recursive: true, force: true })
+			} catch {
+				// 另一个构建刚好发布了正式目录（或已处理），回到循环开头复用。
+			}
+			continue
+		}
+		mkdirSync(join(cacheRoot, kind), { recursive: true })
+		const staging = join(cacheRoot, kind, `.tmp-${key}-${process.pid}-${Date.now()}`)
 		rmSync(staging, { recursive: true, force: true })
-		throw error
+		mkdirSync(staging, { recursive: true })
+		try {
+			populate(staging)
+			mkdirSync(join(staging, '.complete'), { recursive: true })
+			renameSync(staging, root)
+			return root
+		} catch (error) {
+			if (error.code === 'ENOTEMPTY' || error.code === 'EEXIST') {
+				// 另一个构建抢先发布了同一份缓存：丢掉自己的临时目录，回到循环复用它的。
+				rmSync(staging, { recursive: true, force: true })
+				continue
+			}
+			rmSync(staging, { recursive: true, force: true })
+			throw error
+		}
 	}
-	return root
+	fail(`缓存目录反复变化，无法稳定发布：${root}`)
 }
 
 /** 解包全部 deb 到 prefix 树，结果按 lock 内容做缓存（同一份包集合只解一次）。 */
 export function extractPrefix({ debs, lock, cacheRoot }) {
 	const key = createHash('sha256')
+		.update(`prefix-${CACHE_LAYOUT_VERSION}\n`)
 		.update(debs.map((d) => d.sha256).join('\n'))
 		.digest('hex')
 		.slice(0, 16)
@@ -450,11 +471,13 @@ export function extractPrefix({ debs, lock, cacheRoot }) {
 			for (const entry of debs) {
 				runCapture('dpkg-deb', ['-x', entry.path, staging])
 			}
+			// 补链也在发布前做完：发布后的缓存不允许再被任何构建修改
+			// （两个构建同时补链时，后到的那个会因 EEXIST 直接退出）。
+			ensureCompatLinks(join(staging, 'data/data/com.termux/files/usr'))
 		},
 	})
 	const prefixRoot = join(root, 'data/data/com.termux/files/usr')
 	if (!existsSync(prefixRoot)) fail(`deb 解包后没有 prefix：${prefixRoot}`)
-	ensureCompatLinks(prefixRoot)
 	log(`prefix 就绪（${debs.length} 个 deb）：${prefixRoot}`)
 	return prefixRoot
 }
@@ -483,6 +506,7 @@ export function extractSysroot({ debs, cacheRoot }) {
  */
 export function sysrootCacheKey(debs, templatesDir = join(NATIVE_SOURCE_DIR, 'sysroot-etc')) {
 	return createHash('sha256')
+		.update(`sysroot-${CACHE_LAYOUT_VERSION}\n`)
 		.update(debs.map((entry) => entry.sha256).join('\n'))
 		.update('\n')
 		.update(sysrootTemplatesFingerprint(templatesDir))
