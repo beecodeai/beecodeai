@@ -772,34 +772,41 @@ process.stdout.write('RESULT:' + prefix + '\\n')
 	assert.deepEqual(leftovers, [])
 })
 
-test('半成品缓存目录被替换，已发布缓存不会被删除', () => {
-	const root = mkdtempSync(join(tmpdir(), 'android-cache-legacy-'))
-	try {
-		const cacheRoot = join(root, 'cache')
-		// 旧版本留下的半成品（没有 .complete）
-		mkdirSync(join(cacheRoot, 'k', 'key1'), { recursive: true })
-		writeFileSync(join(cacheRoot, 'k', 'key1', 'old.txt'), 'old')
-		const published = materializeCache({
-			cacheRoot,
-			kind: 'k',
-			key: 'key1',
-			populate: (staging) => writeFileSync(join(staging, 'data.txt'), 'new'),
-		})
-		assert.equal(readFileSync(join(published, 'data.txt'), 'utf8'), 'new')
-		assert.ok(!existsSync(join(published, 'old.txt')))
-		// 已发布的缓存：再次进入只复用，不产生任何删除/改写
-		const second = materializeCache({
-			cacheRoot,
-			kind: 'k',
-			key: 'key1',
-			populate: () => assert.fail('已发布缓存不应重新解包'),
-		})
-		assert.equal(second, published)
-		const leftovers = readdirSync(join(cacheRoot, 'k')).filter(
-			(name) => name.startsWith('.tmp-') || name.startsWith('.stale-'),
-		)
-		assert.deepEqual(leftovers, [])
-	} finally {
-		rmSync(root, { recursive: true, force: true })
-	}
+
+test('同键 prefix 已发布后不会被删，发布时 nc 已可用', (t) => {
+	const root = mkdtempSync(join(tmpdir(), 'android-runtime-prefix-'))
+	t.after(() => rmSync(root, { recursive: true, force: true }))
+	const deb = makeDeb(root, 'netcat-openbsd', {
+		'data/data/com.termux/files/usr/bin/netcat-openbsd': 'netcat',
+	})
+	const moduleUrl = new URL('./android-runtime/build.mjs', import.meta.url).href
+	execFileSync(process.execPath, ['--input-type=module', '-e', `
+		import assert from 'node:assert/strict'
+		import fs from 'node:fs'
+		import { syncBuiltinESMExports } from 'node:module'
+		import { join } from 'node:path'
+		const options = ${JSON.stringify({ cacheRoot: join(root, 'cache'), debs: [deb] })}
+		const exists = fs.existsSync
+		const rename = fs.renameSync
+		const publishedWithLink = []
+		fs.renameSync = (from, to) => {
+			rename(from, to)
+			publishedWithLink.push(exists(join(to, 'data/data/com.termux/files/usr/bin/nc')))
+		}
+		fs.existsSync = (path) => {
+			const seen = exists(path)
+			if (!seen && path.endsWith('/.complete')) {
+				// 第二轮在第一轮检查 .complete 之后抢先发布同一个键。
+				fs.existsSync = exists
+				syncBuiltinESMExports()
+				fs.writeFileSync(join(extractPrefix(options), 'published'), 'B')
+			}
+			return seen
+		}
+		syncBuiltinESMExports()
+		const { extractPrefix } = await import(${JSON.stringify(moduleUrl)})
+		const prefix = extractPrefix(options)
+		assert.deepEqual(publishedWithLink, [true])
+		assert.equal(fs.readFileSync(join(prefix, 'published'), 'utf8'), 'B')
+	`])
 })

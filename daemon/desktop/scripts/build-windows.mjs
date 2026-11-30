@@ -124,9 +124,9 @@ function resolveVpk(version, env = process.env) {
   )
 }
 
-function run(command, args, env = process.env, cwd = root) {
+function run(command, args, env = process.env, cwd = root, stdio = 'inherit') {
   return new Promise((resolvePromise, reject) => {
-    const child = spawn(command, args, { cwd, env, stdio: 'inherit', shell: false })
+    const child = spawn(command, args, { cwd, env, stdio, shell: false })
     child.once('error', reject)
     child.once('exit', (code) =>
       code === 0 ? resolvePromise() : reject(new Error(command + ' exited ' + code)),
@@ -198,9 +198,7 @@ await mkdir(genDir, { recursive: true })
 // 「刷新 mtime → 编译 → 复制产物」必须整段在同一把跨工作区锁里：
 // 只刷新不锁，两个工作区会先后刷新，后拿锁的那个仍会把源码判成 Fresh 而沿用旧产物；
 // 锁外复制则会拿到另一个构建覆盖后的文件。
-const releaseBuildLock = acquireBuildLock(join(caches.base, '.build.lock'), {
-  label: 'Windows desktop',
-})
+const buildLock = acquireBuildLock(join(caches.base, '.build.flock'))
 try {
   // 共享 target 时 cargo 只按 mtime 判断新旧：新工作区的旧 mtime 会被误判成“没改过”。
   const touched = refreshCargoSourceMtimes(repoRoot)
@@ -286,10 +284,11 @@ try {
     ],
     process.env,
     repoRoot,
+    ['inherit', 'inherit', 'inherit', buildLock.fd],
   )
   console.log(`[windows] 交叉编译完成 ${elapsed(compileStartedAt)}`)
 } finally {
-  releaseBuildLock()
+  buildLock.release()
 }
 await rm(genDir, { recursive: true, force: true })
 

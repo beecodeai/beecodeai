@@ -9,7 +9,8 @@
 // 所以「刷新源码 mtime → 编译 → 复制产物」必须在同一把跨工作区的锁里完成：
 // 只刷新不锁，两个构建会先后刷新、后拿锁的那个仍可能把源码判成 Fresh。
 // 清理方式见 docs/release-build.md「构建缓存」。
-import { mkdirSync, readdirSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs'
+import { spawnSync } from 'node:child_process'
+import { closeSync, openSync, readdirSync, statSync, utimesSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 
@@ -77,44 +78,29 @@ export function refreshCargoSourceMtimes(repoRoot, now = new Date()) {
 	return files.length
 }
 
-/** 锁目录超过这个时长视为崩溃残留（正常构建远小于它）。 */
-const LOCK_STALE_MS = 60 * 60 * 1000
+// flock 锁随打开的文件描述一同传递：Python 只负责调用系统锁，Node 与编译子进程持有同一描述符。
+// 最后一个描述符关闭时内核释放锁，不按时间猜测构建是否还活着，也不删锁文件（避免锁住不同的 inode）。
+const FLOCK = `
+import fcntl, sys
+try:
+    fcntl.flock(3, fcntl.LOCK_EX | fcntl.LOCK_NB)
+except BlockingIOError:
+    print('[build-cache] 等待共享编译目录：' + sys.argv[1], flush=True)
+    fcntl.flock(3, fcntl.LOCK_EX)
+`
 
-/**
- * 共享编译目录的跨进程互斥锁（mkdir 是原子的，不依赖 flock，macOS 也能用）。
- *
- * 覆盖「刷新 mtime → 编译 → 复制产物」整段：少了任何一段，另一个工作区的构建都能
- * 在中间插进来，把别的版本的产物当成自己的（同 buildId 时连 buildId 校验都发现不了）。
- * 返回释放函数；进程崩溃留下的锁在 1 小时后失效。
- */
-export function acquireBuildLock(lockDir, { label = 'build', staleMs = LOCK_STALE_MS } = {}) {
-	let warned = false
-	for (;;) {
-		try {
-			mkdirSync(lockDir)
-			writeFileSync(
-				join(lockDir, 'owner.json'),
-				JSON.stringify({ pid: process.pid, label, startedAt: new Date().toISOString() }),
-			)
-			return () => rmSync(lockDir, { recursive: true, force: true })
-		} catch (error) {
-			if (error.code !== 'EEXIST') throw error
-		}
-		let ageMs = 0
-		try {
-			ageMs = Date.now() - statSync(lockDir).mtimeMs
-		} catch {
-			// 刚好被释放，直接重试。
-			continue
-		}
-		if (ageMs > staleMs) {
-			rmSync(lockDir, { recursive: true, force: true })
-			continue
-		}
-		if (!warned) {
-			console.log(`[build-cache] 另一个构建正在使用共享编译目录，等待锁：${lockDir}`)
-			warned = true
-		}
-		Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 1000)
+/** 锁住共享 target，直到本次构建把产物复制到自己的目录。 */
+export function acquireBuildLock(lockPath) {
+	const fd = openSync(lockPath, 'a')
+	try {
+		const result = spawnSync('python3', ['-c', FLOCK, lockPath], {
+			stdio: ['ignore', 'inherit', 'inherit', fd],
+		})
+		if (result.error) throw result.error
+		if (result.status !== 0) throw new Error(`无法锁定共享编译目录：${lockPath}`)
+		return { fd, release: () => closeSync(fd) }
+	} catch (error) {
+		closeSync(fd)
+		throw error
 	}
 }

@@ -278,20 +278,19 @@ function prepareHostTargetDir() {
 }
 
 /** 在共享编译目录的锁里完成「刷新 mtime → 编译 → 复制产物」。 */
-function buildHostBinaryLocked({ context, target, targetDir, triple, label, compile }) {
-	const release = acquireBuildLock(join(targetDir, ".build.lock"), { label });
+function buildHostBinaryLocked({ context, target, targetDir, triple, compile }) {
+	const lock = acquireBuildLock(join(targetDir, ".build.flock"));
 	try {
 		refreshCargoSourceMtimes(repoRoot);
-		compile(targetDir);
+		compile(lock.fd);
 		return stageHostBinary(context, target, join(targetDir, triple, "release", hostBinaryName));
 	} finally {
-		release();
+		lock.release();
 	}
 }
 
 /**
- * 把共享目录里的产物立刻复制到本次构建目录：cargo 的锁只覆盖编译，复制发生在锁外，
- * 之后的审计与装配如果继续读共享路径，可能读到别的构建覆盖后的文件。
+ * 持有外层 build lock 时把制品复制到本次构建目录；后续审计与装配只读自己的副本。
  */
 function stageHostBinary(context, target, compiledPath) {
 	if (!existsSync(compiledPath)) {
@@ -410,16 +409,16 @@ export function buildMacHosts(context, targets = Object.keys(MACOS_HOST_TARGETS)
 			target,
 			targetDir,
 			triple,
-			label: `macOS ${target}`,
-			compile: (dir) =>
+			compile: (lockFd) =>
 				run("cargo", ["zigbuild", "--target", triple, "--release", "--no-default-features"], {
 					cwd,
+					stdio: ["inherit", "inherit", "inherit", lockFd],
 					env: {
 						...process.env,
 						BEECODEAI_BUILD_ID: context.buildId,
 						MACOSX_DEPLOYMENT_TARGET: MACOS_DEPLOYMENT_TARGET,
 						CARGO_ZIGBUILD_ZIG_COMMAND: zig,
-						CARGO_TARGET_DIR: dir,
+						CARGO_TARGET_DIR: targetDir,
 					},
 				}),
 		});
@@ -571,8 +570,7 @@ export function buildLinuxHosts(
 			target,
 			targetDir,
 			triple,
-			label: `Linux ${target}`,
-			compile: (dir) =>
+			compile: (lockFd) =>
 				run(
 					"cargo",
 					[
@@ -584,10 +582,11 @@ export function buildLinuxHosts(
 					],
 					{
 						cwd,
+						stdio: ["inherit", "inherit", "inherit", lockFd],
 						env: {
 							...process.env,
 							BEECODEAI_BUILD_ID: context.buildId,
-							CARGO_TARGET_DIR: dir,
+							CARGO_TARGET_DIR: targetDir,
 						},
 					},
 				),

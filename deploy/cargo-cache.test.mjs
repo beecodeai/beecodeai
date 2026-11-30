@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
-import { spawn } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs'
+import { spawn, spawnSync } from 'node:child_process'
+import { once } from 'node:events'
+import { mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
@@ -56,53 +57,48 @@ test('缺少的输入路径直接跳过，不影响其它文件', () => {
 	}
 })
 
-test('锁被占用时等待，释放后立刻拿到', async () => {
+test('构建进程被强制停止后，共享缓存可立即复用', async (t) => {
 	const root = mkdtempSync(join(tmpdir(), 'cargo-lock-'))
-	const lockDir = join(root, 'build.lock')
-	const release = acquireBuildLock(lockDir, { label: 'first' })
-	try {
-		assert.ok(existsSync(join(lockDir, 'owner.json')))
-		const child = spawn(
-			process.execPath,
-			[
-				'--input-type=module',
-				'-e',
-				`import { acquireBuildLock } from ${JSON.stringify(moduleUrl)}
-const release = acquireBuildLock(process.argv[1])
-release()
-process.stdout.write('RESULT:acquired')`,
-				lockDir,
-			],
-			{ stdio: ['ignore', 'pipe', 'pipe'] },
-		)
-		let stdout = ''
-		child.stdout.on('data', (chunk) => {
-			stdout += chunk
-		})
-		await new Promise((resolve) => setTimeout(resolve, 300))
-		assert.ok(!stdout.includes('RESULT:'), '锁被占用时子进程必须还在等')
-		release()
-		await new Promise((resolve, reject) => {
-			child.once('error', reject)
-			child.once('exit', (code) => (code === 0 ? resolve() : reject(new Error('child exit ' + code))))
-		})
-		assert.ok(stdout.includes('RESULT:acquired'))
-	} finally {
-		rmSync(root, { recursive: true, force: true })
-	}
+	t.after(() => rmSync(root, { recursive: true, force: true }))
+	const lock = join(root, 'build.lock')
+	const holder = spawn(process.execPath, ['--input-type=module', '-e', `
+		import { acquireBuildLock } from ${JSON.stringify(moduleUrl)}
+		acquireBuildLock(process.argv[1])
+		console.log('locked')
+		setInterval(() => {}, 1000)
+	`, lock], { stdio: ['ignore', 'pipe', 'inherit'] })
+	t.after(() => holder.kill('SIGKILL'))
+	await once(holder.stdout, 'data')
+	const stopped = once(holder, 'exit')
+	holder.kill('SIGKILL')
+	await stopped
+	const result = spawnSync(process.execPath, ['--input-type=module', '-e', `
+		import { acquireBuildLock } from ${JSON.stringify(moduleUrl)}
+		acquireBuildLock(process.argv[1])
+	`, lock], { timeout: 2000, encoding: 'utf8' })
+	assert.equal(result.status, 0, result.error?.message ?? result.stderr)
 })
 
-test('崩溃留下的旧锁超过时限后可以接管', () => {
+test('锁被占用时等待，释放后立刻拿到', async (t) => {
 	const root = mkdtempSync(join(tmpdir(), 'cargo-lock-'))
-	const lockDir = join(root, 'build.lock')
+	t.after(() => rmSync(root, { recursive: true, force: true }))
+	const lock = join(root, 'build.lock')
+	const { release } = acquireBuildLock(lock)
+	const waiter = spawn(process.execPath, ['--input-type=module', '-e', `
+		import { acquireBuildLock } from ${JSON.stringify(moduleUrl)}
+		acquireBuildLock(process.argv[1])
+		console.log('acquired')
+	`, lock], { stdio: ['ignore', 'pipe', 'inherit'] })
+	const exited = once(waiter, 'exit')
+	let stdout = ''
+	waiter.stdout.on('data', (chunk) => { stdout += chunk })
 	try {
-		mkdirSync(lockDir)
-		const old = new Date(Date.now() - 2 * 60 * 60 * 1000)
-		utimesSync(lockDir, old, old)
-		const release = acquireBuildLock(lockDir, { staleMs: 60 * 60 * 1000 })
-		release()
-		assert.ok(!existsSync(lockDir))
+		await once(waiter.stdout, 'data')
+		assert.match(stdout, /等待/)
+		assert.doesNotMatch(stdout, /acquired/)
 	} finally {
-		rmSync(root, { recursive: true, force: true })
+		release()
 	}
+	assert.deepEqual(await exited, [0, null])
+	assert.match(stdout, /acquired/)
 })

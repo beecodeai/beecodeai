@@ -407,52 +407,31 @@ function ensureCompatLinks(prefixRoot) {
 }
 
 /**
- * 全局解包缓存的落地：先解到临时目录，完成后原子改名到正式位置。
- *
- * 缓存目录是全局的（同一台机器上可能同时构建两个任务）：
- * - 已发布的缓存不可再修改、也不可按路径删除——另一个构建可能正在读它；
- * - 落地用 rename，先到先得；输的一方丢掉自己的临时目录，复用赢家的；
- * - 没有 .complete 的半成品只会来自旧版本或崩溃：把它 rename 到 .stale-* 再删，
- *   这样即使另一个构建正好在同一瞬间发布了正式目录，也不会被这次删除波及。
+ * 同一键可由多个任务解包，各自在临时目录准备，原子改名发布完整目录。
+ * 正式目录只读；并发输家只清自己的临时目录，不碰赢家的目录。
  */
 export function materializeCache({ cacheRoot, kind, key, populate }) {
-	const root = join(cacheRoot, kind, key)
-	for (let attempt = 0; attempt < 5; attempt += 1) {
-		if (existsSync(join(root, '.complete'))) {
-			log(`复用 ${kind} 缓存：${root}`)
-			return root
-		}
-		if (existsSync(root)) {
-			// 半成品：挪走再删。rename 成功才说明这份半成品确实归我们处理。
-			const stale = join(cacheRoot, kind, `.stale-${key}-${process.pid}-${Date.now()}`)
-			try {
-				renameSync(root, stale)
-				rmSync(stale, { recursive: true, force: true })
-			} catch {
-				// 另一个构建刚好发布了正式目录（或已处理），回到循环开头复用。
-			}
-			continue
-		}
-		mkdirSync(join(cacheRoot, kind), { recursive: true })
-		const staging = join(cacheRoot, kind, `.tmp-${key}-${process.pid}-${Date.now()}`)
-		rmSync(staging, { recursive: true, force: true })
-		mkdirSync(staging, { recursive: true })
-		try {
-			populate(staging)
-			mkdirSync(join(staging, '.complete'), { recursive: true })
-			renameSync(staging, root)
-			return root
-		} catch (error) {
-			if (error.code === 'ENOTEMPTY' || error.code === 'EEXIST') {
-				// 另一个构建抢先发布了同一份缓存：丢掉自己的临时目录，回到循环复用它的。
-				rmSync(staging, { recursive: true, force: true })
-				continue
-			}
-			rmSync(staging, { recursive: true, force: true })
-			throw error
-		}
+	const parent = join(cacheRoot, kind)
+	const root = join(parent, key)
+	const complete = join(root, '.complete')
+	if (existsSync(complete)) {
+		log(`复用 ${kind} 缓存：${root}`)
+		return root
 	}
-	fail(`缓存目录反复变化，无法稳定发布：${root}`)
+	mkdirSync(parent, { recursive: true })
+	const staging = mkdtempSync(join(parent, `.tmp-${key}-`))
+	try {
+		populate(staging)
+		mkdirSync(join(staging, '.complete'))
+		try {
+			renameSync(staging, root)
+		} catch (error) {
+			if (!['ENOTEMPTY', 'EEXIST'].includes(error.code) || !existsSync(complete)) throw error
+		}
+		return root
+	} finally {
+		rmSync(staging, { recursive: true, force: true })
+	}
 }
 
 /** 解包全部 deb 到 prefix 树，结果按 lock 内容做缓存（同一份包集合只解一次）。 */
