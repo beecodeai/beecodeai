@@ -116,7 +116,7 @@ export interface SessionEntry {
   messageStorePath?: string
   /** 本 active run 已成功压缩次数；物化时从 store 重建，之后每投影到一条标记 +1。 */
   compactionCount?: number
-  /** DSH 会话的有效压缩阈值（百分比）；提醒阈值按它的 80% 锚定。其他 runtime 为 undefined。 */
+  /** 会话生效的压缩阈值（百分比）；提醒阈值按它的 60%/80% 锚定。没有可生效阈值（Kimi、缺窗口的 runtime）时为 undefined，提醒回退 50%。 */
   contextCompactionPercent?: number
   /** 已登记「本轮结束后重置」；由 beecodeai session reset 写入，turn 边界消费后清除。 */
   resetRequested?: boolean

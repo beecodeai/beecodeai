@@ -1,5 +1,5 @@
 /**
- * turn 终态候选：重置优先，其次按用量/压缩提醒（task 44793 / 44855）。
+ * turn 终态候选：重置优先，其次按用量/压缩提醒（task 44793 / 44855 / 45318）。
  * 判定抽在 services/context-reset-candidate.ts，这里直接测它的行为。
  */
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -94,8 +94,8 @@ describe('context reset candidate', () => {
     expect(reset).toHaveBeenCalledWith(SESSION_ID)
   })
 
-  it('无标记且正常结束、用量达 50% → 入队系统提醒（文案逐字）', async () => {
-    const { candidate, reset, enqueueSessionNotice } = setup({ usage: usage(50.3) })
+  it('无标记且正常结束、用量达 30% → 入队系统提醒（文案逐字）', async () => {
+    const { candidate, reset, enqueueSessionNotice } = setup({ usage: usage(30.3) })
     candidate.handle(SESSION_ID, 'completed')
     await flush()
 
@@ -106,20 +106,47 @@ describe('context reset candidate', () => {
     )
   })
 
-  it('DSH 50% → 提醒阈值为 40%：39.9% 不提醒，40% 提醒', async () => {
-    const ctx = setup({ usage: usage(39.9), contextCompactionPercent: 50 })
+  it('DSH 50% → 提醒阈值为 30% 和 40%：29.9% 不提醒，30% 第一次，40% 第二次', async () => {
+    const ctx = setup({ usage: usage(29.9), contextCompactionPercent: 50 })
     ctx.candidate.handle(SESSION_ID, 'completed')
     await flush()
     expect(ctx.enqueueSessionNotice).not.toHaveBeenCalled()
 
-    ctx.setUsage(usage(40))
+    ctx.setUsage(usage(30))
     ctx.candidate.handle(SESSION_ID, 'completed')
     await flush()
     expect(ctx.enqueueSessionNotice).toHaveBeenCalledTimes(1)
+
+    ctx.setUsage(usage(39.9))
+    ctx.candidate.handle(SESSION_ID, 'completed')
+    await flush()
+    expect(ctx.enqueueSessionNotice).toHaveBeenCalledTimes(1)
+
+    ctx.setUsage(usage(40))
+    ctx.candidate.handle(SESSION_ID, 'completed')
+    await flush()
+    expect(ctx.enqueueSessionNotice).toHaveBeenCalledTimes(2)
   })
 
-  it('DSH 未配置（默认 60%）→ 提醒阈值为 48%', async () => {
-    const ctx = setup({ usage: usage(47.9), contextCompactionPercent: 60 })
+  it('DSH 未配置（默认 60%）→ 提醒阈值为 36% 和 48%', async () => {
+    const ctx = setup({ usage: usage(35.9), contextCompactionPercent: 60 })
+    ctx.candidate.handle(SESSION_ID, 'completed')
+    await flush()
+    expect(ctx.enqueueSessionNotice).not.toHaveBeenCalled()
+
+    ctx.setUsage(usage(36))
+    ctx.candidate.handle(SESSION_ID, 'completed')
+    await flush()
+    expect(ctx.enqueueSessionNotice).toHaveBeenCalledTimes(1)
+
+    ctx.setUsage(usage(48))
+    ctx.candidate.handle(SESSION_ID, 'completed')
+    await flush()
+    expect(ctx.enqueueSessionNotice).toHaveBeenCalledTimes(2)
+  })
+
+  it('Claude/80% → 提醒阈值为 48% 和 64%', async () => {
+    const ctx = setup({ usage: usage(47.9), contextCompactionPercent: 80 })
     ctx.candidate.handle(SESSION_ID, 'completed')
     await flush()
     expect(ctx.enqueueSessionNotice).not.toHaveBeenCalled()
@@ -128,15 +155,15 @@ describe('context reset candidate', () => {
     ctx.candidate.handle(SESSION_ID, 'completed')
     await flush()
     expect(ctx.enqueueSessionNotice).toHaveBeenCalledTimes(1)
-  })
-
-  it('Claude/80% → 提醒阈值为 64%：63.9% 不提醒，64% 提醒', async () => {
-    const ctx = setup({ usage: usage(63.9), contextCompactionPercent: 80 })
-    ctx.candidate.handle(SESSION_ID, 'completed')
-    await flush()
-    expect(ctx.enqueueSessionNotice).not.toHaveBeenCalled()
 
     ctx.setUsage(usage(64))
+    ctx.candidate.handle(SESSION_ID, 'completed')
+    await flush()
+    expect(ctx.enqueueSessionNotice).toHaveBeenCalledTimes(2)
+  })
+
+  it('一次 turn 跨过两个阈值只提醒一次', async () => {
+    const ctx = setup({ usage: usage(45), contextCompactionPercent: 50 })
     ctx.candidate.handle(SESSION_ID, 'completed')
     await flush()
     expect(ctx.enqueueSessionNotice).toHaveBeenCalledTimes(1)
@@ -150,7 +177,7 @@ describe('context reset candidate', () => {
     expect(enqueueSessionNotice).not.toHaveBeenCalled()
   })
 
-  it('首次提醒后，再涨 20 个百分点才提醒；回落不重复', async () => {
+  it('两次锚定提醒后，再涨 20 个百分点才提醒；回落不重复', async () => {
     const ctx = setup({ usage: usage(50) })
     ctx.candidate.handle(SESSION_ID, 'completed')
     await flush()
@@ -172,7 +199,7 @@ describe('context reset candidate', () => {
     expect(ctx.enqueueSessionNotice).toHaveBeenCalledTimes(2)
   })
 
-  it('主提醒后大幅回落，再涨回阈值 → 重新提醒', async () => {
+  it('大幅回落后再涨回第一个阈值 → 重新提醒', async () => {
     const ctx = setup({ usage: usage(40), contextCompactionPercent: 50 })
     ctx.candidate.handle(SESSION_ID, 'completed')
     await flush()
@@ -183,14 +210,14 @@ describe('context reset candidate', () => {
     await flush()
     expect(ctx.enqueueSessionNotice).toHaveBeenCalledTimes(1)
 
-    ctx.setUsage(usage(40))
+    ctx.setUsage(usage(30))
     ctx.candidate.handle(SESSION_ID, 'completed')
     await flush()
     expect(ctx.enqueueSessionNotice).toHaveBeenCalledTimes(2)
   })
 
-  it('6408 第 2 周期：37.76% 不提醒；压缩后无主提醒 → 兜底提醒；下一周期 40% 主提醒', async () => {
-    const ctx = setup({ usage: usage(37.76), contextCompactionPercent: 50 })
+  it('6408 第 2 周期：29.9% 不提醒；压缩后无主提醒 → 兜底；下一周期 30% 主提醒', async () => {
+    const ctx = setup({ usage: usage(29.9), contextCompactionPercent: 50 })
     ctx.candidate.handle(SESSION_ID, 'completed')
     await flush()
     expect(ctx.enqueueSessionNotice).not.toHaveBeenCalled()
@@ -206,7 +233,7 @@ describe('context reset candidate', () => {
     await flush()
     expect(ctx.enqueueSessionNotice).toHaveBeenCalledTimes(1)
 
-    ctx.setUsage(usage(40))
+    ctx.setUsage(usage(30))
     ctx.candidate.handle(SESSION_ID, 'completed')
     await flush()
     expect(ctx.enqueueSessionNotice).toHaveBeenCalledTimes(2)
@@ -236,7 +263,7 @@ describe('context reset candidate', () => {
   })
 
   it('未到阈值或用量不可得 → 不提醒', async () => {
-    const low = setup({ usage: usage(49.9) })
+    const low = setup({ usage: usage(29.9) })
     low.candidate.handle(SESSION_ID, 'completed')
     await flush()
     expect(low.enqueueSessionNotice).not.toHaveBeenCalled()
@@ -248,12 +275,12 @@ describe('context reset candidate', () => {
   })
 
   it('forget 后重新从当前用量开始计', async () => {
-    const ctx = setup({ usage: usage(50) })
+    const ctx = setup({ usage: usage(30) })
     ctx.candidate.handle(SESSION_ID, 'completed')
     await flush()
     expect(ctx.enqueueSessionNotice).toHaveBeenCalledTimes(1)
 
-    ctx.setUsage(usage(52))
+    ctx.setUsage(usage(32))
     ctx.candidate.handle(SESSION_ID, 'completed')
     await flush()
     expect(ctx.enqueueSessionNotice).toHaveBeenCalledTimes(1)

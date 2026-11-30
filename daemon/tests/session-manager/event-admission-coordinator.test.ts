@@ -59,6 +59,35 @@ describe('EventAdmissionCoordinator', () => {
     )
   })
 
+  it('新会话装载预算为 32K：总量在 32K 到 64K 之间也会裁剪', async () => {
+    const queue = new TurnQueue<QueuedTaskEvent>()
+    // 30 条 × 7KB ≈ 52K tokens（按字节数 ÷ 4）：64K 预算下不裁剪，32K 预算下必须裁剪。
+    const events = Array.from({ length: 30 }, (_, index) => ({
+      ...comment(index + 1, 'x'.repeat(7_000)),
+      authorId: 99,
+      authorType: 'agent' as const,
+      authorTaskId: 8,
+    }))
+    const coordinator = new EventAdmissionCoordinator({
+      persistedCursor: () => 0,
+      fetchPage: async (request) => ({
+        items: request.afterEventId === 0 ? events : [],
+        readThroughEventId: 30,
+        hasMore: false,
+        agentIds: [],
+      }),
+      queueForSession: () => queue,
+    })
+
+    coordinator.wake({ sessionId: 335154, taskId: 1013, agentId: 603396 })
+    await coordinator.waitForIdle(335154)
+    queue.close()
+    const taskEvents = (await queue.drainAll()).filter((item) => item.kind === 'task-event')
+
+    expect(taskEvents.length).toBeLessThan(events.length)
+    expect(taskEvents.some((item) => (item.openingHistoryOmissions?.length ?? 0) > 0)).toBe(true)
+  })
+
   it('trims only opening history and admits later live events without omission metadata', async () => {
     const queue = new TurnQueue<QueuedTaskEvent>()
     const opening = Array.from({ length: 30 }, (_, index) => ({

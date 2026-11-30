@@ -1,15 +1,14 @@
 /**
- * turn 终态：执行已登记的重置，或按用量提醒；本周期漏发主提醒时用成功压缩兜底（task 44793 / 44855）。
+ * turn 终态：执行已登记的重置，或按用量提醒；本周期漏发主提醒时用成功压缩兜底（task 44793 / 44855 / 45318）。
  *
- * 提醒阈值锚定 Agent 压缩阈值的 80%；成功压缩后清空基线，本周期没发过主提醒则补一条兜底。
+ * 提醒阈值锚定 Agent 压缩阈值的 60% 和 80%；成功压缩后清空基线，本周期没发过主提醒则补一条兜底。
  * 与 briefing-due 同款：判定抽成模块，composition 只负责注入 registry 与真正的重置调用。
  */
 import type { RuntimeContextUsageResult } from '../runtime/interface'
 import {
-  CONTEXT_REMINDER_RESET_DROP_PERCENT,
   CONTEXT_RESET_REMINDER,
-  resolveContextReminderPercent,
-  shouldRemindContextUsage,
+  decideContextReminder,
+  resolveContextReminderPercents,
 } from './context-reminder'
 
 export interface ContextResetCandidateDeps {
@@ -38,6 +37,7 @@ export interface ContextResetCandidate {
 interface ReminderCycle {
   compactionCount: number
   preReminded: boolean
+  passedThresholds: number
   lastPercent: number | null
 }
 
@@ -72,6 +72,7 @@ export function createContextResetCandidateHandler(
       const state = cycles.get(sessionId) ?? {
         compactionCount: deps.registry.compactionCount(sessionId),
         preReminded: false,
+        passedThresholds: 0,
         lastPercent: null,
       }
       cycles.set(sessionId, state)
@@ -87,6 +88,7 @@ export function createContextResetCandidateHandler(
           const preReminded = state.preReminded
           state.compactionCount = compactionCount
           state.preReminded = false
+          state.passedThresholds = 0
           state.lastPercent = null
           if (!preReminded) {
             deps.registry.enqueueSessionNotice(sessionId, CONTEXT_RESET_REMINDER)
@@ -95,17 +97,15 @@ export function createContextResetCandidateHandler(
         }
 
         if (percent === null) return
-        const threshold = resolveContextReminderPercent(entry.contextCompactionPercent)
-        const previous = state.lastPercent
-        // 大幅回落（典型是压缩/裁剪）后清掉基线，下一轮涨回阈值时重新提醒；
-        // 小波动不重置，避免同一段对话重复提醒。
-        const dropped =
-          previous !== null && percent < previous - CONTEXT_REMINDER_RESET_DROP_PERCENT
-        const last = dropped ? null : previous
-        if (dropped) state.lastPercent = null
-        if (!shouldRemindContextUsage(percent, last, threshold)) return
+        const decision = decideContextReminder(
+          percent,
+          state,
+          resolveContextReminderPercents(entry.contextCompactionPercent),
+        )
+        state.passedThresholds = decision.passedThresholds
+        state.lastPercent = decision.lastPercent
+        if (!decision.remind) return
         state.preReminded = true
-        state.lastPercent = percent
         deps.registry.enqueueSessionNotice(sessionId, CONTEXT_RESET_REMINDER)
       })().catch((error) => console.error('[context-reminder] failed', error))
     },
