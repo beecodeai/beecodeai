@@ -349,8 +349,16 @@ function normalizeRecord(record: Record<string, unknown>, stats: ScanStats): Usa
     return null
   }
 
-  // 0 token 的记录不是一次有输出的模型调用：跳过，不进模型列表，也不算异常。
-  if (parts.totalTokens === 0) return null
+  // 四个字段全 0 才是「0 token 记录」（不是模型调用）：跳过，不进模型列表，也不算异常；
+  // total=0 但其它字段非 0 是坏记录，继续走下面的恒等式校验并告警。
+  if (
+    parts.grossInputTokens === 0 &&
+    parts.outputTokens === 0 &&
+    parts.cacheReadTokens === 0 &&
+    parts.cacheCreationTokens === 0
+  ) {
+    return null
+  }
 
   const counter = normalizeParts(parts)
   if (counter === null) {

@@ -253,6 +253,20 @@ describe('codebuddy usage collector', () => {
     expect(collection.warnings).toEqual([])
   })
 
+  it('warns when total is zero but other usage fields are not', async () => {
+    const root = makeRoot()
+    const broken = record('bad-zero', AT('2026-11-29T10:00:00+08:00'), { input: 100, output: 0 })
+    ;(broken.providerData as { usage: Record<string, unknown> }).usage.totalTokens = 0
+    ;(broken.message as { usage: Record<string, unknown> }).usage.total_tokens = 0
+    writeSession(root, 'project-a', SESSION, [broken])
+
+    const collection = await createCodeBuddyUsageCollector({ projectsRoot: root })(RANGE)
+
+    expect(collection.report.totals.totalTokens).toBe(0)
+    expect(collection.report.models).toEqual([])
+    expect(collection.warnings.join('\n')).toContain('不一致')
+  })
+
   // chmod 在 Windows 上是 no-op，root 也不受权限位限制；这类权限场景只在 POSIX 非 root 下验证。
   it.skipIf(!canSimulateUnreadable)('rejects when the projects root cannot be read', async () => {
     const projectsRoot = join(makeRoot(), 'projects')
