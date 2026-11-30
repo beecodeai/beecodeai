@@ -55,6 +55,7 @@ import {
   ATTACHMENT_UPLOAD_MAX_BYTES,
   attachmentTooLargeMessage,
 } from '@/lib/sdk/modules/attachment.js'
+import { splitShareFiles } from '@/lib/share-target.js'
 import { getClient } from '@/services/agent-client.js'
 import {
   registerLargeFileDraftInserter,
@@ -75,6 +76,13 @@ import { useCredentialCandidates } from './use-credential-candidates.js'
 const ATTACHMENT_LIMIT_MIB = ATTACHMENT_UPLOAD_MAX_BYTES / (1024 * 1024)
 
 export interface TaskMessageEditorRef {
+  /** 系统分享带来的文字：追加到正文末尾，不整段重设（保护在途附件占位） */
+  appendText: (text: string) => void
+  /**
+   * 系统分享带来的文件：≤10 MiB 走现有附件上传，>10 MiB 直接进大文件队列。
+   * 与手动选文件不同，不再弹「上传大文件?」确认——用户在分享时已经确认过。
+   */
+  attachSharedFiles: (files: File[]) => Promise<void>
   /** 插入一张图片并后台上传；返回节点 key（上传中占位已插入） */
   insertImageAndUpload: (file: File, preview?: string) => string | null
   /** 用新图替换指定节点的图片（标注完成）；成功返回 true */
@@ -1136,6 +1144,15 @@ export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEdi
     }
 
     useImperativeHandle(ref, () => ({
+      appendText: (text: string) => {
+        editorRef.current?.appendText(text)
+      },
+      attachSharedFiles: async (files: File[]) => {
+        if (files.length === 0 || !taskId) return
+        const { attachments, large } = splitShareFiles(files, ATTACHMENT_UPLOAD_MAX_BYTES)
+        if (attachments.length > 0) await uploadInline(attachments, { original: false })
+        if (large.length > 0) enqueueLargeFiles(taskId, large, draftStore ?? useTaskDraftStore)
+      },
       insertImageAndUpload,
       replaceInlineImage,
       insertAnnotatedImage,

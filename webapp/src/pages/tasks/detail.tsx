@@ -24,6 +24,11 @@ import type { WorkflowAction } from '@/lib/task-workflow.js'
 import { useAgentStore } from '@/services/agent-store'
 import { useRepoStore } from '@/services/repo-store'
 import { useSessionStore } from '@/services/session-store'
+import {
+  type PendingTaskShare,
+  takeTaskShare,
+  useShareTargetStore,
+} from '@/services/share-target-store'
 import { useTaskStore } from '@/services/task-store'
 import { parseTaskIdParam } from '@/utils/task-id'
 import {
@@ -97,6 +102,19 @@ export function TaskDetail() {
   const appliedFocusKeyRef = useRef<string | null>(null)
   const focusTimerRef = useRef<number | undefined>(undefined)
   const [focusedKey, setFocusedKey] = useState<string | null>(null)
+
+  // 系统分享交接：按 taskId + location.key 每次进入都检查一次，不能只靠挂载——
+  // TaskDetail 在 /tasks/:id 之间跳转会复用组件（见下方滚动定位的注释）。
+  // 分享到「当前正在看的任务」时路由不变，靠 shareVersion 变化触发。
+  const shareVersion = useShareTargetStore((state) => state.version)
+  const [incomingShare, setIncomingShare] = useState<PendingTaskShare | null>(null)
+  // biome-ignore lint/correctness/useExhaustiveDependencies: location.key / shareVersion 只作触发条件，effect 内不需要它们的值
+  useEffect(() => {
+    if (id === undefined) return
+    const share = takeTaskShare(id)
+    if (share) setIncomingShare(share)
+  }, [id, location.key, shareVersion])
+  const clearIncomingShare = useCallback(() => setIncomingShare(null), [])
 
   const task = taskById[id ?? '']
   const repoName = useRepoStore((state) =>
@@ -463,6 +481,8 @@ export function TaskDetail() {
           agents={agents}
           currentWorkflowStage={task.workflowStage}
           onAttachmentPreview={handlePreviewRequest}
+          incomingShare={incomingShare}
+          onIncomingShareConsumed={clearIncomingShare}
           privilegedMode={task.privilegedMode}
           repoId={task?.repoId ?? undefined}
           task={task}

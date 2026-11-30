@@ -3,6 +3,7 @@ import { NativeBackCoordinator } from '@/app/native-back-coordinator'
 import { ActionSheet } from '@/components/attachment-preview/action-sheet'
 import { ErrorBoundary } from '@/components/error-boundary'
 import { ReadOnlyNoticeDialog } from '@/components/read-only-notice-dialog'
+import { ShareToTaskHost } from '@/components/share/share-to-task-host'
 import { Toaster } from '@/components/ui/sonner'
 import { UserCardSheet } from '@/components/user-card/user-card-sheet'
 import { useVisualViewportHeight } from '@/hooks/use-visual-viewport-height'
@@ -23,6 +24,7 @@ export function PlatformShell({ children }: PlatformShellProps) {
       <ActionSheet />
       <UserCardSheet />
       <ReadOnlyNoticeDialog />
+      <ShareToTaskHost />
       <Toaster
         position="top-center"
         theme="system"

@@ -42,6 +42,8 @@ const transportAllow = new Set([
   // PDF 导出把 <img> 资源 fetch 成 blob 再降采样：canvas 直绘远程图会污染画布，toDataURL 抛 SecurityError。
   // URL 可能是 Server 签名文件地址，也可能是 Markdown 里的外部图片；这是资源取回，不是 Server RPC / daemon transport。
   'src/components/attachment-preview/export-markdown-pdf.ts',
+  // 系统分享把 content:// 读成 File：读的是本机提供方的内容，不是 Server RPC / daemon transport。
+  'src/services/share-target-native.ts',
   // 一次性 vendor 工具：从官方 PDF.js release 下载 zip 重建归档，不是 Webapp 运行时传输。
   'scripts/vendor-pdfjs-viewer.mjs',
   // Android acceptance runner uses Node HTTP(S) only for the local fake Server evidence endpoint, not product transport.

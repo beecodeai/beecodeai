@@ -214,6 +214,11 @@ export interface MentionEditorRef {
    * 不改变当前 selection、不抢焦点；插入后 onUpdate 会回调 onChange。
    */
   appendWorkfileRef: (ref: string, name: string) => void
+  /**
+   * 把一段纯文本追加到文档末尾（新起一段）。
+   * 只做插入，不整段重设文档——上传中的附件节点不在 Markdown 里，重设会把它们清掉。
+   */
+  appendText: (text: string) => void
 }
 
 // --- Mention serialization ---
@@ -662,6 +667,21 @@ export const MentionEditor = forwardRef<MentionEditorRef, MentionEditorProps>(
         const chain = editor.chain()
         const withFocus = options?.focus === false ? chain : chain.focus()
         withFocus.insertContent(nodes).run()
+      },
+      appendText: (text) => {
+        if (!editor || !text) return
+        const { doc } = editor.state
+        const content: Array<Record<string, unknown>> = []
+        // 末尾已有内容时另起一段，避免和上一句粘在一起。
+        if (doc.textContent.trim().length > 0) content.push({ type: 'paragraph' })
+        for (const line of text.split('\n')) {
+          content.push(
+            line
+              ? { type: 'paragraph', content: [{ type: 'text', text: line }] }
+              : { type: 'paragraph' },
+          )
+        }
+        editor.chain().insertContentAt(doc.content.size, content).run()
       },
       appendWorkfileRef: (ref, name) => {
         if (!editor) return

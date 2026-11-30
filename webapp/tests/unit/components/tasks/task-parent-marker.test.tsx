@@ -26,11 +26,23 @@ describe('TaskCard parent marker', () => {
     expect(container.querySelector('.lucide-corner-down-right')).toBeNull()
   })
 
-  it('owner 为空时显示「未指派」，不用创建人顶替', () => {
-    const { rerender } = render(
+  it('负责人为空时显示创建人，负责人和创建人都没有才是「未指派」', () => {
+    const { container, rerender } = render(
       <TaskCard
         timeBasis="read"
         task={task({ ownerUserId: null, createdByUserId: 7 })}
+        isUnread={false}
+        onClick={vi.fn()}
+      />,
+    )
+    // 没有负责人、有创建人：用笔形图标区分，显示创建人而不是「未指派」。
+    expect(container.querySelector('svg[aria-label="创建人"]')).not.toBeNull()
+    expect(screen.queryByText('未指派')).not.toBeInTheDocument()
+
+    rerender(
+      <TaskCard
+        timeBasis="read"
+        task={task({ ownerUserId: null, createdByUserId: null })}
         isUnread={false}
         onClick={vi.fn()}
       />,
@@ -45,6 +57,7 @@ describe('TaskCard parent marker', () => {
         onClick={vi.fn()}
       />,
     )
+    expect(container.querySelector('svg[aria-label="负责人"]')).not.toBeNull()
     expect(screen.queryByText('未指派')).not.toBeInTheDocument()
   })
 })
