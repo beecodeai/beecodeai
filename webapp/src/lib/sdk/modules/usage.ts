@@ -27,6 +27,8 @@ export type UsageSource =
   | 'pi'
   | 'qwencode'
   | 'kimicode'
+  | 'codebuddy'
+  | 'mimocode'
   | 'deepseekharness'
 
 export type UsageSourceReport =

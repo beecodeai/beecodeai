@@ -18,6 +18,8 @@ const UsageSourceSchema = z.enum([
   'pi',
   'qwencode',
   'kimicode',
+  'codebuddy',
+  'mimocode',
   'deepseekharness',
 ])
 

@@ -50,6 +50,8 @@ describe('usage/generate handler', () => {
           'qwencode',
           'kimicode',
           'deepseekharness',
+          'codebuddy',
+          'mimocode',
         ],
         tasks: [],
         agents: [],

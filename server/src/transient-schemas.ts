@@ -206,6 +206,8 @@ const canonicalUsageSource = z.enum([
   'pi',
   'qwencode',
   'kimicode',
+  'codebuddy',
+  'mimocode',
   'deepseekharness',
 ])
 /**

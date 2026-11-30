@@ -1,5 +1,5 @@
 import { and, eq, inArray, isNotNull, isNull, sql } from 'drizzle-orm'
-import type { ManagedRuntimeType } from '../runtime/managed-runtime-manifest'
+import { MANAGED_RUNTIME_TYPES, type ManagedRuntimeType } from '../runtime/managed-runtime-manifest'
 import type { DrizzleDb } from './database'
 import { sessionCheckpoints } from './schema'
 
@@ -85,16 +85,8 @@ export function listUsageSessionBindings(db: DrizzleDb): UsageSessionBinding[] {
       and(
         isNotNull(sessionCheckpoints.taskId),
         isNotNull(sessionCheckpoints.agentId),
-        inArray(sessionCheckpoints.runtimeType, [
-          'claude',
-          'codex',
-          'opencode',
-          'goose',
-          'pi',
-          'qwencode',
-          'kimicode',
-          'deepseekharness',
-        ]),
+        // 用量来源 = 受管引擎全集；不要另抄一份白名单（漏抄会让新引擎统计到但归不到任务）。
+        inArray(sessionCheckpoints.runtimeType, [...MANAGED_RUNTIME_TYPES]),
         isNotNull(sessionCheckpoints.runtimeSessionId),
       ),
     )
