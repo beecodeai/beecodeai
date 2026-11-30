@@ -122,6 +122,8 @@
 
 状态：备份的 `latest.json` 写到 `CLOUD139_ROOT` 的父目录（先 `rm || true` 再 `upload`，避免同名冲突），字段见 `backup.sh` 的 `write_status`：`result`/`phase`/`message`/`snapshotId`，以及 `remote`（本轮 `sync --verify` 的结果）。演练的 `latest-drill.json` 只落本地，不上传。
 
+单文件 `upload`/`rm` 在 CLI 里没有请求级重试（只有列表、下载和 `sync` 有），一次连接超时就会失败，所以脚本自己重试 3 次（间隔 10s、30s）。仍失败时把云端返回的原文写进 journal（`状态文件上传失败（第 N/3 次…）`、`状态文件上传放弃…`），**不改 `result`、不中断整轮**：备份本体与云端 restic 仓已经完成，每日检查比对云端哈希会发现这份副本落后，查原因看 journal。
+
 sync 过程日志：`$STAGE_DIR/sync.json`（stdout 的单行 JSON）与 `$STAGE_DIR/sync.err`（stderr：阶段 step、逐对象结果、重试与错误）在整轮结束后**保留**，直到下一次运行开始时随 `$STAGE_DIR` 一起清空。所以跑完可以立即查看上一轮；需要跨轮对比时自行拷贝。其余临时文件（DB dump 等）仍在结束时删除。
 
 token 续期内置在 CLI 里，**不需要 cron，也不做额外预检**：连续 30 天不调用才会过期；真过期时 `sync` 报错、整轮写 `failure`，看日志重新登录即可。
@@ -205,4 +207,4 @@ restic 快照里存的是绝对路径，先整仓恢复到临时目录：
 - RPO 最多丢一天；RTO 取决于仓体积与下载带宽（4–5 GB 仓 + 4 GB 附件，按 30 分钟估，实测为准）。
 - Gitea 每次备份停机约 5–30 秒（02:00 执行）。脚本用 `trap` 保证失败也把容器拉起来；上一次被强杀留下的停机状态，下次运行会先启动。
 - 云端只增不减：`prune` 删掉的本地包文件在云端仍在，空间随时间增长（每晚约 28 MB，一年约 14 GB，50 GB 约 4 年）。
-- `latest.json`（备份）与 `latest-drill.json`（演练）的 `finishedAt`、`result` 是给外部检查用的；每天的检查读前者，演练结果读后者，不要改格式。上传/校验失败时 `result` 直接是 `failure`。
+- `latest.json`（备份）与 `latest-drill.json`（演练）的 `finishedAt`、`result` 是给外部检查用的；每天的检查读前者，演练结果读后者，不要改格式。云端镜像（`sync`）失败时 `result` 直接是 `failure`；状态文件上传失败只记 journal，不改 `result`。

@@ -236,14 +236,39 @@ write_status() {
 
 # 状态文件传到云端：同名 upload 会报 ForceRequired，--force 会改名留孤儿，所以先删再传。
 # 首晚文件不存在时 rm 会报 FileNotFound，用 || true 吞掉；不能用 &&，否则首晚永远不传。
+# 单文件 upload/rm 没有请求级重试（列表、下载和 sync 才在 CLI 内部重试），一次连接超时就会失败；
+# 2026-11-30 就是这样静默丢了一天。这里自己重试，并把云端返回的真实错误写进 journal。
+# 状态文件只是备份的对外副本：失败不改 result、不中断整轮，每日检查比对云端哈希时能发现落后。
 upload_status_file() {
 	[[ -n "$CLOUD139_ROOT" ]] || return 0
-	local remote_dir remote_file
+	local remote_dir remote_file attempt=0 rc err
+	local -a backoff=(10 30)
 	remote_dir="$(dirname "$CLOUD139_ROOT")"
 	remote_file="$remote_dir/latest.json"
-	ensure_remote_dir "$remote_dir" >/dev/null 2>&1 || return 1
-	cloud139_run rm --yes "$remote_file" >/dev/null 2>&1 || true
-	cloud139_run upload "$STATUS_DIR/latest.json" "$remote_dir" >/dev/null 2>&1 || return 1
+	# 目录列不出来时 ensure_remote_dir 自己 die（错误直接进 journal），不走下面的重试。
+	ensure_remote_dir "$remote_dir" >/dev/null
+	err="$(mktemp)"
+	while (( attempt < 3 )); do
+		attempt=$((attempt + 1))
+		rc=0
+		: >"$err"
+		cloud139_run rm --yes "$remote_file" >/dev/null 2>>"$err" || true
+		cloud139_run upload "$STATUS_DIR/latest.json" "$remote_dir" >/dev/null 2>>"$err" || rc=$?
+		if (( rc == 0 )); then
+			rm -f "$err"
+			if (( attempt > 1 )); then
+				log "状态文件上传成功（第 $attempt 次尝试）"
+			fi
+			return 0
+		fi
+		log "状态文件上传失败（第 $attempt/3 次，退出码 $rc）：$(head -c 400 "$err" | tr '\n' ' ')"
+		if (( attempt <= ${#backoff[@]} )); then
+			sleep "${backoff[attempt - 1]}"
+		fi
+	done
+	log "状态文件上传放弃：云端 latest.json 没有更新，每日检查比对哈希时会报不一致"
+	rm -f "$err"
+	return 1
 }
 
 cleanup() {
