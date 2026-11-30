@@ -29,6 +29,8 @@ const config: WorkerStartConfig = {
   agentId: 529838,
   workdir: defaultWorkdir,
   messageStorePath: '/messages/a.sqlite',
+  wrappersDir: '/sessions/task-a/wrappers',
+  cliBinDir: '/managed/bin',
   runtimeExecutable,
   runtimeNodeExecutable: engineNode,
   codebuddyIdentityEnv: {
@@ -164,6 +166,23 @@ describe('createCodeBuddyWorkerSession', () => {
       PATH: '/managed/bin',
     })
     expect(mockCreateSession.mock.results[0]?.value.connect).toHaveBeenCalledOnce()
+    await session.close()
+  })
+
+  it('prepends the session wrapper directory to the CodeBuddy shell PATH', async () => {
+    const session = await createCodeBuddyWorkerSession(config)
+    await session.prompt({ inputId: crypto.randomUUID(), text: 'shell path hello' })
+
+    const options = mockCreateSession.mock.calls[0][0] as {
+      env: Record<string, string>
+      extraArgs: { settings: string }
+    }
+    // CodeBuddy 的 shell 先 source 登录快照，快照会覆盖 Worker PATH 首位；这个变量在
+    // 快照之后置顶，保证 beecodeai 命中会话 guard wrapper。
+    expect(options.env.CODEBUDDY_SHELL_PREPEND_PATH).toBe('/sessions/task-a/wrappers')
+    expect(JSON.parse(options.extraArgs.settings).env.CODEBUDDY_SHELL_PREPEND_PATH).toBe(
+      '/sessions/task-a/wrappers',
+    )
     await session.close()
   })
 

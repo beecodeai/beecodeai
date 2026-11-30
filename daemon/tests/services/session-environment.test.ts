@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest'
 import {
   buildSessionEnvironment,
   installSessionEnvironment,
+  sessionLeadingBinDir,
 } from '../../src/services/session-environment'
 import { taskSessionWrappersDir } from '../../src/services/task-paths'
 
@@ -56,6 +57,35 @@ describe('buildSessionEnvironment', () => {
     expect(result.PATH).toBe('C:\\BeeCodeAI\\versions\\v1;C:\\Tools;C:\\Windows\\System32')
     expect(result.PATH).not.toContain('sessions\\wrappers')
     expect(result.BEECODEAI_SESSION_CONTEXT).toBe(sessionContext)
+  })
+})
+
+describe('sessionLeadingBinDir', () => {
+  it('returns the session wrapper directory on POSIX', () => {
+    expect(
+      sessionLeadingBinDir({
+        wrappersDir: '/sessions/wrappers',
+        cliBinDir: '/managed/bin',
+        platform: 'linux',
+      }),
+    ).toBe('/sessions/wrappers')
+    expect(
+      sessionLeadingBinDir({
+        wrappersDir: '/sessions/wrappers',
+        cliBinDir: '/managed/bin',
+        platform: 'darwin',
+      }),
+    ).toBe('/sessions/wrappers')
+  })
+
+  it('returns the product CLI directory on Windows', () => {
+    expect(
+      sessionLeadingBinDir({
+        wrappersDir: 'C:\\sessions\\wrappers',
+        cliBinDir: 'C:\\BeeCodeAI\\versions\\v1',
+        platform: 'win32',
+      }),
+    ).toBe('C:\\BeeCodeAI\\versions\\v1')
   })
 })
 
