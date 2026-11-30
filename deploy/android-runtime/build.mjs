@@ -1,7 +1,7 @@
 import { spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { homedir, tmpdir } from 'node:os'
-import { chmodSync, closeSync, copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, readSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
+import { chmodSync, closeSync, copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, readSync, readdirSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import { dirname, join, normalize, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { ENGINE_INSTALL_CATALOG } from '../../daemon/src/runtime/engine-install-catalog.js'
@@ -39,6 +39,17 @@ const REPO_ROOT = resolve(HERE, '../..')
 export const REMOTE_ASSETS_DIR = '/构建依赖/beecodeai/android-runtime'
 /** 本机全局缓存：同一台机器上的工作区共用，避免每次构建重复下载。 */
 export const DEFAULT_ASSETS_DIR = join(homedir(), '.cache/beecodeai/android-runtime')
+/** 解包缓存的全局位置（prefix / sysroot）：同一台机器上的工作区共用，换工作区不用重新解包。 */
+export const DEFAULT_BUILD_CACHE_DIR = join(homedir(), '.cache/beecodeai/android-runtime-build')
+
+/**
+ * 解包缓存的布局版本：发布后的目录内容变化时递增（例如把补链从发布后挪到发布前），
+ * 旧缓存自然失效，不会被新逻辑复用。
+ */
+const CACHE_LAYOUT_VERSION = 'v2'
+
+/** sysroot 的 /etc 模板（仓库内文件，和 deb 一起决定缓存键，见 sysrootTemplatesFingerprint）。 */
+const SYSROOT_TEMPLATES = ['nsswitch.conf', 'hosts', 'passwd', 'group']
 
 /** 必须存在的运行时可执行文件：少一个就说明归档或依赖没准备全。 */
 const REQUIRED_EXECUTABLES = [
@@ -395,30 +406,58 @@ function ensureCompatLinks(prefixRoot) {
 	}
 }
 
+/**
+ * 同一键可由多个任务解包，各自在临时目录准备，原子改名发布完整目录。
+ * 正式目录只读；并发输家只清自己的临时目录，不碰赢家的目录。
+ */
+export function materializeCache({ cacheRoot, kind, key, populate }) {
+	const parent = join(cacheRoot, kind)
+	const root = join(parent, key)
+	const complete = join(root, '.complete')
+	if (existsSync(complete)) {
+		log(`复用 ${kind} 缓存：${root}`)
+		return root
+	}
+	mkdirSync(parent, { recursive: true })
+	const staging = mkdtempSync(join(parent, `.tmp-${key}-`))
+	try {
+		populate(staging)
+		mkdirSync(join(staging, '.complete'))
+		try {
+			renameSync(staging, root)
+		} catch (error) {
+			if (!['ENOTEMPTY', 'EEXIST'].includes(error.code) || !existsSync(complete)) throw error
+		}
+		return root
+	} finally {
+		rmSync(staging, { recursive: true, force: true })
+	}
+}
+
 /** 解包全部 deb 到 prefix 树，结果按 lock 内容做缓存（同一份包集合只解一次）。 */
 export function extractPrefix({ debs, lock, cacheRoot }) {
 	const key = createHash('sha256')
+		.update(`prefix-${CACHE_LAYOUT_VERSION}\n`)
 		.update(debs.map((d) => d.sha256).join('\n'))
 		.digest('hex')
 		.slice(0, 16)
-	const root = join(cacheRoot, 'prefix', key)
-	// Termux deb 内部是绝对路径 /data/data/com.termux/files/usr/…，解包后从 files/usr 取 prefix。
+	const root = materializeCache({
+		cacheRoot,
+		kind: 'prefix',
+		key,
+		populate: (staging) => {
+			// Termux deb 内部是绝对路径 /data/data/com.termux/files/usr/…，解包后从 files/usr 取 prefix。
+			for (const entry of debs) {
+				runCapture('dpkg-deb', ['-x', entry.path, staging])
+			}
+			// 补链也在发布前做完：发布后的缓存不允许再被任何构建修改
+			// （两个构建同时补链时，后到的那个会因 EEXIST 直接退出）。
+			ensureCompatLinks(join(staging, 'data/data/com.termux/files/usr'))
+		},
+	})
 	const prefixRoot = join(root, 'data/data/com.termux/files/usr')
-	if (existsSync(join(root, '.complete')) && existsSync(prefixRoot)) {
-		log(`复用 prefix 缓存：${root}`)
-		ensureCompatLinks(prefixRoot)
-		return prefixRoot
-	}
-	rmSync(root, { recursive: true, force: true })
-	mkdirSync(root, { recursive: true })
-	for (const entry of debs) {
-		runCapture('dpkg-deb', ['-x', entry.path, root])
-	}
 	if (!existsSync(prefixRoot)) fail(`deb 解包后没有 prefix：${prefixRoot}`)
-	ensureCompatLinks(prefixRoot)
-	// 标记放在最后，避免中断的解包被当成完整缓存复用。
-	mkdirSync(join(root, '.complete'), { recursive: true })
-	log(`解包 ${debs.length} 个 deb → ${prefixRoot}`)
+	log(`prefix 就绪（${debs.length} 个 deb）：${prefixRoot}`)
 	return prefixRoot
 }
 
@@ -430,21 +469,43 @@ export function extractPrefix({ debs, lock, cacheRoot }) {
  * APK assets 不保存链接，manifest 也不会重建 runtime 树里的链接）。
  */
 export function extractSysroot({ debs, cacheRoot }) {
-	const key = createHash('sha256')
+	const key = sysrootCacheKey(debs)
+	const root = materializeCache({
+		cacheRoot,
+		kind: 'sysroot',
+		key,
+		populate: (staging) => populateSysroot(staging, debs),
+	})
+	return join(root, 'tree')
+}
+
+/**
+ * sysroot 缓存键：deb 集合 + 仓库内的四个 /etc 模板内容。
+ * 只改模板、不改 deb 时也必须换键，否则会复用带旧模板的缓存（模板文件名不变，仅靠 mtime 判断不出内容变化）。
+ */
+export function sysrootCacheKey(debs, templatesDir = join(NATIVE_SOURCE_DIR, 'sysroot-etc')) {
+	return createHash('sha256')
+		.update(`sysroot-${CACHE_LAYOUT_VERSION}\n`)
 		.update(debs.map((entry) => entry.sha256).join('\n'))
+		.update('\n')
+		.update(sysrootTemplatesFingerprint(templatesDir))
 		.digest('hex')
 		.slice(0, 16)
-	const root = join(cacheRoot, 'sysroot', key)
-	const tree = join(root, 'tree')
-	if (existsSync(join(root, '.complete'))) {
-		log('复用 sysroot 缓存：' + root)
-		return tree
-	}
-	rmSync(root, { recursive: true, force: true })
-	mkdirSync(root, { recursive: true })
+}
+
+function sysrootTemplatesFingerprint(templatesDir) {
+	return SYSROOT_TEMPLATES.map((name) => {
+		const path = join(templatesDir, name)
+		if (!existsSync(path)) fail('缺少 sysroot 模板：' + path)
+		return name + '\0' + readFileSync(path, 'utf8')
+	}).join('\n')
+}
+
+function populateSysroot(root, debs) {
 	const extracted = join(root, 'raw')
 	mkdirSync(extracted, { recursive: true })
 	for (const entry of debs) runCapture('dpkg-deb', ['-x', entry.path, extracted])
+	const tree = join(root, 'tree')
 
 	const libDir = join(extracted, 'usr/lib/aarch64-linux-gnu')
 	if (!existsSync(libDir)) fail('sysroot 解包后没有 usr/lib/aarch64-linux-gnu：' + extracted)
@@ -482,12 +543,9 @@ export function extractSysroot({ debs, cacheRoot }) {
 	chmodSync(join(tree, 'usr/bin/bee-selfcheck'), 0o755)
 	// Debian 的 /etc/nsswitch.conf、/etc/hosts 来自 base-files/base-passwd，不在这几个运行库包里；
 	// 兼容层用仓库内的最小模板，避免为了四个小文件再引入一个包（也用确定内容代替发行版默认值）。
-	for (const name of ['nsswitch.conf', 'hosts', 'passwd', 'group']) {
-		const template = join(NATIVE_SOURCE_DIR, 'sysroot-etc', name)
-		if (!existsSync(template)) fail('缺少 sysroot 模板：' + template)
-		copyFileSync(template, join(tree, 'etc', name))
+	for (const name of SYSROOT_TEMPLATES) {
+		copyFileSync(join(NATIVE_SOURCE_DIR, 'sysroot-etc', name), join(tree, 'etc', name))
 	}
-	mkdirSync(join(root, '.complete'), { recursive: true })
 	log('解包 ' + debs.length + ' 个 sysroot deb → ' + libraries + ' 个库 + loader')
 	return tree
 }
@@ -1132,6 +1190,7 @@ export function assemble({
 	if (!existsSync(webDir)) fail(`webapp 构建产物不存在：${webDir}`)
 
 	log(`资产目录：${assetsDir}`)
+	log(`解包缓存：${DEFAULT_BUILD_CACHE_DIR}`)
 	const assets = verifyAssets({ assetsDir, lock })
 	// bootstrap 放进 assets 根（不是 runtime/ 里）：安装器从 APK assets 直接解压，不进 manifest，
 	// 免得每次首装多复制一份 33 MB。版本文件用来判断要不要重新解包。
@@ -1183,7 +1242,7 @@ export function assemble({
 	log('复制内置技能')
 	cpSync(join(REPO_ROOT, 'deploy/android-runtime/skills'), join(runtimeRoot, 'skills'), { recursive: true })
 
-	const prefixRoot = extractPrefix({ debs: assets.debs, lock, cacheRoot: join(REPO_ROOT, '.cache/android-runtime') })
+	const prefixRoot = extractPrefix({ debs: assets.debs, lock, cacheRoot: DEFAULT_BUILD_CACHE_DIR })
 	// android-tools 整包只取 bin/adb（fastboot/lpmake 等在手机上用不到，notices 也只登记 bin/adb）。
 	const androidTools = assets.debs.find((entry) => entry.package === 'android-tools')
 	const skipFiles = androidTools ? androidToolsSkipList({ debPath: androidTools.path }) : new Set()
@@ -1195,7 +1254,7 @@ export function assemble({
 	installSysroot({
 		runtimeRoot,
 		debs: assets.sysrootDebs,
-		cacheRoot: join(REPO_ROOT, '.cache/android-runtime'),
+		cacheRoot: DEFAULT_BUILD_CACHE_DIR,
 	})
 	installNativePrebuilt({ runtimeRoot, prefixRoot, lock })
 

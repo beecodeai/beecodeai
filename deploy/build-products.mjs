@@ -15,6 +15,7 @@ import {
 import { dirname, isAbsolute, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { acquireBuildLock, hostTargetDir, refreshCargoSourceMtimes } from "./cargo-cache.mjs";
 import {
 	DAEMON_TARGETS,
 	packageDaemonArtifacts,
@@ -245,7 +246,7 @@ export function buildWindowsDesktop(context, deployment, rawDir, options = {}) {
 	return {
 		setupPath: join(windowsOutput, "beecodeai-setup-windows-x64.exe"),
 		feedDir: join(windowsOutput, "desktop-feed"),
-		// 编译产物由 docker build --output type=local 落到 raw/（不再使用仓库内 target 目录）。
+		// 编译在容器里完成，产物由容器直接写到 raw/（宿主机缓存目录见 deploy/cargo-cache.mjs）。
 		desktopPath: join(windowsOutput, "raw", "beecodeai-desktop.exe"),
 		auditPath: join(windowsOutput, "beecodeai-desktop-windows-x64.audit.json"),
 	};
@@ -258,6 +259,48 @@ export const LINUX_HOST_TARGETS = Object.freeze({
 });
 
 const hostBinaryName = "beecodeai-desktop";
+
+/**
+ * 宿主二进制的共享编译目录（Linux/macOS 四个 target 共用，换工作区可复用）。
+ * 刷新 mtime、编译、复制产物要在同一把锁里做，见 cargo-cache.mjs。
+ */
+function prepareHostTargetDir() {
+	const targetDir = hostTargetDir();
+	try {
+		mkdirSync(targetDir, { recursive: true });
+	} catch (error) {
+		throw new Error(
+			`宿主二进制编译缓存目录不可用：${targetDir}（${error.code ?? error.message}）；修好权限或删掉该目录后重试`,
+			{ cause: error },
+		);
+	}
+	return targetDir;
+}
+
+/** 在共享编译目录的锁里完成「刷新 mtime → 编译 → 复制产物」。 */
+function buildHostBinaryLocked({ context, target, targetDir, triple, compile }) {
+	const lock = acquireBuildLock(join(targetDir, ".build.flock"));
+	try {
+		refreshCargoSourceMtimes(repoRoot);
+		compile(lock.fd);
+		return stageHostBinary(context, target, join(targetDir, triple, "release", hostBinaryName));
+	} finally {
+		lock.release();
+	}
+}
+
+/**
+ * 持有外层 build lock 时把制品复制到本次构建目录；后续审计与装配只读自己的副本。
+ */
+function stageHostBinary(context, target, compiledPath) {
+	if (!existsSync(compiledPath)) {
+		throw new Error(`host build did not produce ${compiledPath}`);
+	}
+	const staged = join(context.buildDir, "desktop", "hosts", target, hostBinaryName);
+	mkdirSync(dirname(staged), { recursive: true });
+	cpSync(compiledPath, staged);
+	return staged;
+}
 
 /** macOS host 目标 → cargo zigbuild 交叉三元组；minos 固定 13.0（与现网一致）。 */
 export const MACOS_HOST_TARGETS = Object.freeze({
@@ -357,22 +400,28 @@ export function buildMacHosts(context, targets = Object.keys(MACOS_HOST_TARGETS)
 	const desktopByTarget = {};
 	if (selected.length === 0) return desktopByTarget;
 	const zig = assertMacosHostToolchain(selected);
+	const targetDir = prepareHostTargetDir();
 	for (const target of selected) {
 		const { triple, arch } = MACOS_HOST_TARGETS[target];
 		const cwd = join(repoRoot, "daemon", "desktop", "src-tauri");
-		run("cargo", ["zigbuild", "--target", triple, "--release", "--no-default-features"], {
-			cwd,
-			env: {
-				...process.env,
-				BEECODEAI_BUILD_ID: context.buildId,
-				MACOSX_DEPLOYMENT_TARGET: MACOS_DEPLOYMENT_TARGET,
-				CARGO_ZIGBUILD_ZIG_COMMAND: zig,
-			},
+		const binaryPath = buildHostBinaryLocked({
+			context,
+			target,
+			targetDir,
+			triple,
+			compile: (lockFd) =>
+				run("cargo", ["zigbuild", "--target", triple, "--release", "--no-default-features"], {
+					cwd,
+					stdio: ["inherit", "inherit", "inherit", lockFd],
+					env: {
+						...process.env,
+						BEECODEAI_BUILD_ID: context.buildId,
+						MACOSX_DEPLOYMENT_TARGET: MACOS_DEPLOYMENT_TARGET,
+						CARGO_ZIGBUILD_ZIG_COMMAND: zig,
+						CARGO_TARGET_DIR: targetDir,
+					},
+				}),
 		});
-		const binaryPath = join(cwd, "target", triple, "release", hostBinaryName);
-		if (!existsSync(binaryPath)) {
-			throw new Error(`macOS host build did not produce ${binaryPath}`);
-		}
 		desktopByTarget[target] = {
 			binaryPath,
 			audit: auditMacosHost(context, binaryPath, target, arch),
@@ -512,30 +561,36 @@ export function buildLinuxHosts(
 	const desktopByTarget = {};
 	if (selected.length === 0) return desktopByTarget;
 	assertLinuxHostToolchain(selected);
+	const targetDir = prepareHostTargetDir();
 	for (const target of selected) {
 		const { triple, arch } = LINUX_HOST_TARGETS[target];
 		const cwd = join(repoRoot, "daemon", "desktop", "src-tauri");
-		run(
-			"cargo",
-			[
-				"zigbuild",
-				"--target",
-				triple,
-				"--release",
-				"--no-default-features",
-			],
-			{ cwd, env: { ...process.env, BEECODEAI_BUILD_ID: context.buildId } },
-		);
-		const binaryPath = join(
-			cwd,
-			"target",
+		const binaryPath = buildHostBinaryLocked({
+			context,
+			target,
+			targetDir,
 			triple,
-			"release",
-			hostBinaryName,
-		);
-		if (!existsSync(binaryPath)) {
-			throw new Error(`Linux host build did not produce ${binaryPath}`);
-		}
+			compile: (lockFd) =>
+				run(
+					"cargo",
+					[
+						"zigbuild",
+						"--target",
+						triple,
+						"--release",
+						"--no-default-features",
+					],
+					{
+						cwd,
+						stdio: ["inherit", "inherit", "inherit", lockFd],
+						env: {
+							...process.env,
+							BEECODEAI_BUILD_ID: context.buildId,
+							CARGO_TARGET_DIR: targetDir,
+						},
+					},
+				),
+		});
 		desktopByTarget[target] = {
 			binaryPath,
 			audit: auditLinuxHost(context, binaryPath, target, arch),

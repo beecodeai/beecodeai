@@ -8,7 +8,8 @@ const mode = process.argv[2]
 const desktopRoot = join(import.meta.dirname, '..')
 const repoRoot = join(desktopRoot, '..', '..')
 const commands = {
-  // 编译与发布共用 daemon/desktop/Dockerfile：test 目标只编不跑，缓存由 Docker 的 cache mount 管理。
+  // 发布编译走 docker run（build-windows.mjs，宿主机缓存目录）；这里仍用 Dockerfile 的 test 目标，
+  // 只编不跑，缓存由 Docker 的 cache mount 管理（只影响测试编译速度，不产出发布制品）。
   'compile-windows': {
     command: 'docker',
     args: [

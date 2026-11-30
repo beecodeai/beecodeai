@@ -49,6 +49,22 @@ macOS 桌面安装包只做本机开发/验收：ad-hoc 签名、不公证，拷
 
 Daemon target：`linux-x64`、`linux-arm64`、`windows-x64`、`macos-x64`、`macos-arm64`。Linux/macOS target 用 `cargo zigbuild` 构建 headless host 并注入 `BEECODEAI_BUILD_ID`；工具链缺失明确失败。构建开始会清 `build/`、`dist/release`、`dist/acceptance` 并重写 `dist/build-info.json`。
 
+## 构建缓存
+
+Rust 编译与 Android 解包缓存放宿主机目录，跨任务工作区复用。它们不在 Docker 构建缓存里：Docker 构建缓存有 10GB 上限，会被同机其它任务的构建挤掉，表现就是构建时间忽然从 3 分钟变成 7 分钟。
+
+| 缓存 | 位置 | 由谁写 |
+| --- | --- | --- |
+| Windows 桌面（cargo registry / MSVC CRT / target） | `~/.cache/beecodeai/desktop-windows/` | `build-windows.mjs`（`build-desktop`、`build-all` 调用） |
+| Linux、macOS 宿主二进制 target | `~/.cache/beecodeai/desktop-hosts/target/` | `build-daemon`、`build-all` |
+| 手机服务端版解包（Termux prefix、sysroot） | `~/.cache/beecodeai/android-runtime-build/` | `--with-app-server` |
+
+- 日志会打印每项缓存是「命中」还是「首次」；Windows 工具链镜像只在本地没有时 `docker pull`。
+- 清理：没有构建在运行时删目录即可，没有别处引用——`rm -rf ~/.cache/beecodeai/desktop-windows ~/.cache/beecodeai/desktop-hosts ~/.cache/beecodeai/android-runtime-build`。首次构建重新下载与编译，会明显更慢。
+- 共享 target 时 cargo 只按源文件 mtime 判断新旧，所以构建前会把桌面端 Rust 源码的 mtime 刷到当前时间（`deploy/cargo-cache.mjs`）：新工作区里源码的 mtime 可能比缓存里的产物旧，不刷新会被误判成「没改过」，复用别的构建的产物。
+- Rust 共享编译目录用 `python3` 标准库调用系统文件锁，锁只覆盖刷新源码时间、编译和复制制品；构建进程结束会自动释放。
+- Android 解包缓存先写临时目录、收尾完成后再原子改名发布：发布后的目录不再被任何构建修改或删除；两个工作区同时冷启动同一份缓存时先到先得，另一个复用。sysroot 缓存键包含仓库内的 `/etc` 模板内容，只改模板也会重建。
+
 ## Android 签名
 
 对外分发的 APK 必须用固定密钥签名。Android 只认签名一致才允许覆盖安装；换密钥等于换应用，
