@@ -7,6 +7,20 @@ export interface SessionEnvironmentContext {
   sessionContext: string
 }
 
+/**
+ * Agent shell 的 PATH 首位目录：POSIX 是会话 guard wrapper 目录，Windows 是产品 CLI 目录。
+ *
+ * 不只是 Worker 的 `PATH`：CodeBuddy 的 shell 会先 source 登录 shell 快照，快照里的
+ * `export PATH` 会盖掉 Worker `PATH` 的首位，所以 CodeBuddy 还要把同一个目录写进
+ * `CODEBUDDY_SHELL_PREPEND_PATH`（它在快照之后置顶）。两处必须取同一个值。
+ */
+export function sessionLeadingBinDir(
+  context: Pick<SessionEnvironmentContext, 'wrappersDir' | 'cliBinDir' | 'platform'>,
+): string {
+  const platform = context.platform ?? process.platform
+  return platform === 'win32' ? context.cliBinDir : context.wrappersDir
+}
+
 export function buildSessionEnvironment(
   loginEnv: NodeJS.ProcessEnv,
   context: SessionEnvironmentContext,
@@ -16,7 +30,7 @@ export function buildSessionEnvironment(
   )
   const platform = context.platform ?? process.platform
   const pathDelimiter = platform === 'win32' ? win32.delimiter : posix.delimiter
-  const prependDir = platform === 'win32' ? context.cliBinDir : context.wrappersDir
+  const prependDir = sessionLeadingBinDir(context)
   const seen = new Set<string>()
   const pathEntries = [prependDir, ...(loginEnv.PATH ?? '').split(pathDelimiter)].filter(
     (entry) => {

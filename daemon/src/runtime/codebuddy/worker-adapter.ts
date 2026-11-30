@@ -2,6 +2,7 @@ import { existsSync, realpathSync } from 'node:fs'
 import { join } from 'node:path'
 import type { Effort, Options } from '@tencent-ai/agent-sdk'
 import { v7 } from 'uuid'
+import { sessionLeadingBinDir } from '../../services/session-environment'
 import { resolveCodeBuddyAutoCompactWindow } from '../compaction-capability'
 import {
   type ResolvedWorkerConfig,
@@ -54,6 +55,13 @@ export async function createCodeBuddyWorkerSession(
     stripCodeBuddyProviderEnv(config.runtimeEnv),
     config.codebuddyIdentityEnv,
   )
+  // CodeBuddy 的 Bash/PowerShell 工具先 source 登录 shell 快照，快照里的 export PATH
+  // 会把 Worker PATH 的首位挤掉；官方 seam 是 CODEBUDDY_SHELL_PREPEND_PATH，它在快照
+  // 之后把该目录放到 PATH 最前，beecodeai 才会命中当前会话的 guard wrapper。
+  runtimeEnv.CODEBUDDY_SHELL_PREPEND_PATH = sessionLeadingBinDir({
+    wrappersDir: config.wrappersDir,
+    cliBinDir: config.cliBinDir,
+  })
   // 上下文压缩：CodeBuddy 的 autoCompactWindow 是"有效窗口"，引擎默认在它的 70%
   // 触发压缩。产品按模型窗口的百分比配置触发点，因此要除掉 70% 换算回有效窗口。
   // 不使用 CLAUDE_AUTOCOMPACT_PCT_OVERRIDE / CODEBUDDY_AUTOCOMPACT_PCT_OVERRIDE：
