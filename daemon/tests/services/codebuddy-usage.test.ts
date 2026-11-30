@@ -249,6 +249,8 @@ describe('codebuddy usage collector', () => {
     expect(collection.report.models).toEqual([
       expect.objectContaining({ model: 'hy4-preview', totalTokens: 110 }),
     ])
+    // 0 token 不是异常，不该出现「不一致」告警。
+    expect(collection.warnings).toEqual([])
   })
 
   // chmod 在 Windows 上是 no-op，root 也不受权限位限制；这类权限场景只在 POSIX 非 root 下验证。

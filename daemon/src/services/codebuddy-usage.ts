@@ -349,6 +349,9 @@ function normalizeRecord(record: Record<string, unknown>, stats: ScanStats): Usa
     return null
   }
 
+  // 0 token 的记录不是一次有输出的模型调用：跳过，不进模型列表，也不算异常。
+  if (parts.totalTokens === 0) return null
+
   const counter = normalizeParts(parts)
   if (counter === null) {
     stats.identityBroken += 1
@@ -411,8 +414,6 @@ function normalizeParts(parts: UsageParts): UsageTokenCounter | null {
   const expected =
     inputTokens + parts.cacheReadTokens + parts.cacheCreationTokens + parts.outputTokens
   if (parts.totalTokens !== expected) return null
-  // 0 token 的记录不进模型列表；对总量没有影响。
-  if (parts.totalTokens === 0) return null
   return {
     inputTokens,
     outputTokens: parts.outputTokens,
