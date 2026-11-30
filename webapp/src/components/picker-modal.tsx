@@ -114,8 +114,9 @@ interface PickerCommonProps {
   /**
    * 桌面强制用 512 居中对话框（不用贴字段浮层）。
    *
-   * 内容不是纯下拉时用：多个 tab、每行带说明、空态要放说明 + 主按钮。
-   * 320 的浮层装不下，撑到 512 也不像浮层，还会让 X 压住 tab 条。
+   * 有搜索 / 分组 / tab / 行内动作的「富选择器」必须传：用户此刻是看清再选，不是点一下就走。
+   * 判断标准是内容形态，不是「有没有锚点」——带锚点打开也必须走对话框。
+   * 纯列表（团队、负责人、模型等）不传，仍贴触发器展开。
    */
   desktopDialog?: boolean
 }
@@ -365,78 +366,91 @@ export function PickerModal({
     const isSelected = mode === 'single' ? item.id === selectedId : selectedIds.includes(item.id)
     const isDisabled = item.disabled ?? false
     const readable = disabledTone === 'readable' && isDisabled
+    // 禁用项是「当前项」而不是操作：渲染成静态行，避免做成按钮后要么看着能点、要么焦点停在一个
+    // 永远点不动的控件上（选中态由右侧「当前」标签表达）。
+    if (isDisabled) {
+      return (
+        <div
+          key={item.id}
+          data-picker-disabled="true"
+          aria-disabled="true"
+          className={cn('w-full px-4 text-left', !readable && 'opacity-40')}
+        >
+          {renderItemBody(item, isSelected, readable, true)}
+        </div>
+      )
+    }
     return (
       <button
         type="button"
         key={item.id}
         onClick={() => handleItemClick(item)}
-        disabled={isDisabled}
         className={cn(
-          'w-full text-left px-4 transition-colors',
-          isDisabled
-            ? cn('cursor-not-allowed', !readable && 'opacity-40')
-            : cn(
-                'active:scale-[0.99]',
-                mode === 'single' && item.id === selectedId ? 'bg-accent/50' : 'active:bg-muted',
-              ),
+          'w-full text-left px-4 transition-colors active:scale-[0.99]',
+          mode === 'single' && item.id === selectedId ? 'bg-accent/50' : 'active:bg-muted',
         )}
       >
-        <div className="flex items-center gap-3 min-h-[56px] py-3 border-b border-border">
-          {mode === 'single' && <RadioIndicator checked={isSelected} muted={readable} />}
-          {mode === 'multi' && isSelected && (
-            <div className="w-5 h-5 rounded-md bg-primary flex items-center justify-center shrink-0">
-              <Check size={14} className="text-primary-foreground" />
-            </div>
-          )}
-          {mode === 'multi' && !isSelected && (
-            <div
-              className={cn(
-                'w-5 h-5 rounded-md border-2 shrink-0',
-                readable ? 'border-[#d1d5db]' : 'border-muted-foreground',
-              )}
-            />
-          )}
-          <div className="flex-1 min-w-0">
-            <div className="flex items-center text-[17px] text-foreground">
-              <span className={cn('min-w-0 text-scroll', readable && 'text-[#999]')}>
-                {item.label}
-              </span>
-              {item.badge && (
-                <span className="ml-2 shrink-0 align-[2px] rounded-md bg-emerald-100 px-1.5 py-0.5 text-[11px] font-medium text-emerald-700">
-                  {item.badge}
-                </span>
-              )}
-              {item.tag && (
-                <span className="ml-2 max-w-[40%] shrink-0 truncate rounded-md bg-muted px-1.5 py-0.5 text-[11px] text-muted-foreground">
-                  {item.tag}
-                </span>
-              )}
-            </div>
-            {item.subtitle && (
-              <div
-                className={cn(
-                  'mt-0.5 truncate text-[13px] leading-[18px]',
-                  readable ? 'text-[#999]' : 'text-muted-foreground',
-                )}
-              >
-                {item.subtitle}
-              </div>
-            )}
-          </div>
-          {isDisabled && (
-            <span className="text-[12px] text-muted-foreground shrink-0 ml-2">
-              {item.disabledDescription ?? '当前代码库'}
-            </span>
-          )}
-          {mode === 'single' && isSelected && !isDisabled && (
-            <span className="text-[13px] text-primary font-medium shrink-0 ml-2">
-              {selectedLabel}
-            </span>
-          )}
-        </div>
+        {renderItemBody(item, isSelected, false, false)}
       </button>
     )
   }
+
+  const renderItemBody = (
+    item: PickerItem,
+    isSelected: boolean,
+    readable: boolean,
+    isDisabled: boolean,
+  ) => (
+    <div className="flex items-center gap-3 min-h-[56px] py-3 border-b border-border">
+      {mode === 'single' && <RadioIndicator checked={isSelected} muted={readable} />}
+      {mode === 'multi' && isSelected && (
+        <div className="w-5 h-5 rounded-md bg-primary flex items-center justify-center shrink-0">
+          <Check size={14} className="text-primary-foreground" />
+        </div>
+      )}
+      {mode === 'multi' && !isSelected && (
+        <div
+          className={cn(
+            'w-5 h-5 rounded-md border-2 shrink-0',
+            readable ? 'border-[#d1d5db]' : 'border-muted-foreground',
+          )}
+        />
+      )}
+      <div className="flex-1 min-w-0">
+        <div className="flex items-center text-[17px] text-foreground">
+          <span className={cn('min-w-0 text-scroll', readable && 'text-[#999]')}>{item.label}</span>
+          {item.badge && (
+            <span className="ml-2 shrink-0 align-[2px] rounded-md bg-emerald-100 px-1.5 py-0.5 text-[11px] font-medium text-emerald-700">
+              {item.badge}
+            </span>
+          )}
+          {item.tag && (
+            <span className="ml-2 max-w-[40%] shrink-0 truncate rounded-md bg-muted px-1.5 py-0.5 text-[11px] text-muted-foreground">
+              {item.tag}
+            </span>
+          )}
+        </div>
+        {item.subtitle && (
+          <div
+            className={cn(
+              'mt-0.5 truncate text-[13px] leading-[18px]',
+              readable ? 'text-[#999]' : 'text-muted-foreground',
+            )}
+          >
+            {item.subtitle}
+          </div>
+        )}
+      </div>
+      {isDisabled && (
+        <span className="text-[12px] text-muted-foreground shrink-0 ml-2">
+          {item.disabledDescription ?? '当前代码库'}
+        </span>
+      )}
+      {mode === 'single' && isSelected && !isDisabled && (
+        <span className="text-[13px] text-primary font-medium shrink-0 ml-2">{selectedLabel}</span>
+      )}
+    </div>
+  )
 
   const searching = searchable && keyword !== ''
 
@@ -558,7 +572,7 @@ export function PickerModal({
         {/* Radix 的 virtualRef 类型不接受 null，但运行时允许锚点元素被移除。 */}
         <PopoverAnchor virtualRef={anchorElementRef as unknown as React.RefObject<HTMLElement>} />
         <PopoverContent
-          className="w-80 max-w-[calc(100vw-32px)] p-0"
+          className="w-80 max-w-[calc(100vw-32px)] overflow-hidden p-0"
           onCloseAutoFocus={onCloseAutoFocus}
         >
           {content ? (
@@ -571,13 +585,11 @@ export function PickerModal({
                   </p>
                 )}
               </div>
-              {/* 外壳只给高度上限和 flex 列；content 自己决定哪块滚（列表），别在外壳上写 overflow-auto。 */}
-              <div className="flex min-h-0 max-h-[min(80vh,32rem)] flex-col overflow-hidden">
-                {content}
-              </div>
+              {/* 外壳已经因 overflow-hidden 撑到可用高度；这里只做 flex 列，content 决定哪块滚。 */}
+              <div className="flex min-h-0 flex-1 flex-col overflow-hidden">{content}</div>
             </>
           ) : (
-            <div className="flex max-h-80 min-h-0 flex-col overflow-hidden">
+            <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
               {tabRow ?? (
                 <div className="shrink-0 px-3 pb-2 pt-3">
                   <h3 className="text-[14px] font-semibold text-foreground">{title}</h3>
@@ -610,14 +622,14 @@ export function PickerModal({
         title={title}
         description={description}
         className="max-w-lg"
-        bodyClassName="px-0 py-0"
+        bodyClassName="flex min-h-0 flex-1 flex-col overflow-hidden px-0 py-0"
         onCloseAutoFocus={onCloseAutoFocus}
       >
         {content ?? (
           <>
             {tabRow}
             {searchBox}
-            <div className="flex max-h-[60vh] min-h-0 flex-col">{listContent}</div>
+            <div className="flex min-h-0 flex-1 flex-col">{listContent}</div>
             {multiFooter}
           </>
         )}

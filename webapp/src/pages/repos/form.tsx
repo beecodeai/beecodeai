@@ -1397,7 +1397,6 @@ export function RepoForm() {
         variant="confirm"
         title="无法更换归属团队"
         description="以下开放任务的负责人不在目标团队。请先把负责人加入团队，或转交负责人后再改归属。"
-        bodyClassName="px-0 py-0"
         footer={
           <>
             <Button
@@ -1417,7 +1416,7 @@ export function RepoForm() {
           </>
         }
       >
-        <div className="max-h-[50vh] overflow-auto px-6 pt-4 pb-6">
+        <div className="pt-4">
           {(ownerConflict?.tasks ?? []).map((task) => (
             <div
               key={task.id}

@@ -1460,6 +1460,8 @@ export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEdi
           searchEmptyText="没有找到匹配的凭证"
           onClose={() => setCredentialPickerOpen(false)}
           emptyText="暂无可用凭证"
+          // 双 tab（凭证 / 临时）+ 搜索 + 分组：富选择器，桌面走 512 内容对话框。
+          desktopDialog
         />
 
         {inlineAttachments && pendingUpload !== null && (

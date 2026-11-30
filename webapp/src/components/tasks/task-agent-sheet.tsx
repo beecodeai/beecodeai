@@ -170,6 +170,8 @@ export const TaskAgentSheet = memo(function TaskAgentSheet({
     <PickerModal
       visible={open}
       title="@ 团队成员"
+      // 两个 tab + 搜索 + 行内角色按钮：富选择器，桌面走 512 内容对话框。
+      desktopDialog
       onClose={onClose}
       onCloseAutoFocus={(event) => {
         // 回焦交给调用方的 onAfterClose：桌面还给编辑器，手机由平台分支决定（touch 直接 return）。
@@ -181,7 +183,7 @@ export const TaskAgentSheet = memo(function TaskAgentSheet({
           <div
             role="tablist"
             aria-label="@ 成员类型"
-            className="grid grid-cols-2 border-b border-slate-100 px-4 pt-1"
+            className="grid shrink-0 grid-cols-2 border-b border-slate-100 px-4 pt-1"
           >
             <button
               type="button"
@@ -241,7 +243,8 @@ export const TaskAgentSheet = memo(function TaskAgentSheet({
               />
             </div>
           </div>
-          <div className="grid grid-cols-1">
+          {/* 面板是唯一滚动区：tabs 和搜索固定，切 tab 不改变高度（两个面板占同一格）。 */}
+          <div className="grid min-h-0 flex-1 grid-cols-1 overflow-y-auto">
             <div className={cn('col-start-1 row-start-1 px-4 pb-4', tab !== 'user' && 'invisible')}>
               {orderedHumans.map((human) => (
                 <button

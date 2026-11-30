@@ -52,6 +52,15 @@ interface ModalProps {
   maskClosable?: boolean
   title: React.ReactNode
   description?: React.ReactNode
+  /** 标题行上方的自定义行（如变更详情的链接行）；不在 h2 里，标题语义仍只有 title */
+  headerTop?: React.ReactNode
+  /** 与标题同行的右侧动作（如状态 + 刷新）；同样不在 h2 里 */
+  titleAction?: React.ReactNode
+  /**
+   * 标题对齐：默认跟随变体（confirm/edit 居中、content 左对齐、手机抽屉一律居中）。
+   * 传 start 让手机抽屉也左对齐——多行标题栏（链接行 + 标题 + 右侧动作）不能居中排。
+   */
+  titleAlign?: 'start' | 'center'
   /** 标题/说明之后的自定义行（如错误行、阻塞原因、复制引用） */
   headerExtra?: React.ReactNode
   /**
@@ -83,6 +92,9 @@ export function Modal({
   maskClosable = true,
   title,
   description,
+  headerTop,
+  titleAction,
+  titleAlign,
   headerExtra,
   footer,
   children,
@@ -134,11 +146,15 @@ export function Modal({
   }, [open, onCloseAutoFocus])
 
   // 手机底部抽屉的标题一律居中（与把手同一条中轴）；桌面对话框只有确认/公告类居中。
-  const drawerTitleClassName =
-    'text-center text-lg font-semibold leading-none tracking-tight text-foreground'
+  const drawerTitleClassName = cn(
+    'text-lg font-semibold leading-none tracking-tight text-foreground',
+    titleAlign === 'start' ? 'text-left' : 'text-center',
+  )
   const dialogTitleClassName = cn(
     'text-lg font-semibold leading-none tracking-tight text-foreground',
-    (variant === 'confirm' || variant === 'edit') && 'text-center',
+    titleAlign === 'start'
+      ? 'text-left'
+      : (variant === 'confirm' || variant === 'edit') && 'text-center',
   )
   // 说明一律左对齐：公告卡的标题、按钮居中，正文仍跟左线，长文本才好读。
   const descriptionClassName = 'mt-3 text-left text-sm leading-6 text-muted-foreground'
@@ -158,9 +174,31 @@ export function Modal({
     Title: React.ComponentType<{ className?: string; children?: React.ReactNode }>,
     Description: React.ComponentType<{ className?: string; children?: React.ReactNode }>,
     titleClass: string,
+    closeSlot?: React.ReactNode,
   ) => (
     <>
-      <Title className={titleClass}>{title}</Title>
+      {/*
+       * 两栏只包「头部主体 + X」：说明和 headerExtra 在网格下方、占满整宽。
+       * X 的垂直位置只跟头部主体有关——没有 headerTop 时与标题行居中，有 headerTop
+       * （链接行）时与第一行顶对齐；说明/补充行不会再被 X 挤窄，也不会把 X 拽到块中间。
+       */}
+      <div
+        className={cn(
+          closeSlot && 'grid grid-cols-[minmax(0,1fr)_auto] gap-3',
+          closeSlot && (headerTop ? 'items-start' : 'items-center'),
+        )}
+      >
+        <div className="min-w-0">
+          {/* 标题行上方的独立行（链接行）：不在 h2 里，屏幕阅读器读到的标题仍只有 title。 */}
+          {headerTop && <div className="text-left">{headerTop}</div>}
+          <div className="flex items-start gap-3">
+            <Title className={cn(titleClass, 'min-w-0 flex-1')}>{title}</Title>
+            {/* 与标题同行的右侧动作（状态 + 刷新）：同样放在 h2 外。 */}
+            {titleAction && <div className="shrink-0">{titleAction}</div>}
+          </div>
+        </div>
+        {closeSlot}
+      </div>
       {description && <Description className={descriptionClassName}>{description}</Description>}
       {/* headerExtra 承载错误行 / 阻塞原因，跟说明一样左对齐（confirm 的标题居中不影响它）。 */}
       {headerExtra && <div className="text-left">{headerExtra}</div>}
@@ -207,19 +245,23 @@ export function Modal({
               className,
             )}
           >
-            {variant === 'content' && (
-              <DialogPrimitive.Close
-                aria-label="关闭"
-                disabled={busy}
-                className="absolute right-4 top-4 flex size-10 items-center justify-center rounded-full bg-muted text-foreground outline-none transition-colors hover:bg-muted/70 focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50"
-              >
-                <X size={18} />
-              </DialogPrimitive.Close>
-            )}
             <DialogHeader
               className={cn('relative shrink-0 px-6 pt-6', variant === 'confirm' && 'text-center')}
             >
-              {header(DialogPrimitive.Title, DialogPrimitive.Description, dialogTitleClassName)}
+              {header(
+                DialogPrimitive.Title,
+                DialogPrimitive.Description,
+                dialogTitleClassName,
+                variant === 'content' ? (
+                  <DialogPrimitive.Close
+                    aria-label="关闭"
+                    disabled={busy}
+                    className="flex size-10 shrink-0 items-center justify-center rounded-full bg-muted text-foreground outline-none transition-colors hover:bg-muted/70 focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50"
+                  >
+                    <X size={18} />
+                  </DialogPrimitive.Close>
+                ) : undefined,
+              )}
             </DialogHeader>
             {body}
           </DialogPrimitive.Content>

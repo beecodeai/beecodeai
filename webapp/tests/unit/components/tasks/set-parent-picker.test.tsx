@@ -57,7 +57,10 @@ describe('SetParentPicker', () => {
     expect(screen.getByText('无')).toBeInTheDocument()
     expect(screen.getByText('已选')).toBeInTheDocument()
     expect(screen.getByText('Parent A').closest('button')).not.toBeDisabled()
-    expect(screen.getByText('Closed B').closest('button')).toBeDisabled()
+    expect(screen.getByText('Closed B').closest('[data-picker-disabled]')).toHaveAttribute(
+      'aria-disabled',
+      'true',
+    )
   })
 
   it('calls the store with null to detach the parent', async () => {

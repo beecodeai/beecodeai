@@ -64,10 +64,15 @@ describe('PullRequestDetailSheet', () => {
     const number = within(link).getByText('变更 #42')
     const repository = within(link).getByText('acme/a-very-long-repository-name')
     expect(number).toHaveClass('shrink-0', 'font-semibold')
-    expect(number.parentElement?.firstElementChild).toBe(number)
+    // 链接行顺序：PR 图标 → 变更号 → · → 仓库 → 外链图标
+    expect(number.parentElement).toBe(link)
+    expect(number.previousElementSibling?.tagName.toLowerCase()).toBe('svg')
     expect(link).toHaveClass('items-center')
     expect(repository).toHaveClass('min-w-0', 'text-scroll')
     expect(repository).not.toHaveClass('break-all')
+    // 链接行是头部第一行（headerTop），不在 h2 里；外链图标紧跟仓库文字。
+    expect(link.closest('h2')).toBeNull()
+    expect(link).toHaveClass('md:min-h-10')
   })
 
   it('explains an unavailable Gitee login while keeping the platform link accessible', async () => {
@@ -312,10 +317,10 @@ describe('PullRequestDetailSheet', () => {
     const title = await screen.findByText(
       'A complete pull request title that must remain visible without truncation',
     )
-    expect(title).toHaveClass('break-words', 'flex-1')
-    expect(title.parentElement).toHaveTextContent(
-      'A complete pull request title that must remain visible without truncation进行中',
-    )
+    expect(title).toHaveClass('break-words', 'leading-snug')
+    // h2 只放标题；状态在 h2 外的右侧动作组里。
+    expect(title.closest('h2')).not.toBeNull()
+    expect(title.closest('h2')).not.toHaveTextContent('进行中')
     expect(screen.getByText('进行中')).toHaveClass('shrink-0')
     expect(screen.getByLabelText('分支信息')).toHaveTextContent(
       'develop←feature/a-very-long-source-branch·774fdce',

@@ -31,6 +31,26 @@ describe('PickerModal 桌面外壳（自定义内容）', () => {
     anchor.remove()
   })
 
+  it('富选择器（desktopDialog）即使有锚点也走对话框，不贴触发器展开', () => {
+    const anchor = document.createElement('button')
+    document.body.appendChild(anchor)
+    render(
+      <PickerModal
+        visible
+        title="引用凭证"
+        content={<div data-testid="custom-body">凭证列表</div>}
+        anchorRef={{ current: anchor }}
+        desktopDialog
+        onClose={vi.fn()}
+      />,
+    )
+
+    // 对话框形态有标题栏和 512 宽度；浮层形态没有 role=dialog。
+    expect(screen.getByRole('dialog')).toHaveClass('max-w-lg')
+    expect(screen.getByTestId('custom-body')).toBeInTheDocument()
+    anchor.remove()
+  })
+
   it('无锚点：渲染 512 居中对话框，标题与自定义内容都在', () => {
     render(
       <PickerModal
