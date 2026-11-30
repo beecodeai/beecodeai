@@ -11,6 +11,7 @@ import type {
 } from '@/lib/schemas/pull-request'
 import type { PullRequestLink } from '@/lib/schemas/task-events'
 import { errorText, isSdkError } from '@/lib/sdk'
+import { cn } from '@/lib/utils'
 import { getClient } from '@/services/agent-client'
 import {
   type PullRequestMergeFailure,
@@ -24,7 +25,7 @@ import {
   getPullRequestAction,
   type PullRequestAction,
 } from './pull-request-detail-actions'
-import { SnapshotView } from './pull-request-detail-content'
+import { SnapshotView, StateBadge } from './pull-request-detail-content'
 import {
   InitialError,
   LoadingState,
@@ -379,7 +380,7 @@ export function PullRequestDetailSheet({
     navigate('/computers')
   }
   const computerSelectionView = (
-    <div className="flex min-h-0 flex-1 flex-col overflow-y-auto px-4 pb-5">
+    <div className="flex min-h-0 flex-1 flex-col">
       <p className="pb-3 text-sm font-medium">
         {computerOptionsLoading ? '正在获取你的电脑…' : '选择执行电脑'}
       </p>
@@ -468,43 +469,57 @@ export function PullRequestDetailSheet({
       open={open}
       onOpenChange={handleOpenChange}
       variant="content"
+      // 变更详情是手机内容装进桌面容器：最宽 512，和手机阅读宽度接近。
+      className="max-w-lg"
+      // 多行标题栏（链接行 + 标题 + 右侧状态/刷新）不居中排。
+      titleAlign="start"
       title={
+        <span className="block break-words leading-snug">
+          {snapshot ? snapshot.title : link ? `变更 #${link.number}` : '变更'}
+        </span>
+      }
+      headerTop={
         <button
           type="button"
           onClick={() => link && void openLink(link.href)}
           aria-label={link ? `${formatLinkIdentity(link)} 访问网页` : undefined}
-          className="flex w-full min-w-0 items-center gap-1.5 text-left text-primary hover:underline"
+          className="flex w-full min-w-0 items-center gap-1.5 text-left text-sm text-primary hover:underline md:min-h-10"
         >
           <GitPullRequest className="size-4 shrink-0" aria-hidden="true" />
           {link && (
-            <span className="flex min-w-0 flex-1 items-baseline gap-x-1.5">
+            <>
               <span className="shrink-0 font-semibold">变更 #{link.number}</span>
               <span aria-hidden="true">·</span>
               <span className="min-w-0 text-scroll" title={link.repositoryPath}>
                 {link.repositoryPath}
               </span>
-            </span>
+            </>
           )}
           <ExternalLink className="size-3.5 shrink-0" aria-hidden="true" />
         </button>
       }
-      description={<span className="sr-only">变更实时状态与操作</span>}
-      headerExtra={
+      titleAction={
         snapshot ? (
-          <Button
-            type="button"
-            size="sm"
-            variant="ghost"
-            disabled={loading}
-            aria-label="刷新平台状态"
-            onClick={() => void load()}
-          >
-            <RefreshCw className={`mr-1 size-4 ${loading ? 'animate-spin' : ''}`} />
-            刷新状态
-          </Button>
+          <div className="flex flex-col items-end gap-1 text-sm">
+            <StateBadge snapshot={snapshot} />
+            {snapshot.isDraft && <span className="text-xs text-muted-foreground">草稿</span>}
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              disabled={loading}
+              aria-label="刷新平台状态"
+              title="刷新平台状态"
+              onClick={() => void load()}
+              className="size-8 shrink-0 p-0"
+            >
+              <RefreshCw className={cn('size-4', loading && 'animate-spin')} />
+            </Button>
+          </div>
         ) : undefined
       }
-      bodyClassName="px-0 py-0"
+      description={<span className="sr-only">变更实时状态与操作</span>}
+      bodyClassName="px-6 pb-5 pt-1"
       footer={
         selectingComputer ? undefined : (
           <ActionPanel
@@ -530,7 +545,7 @@ export function PullRequestDetailSheet({
       {selectingComputer ? (
         computerSelectionView
       ) : (
-        <div className="px-6 pb-5">
+        <div>
           {loading && !snapshot && <LoadingState />}
           {error && !snapshot && <InitialError error={error} onRetry={() => void load()} />}
           {snapshot && (

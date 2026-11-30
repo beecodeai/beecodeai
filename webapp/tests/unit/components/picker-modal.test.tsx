@@ -312,8 +312,10 @@ describe('PickerModal 分组 / 折叠', () => {
         ],
       }),
     )
-    const row = screen.getByText('A1').closest('button') as HTMLButtonElement
-    expect(row).toBeDisabled()
+    // 禁用项是静态行：不再渲染成按钮，避免「看着能点」或焦点停在点不动的控件上。
+    expect(screen.getByText('A1').closest('button')).toBeNull()
+    const row = screen.getByText('A1').closest('[data-picker-disabled]') as HTMLElement
+    expect(row).toHaveAttribute('aria-disabled', 'true')
     expect(row.className).not.toContain('opacity-40')
     expect(screen.getByText('A1')).toHaveClass('text-[#999]')
     expect(screen.getByText('当前任务')).toHaveClass('text-muted-foreground')
@@ -332,9 +334,9 @@ describe('PickerModal 分组 / 折叠', () => {
         ],
       }),
     )
-    expect((screen.getByText('A1').closest('button') as HTMLButtonElement).className).toContain(
-      'opacity-40',
-    )
+    expect(
+      (screen.getByText('A1').closest('[data-picker-disabled]') as HTMLElement).className,
+    ).toContain('opacity-40')
   })
 })
 describe('PickerModal 自定义内容', () => {

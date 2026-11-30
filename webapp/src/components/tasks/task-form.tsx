@@ -482,6 +482,8 @@ export function TaskForm({
           setCredentialPickerOpen(false)
         }}
         onClose={() => setCredentialPickerOpen(false)}
+        // 搜索 + 分组 + 空态主按钮：富选择器，桌面走 512 内容对话框。
+        desktopDialog
         searchable
         searchPlaceholder="搜索凭证"
         searchEmptyText="没有找到匹配的凭证"

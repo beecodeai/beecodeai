@@ -77,7 +77,7 @@ export function WorkflowSheet({
       title="任务流程"
       bodyClassName="px-0 py-0"
     >
-      <div className="px-6 pb-6 pt-4 overflow-y-auto">
+      <div className="px-6 pb-6 pt-4">
         {currentIndex === -1 && (
           <p className="mb-2 text-center text-[12px] text-slate-400">
             历史阶段：{WORKFLOW_STAGE_LABELS[currentStage]}（只读）

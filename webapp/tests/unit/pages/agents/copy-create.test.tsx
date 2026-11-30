@@ -236,9 +236,11 @@ describe('Agent copy through create page', () => {
     fireEvent.click(screen.getByRole('button', { name: /选择编程引擎/ }))
 
     expect(screen.getByRole('button', { name: /Codex.*v1\.2\.3/ })).toBeEnabled()
-    const unavailable = screen.getByRole('button', { name: /Claude Code.*未安装/ })
-    expect(unavailable).toBeDisabled()
-    fireEvent.click(unavailable)
+    // 不可选的引擎是静态行（不是按钮）：点它不会触发选择，也不会进焦点。
+    const unavailable = screen.getByText(/Claude Code/).closest('[data-picker-disabled]')
+    expect(unavailable).not.toBeNull()
+    expect(unavailable).toHaveAttribute('aria-disabled', 'true')
+    fireEvent.click(unavailable as HTMLElement)
     expect(modelOptions).not.toHaveBeenCalled()
 
     fireEvent.click(screen.getByRole('button', { name: /Codex.*v1\.2\.3/ }))

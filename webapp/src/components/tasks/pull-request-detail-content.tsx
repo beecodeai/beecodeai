@@ -7,15 +7,6 @@ export function SnapshotView({ snapshot }: { snapshot: PullRequestSnapshot }) {
   return (
     <div className="min-w-0 space-y-4 text-sm">
       <section className="space-y-2">
-        <div className="flex items-start gap-2">
-          <h2 className="min-w-0 flex-1 break-words text-lg font-semibold leading-snug">
-            {snapshot.title}
-          </h2>
-          <div className="flex shrink-0 items-center gap-1.5 pt-0.5">
-            <StateBadge snapshot={snapshot} />
-            {snapshot.isDraft && <span className="text-xs text-muted-foreground">草稿</span>}
-          </div>
-        </div>
         <BranchSummary snapshot={snapshot} />
         <ChangeSummary snapshot={snapshot} />
         <p className="text-xs text-muted-foreground">
@@ -68,7 +59,8 @@ function ChangeSummary({ snapshot }: { snapshot: PullRequestSnapshot }) {
   )
 }
 
-function StateBadge({ snapshot }: { snapshot: PullRequestSnapshot }) {
+/** 变更状态：沿用消息气泡里的彩色文字（不另做 pill）。 */
+export function StateBadge({ snapshot }: { snapshot: PullRequestSnapshot }) {
   if (snapshot.state === 'merged')
     return <span className="shrink-0 font-medium text-violet-600">已合并</span>
   if (snapshot.state === 'closed')

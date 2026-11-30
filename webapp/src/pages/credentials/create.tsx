@@ -663,6 +663,8 @@ export function CredentialForm() {
           setTeamPickerOpen(false)
         }}
         onClose={() => setTeamPickerOpen(false)}
+        // 搜索型选择：桌面走 512 内容对话框。
+        desktopDialog
         searchable
         searchPlaceholder="搜索团队"
         searchEmptyText="没有找到匹配的团队"

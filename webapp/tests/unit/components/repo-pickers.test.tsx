@@ -51,8 +51,12 @@ describe('RepoPicker', () => {
         onClose={onClose}
       />,
     )
-    // PickerModal 行没有 aria-label，无障碍名包含副行与「当前」，用文本定位行
-    expect(screen.getByText('alpha').closest('button')).toBeDisabled()
+    // PickerModal 行没有 aria-label，无障碍名包含副行与「当前」，用文本定位行；
+    // 禁用项是静态行，不是按钮。
+    expect(screen.getByText('alpha').closest('[data-picker-disabled]')).toHaveAttribute(
+      'aria-disabled',
+      'true',
+    )
     expect(screen.getByText('当前')).toBeInTheDocument()
 
     fireEvent.click(screen.getByText('beta').closest('button') as HTMLButtonElement)
@@ -99,7 +103,7 @@ describe('RepoPicker', () => {
     const text = document.body.textContent ?? ''
     expect(text.indexOf('beta')).toBeLessThan(text.indexOf('alpha'))
     expect(document.querySelectorAll('div.bg-primary')).toHaveLength(0)
-    const row = screen.getByText('beta').closest('button') as HTMLButtonElement
+    const row = screen.getByText('beta').closest('[data-picker-disabled]') as HTMLElement
     expect(row.querySelector('div.rounded-full')?.className).toContain('border-[#d1d5db]')
   })
 
@@ -180,7 +184,10 @@ describe('RepoPicker 按团队分组', () => {
 
     const text = document.body.textContent ?? ''
     expect(text.indexOf('beta')).toBeLessThan(text.indexOf('alpha'))
-    expect(screen.getByText('alpha').closest('button')).toBeDisabled()
+    expect(screen.getByText('alpha').closest('[data-picker-disabled]')).toHaveAttribute(
+      'aria-disabled',
+      'true',
+    )
   })
 
   it('其他团队独立展开；收起当前团队后当前库一起隐藏', () => {
@@ -202,7 +209,7 @@ describe('RepoPicker 按团队分组', () => {
 
   it('readable 禁用样式：当前库不整行降透明，文案「当前任务」', () => {
     render(groupedPicker())
-    const row = screen.getByText('alpha').closest('button') as HTMLButtonElement
+    const row = screen.getByText('alpha').closest('[data-picker-disabled]') as HTMLElement
     expect(row.className).not.toContain('opacity-40')
     expect(screen.getByText('alpha')).toHaveClass('text-[#999]')
     expect(screen.getByText('当前任务')).toHaveClass('text-muted-foreground')
@@ -221,7 +228,7 @@ describe('RepoPicker 按团队分组', () => {
         onClose={vi.fn()}
       />,
     )
-    const row = screen.getByText('alpha').closest('button') as HTMLButtonElement
+    const row = screen.getByText('alpha').closest('[data-picker-disabled]') as HTMLElement
     expect(row.className).not.toContain('opacity-40')
     expect(screen.getByText('alpha')).toHaveClass('text-[#999]')
     expect(screen.getByText('当前')).toBeInTheDocument()

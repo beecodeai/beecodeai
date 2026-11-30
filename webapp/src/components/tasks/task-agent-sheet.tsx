@@ -170,6 +170,8 @@ export const TaskAgentSheet = memo(function TaskAgentSheet({
     <PickerModal
       visible={open}
       title="@ 团队成员"
+      // 两个 tab + 搜索 + 行内角色按钮：富选择器，桌面走 512 内容对话框。
+      desktopDialog
       onClose={onClose}
       onCloseAutoFocus={(event) => {
         // 回焦交给调用方的 onAfterClose：桌面还给编辑器，手机由平台分支决定（touch 直接 return）。

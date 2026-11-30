@@ -163,6 +163,8 @@ export function RepoPicker({
       disabledTone="readable"
       onSelect={(item) => onSelect(Number(item.id))}
       onClose={onClose}
+      // 搜索 + 按团队分组 + 每行带归属/说明：富选择器，桌面走 512 内容对话框。
+      desktopDialog
     />
   )
 }

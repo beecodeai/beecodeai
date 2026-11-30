@@ -111,6 +111,58 @@ describe('Modal 标题与底部排布', () => {
   })
 })
 
+describe('Modal 头部两栏（标题 / 顶部行 / 右侧动作 / X）', () => {
+  it('h2 只放标题：headerTop 与 titleAction 都在标题元素之外', () => {
+    mockViewport(true)
+    renderModal({
+      variant: 'content',
+      title: '变更标题',
+      headerTop: <span>链接行</span>,
+      titleAction: <span>进行中</span>,
+    })
+    const heading = screen.getByRole('heading', { name: '变更标题' })
+    expect(heading.tagName).toBe('H2')
+    expect(heading).not.toHaveTextContent('链接行')
+    expect(heading).not.toHaveTextContent('进行中')
+    expect(screen.getByText('链接行').closest('h2')).toBeNull()
+    expect(screen.getByText('进行中').closest('h2')).toBeNull()
+  })
+
+  it('有 headerTop 时 X 与头部第一行顶对齐；没有时与标题行居中', () => {
+    mockViewport(true)
+    const withTop = renderModal({ variant: 'content', headerTop: <span>链接行</span> })
+    // 两栏网格是标题元素的最近 grid 祖先（DialogHeader 本身是 flex-col）。
+    const topGrid = screen.getByRole('heading', { name: '标题' }).closest('[class*="grid-cols-"]')
+    expect(topGrid).toHaveClass('items-start')
+    withTop.unmount()
+
+    renderModal({ variant: 'content' })
+    const plainGrid = screen.getByRole('heading', { name: '标题' }).closest('[class*="grid-cols-"]')
+    expect(plainGrid).toHaveClass('items-center')
+  })
+
+  it('说明与补充行在两栏网格之外、占满整宽（不参与 X 居中）', () => {
+    mockViewport(true)
+    const { container } = renderModal({
+      variant: 'content',
+      title: '会话标题',
+      description: <span>说明行</span>,
+      headerExtra: <span>复制对话引用</span>,
+    })
+    // 对话框渲染在 portal 里，不在 render 的 container 上。
+    const grid = container.ownerDocument.querySelector('[class*="grid-cols-"]')
+    expect(grid).not.toBeNull()
+    expect(grid?.contains(screen.getByText('说明行'))).toBe(false)
+    expect(grid?.contains(screen.getByText('复制对话引用'))).toBe(false)
+  })
+
+  it('confirm / edit 没有 X，也不切两栏网格', () => {
+    mockViewport(true)
+    const { container } = renderModal({ variant: 'confirm', description: <span>说明行</span> })
+    expect(container.querySelector('[role="dialog"] header > div')).toBeNull()
+  })
+})
+
 describe('Modal 桌面关闭路径', () => {
   it('点遮罩不关闭', () => {
     mockViewport(true)

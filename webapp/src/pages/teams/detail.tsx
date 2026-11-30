@@ -366,6 +366,8 @@ export function TeamDetail() {
           setOwnerPickerOpen(false)
         }}
         onClose={() => setOwnerPickerOpen(false)}
+        // 搜索型选择：桌面走 512 内容对话框。
+        desktopDialog
         searchable
         searchPlaceholder="搜索用户"
         emptyText="没有可选的用户"
