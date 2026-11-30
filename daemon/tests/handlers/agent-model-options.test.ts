@@ -84,7 +84,7 @@ describe('agent/modelOptions — CodeBuddy 空态 status', () => {
       session({
         getAvailableModels: vi
           .fn()
-          .mockResolvedValue([{ modelId: 'hy4-preview', name: 'CodeBuddy Auto', description: '' }]),
+          .mockResolvedValue([{ modelId: 'hy4-preview', name: 'Hy4 preview', description: '' }]),
       }),
     )
 

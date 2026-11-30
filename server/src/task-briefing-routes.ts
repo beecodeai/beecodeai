@@ -3,7 +3,7 @@ import { z } from 'zod'
 import { IdSchema, parse, type Register, sql } from './business-shared.js'
 import { assertSessionComputer } from './computer-principal.js'
 import { deriveComputerReachability } from './computer-reachability.js'
-import { computers, sessions, taskEvents, tasks } from './db/schema.js'
+import { computers, sessions, taskEvents, tasks, teams } from './db/schema.js'
 import { extractMentions } from './markdown-mentions.js'
 import { RpcError, type RpcHandler } from './rpc.js'
 import { activeUserIdsInOrder } from './task-collaboration.js'
@@ -98,14 +98,18 @@ export const briefingDueHandler: RpcHandler = async (ctx, raw) => {
       workflowStage: tasks.workflowStage,
       executorAgentId: tasks.executorAgentId,
       reviewerAgentId: tasks.reviewerAgentId,
+      teamIsSystem: teams.isSystem,
     })
     .from(sessions)
     .innerJoin(tasks, eq(tasks.id, sessions.taskId))
+    .innerJoin(teams, eq(teams.id, tasks.teamId))
     .where(eq(sessions.id, p.sessionId))
     .limit(1)
   if (!row) throw new RpcError('InternalError', 'Canonical session relationship is broken')
 
-  if (row.status !== 'open' || row.workflowStage === 'done') {
+  // 隐藏 system 团队（自检任务）不发面向用户的呈报提醒：自检没有用户，
+  // 提醒会把它拉起第二回合，与自检 stop 竞态。
+  if (row.status !== 'open' || row.workflowStage === 'done' || row.teamIsSystem) {
     return {
       due: false,
       state: 'settled' as BriefingState,

@@ -741,6 +741,15 @@ export function AgentForm() {
       modelOptions.builtinModels.supported &&
       modelOptions.builtinModels.items.some((item) => item.value === modelValue.builtinModel)
     )
+  // 「已保存的内置 ID 不在当前列表」与「列表为空/未登录/读取失败」是两种状态：
+  // 前者只说明候选清单里没有这个型号，不代表运行时不可用（旧 ID 仍可能跑通），
+  // 因此提示改选、不拦截保存（负责人 297602 选 A）。
+  const savedBuiltinStale =
+    modelOptions !== null &&
+    modelValue.type === 'builtin' &&
+    modelValue.builtinModel !== '' &&
+    modelOptions.builtinModels.items.length > 0 &&
+    !modelOptions.builtinModels.items.some((item) => item.value === modelValue.builtinModel)
   const canSaveEdit =
     !modelSelectionChanged ||
     (modelValue.type === 'builtin' && !builtinSelectionInvalid) ||
@@ -957,7 +966,22 @@ export function AgentForm() {
       {!modelOptionsError &&
         !codeBuddyNeedsLogin &&
         builtinSelectionInvalid &&
-        (formRuntimeType === 'codebuddy' && modelOptions?.builtinModels.emptyMessage ? (
+        (savedBuiltinStale ? (
+          <div className="mt-2 flex items-center justify-between gap-3 px-4">
+            <p className="min-w-0 flex-1 text-xs leading-5 text-muted-foreground">
+              当前保存的内置模型（{modelValue.builtinModel}）已不在可用列表中，请重新选择
+            </p>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="shrink-0"
+              onClick={() => setModelPickerSignal((value) => value + 1)}
+            >
+              重新选择
+            </Button>
+          </div>
+        ) : formRuntimeType === 'codebuddy' && modelOptions?.builtinModels.emptyMessage ? (
           <div className="mt-2 flex items-center justify-between gap-3 px-4">
             <p className="min-w-0 flex-1 text-xs leading-5 text-muted-foreground">
               {modelOptions.builtinModels.emptyMessage}

@@ -14,7 +14,7 @@ const baseModels: BuiltinModels = {
   account: null,
   items: [
     { value: '', displayName: '默认模型', description: '跟随 CodeBuddy 账号的默认模型' },
-    { value: 'hy4-preview', displayName: 'CodeBuddy Auto', description: '自动选择模型' },
+    { value: 'hy4-preview', displayName: 'Hy4 preview', description: '' },
   ],
   emptyMessage: '',
 }
@@ -139,10 +139,34 @@ describe('ModelSelectField — 模型列表', () => {
       </MemoryRouter>,
     )
 
-    expect(screen.getByText('CodeBuddy Auto · hy4-preview')).toBeInTheDocument()
-    const drawer = openDrawer(/CodeBuddy Auto · hy4-preview/)
+    expect(screen.getByText('Hy4 preview · hy4-preview')).toBeInTheDocument()
+    const drawer = openDrawer(/Hy4 preview · hy4-preview/)
     expect(within(drawer).getByText('默认模型')).toBeInTheDocument()
-    expect(within(drawer).getByText('hy4-preview · 自动选择模型')).toBeInTheDocument()
+    expect(within(drawer).getByText('hy4-preview')).toBeInTheDocument()
+  })
+
+  it('已保存 ID 不在列表：显示「已不在可用列表」而不是裸 ID', () => {
+    render(
+      <MemoryRouter>
+        <ModelSelectField
+          value={{
+            type: 'builtin',
+            providerId: null,
+            modelId: null,
+            builtinModel: 'stale-model',
+          }}
+          onChange={vi.fn()}
+          providers={[]}
+          builtinModels={baseModels}
+        />
+      </MemoryRouter>,
+    )
+
+    expect(
+      screen.getByText('内置模型已不在可用列表（stale-model）· 请重新选择'),
+    ).toBeInTheDocument()
+    const drawer = openDrawer(/已不在可用列表/)
+    expect(within(drawer).getByText('Hy4 preview')).toBeInTheDocument()
   })
 
   it('openSignal 打开选择器并落在指定 tab', async () => {
