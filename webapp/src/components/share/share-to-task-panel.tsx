@@ -111,7 +111,7 @@ export function ShareToTaskPanel({
           <p className="line-clamp-4 break-words text-[15px] leading-6 text-slate-900">{text}</p>
         )}
         {items.length > 0 && (
-          <div className={text ? 'mt-3 flex flex-col gap-2' : 'flex flex-col gap-2'}>
+          <div className={text ? 'mt-3 flex gap-2 overflow-x-auto' : 'flex gap-2 overflow-x-auto'}>
             {items.map((item) => {
               const isImage = (item.mimeType ?? '').startsWith('image/')
               const showImage = isImage && !brokenPreviewUris.includes(item.uri)
@@ -119,12 +119,12 @@ export function ShareToTaskPanel({
               const size = formatSize(item.sizeBytes)
               const large = (item.sizeBytes ?? 0) > ATTACHMENT_UPLOAD_MAX_BYTES
               return (
-                <div key={item.uri} className="flex items-center gap-3">
+                <div key={item.uri} className="flex w-[72px] shrink-0 flex-col items-center gap-1">
                   {showImage ? (
                     <img
                       src={Capacitor.convertFileSrc(item.uri)}
                       alt={item.name}
-                      className="h-9 w-9 shrink-0 rounded-lg object-cover"
+                      className="h-[72px] w-[72px] rounded-lg object-cover"
                       onError={() =>
                         setBrokenPreviewUris((current) =>
                           current.includes(item.uri) ? current : [...current, item.uri],
@@ -132,26 +132,23 @@ export function ShareToTaskPanel({
                       }
                     />
                   ) : (
-                    <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-slate-100 text-slate-500">
-                      <Icon size={18} strokeWidth={1.8} aria-hidden="true" />
+                    <span className="flex h-[72px] w-[72px] items-center justify-center rounded-lg bg-slate-100 text-slate-500">
+                      <Icon size={26} strokeWidth={1.6} aria-hidden="true" />
                     </span>
                   )}
-                  <div className="min-w-0 flex-1">
-                    <p className="text-scroll text-[14px] font-medium text-slate-900">
-                      {item.name}
-                    </p>
-                    <p className="mt-0.5 text-[12px] leading-4 text-slate-400">
-                      {size}
-                      {large ? ' · 保存到任务电脑' : ''}
-                    </p>
-                  </div>
+                  <span className="w-[72px] truncate text-center text-[11px] leading-4 text-slate-400">
+                    {item.name}
+                  </span>
+                  <span className="w-[72px] text-center text-[11px] leading-4 text-slate-400">
+                    {size}
+                    {large ? ' · 保存到任务电脑' : ''}
+                  </span>
                 </div>
               )
             })}
           </div>
         )}
       </section>
-
       <div className="shrink-0 px-3 pt-3">
         <input
           value={query}
