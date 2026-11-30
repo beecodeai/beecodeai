@@ -592,6 +592,8 @@ function FilterDrawer({
       open={open}
       onOpenChange={(next) => !next && onClose()}
       variant="content"
+      // 筛选草稿还没点应用，点遮罩关闭会丢掉。
+      maskClosable={false}
       title={view === null ? '筛选' : pickerTitle}
       bodyClassName="px-0 py-0"
       footer={footer}

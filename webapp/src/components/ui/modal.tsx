@@ -31,6 +31,8 @@ import { Drawer, DrawerContent, DrawerDescription, DrawerHeader, DrawerTitle } f
  * - confirm / edit：不加右上角 X，底部必须有「取消 / 关闭」。
  * - content：桌面右上角 X；手机底部抽屉，靠遮罩 / 返回键 / 把手关闭。没有头部返回按钮，
  *   需要「返回上一层」时用底部动作区（如筛选的「返回」）。
+ * - 点遮罩：桌面只有 content 关闭（confirm 是有后果的决定、edit 有输入）；手机 content / confirm
+ *   关闭；有未提交输入的弹层传 maskClosable={false}；busy 时两端都不关。
  * 焦点：打开时焦点进弹层容器（不落在危险按钮上），关闭后回到触发元素。
  * 提交中（busy）：遮罩、Esc、返回键都不关闭。
  */
@@ -43,8 +45,10 @@ interface ModalProps {
   /** 提交中：禁止关闭 */
   busy?: boolean
   /**
-   * 手机点遮罩是否关闭。桌面始终不关（指针容易误点，出口是 X / Esc / 底部按钮）。
-   * 有未提交输入的弹层传 false，防误丢；edit 变体固定为 false（输入框里的内容不能靠点外面丢掉）。
+   * 点遮罩是否关闭。
+   * - 桌面：只对 content 生效；confirm（有后果的决定）和 edit（输入中）不参与。
+   * - 手机：对 content / confirm 生效；edit 不参与。
+   * 有未提交输入的弹层传 false，防误丢；busy 时任何变体都不关。
    *
    * 只拦「点遮罩」——拖拽 / 把手不受影响（vaul 的同名 dismissible 会一起禁掉拖拽，
    * 那样手机只剩返回键能关，是出口陷阱，所以这里单独命名）。
@@ -110,7 +114,9 @@ export function Modal({
   const busyRef = React.useRef(busy)
   busyRef.current = busy
   // 有输入/草稿的弹层不能靠点遮罩丢掉内容。
-  const canDismiss = maskClosable && variant !== 'edit'
+  const canDismissByMask = maskClosable && variant !== 'edit'
+  // 桌面只有 content 参与点遮罩关闭：confirm 是有后果的决定，要明确选。
+  const desktopMaskDismiss = canDismissByMask && variant === 'content' && !busy
 
   // 桌面对话框与手机整页都不在 vaul 里，Android 返回键要在这里补：
   // 关闭路径与「取消」完全一致，busy 时忽略。
@@ -227,9 +233,17 @@ export function Modal({
             ref={contentRef}
             tabIndex={-1}
             onOpenAutoFocus={handleOpenAutoFocus}
-            // 桌面点遮罩不关：指针容易误点，弹层是焦点任务，出口是右上角 X / Esc / 底部按钮。
-            onPointerDownOutside={(event) => event.preventDefault()}
-            onInteractOutside={(event) => event.preventDefault()}
+            // 桌面 content 点遮罩关闭（有草稿的调用点传 maskClosable={false}）；
+            // confirm / edit / busy 保持不关。
+            onPointerDownOutside={(event) => {
+              if (!desktopMaskDismiss) event.preventDefault()
+            }}
+            onInteractOutside={(event) => {
+              // 只放行鼠标 / 触摸点遮罩；焦点移出（切到别的窗口）不关闭。
+              if (!desktopMaskDismiss || event.detail.originalEvent.type !== 'pointerdown') {
+                event.preventDefault()
+              }
+            }}
             onEscapeKeyDown={(event) => {
               if (busy) event.preventDefault()
             }}
@@ -285,10 +299,10 @@ export function Modal({
           if (busy) event.preventDefault()
         }}
         onCloseAutoFocus={onCloseAutoFocus}
-        // 只拦「点遮罩」：有草稿的弹层（canDismiss=false）不能靠点外面丢内容；
+        // 只拦「点遮罩」：有草稿的弹层（canDismissByMask=false）不能靠点外面丢内容；
         // 拖拽 / 把手仍然走 vaul 的 dismissible，保持可下滑关闭。
         onPointerDownOutside={(event) => {
-          if (busy || !canDismiss) event.preventDefault()
+          if (busy || !canDismissByMask) event.preventDefault()
         }}
         className="max-h-[85vh]"
       >

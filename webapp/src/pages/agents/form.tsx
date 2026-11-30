@@ -1146,6 +1146,8 @@ export function AgentForm() {
         open={thresholdOpen}
         onOpenChange={setThresholdOpen}
         variant="content"
+        // 滑块草稿还没点确认，点遮罩关闭会丢掉。
+        maskClosable={false}
         title="上下文压缩阈值"
         description="上下文达到设定比例后自动压缩。"
         bodyClassName="px-0 py-0"

@@ -19,7 +19,7 @@ interface ImageUploadSheetProps {
  *
  * 只在选中的图片里有 >1MiB 的 JPEG/PNG 时打开，所以不是每张图都多一步。
  * 「原图」行只放勾选，提示文案在右侧同一行；负责人确认的文案保留，320 宽实测放得下。
- * 底部只留全宽上传；桌面右上角 X，手机靠下滑 / 遮罩 / 返回关闭（Modal content 自带）。
+ * 底部只留全宽上传；桌面右上角 X，手机靠下滑 / 返回关闭。已经选好待上传的图片不能靠点遮罩丢掉。
  */
 export function ImageUploadSheet({ open, files, onCancel, onUpload }: ImageUploadSheetProps) {
   const [original, setOriginal] = useState(false)
@@ -67,6 +67,8 @@ export function ImageUploadSheet({ open, files, onCancel, onUpload }: ImageUploa
         if (!next) onCancel()
       }}
       variant="content"
+      // 已经选好待上传的图片，点遮罩关闭会丢掉选择。
+      maskClosable={false}
       title="上传图片"
       description={`已选 ${count} ${allImages ? '张' : '个'} · 共 ${formatBytes(totalBytes)}`}
       bodyClassName="px-0 py-0"

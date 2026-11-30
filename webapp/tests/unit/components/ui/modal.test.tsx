@@ -12,8 +12,10 @@ import { consumeOverlayBack } from '@/navigation/overlay-back'
  * - 初始焦点不落在危险按钮上。
  *
  * 不测 Radix / vaul 自身的焦点陷阱与滚动锁（它们有自己的测试）。
+ * Radix 的 outside 监听在挂载后 setTimeout(0) 才注册；触发前必须等一个 tick，
+ * 否则断言会在监听还不存在时通过，测不到任何拦截逻辑。
  * 手机「点遮罩关闭」在 jsdom 里拿不到 vaul 的 outside 判定（依赖真实 pointer 序列），
- * 由手工验收覆盖（技术设计 §9），这里只断言桌面「点遮罩不关」。
+ * 由手工验收覆盖。
  */
 
 function mockViewport(desktop: boolean) {
@@ -50,6 +52,12 @@ afterEach(() => {
     // 清空覆盖层注册表，避免用例之间互相消费
   }
 })
+
+/** Radix 的 outside 监听在挂载后 setTimeout(0) 才注册；先等它挂上再触发事件。 */
+const waitForOutsideListener = () =>
+  act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 0))
+  })
 
 function renderModal(props: Partial<React.ComponentProps<typeof Modal>> = {}) {
   const onOpenChange = vi.fn()
@@ -164,19 +172,74 @@ describe('Modal 头部两栏（标题 / 顶部行 / 右侧动作 / X）', () => 
 })
 
 describe('Modal 桌面关闭路径', () => {
-  it('点遮罩不关闭', () => {
+  it('content 点遮罩关闭', async () => {
     mockViewport(true)
     const { onOpenChange } = renderModal({ variant: 'content' })
+    await waitForOutsideListener()
+    fireEvent.pointerDown(document.body)
+    fireEvent.mouseDown(document.body)
+    expect(onOpenChange).toHaveBeenCalledWith(false)
+  })
+
+  it('content maskClosable=false 时点遮罩不关闭', async () => {
+    mockViewport(true)
+    const { onOpenChange } = renderModal({ variant: 'content', maskClosable: false })
+    await waitForOutsideListener()
     fireEvent.pointerDown(document.body)
     fireEvent.mouseDown(document.body)
     expect(onOpenChange).not.toHaveBeenCalled()
   })
 
-  it('maskClosable=false 时点遮罩也不关闭', () => {
+  it('content busy 时点遮罩不关闭', async () => {
     mockViewport(true)
-    const { onOpenChange } = renderModal({ variant: 'content', maskClosable: false })
+    const { onOpenChange } = renderModal({ variant: 'content', busy: true })
+    await waitForOutsideListener()
     fireEvent.pointerDown(document.body)
     fireEvent.mouseDown(document.body)
+    expect(onOpenChange).not.toHaveBeenCalled()
+  })
+
+  it('confirm 点遮罩不关闭', async () => {
+    mockViewport(true)
+    const { onOpenChange } = renderModal({ variant: 'confirm' })
+    await waitForOutsideListener()
+    fireEvent.pointerDown(document.body)
+    fireEvent.mouseDown(document.body)
+    expect(onOpenChange).not.toHaveBeenCalled()
+  })
+
+  it('edit 点遮罩不关闭', async () => {
+    mockViewport(true)
+    const { onOpenChange } = renderModal({ variant: 'edit' })
+    await waitForOutsideListener()
+    fireEvent.pointerDown(document.body)
+    fireEvent.mouseDown(document.body)
+    expect(onOpenChange).not.toHaveBeenCalled()
+  })
+
+  it('遮罩上右键不关闭', async () => {
+    mockViewport(true)
+    const { onOpenChange } = renderModal({ variant: 'content' })
+    await waitForOutsideListener()
+    fireEvent.pointerDown(document.body, { button: 2 })
+    fireEvent.mouseDown(document.body, { button: 2 })
+    expect(onOpenChange).not.toHaveBeenCalled()
+  })
+
+  it('点弹层内部不关闭', async () => {
+    mockViewport(true)
+    const { onOpenChange } = renderModal({ variant: 'content' })
+    await waitForOutsideListener()
+    fireEvent.pointerDown(screen.getByRole('dialog'))
+    expect(onOpenChange).not.toHaveBeenCalled()
+  })
+
+  it('焦点移出（切到别的窗口）不关闭', async () => {
+    mockViewport(true)
+    const { onOpenChange } = renderModal({ variant: 'content' })
+    await waitForOutsideListener()
+    // Radix 监听的是 focusin，不是不冒泡的 focus；用错事件会让这条断言恒真。
+    fireEvent.focusIn(document.body)
     expect(onOpenChange).not.toHaveBeenCalled()
   })
 

@@ -63,6 +63,7 @@ export function RRuleBuilder({ open, initialValue, onClose, onConfirm }: RRuleBu
       open={open}
       onOpenChange={(v) => !v && onClose()}
       variant="content"
+      // 频率 / 星期 / 时间还没保存，点遮罩关闭会丢掉。
       maskClosable={false}
       title="设置重复规则"
       bodyClassName="px-3 pb-3"
