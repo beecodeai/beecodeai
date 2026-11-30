@@ -387,3 +387,18 @@ it('does not remind anyone when the task has neither executor nor reviewer', asy
 
   await expect(call()).resolves.toMatchObject({ state: 'missing', due: false, reminder: null })
 })
+
+it('system 团队（自检任务）不发收口提醒，直接 settled', async () => {
+  await target.client.query(`UPDATE "teams" SET "isSystem"=true WHERE "id"=1`)
+  await seedSession({ id: 1 })
+  await seedHuman(100)
+
+  await expect(call()).resolves.toEqual({
+    due: false,
+    state: 'settled',
+    reminder: null,
+    briefingEventId: null,
+    humanEventId: 0,
+    commentsSinceBriefing: 0,
+  })
+})

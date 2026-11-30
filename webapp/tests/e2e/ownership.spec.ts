@@ -108,9 +108,9 @@ test('CodeBuddy login offers two sites and refreshes official model IDs', async 
   const popup = await popupPromise
   await popup.close()
 
-  await expect(page.getByText('CodeBuddy Auto', { exact: true })).toBeVisible()
-  await expect(page.getByText('hy4-preview · 自动选择模型', { exact: true })).toBeVisible()
-  await expect(page.getByText('GLM 5.3', { exact: true })).toBeVisible()
+  await expect(page.getByText('Hy4 preview', { exact: true })).toBeVisible()
+  await expect(page.getByText('hy4-preview', { exact: true })).toBeVisible()
+  await expect(page.getByText('GLM-5.3', { exact: true })).toBeVisible()
   await expect(page.getByText('glm-5.3', { exact: true })).toBeVisible()
   await expect(page.getByText('默认模型', { exact: true })).toHaveCount(0)
 

@@ -70,8 +70,13 @@ export class AgentModule {
     return this.#http.post('agent/modelOptions', { ...params })
   }
 
-  /** 发送一条测试消息给 Agent，验证其能否正常工作 */
+  /**
+   * 发送一条测试消息给 Agent，验证其能否正常工作。
+   *
+   * 客户端超时必须大于服务端 DEADLINE_MS（120s，见 server/src/agent-self-test.ts），
+   * 留 30s 网络/上游代理余量；否则服务端还在跑、客户端先报超时，出现「自检报错但任务成功」。
+   */
   selfTest(params: { id: number }): Promise<SelfTestResult> {
-    return this.#http.post('agent/selfTest', { agentId: params.id }, 60_000)
+    return this.#http.post('agent/selfTest', { agentId: params.id }, 150_000)
   }
 }

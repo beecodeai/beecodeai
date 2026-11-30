@@ -2738,10 +2738,10 @@ const server = http
                       },
                       {
                         value: 'hy4-preview',
-                        displayName: 'CodeBuddy Auto',
-                        description: '自动选择模型',
+                        displayName: 'Hy4 preview',
+                        description: '',
                       },
-                      { value: 'glm-5.3', displayName: 'GLM 5.3', description: '' },
+                      { value: 'glm-5.3', displayName: 'GLM-5.3', description: '' },
                     ]
                 : [],
             status: codeBuddyUnavailable

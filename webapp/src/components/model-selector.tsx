@@ -118,18 +118,29 @@ export function ModelSelectField({
     value.type === 'builtin'
       ? builtinModels?.items.find((item) => item.value === value.builtinModel)
       : undefined
-  const displayText =
-    value.type === 'builtin'
-      ? builtin
-        ? builtin.value !== '' && builtin.displayName !== builtin.value
+  function resolveDisplayText(): string {
+    if (value.type === 'builtin') {
+      if (builtin) {
+        return builtin.value !== '' && builtin.displayName !== builtin.value
           ? `${builtin.displayName} · ${builtin.value}`
           : builtin.displayName
-        : value.builtinModel
-      : provider && value.modelId && provider.models.some((model) => model.id === value.modelId)
-        ? `${provider.name} · ${value.modelId}`
-        : value.providerId
-          ? `自配模型配置不可用（请重新选择） · ${value.modelId ?? '未指定模型 ID'}`
-          : ''
+      }
+      if (!value.builtinModel) return ''
+      // 清单非空但没有当前 ID：只说明它不在候选列表，不代表运行时不可用；提示改选即可。
+      if (builtinModels && builtinModels.items.length > 0) {
+        return `内置模型已不在可用列表（${value.builtinModel}）· 请重新选择`
+      }
+      return value.builtinModel
+    }
+    if (provider && value.modelId && provider.models.some((model) => model.id === value.modelId)) {
+      return `${provider.name} · ${value.modelId}`
+    }
+    if (value.providerId) {
+      return `自配模型配置不可用（请重新选择） · ${value.modelId ?? '未指定模型 ID'}`
+    }
+    return ''
+  }
+  const displayText = resolveDisplayText()
 
   function handleOpenChange(nextOpen: boolean) {
     setOpen(nextOpen)
