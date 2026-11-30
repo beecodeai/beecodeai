@@ -127,8 +127,9 @@ App 不自动发评论。
 - 入口：`browser start` 输出的 ws 地址（浏览器级 CDP 端点，`?token=` 是实例凭证）。http 入口（`browserURL`）不可用：它拿到的是不带 token 的地址。
 - 占用：`acquire` 记 holder（`agent-<agentId>/task-<taskId>`），有 CDP 流量就续期；没人占用且没有流量 5 分钟后实例自动关闭。
 - 数据：cookie、localStorage、登录态持久化；实例关闭后重建是 `about:blank`。
-- 边界：只有 Android 9+ 支持（进程隔离 API）；只有一个页面，不支持 `Target.createTarget`、下载、PDF、`file://`；page 级 `/devtools/page/<id>` 不可用（WebView 拒绝带 token 的 page 路径，`Target.*` 在那里返回 `Not allowed`），统一用浏览器级 ws 地址；App UI 的 WebView 仍然不可调试，也不在 CDP 页面列表里。
-- 客户端兼容性跟 WebView 版本走：WebView 150 上 Puppeteer 25 / Playwright 1.61 可用；WebView 114 上 Puppeteer 拿不到页面、Playwright 报 `Browser context management is not supported`，用 raw CDP（`Target.getTargets` → `attachToTarget` → `Runtime.evaluate`）驱动。
+- 边界：只有 Android 9+ 支持（进程隔离 API）；只有一个页面，不支持 `Target.createTarget`、下载、PDF、`file://`；page 级 `/devtools/page/<id>` 不可用（WebView 拒绝带 token 的 page 路径，`Target.*` 在那里返回 `Not allowed`），统一用浏览器级 ws 地址。
+- 与 App UI 的调试边界：隐藏浏览器的调试开关只在本进程内生效，App UI 的 WebView 不会出现在它的 CDP 页面列表里，也连不上。UI 自己是否可调试由既有构建配置 `webContentsDebuggingEnabled: APP_ENV !== 'prod'` 决定——prod 包关闭（本次未在 prod 签名包上复验），其它代号默认开启，与本功能无关。
+- 客户端兼容性跟 WebView 版本走：WebView 150 上 Puppeteer 25.19.0 / Playwright 1.62.1 实测可用；WebView 114 上 Puppeteer 连接成功但拿不到页面（`pages()` 为空）、Playwright 报 `Browser context management is not supported`，这时用 raw CDP（`Target.getTargets` → `attachToTarget` → `Runtime.evaluate`）驱动。
 - 退出码：`0` 成功、`1` 用法错误、`2` 被占用、`3` 系统不支持、`4` 控制面不可达、`5` controlToken 不匹配、`6` 浏览器实例起不来（稍后重试或重启 App）。脚本按退出码分支，`--json` 输出控制面原始结果。
 
 ## 代码位置
