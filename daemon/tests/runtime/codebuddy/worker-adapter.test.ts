@@ -1,4 +1,4 @@
-import { mkdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { chmodSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   RuntimeWorkerResumeInvalidError,
@@ -80,6 +80,8 @@ function persistTranscript(runtimeSessionId: string): void {
 }
 
 describe('createCodeBuddyWorkerSession', () => {
+  let previousDataDir: string | undefined
+
   beforeEach(() => {
     vi.clearAllMocks()
     mockCreateSession.mockImplementation(() => sessionStub())
@@ -89,8 +91,14 @@ describe('createCodeBuddyWorkerSession', () => {
     writeFileSync(runtimeEntry, '#!/usr/bin/env node\n')
     mkdirSync(`${sessionRoot}/bin`, { recursive: true })
     symlinkSync(runtimeEntry, runtimeExecutable)
+    previousDataDir = process.env.BEECODEAI_DIR
+    process.env.BEECODEAI_DIR = `${sessionRoot}/data`
   })
-  afterEach(() => rmSync(sessionRoot, { recursive: true, force: true }))
+  afterEach(() => {
+    if (previousDataDir === undefined) delete process.env.BEECODEAI_DIR
+    else process.env.BEECODEAI_DIR = previousDataDir
+    rmSync(sessionRoot, { recursive: true, force: true })
+  })
 
   it('requires the Daemon-resolved executable instead of discovering it in the Worker', async () => {
     await expect(
@@ -131,6 +139,23 @@ describe('createCodeBuddyWorkerSession', () => {
       }),
     )
     await session.close()
+  })
+
+  it('starts a native CodeBuddy binary directly without a Node executable', async () => {
+    const nativeExecutable = `${sessionRoot}/bin/codebuddy-native`
+    writeFileSync(nativeExecutable, '#!/bin/sh\nexit 0\n')
+    chmodSync(nativeExecutable, 0o755)
+
+    const session = await createCodeBuddyWorkerSession({
+      ...config,
+      runtimeExecutable: nativeExecutable,
+      runtimeNodeExecutable: undefined,
+    })
+    await session.prompt({ inputId: crypto.randomUUID(), text: 'native hello' })
+
+    const options = mockCreateSession.mock.calls[0]?.[0]
+    expect(options.pathToCodebuddyCode).toMatch(/codebuddy-native\.exe$/)
+    expect(options).not.toHaveProperty('executable')
   })
 
   it('keeps self-configured provider credentials inside the Worker Query options', async () => {

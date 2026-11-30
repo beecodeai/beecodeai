@@ -1,13 +1,21 @@
-import { describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const mocks = vi.hoisted(() => ({
   resolveIdentity: vi.fn(),
   createLaunch: vi.fn(),
+  clearModelCache: vi.fn(),
+  readLoginState: vi.fn(),
 }))
 
 vi.mock('../../../src/runtime/codebuddy/context', () => ({
   resolveCodeBuddyIdentity: mocks.resolveIdentity,
   createCodeBuddySdkLaunch: mocks.createLaunch,
+}))
+vi.mock('../../../src/runtime/codebuddy/model-cache', () => ({
+  clearCodeBuddyModelCache: mocks.clearModelCache,
+}))
+vi.mock('../../../src/runtime/codebuddy/login-state', () => ({
+  readCodeBuddyLoginState: mocks.readLoginState,
 }))
 
 import { CodeBuddyAuthManager } from '../../../src/runtime/codebuddy/auth'
@@ -25,6 +33,11 @@ function flush(): Promise<void> {
 }
 
 describe('CodeBuddyAuthManager', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    mocks.readLoginState.mockResolvedValue({ state: 'none', accountName: null })
+  })
+
   it.each([
     ['internal', 'https://auth.codebuddy.cn/login'],
     ['external', 'https://auth.codebuddy.ai/login'],
@@ -77,6 +90,7 @@ describe('CodeBuddyAuthManager', () => {
         status: 'succeeded',
         linkExpiresAt: result.linkExpiresAt,
       })
+      expect(mocks.clearModelCache).toHaveBeenCalled()
     },
   )
 
@@ -326,5 +340,23 @@ describe('CodeBuddyAuthManager', () => {
     // 会话文件读不到 = 已无会话，这里用临时 HOME 锁住「读不到就是不在了」的路径。
     process.env.HOME = '/tmp/dsh-codebuddy-logout-missing'
     await expect(manager.logout()).resolves.toBe(true)
+  })
+
+  it('clears the cached catalog on logout', async () => {
+    mocks.resolveIdentity.mockResolvedValue(identity)
+    mocks.createLaunch.mockReturnValue({ path: '/managed/auth/codebuddy.exe' })
+    mocks.readLoginState.mockResolvedValue({ state: 'none', accountName: null })
+    const logout = vi.fn().mockResolvedValue(undefined)
+    const manager = new CodeBuddyAuthManager(async () => ({
+      authenticate: vi.fn(),
+      logout,
+    }))
+
+    await expect(manager.logout()).resolves.toBe(true)
+
+    expect(logout).toHaveBeenCalledWith(
+      expect.objectContaining({ pathToCodebuddyCode: '/managed/auth/codebuddy.exe' }),
+    )
+    expect(mocks.clearModelCache).toHaveBeenCalled()
   })
 })

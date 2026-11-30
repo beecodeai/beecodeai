@@ -75,8 +75,6 @@ export async function createCodeBuddyWorkerSession(
   }
   if (!config.runtimeExecutable)
     throw new Error('CodeBuddy Worker start config is missing runtimeExecutable')
-  if (!config.runtimeNodeExecutable)
-    throw new Error('CodeBuddy Worker start config is missing runtimeNodeExecutable')
   const launch = resolveCodeBuddyLaunch(config.runtimeExecutable, config.runtimeNodeExecutable)
   const extraArgs: Options['extraArgs'] = isBuiltin
     ? undefined
@@ -92,7 +90,7 @@ export async function createCodeBuddyWorkerSession(
   const baseOptions: Options = {
     model: cleanModel || undefined,
     pathToCodebuddyCode: launch.path,
-    executable: launch.executable,
+    ...(launch.executable ? { executable: launch.executable } : {}),
     cwd: config.workdir,
     permissionMode: 'bypassPermissions',
     disallowedTools: CODEBUDDY_DISABLED_TOOLS,

@@ -20,8 +20,8 @@ const CODEBUDDY_IDENTITY_KEYS = [
 
 export interface CodeBuddyIdentity {
   executable: string
-  /** Engine Node that must run the CodeBuddy CLI; resolved next to the CLI. */
-  nodeExecutable: string
+  /** Engine Node for npm CodeBuddy installs; absent when the CLI is a native binary. */
+  nodeExecutable?: string
   environment: Record<string, string>
   identityEnvironment: Record<string, string>
 }
@@ -46,11 +46,12 @@ export async function resolveCodeBuddyIdentity(
     resolvedEnv: environment,
   })
   if (!product) return undefined
+  // Native CodeBuddy installs do not need Node; npm installs do, and the launch
+  // resolver reports a clear error when a Node-script CLI has no Node available.
   const node = await resolveExternalProduct('node', { cwd, resolvedEnv: environment })
-  if (!node) return undefined
   return {
     executable: product.executable,
-    nodeExecutable: node.executable,
+    ...(node?.executable ? { nodeExecutable: node.executable } : {}),
     environment,
     identityEnvironment: pickCodeBuddyIdentityEnvironment(environment),
   }
