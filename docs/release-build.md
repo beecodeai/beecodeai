@@ -51,7 +51,7 @@ Daemon target：`linux-x64`、`linux-arm64`、`windows-x64`、`macos-x64`、`mac
 
 ## 构建缓存
 
-Rust 编译与 Android 解包缓存放宿主机目录，跨任务工作区复用。它们不在 Docker 构建缓存里：Docker 构建缓存有 10GB 上限，会被同机其它任务的构建挤掉，表现就是构建时间忽然从 3 分钟变成 7 分钟。
+Rust 编译与 Android 解包缓存放宿主机目录，跨任务工作区复用。它们不在 Docker 构建缓存里：本构建机 `daemon.json` 的 `defaultKeepStorage` 为 10GB，Docker 构建缓存会被同机其它构建挤掉，表现就是构建时间忽然从 3 分钟变成 7 分钟。
 
 | 缓存 | 位置 | 由谁写 |
 | --- | --- | --- |
