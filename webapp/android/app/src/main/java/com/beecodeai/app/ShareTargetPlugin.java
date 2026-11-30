@@ -161,9 +161,10 @@ public class ShareTargetPlugin extends Plugin {
     @PluginMethod
     public void readShareChunk(PluginCall call) {
         String uri = call.getString("uri");
-        Integer offsetArg = call.getInt("offset");
+        // offset 用 long：2 GB 以上文件的分片 offset 会超过 int 上限。
+        Double offsetArg = call.getDouble("offset");
         Integer lengthArg = call.getInt("length");
-        long offset = offsetArg == null ? 0 : offsetArg;
+        long offset = offsetArg == null ? 0 : offsetArg.longValue();
         int length = lengthArg == null ? 0 : lengthArg;
         if (uri == null || offset < 0 || length <= 0) {
             call.reject("invalid params");
