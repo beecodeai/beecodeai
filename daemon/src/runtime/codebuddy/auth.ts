@@ -1,6 +1,7 @@
 import type { AuthEnvironment, AuthenticateOptions, LogoutOptions } from '@tencent-ai/agent-sdk'
 import { createCodeBuddySdkLaunch, resolveCodeBuddyIdentity } from './context'
 import { readCodeBuddyLoginState } from './login-state'
+import { clearCodeBuddyModelCache } from './model-cache'
 
 export type CodeBuddyAuthEnvironment = Extract<AuthEnvironment, 'internal' | 'external'>
 export type CodeBuddyAuthStatus = 'pending' | 'succeeded' | 'failed' | 'expired'
@@ -121,6 +122,7 @@ export class CodeBuddyAuthManager {
       })().then(
         () => {
           if (!urlPublished) rejectUrl(new Error('CodeBuddy 未生成登录链接'))
+          clearCodeBuddyModelCache()
           this.#settle(attemptId, 'succeeded')
         },
         (error) => {
@@ -185,6 +187,7 @@ export class CodeBuddyAuthManager {
       env: identity.environment,
     })
     const state = await readCodeBuddyLoginState({ env: identity.environment })
+    clearCodeBuddyModelCache()
     return state.state === 'none'
   }
 

@@ -3,7 +3,8 @@
  *
  * agent/modelOptions：返回 Agent 配置页所需的 Runtime 模型能力
  *
- * CodeBuddy 内置模型查询直接读取当前电脑的官方 CLI 配置，不跨请求缓存。
+ * CodeBuddy 内置模型查询直接读取当前电脑的官方 CLI 配置；成功清单在进程内缓存
+ * 30 分钟（登录成功/退出时失效），避免每次打开选择器都等 CLI 目录同步。
  */
 import { parseInbound } from '../api-helpers'
 import { getBeecodeaiDir } from '../env-config'
@@ -11,6 +12,12 @@ import type { RpcHandler } from '../rpc'
 import { RpcError } from '../rpc'
 import { createCodeBuddySdkLaunch, resolveCodeBuddyIdentity } from '../runtime/codebuddy/context'
 import { readCodeBuddyLoginState } from '../runtime/codebuddy/login-state'
+import {
+  codeBuddyModelCacheKey,
+  readCodeBuddyModelCache,
+  writeCodeBuddyModelCache,
+} from '../runtime/codebuddy/model-cache'
+import { readSettledCodeBuddyModels } from '../runtime/codebuddy/model-catalog'
 import { getContextCompactionCapability } from '../runtime/compaction-capability'
 import {
   resolveDshDefaultContextWindows,
@@ -276,6 +283,19 @@ const buildAgentModelOptions: RpcHandler<
         },
       }
     }
+    const cacheKey = codeBuddyModelCacheKey({
+      executable: identity.executable,
+      configDir: identity.environment.CODEBUDDY_CONFIG_DIR ?? identity.environment.HOME ?? '',
+      accountName: loginState.accountName,
+      productEnvironment:
+        identity.environment.CODEBUDDY_INTERNET_ENVIRONMENT ??
+        identity.environment.CODEBUDDY_INTERNET_ENVIROMENT ??
+        identity.environment.CODEBUDDY_COPILOT_INTERNET_ENVIRONMENT ??
+        '',
+    })
+    const cached = readCodeBuddyModelCache(cacheKey)
+    if (cached) return { ...base, builtinModels: cached }
+
     const launch = createCodeBuddySdkLaunch(identity)
     const { unstable_v2_createSession } = await import('@tencent-ai/agent-sdk')
 
@@ -292,8 +312,8 @@ const buildAgentModelOptions: RpcHandler<
     try {
       await session.connect()
 
-      const availableModels = await session.getAvailableModels()
-      const models = availableModels
+      const settled = await readSettledCodeBuddyModels(session, launch.packageRoot)
+      const models = settled.models
         .filter((model) => model.modelId.trim().length > 0)
         .map((model) => ({
           value: model.modelId,
@@ -310,6 +330,10 @@ const buildAgentModelOptions: RpcHandler<
         items: models.length === 0 ? [] : [{ ...DEFAULT_BUILTIN_MODEL }, ...models],
         emptyMessage: models.length === 0 ? 'CodeBuddy 当前没有返回可用模型' : '',
       }
+      // A list that may still be the CLI's bundled pre-sync catalog must not be
+      // cached: once the cache holds it, every later read returns it again and
+      // closing the session aborts the CLI's own refresh (reproduced on the npm CLI).
+      if (models.length > 0 && settled.cacheable) writeCodeBuddyModelCache(cacheKey, result)
       return { ...base, builtinModels: result }
     } finally {
       try {

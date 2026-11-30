@@ -124,4 +124,18 @@ describe('CodeBuddy identity context', () => {
       ENV_PRODUCT_CLI_ACCOUNT_TYPE: 'personal',
     })
   })
+
+  it('resolves a native install even when Node is unavailable', async () => {
+    mocks.resolveExternalProduct
+      .mockResolvedValueOnce({ executable: '/opt/codebuddy', version: '2.185.0' })
+      .mockResolvedValueOnce(undefined)
+
+    const result = await resolveCodeBuddyIdentity({
+      cwd: '/daemon',
+      getEnvironment: vi.fn().mockResolvedValue({ PATH: '/bin', HOME: '/home/user' }),
+    })
+
+    expect(result).toMatchObject({ executable: '/opt/codebuddy' })
+    expect(result?.nodeExecutable).toBeUndefined()
+  })
 })
