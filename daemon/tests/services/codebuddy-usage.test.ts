@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
@@ -210,6 +210,53 @@ describe('codebuddy usage collector', () => {
     expect(collection.report).toMatchObject({ source: 'codebuddy', status: 'ok' })
     expect(collection.report.totals.totalTokens).toBe(0)
     expect(collection.sessions).toEqual([])
+  })
+
+  it('skips records without usage (user messages and aborted calls) without warnings', async () => {
+    const root = makeRoot()
+    writeSession(root, 'project-a', SESSION, [
+      { id: 'u1', type: 'message', timestamp: AT('2026-11-29T10:00:00+08:00') },
+      {
+        id: 'aborted-1',
+        type: 'function_call',
+        timestamp: AT('2026-11-29T10:00:30+08:00'),
+        providerData: { model: 'hy4-preview' },
+        status: 'incomplete',
+      },
+      record('ok-1', AT('2026-11-29T10:01:00+08:00'), { input: 100, output: 10 }),
+    ])
+
+    const collection = await createCodeBuddyUsageCollector({ projectsRoot: root })(RANGE)
+
+    expect(collection.report.totals.totalTokens).toBe(110)
+    expect(collection.warnings).toEqual([])
+  })
+
+  it('keeps zero-token records out of the model list', async () => {
+    const root = makeRoot()
+    writeSession(root, 'project-a', SESSION, [
+      record('zero-1', AT('2026-11-29T10:00:00+08:00'), { input: 0, output: 0 }, 'model-usage'),
+      record('ok-1', AT('2026-11-29T10:01:00+08:00'), { input: 100, output: 10 }),
+    ])
+
+    const collection = await createCodeBuddyUsageCollector({ projectsRoot: root })(RANGE)
+
+    expect(collection.report.totals.totalTokens).toBe(110)
+    expect(collection.report.models).toEqual([
+      expect.objectContaining({ model: 'hy4-preview', totalTokens: 110 }),
+    ])
+  })
+
+  it('rejects when the projects root cannot be read', async () => {
+    if (process.getuid?.() === 0) return
+    const projectsRoot = join(makeRoot(), 'projects')
+    mkdirSync(projectsRoot)
+    chmodSync(projectsRoot, 0o000)
+    try {
+      await expect(createCodeBuddyUsageCollector({ projectsRoot })(RANGE)).rejects.toThrow()
+    } finally {
+      chmodSync(projectsRoot, 0o755)
+    }
   })
 
   it('resolves the root from CODEBUDDY_CONFIG_DIR in the login environment', async () => {

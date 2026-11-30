@@ -1,5 +1,5 @@
 import { Database } from 'bun:sqlite'
-import { mkdirSync, mkdtempSync, rmSync, utimesSync } from 'node:fs'
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, utimesSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
@@ -138,6 +138,68 @@ describe('mimocode usage collector', () => {
     const collection = await createMimoUsageCollector({ databasePath })(RANGE)
 
     expect(collection.report.totals.totalTokens).toBe(0)
+  })
+
+  it('skips zero-token assistant messages such as <synthetic> placeholders', async () => {
+    const databasePath = join(makeRoot(), 'mimocode.db')
+    writeDatabase(databasePath, [
+      assistant('s1', AT('2026-11-29T09:59:00+08:00'), { input: 0, output: 0 }, '<synthetic>'),
+      assistant('m1', AT('2026-11-29T10:00:00+08:00'), TOKENS),
+    ])
+
+    const collection = await createMimoUsageCollector({ databasePath })(RANGE)
+
+    expect(collection.report.totals.totalTokens).toBe(71919)
+    expect(collection.report.models).toEqual([
+      expect.objectContaining({ model: 'mimo-v2.5-pro', totalTokens: 71919 }),
+    ])
+  })
+
+  it('warns when an assistant message has no tokens', async () => {
+    const databasePath = join(makeRoot(), 'mimocode.db')
+    writeDatabase(databasePath, [
+      {
+        id: 'broken',
+        timeCreated: AT('2026-11-29T10:00:00+08:00'),
+        data: {
+          role: 'assistant',
+          modelID: 'mimo-v2.5-pro',
+          time: { created: AT('2026-11-29T10:00:00+08:00') },
+        },
+      },
+    ])
+
+    const collection = await createMimoUsageCollector({ databasePath })(RANGE)
+
+    expect(collection.report.totals.totalTokens).toBe(0)
+    expect(collection.warnings.join('\n')).toContain('缺少 tokens')
+  })
+
+  it('rejects when the data directory cannot be read', async () => {
+    if (process.getuid?.() === 0) return
+    const xdg = makeRoot()
+    const dataDir = join(xdg, 'mimocode')
+    mkdirSync(dataDir)
+    chmodSync(dataDir, 0o000)
+    try {
+      await expect(
+        createMimoUsageCollector({ getEnvironment: async () => ({ XDG_DATA_HOME: xdg }) })(RANGE),
+      ).rejects.toThrow()
+    } finally {
+      chmodSync(dataDir, 0o755)
+    }
+  })
+
+  it('rejects when the database file cannot be read', async () => {
+    if (process.getuid?.() === 0) return
+    const databasePath = join(makeRoot(), 'mimocode.db')
+    writeDatabase(databasePath, [assistant('m1', AT('2026-11-29T10:00:00+08:00'), TOKENS)])
+    chmodSync(databasePath, 0o000)
+    try {
+      await expect(createMimoUsageCollector({ databasePath })(RANGE)).rejects.toThrow('打不开')
+    } finally {
+      chmodSync(databasePath, 0o644)
+    }
   })
 
   it('resolves MIMOCODE_DB as an absolute path', async () => {

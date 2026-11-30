@@ -8,10 +8,13 @@
  * - CodeBuddy 的 input 含缓存命中，折算 inputTokens = input - cacheRead；
  *   totalTokens 取原始值，且必须等于折算后 input + cacheRead + cacheCreation + output，
  *   不等说明记录异常，跳过并记告警；
- * - 没有安装 / 没有数据返回空集；projects 目录不可读、文件读不了抛错（上层记为来源 error）。
+ * - 没有安装 / 没有数据返回空集；projects 目录不可读（EACCES 等 IO 错误）、
+ *   projects 路径不是目录抛错（上层记为来源 error）。只有 ENOENT/ENOTDIR 视为没有数据；
+ * - 没有 usage 的记录（用户消息、system 记录、被中断/未完成的调用）不是一次模型调用，
+ *   有意跳过，不算异常；totalTokens 为 0 的记录不进模型列表（对总量没有影响）。
  */
 
-import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
+import { readdirSync, readFileSync, type Stats, statSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { basename, join } from 'node:path'
 import { getBeecodeaiDir } from '../env-config'
@@ -89,8 +92,9 @@ export function createCodeBuddyUsageCollector(
   return async (range): Promise<UsageSourceCollection> => {
     const root =
       options.projectsRoot ?? resolveCodeBuddyProjectsRoot(await getEnvironment(getBeecodeaiDir()))
-    if (!existsSync(root)) return emptyCollection()
-    if (!statSync(root).isDirectory()) {
+    const rootStat = statOrNull(root)
+    if (rootStat === null) return emptyCollection()
+    if (!rootStat.isDirectory()) {
       throw new Error(`CodeBuddy projects 路径不是目录: ${root}`)
     }
 
@@ -252,6 +256,17 @@ function buildWarnings(stats: ScanStats, extra: string[]): string[] {
   ]
 }
 
+/** stat 路径：ENOENT/ENOTDIR 视为不存在（返回 null），其它 IO 错误（如 EACCES）向上抛。 */
+function statOrNull(path: string): Stats | null {
+  try {
+    return statSync(path)
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code
+    if (code === 'ENOENT' || code === 'ENOTDIR') return null
+    throw error
+  }
+}
+
 function listTranscriptFiles(root: string, stats: ScanStats): TranscriptFile[] {
   const files: TranscriptFile[] = []
   const walk = (directory: string): void => {
@@ -396,6 +411,8 @@ function normalizeParts(parts: UsageParts): UsageTokenCounter | null {
   const expected =
     inputTokens + parts.cacheReadTokens + parts.cacheCreationTokens + parts.outputTokens
   if (parts.totalTokens !== expected) return null
+  // 0 token 的记录不进模型列表；对总量没有影响。
+  if (parts.totalTokens === 0) return null
   return {
     inputTokens,
     outputTokens: parts.outputTokens,

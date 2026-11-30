@@ -7,11 +7,14 @@
  * - 路径跟随引擎自己的解析顺序：MIMOCODE_DB → data 目录 mimocode.db → channel 库
  *   `mimocode-<channel>.db`；data 目录 = MIMOCODE_HOME/data → XDG_DATA_HOME/mimocode
  *   → ~/.local/share/mimocode；
- * - 数据库不存在 / `:memory:` 返回空集；数据库打不开、SQL 失败抛错（上层记为来源 error）。
+ * - 数据库不存在（ENOENT，含 MIMOCODE_DB 指到不存在的文件）/ `:memory:` 返回空集；
+ *   data 目录不可读、数据库打不开、SQL 失败抛错（上层记为来源 error）；
+ * - 0 token 的 assistant 消息（如 `<synthetic>` 占位）不进模型列表；assistant 消息缺少
+ *   `tokens` 视为字段缺失，跳过并记告警。
  */
 
 import { Database } from 'bun:sqlite'
-import { existsSync, readdirSync, statSync } from 'node:fs'
+import { readdirSync, type Stats, statSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { isAbsolute, join } from 'node:path'
 import { getBeecodeaiDir } from '../env-config'
@@ -44,6 +47,7 @@ export interface MimoUsageOptions {
 interface ScanStats {
   parseErrors: number
   missingTimestamp: number
+  missingTokens: number
   multipleChannelDatabases: number
 }
 
@@ -93,13 +97,15 @@ export function resolveMimoDatabasePath(
 
   const dataDir = resolveMimoDataDir(env)
   const defaultPath = join(dataDir, 'mimocode.db')
-  if (existsSync(defaultPath)) return { path: defaultPath }
+  if (statOrNull(defaultPath) !== null) return { path: defaultPath }
 
   let names: string[]
   try {
     names = readdirSync(dataDir).filter((name) => CHANNEL_DB_PATTERN.test(name))
-  } catch {
-    return { path: null }
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code
+    if (code === 'ENOENT' || code === 'ENOTDIR') return { path: null }
+    throw error
   }
   if (names.length === 0) return { path: null }
   if (names.length === 1) return { path: join(dataDir, names[0]!) }
@@ -129,11 +135,12 @@ export function createMimoUsageCollector(options: MimoUsageOptions = {}): Native
     } else {
       resolved = resolveMimoDatabasePath(await getEnvironment(getBeecodeaiDir()))
     }
-    if (resolved.path === null || !existsSync(resolved.path)) return emptyCollection()
+    if (resolved.path === null || statOrNull(resolved.path) === null) return emptyCollection()
 
     const stats: ScanStats = {
       parseErrors: 0,
       missingTimestamp: 0,
+      missingTokens: 0,
       multipleChannelDatabases: 0,
     }
     const warnings: string[] = []
@@ -202,7 +209,10 @@ function parseMessage(row: MessageRow, stats: ScanStats): UsageRecord | null {
   if (data === null || data.role !== 'assistant') return null
 
   const tokens = asRecord(data.tokens)
-  if (tokens === null) return null
+  if (tokens === null) {
+    stats.missingTokens += 1
+    return null
+  }
   const time = asRecord(data.time)
   const timestamp = time !== null && typeof time.created === 'number' ? time.created : null
   if (timestamp === null || !Number.isFinite(timestamp)) {
@@ -215,6 +225,9 @@ function parseMessage(row: MessageRow, stats: ScanStats): UsageRecord | null {
   const outputTokens = nonNegative(tokens.output)
   const cacheReadTokens = nonNegative(cache?.read)
   const cacheCreationTokens = nonNegative(cache?.write)
+  const totalTokens = inputTokens + outputTokens + cacheReadTokens + cacheCreationTokens
+  // 0 token 的 assistant 消息（如 <synthetic> 占位）不是一次有输出的模型调用，不进模型列表。
+  if (totalTokens === 0) return null
   return {
     sessionId: row.session_id,
     timestamp,
@@ -224,7 +237,7 @@ function parseMessage(row: MessageRow, stats: ScanStats): UsageRecord | null {
       outputTokens,
       cacheReadTokens,
       cacheCreationTokens,
-      totalTokens: inputTokens + outputTokens + cacheReadTokens + cacheCreationTokens,
+      totalTokens,
       calls: 1,
     },
   }
@@ -297,6 +310,9 @@ function buildCollection(
   if (stats.missingTimestamp > 0) {
     warnings.push(`mimocode: ${stats.missingTimestamp} 条用量记录缺少时间，已跳过`)
   }
+  if (stats.missingTokens > 0) {
+    warnings.push(`mimocode: ${stats.missingTokens} 条 assistant 消息缺少 tokens，已跳过`)
+  }
 
   return {
     report: {
@@ -314,6 +330,17 @@ function buildCollection(
             ...warnings.slice(0, MAX_WARNINGS),
             `mimocode: …还有 ${warnings.length - MAX_WARNINGS} 条告警`,
           ],
+  }
+}
+
+/** stat 路径：ENOENT/ENOTDIR 视为不存在（返回 null），其它 IO 错误（如 EACCES）向上抛。 */
+function statOrNull(path: string): Stats | null {
+  try {
+    return statSync(path)
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code
+    if (code === 'ENOENT' || code === 'ENOTDIR') return null
+    throw error
   }
 }
 
