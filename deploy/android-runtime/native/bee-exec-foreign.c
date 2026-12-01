@@ -781,19 +781,35 @@ static void beeGuestEnvNormalizeDir(char **env, size_t *count, size_t capacity, 
 	beeGuestEnvSet(env, count, capacity, key, fallback);
 }
 
-static void beeGuestEnvAppendPath(char **env, size_t *count, size_t capacity, const char *suffix) {
+/*
+ * core 层的 PATH 把 /usr/bin 放最前，并按路径段去重（不能用子串判重：
+ * 真实 PATH 里的 ".../runtime/usr/bin" 会让 strstr("/usr/bin") 假命中）。
+ *
+ * 为什么放最前而不是末尾：core 层绑的是 sysroot 的 /lib，bionic 可执行在这里本来就
+ * 跑不起来（缺 libandroid-support 等）；让 bionic 目录优先只会让 gcc 按名字找到
+ * bionic 的 ld/as 然后 CANNOT LINK。bionic 自己的编译链在 Agent shell 里用，不受影响。
+ */
+static void beeGuestEnvPrependPath(char *const env[], size_t *count, size_t capacity, const char *first) {
 	const char *value = beeGuestEnvGet(env, *count, "PATH");
-	if (value == NULL) {
-		beeGuestEnvSet(env, count, capacity, "PATH", "/system/bin:/usr/bin");
-		return;
+	char result[PATH_MAX * 2];
+	size_t used = 0;
+	size_t firstLength = strlen(first);
+	int written = snprintf(result, sizeof(result), "%s", first);
+	if (written < 0) return;
+	used = (size_t)written;
+	const char *cursor = value != NULL ? value : "";
+	while (*cursor != '\0' && used + 1 < sizeof(result)) {
+		const char *colon = strchr(cursor, ':');
+		size_t length = colon == NULL ? strlen(cursor) : (size_t)(colon - cursor);
+		if (length > 0 && (length != firstLength || strncmp(cursor, first, length) != 0)) {
+			written = snprintf(result + used, sizeof(result) - used, ":%.*s", (int)length, cursor);
+			if (written < 0) break;
+			used += (size_t)written;
+		}
+		if (colon == NULL) break;
+		cursor = colon + 1;
 	}
-	if (strstr(value, suffix) != NULL) return;
-	size_t size = strlen(value) + strlen(suffix) + 2;
-	char *joined = (char *)malloc(size);
-	if (joined == NULL) return;
-	snprintf(joined, size, "%s:%s", value, suffix);
-	beeGuestEnvSet(env, count, capacity, "PATH", joined);
-	free(joined);
+	beeGuestEnvSet(env, count, capacity, "PATH", result);
 }
 
 /** 启动 proot 执行 target；成功时不返回，失败返回 false（原因已打印）。 */
@@ -890,7 +906,7 @@ static bool beeRunProot(BeeKind kind, const char *path, char *const argv[], char
 	const char *homeFallback = (home != NULL && beeDirectoryExists(home)) ? home : tmpDir;
 	beeGuestEnvNormalizeDir(nextEnv, &envCount, 96, "TMPDIR", tmpDir);
 	beeGuestEnvNormalizeDir(nextEnv, &envCount, 96, "HOME", homeFallback);
-	beeGuestEnvAppendPath(nextEnv, &envCount, 96, "/usr/bin");
+	beeGuestEnvPrependPath(nextEnv, &envCount, 96, "/usr/bin");
 	snprintf(loaderEnv, sizeof(loaderEnv), "%s", loader);
 	snprintf(tmpEnv, sizeof(tmpEnv), "%s", tmpDir);
 	beeGuestEnvSet(nextEnv, &envCount, 96, "PROOT_LOADER", loaderEnv);
