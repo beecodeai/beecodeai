@@ -21,6 +21,7 @@ describe('Pi Node.js compatibility', () => {
 describe('Pi codemode compatibility', () => {
   it('requires 1.1.0: the +name tool syntax and its silent empty-tools trap', () => {
     expect(PI_CODEMODE_MIN_VERSION).toBe('1.1.0')
+    expect(supportsPiCodemode('0.87.1')).toBe(false)
     expect(supportsPiCodemode('0.99.0')).toBe(false)
     expect(supportsPiCodemode('1.0.4')).toBe(false)
     expect(supportsPiCodemode('1.1.0')).toBe(true)
