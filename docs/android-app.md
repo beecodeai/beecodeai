@@ -14,6 +14,15 @@
 
 主机版启动本机 Server 与 Daemon，需要前台服务、通知与唤醒锁；这部分见 `ServerRuntimeService` 与「本机服务器」页的「后台运行」卡。两版差异由 edition 决定，不是用户设置。
 
+## 主机版：开机自启
+
+「本机」页的「后台运行」卡有「开机自启」开关（默认关）。开启后，系统在手机重启（解锁后）或应用更新时把本机服务/接入器拉起来，不用再打开 App 点启动。
+
+- 系统可能拦自启动：MIUI 等需要在系统「应用信息」里允许「自启动」；开关打开时界面会引导过去。
+- 用户点「停止」或「退出当前服务器」会同时关闭开关；失败页的「重启服务」和备份导出不会。
+- 边界：非 direct-boot 应用在解锁后才收到开机广播；强行停止（应用信息 → 结束运行）后系统不再投递，直到再次打开 App。
+- 代码：`BootReceiver`（开机/更新广播）、`AutoStart`（开关存储）、`ServerRuntimeService.hasUsableDaemonConfig`（接入配置判据）、`LocalRuntimePlugin`（`autoStart` / `setAutoStart`）。
+
 ## 主机版：数据存在哪、怎么备份
 
 主机版的全部数据都在 App 私有目录 `/data/user/0/<包名>/files/data` 下：PostgreSQL 数据目录 `home/pgdata`、附件 `attachments`、会话与接入器 `daemon/`、服务端身份与密钥（`server-secret`、`server-id`、`bootstrap-code`、`host-mode`）。**卸载 App 或清除数据会把这些全部删掉**，系统没有卸载前提醒的钩子。

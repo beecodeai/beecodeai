@@ -1275,6 +1275,12 @@ public class ServerRuntimeService extends Service {
         }
     }
 
+    /** 开机/更新广播判断接入配置是否可用；和启动路径共用同一个判据。 */
+    public static boolean hasUsableDaemonConfig(Context context) {
+        return isDaemonConfigUsable(
+                new File(new File(context.getFilesDir(), "data"), "daemon/daemon-config.json"));
+    }
+
     /**
      * 读状态前先把上一轮遗留的接入器接上：App 被强停后子进程还在，
      * 不接管的话界面会报「已停止」，退出/重配也杀不掉它，手机会继续替旧服务器干活。

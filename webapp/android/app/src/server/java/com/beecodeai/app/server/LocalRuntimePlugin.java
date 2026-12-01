@@ -130,6 +130,7 @@ public class LocalRuntimePlugin extends Plugin {
         result.put("storage", storage);
 
         result.put("mode", HostMode.read(getContext()));
+        result.put("autoStart", AutoStart.enabled(getContext()));
         result.put("version", com.beecodeai.app.BuildConfig.RUNTIME_BUILD_ID);
 
         call.resolve(result);
@@ -390,6 +391,24 @@ public class LocalRuntimePlugin extends Plugin {
             intent = new Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS);
         }
         getContext().startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        call.resolve();
+    }
+
+    /**
+     * 开机自启开关：只写用户偏好，不在这次调用里启停服务。
+     * 失败必须显式回错误，不能静默保存失败让开关看起来生效。
+     */
+    @PluginMethod
+    public void setAutoStart(PluginCall call) {
+        Boolean enabled = call.getBoolean("enabled");
+        if (enabled == null) {
+            call.reject("缺少 enabled 参数", "InvalidParams");
+            return;
+        }
+        if (!AutoStart.setEnabled(getContext(), enabled)) {
+            call.reject("开机自启设置没有保存成功，请重试。", "SaveFailed");
+            return;
+        }
         call.resolve();
     }
 

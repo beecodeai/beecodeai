@@ -13,6 +13,8 @@
     <!-- 「关闭省电限制」跳系统页面需要；normal 权限，安装即授予。 -->
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- 开机自启：用户在本机页打开开关后，重启/应用更新时拉起本机服务或接入器。 -->
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
 
     <!-- 服务端不需要 webapp 插件带进来的相机/麦克风/定位权限，显式移除。 -->
     <uses-permission android:name="android.permission.CAMERA" tools:node="remove" />
@@ -46,6 +48,16 @@
             android:exported="true">
             <intent-filter>
                 <action android:name="com.beecodeai.app.action.SET_CLIPBOARD" />
+            </intent-filter>
+        </receiver>
+
+        <!-- 开机/应用更新：只有用户在本机页打开「开机自启」才会拉起服务；开关状态见 AutoStart。 -->
+        <receiver
+            android:name=".server.BootReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
             </intent-filter>
         </receiver>
     </application>

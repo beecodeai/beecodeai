@@ -41,6 +41,7 @@ import { DeviceControlSheet } from './device-control-sheet'
 import { FileAccessCard } from './file-access-card'
 import {
   ADDRESS_LABEL,
+  AutoStartGuide,
   adbDescription,
   adbInfo,
   addressHint,
@@ -49,6 +50,7 @@ import {
   DAEMON_LABEL,
   Dot,
   HeroShell,
+  KeepAliveCard,
   KeepAliveGuide,
   Section,
   ServiceRow,
@@ -113,6 +115,7 @@ export function LocalPage({ standalone = false }: { standalone?: boolean }) {
   const [actionError, setActionError] = useState<string | null>(null)
   const [deviceOpen, setDeviceOpen] = useState(false)
   const [keepAliveOpen, setKeepAliveOpen] = useState(false)
+  const [autoStartGuideOpen, setAutoStartGuideOpen] = useState(false)
   const retryAfterRestartRef = useRef(false)
   const autoEnterRef = useRef(false)
   const [refreshing, setRefreshing] = useState(false)
@@ -204,8 +207,22 @@ export function LocalPage({ standalone = false }: { standalone?: boolean }) {
   }, [backup])
 
   const stop = useCallback(() => {
-    void runAction('stop', () => localRuntime.stopServer())
+    void runAction('stop', async () => {
+      // 用户明确停止：同时关掉开机自启，避免下次重启又自己起来。
+      await localRuntime.setAutoStart(false)
+      await localRuntime.stopServer()
+    })
   }, [runAction])
+
+  const setAutoStart = useCallback(
+    (enabled: boolean) => {
+      void runAction('autoStart', async () => {
+        await localRuntime.setAutoStart(enabled)
+        setAutoStartGuideOpen(enabled)
+      })
+    },
+    [runAction],
+  )
 
   const restart = useCallback(() => {
     retryAfterRestartRef.current = true
@@ -244,6 +261,14 @@ export function LocalPage({ standalone = false }: { standalone?: boolean }) {
     // 先收起引导层，返回 App 时直接看到卡片状态刷新。
     setKeepAliveOpen(false)
     void localRuntime.openBatterySettings().catch((cause) => {
+      setActionError(errorText(cause))
+    })
+  }, [])
+
+  const openAutoStartSettings = useCallback(() => {
+    // 先收起引导层；系统页返回后页面会重新读状态，开关保持已开启。
+    setAutoStartGuideOpen(false)
+    void localRuntime.openAppSettings().catch((cause) => {
       setActionError(errorText(cause))
     })
   }, [])
@@ -527,30 +552,14 @@ export function LocalPage({ standalone = false }: { standalone?: boolean }) {
               <DataBackupCard onExport={() => setBackupOpen(true)} />
             </Section>
 
-            <Section title="后台运行">
-              <Card>
-                <div className="px-4 py-4">
-                  <div className="flex items-center gap-3">
-                    <span className="flex items-center gap-1.5">
-                      <Dot tone={status.battery.ignoring ? 'ok' : 'warn'} />
-                      <span className="text-[14px] leading-5 text-muted-foreground">
-                        {status.battery.ignoring ? '已设置' : '未设置'}
-                      </span>
-                    </span>
-                    <div className="ml-auto shrink-0">
-                      <Button variant="secondary" onClick={() => setKeepAliveOpen(true)}>
-                        {status.battery.ignoring ? '查看设置' : '去设置'}
-                      </Button>
-                    </div>
-                  </div>
-                  <p className="mt-1 text-[15px] leading-6 text-muted-foreground">
-                    {status.battery.ignoring
-                      ? '锁屏后，任务不停，其他设备照常连'
-                      : '锁屏后，任务可能停，其他设备也可能连不上'}
-                  </p>
-                </div>
-              </Card>
-            </Section>
+            <KeepAliveCard
+              mode="server"
+              batteryIgnoring={status.battery.ignoring}
+              autoStart={status.autoStart}
+              busy={busy !== null}
+              onOpenGuide={() => setKeepAliveOpen(true)}
+              onAutoStartChange={setAutoStart}
+            />
 
             <Section title="设备控制">
               <Card>
@@ -640,6 +649,11 @@ export function LocalPage({ standalone = false }: { standalone?: boolean }) {
             onOpenChange={setKeepAliveOpen}
             onOpenSettings={openBatterySettings}
             description="锁屏时，任务不停、其他设备照常连。"
+          />
+          <AutoStartGuide
+            open={autoStartGuideOpen}
+            onOpenChange={setAutoStartGuideOpen}
+            onOpenSettings={openAutoStartSettings}
           />
           <DeviceControlSheet
             open={deviceOpen}

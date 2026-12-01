@@ -1,6 +1,6 @@
 import { Plug, ShieldCheck } from 'lucide-react'
 import { BrandMark } from '@/components/brand-mark'
-import { Button } from '@/components/ui'
+import { Button, Switch } from '@/components/ui'
 import { Modal } from '@/components/ui/modal'
 import type { LocalAdbState, LocalAddressType, LocalDaemonState } from '@/services/local-runtime'
 
@@ -206,5 +206,114 @@ export function KeepAliveGuide({
         />
       </div>
     </Modal>
+  )
+}
+
+/**
+ * 「后台运行」卡：省电设置 + 开机自启开关。
+ *
+ * 两个页面共用同一张卡，区别只在锁屏/重启后「谁继续跑」的说明：
+ * 服务模式说其他设备，接入模式说服务器派任务。
+ */
+export function KeepAliveCard({
+  mode,
+  batteryIgnoring,
+  autoStart,
+  busy,
+  onOpenGuide,
+  onAutoStartChange,
+}: {
+  mode: 'server' | 'daemon'
+  batteryIgnoring: boolean
+  autoStart: boolean
+  busy: boolean
+  onOpenGuide: () => void
+  onAutoStartChange: (enabled: boolean) => void
+}) {
+  let batteryText: string
+  if (batteryIgnoring) {
+    batteryText =
+      mode === 'daemon' ? '锁屏后，任务不停，服务器照常派任务' : '锁屏后，任务不停，其他设备照常连'
+  } else {
+    batteryText =
+      mode === 'daemon'
+        ? '锁屏后，任务可能停，服务器也派不了任务'
+        : '锁屏后，任务可能停，其他设备也可能连不上'
+  }
+  let autoStartOffText: string
+  if (mode === 'daemon') {
+    autoStartOffText = '开启后，手机重启会自动启动，服务器照常派任务'
+  } else {
+    autoStartOffText = '开启后，手机重启会自动启动，其他设备照常连接'
+  }
+
+  return (
+    <Section title="后台运行">
+      <Card>
+        <div className="px-4 py-4">
+          <div className="flex items-center gap-3">
+            <span className="flex items-center gap-1.5">
+              <Dot tone={batteryIgnoring ? 'ok' : 'warn'} />
+              <span className="text-[14px] leading-5 text-muted-foreground">
+                {batteryIgnoring ? '已设置' : '未设置'}
+              </span>
+            </span>
+            <div className="ml-auto shrink-0">
+              <Button variant="secondary" onClick={onOpenGuide}>
+                {batteryIgnoring ? '查看设置' : '去设置'}
+              </Button>
+            </div>
+          </div>
+          <p className="mt-1 text-[15px] leading-6 text-muted-foreground">{batteryText}</p>
+        </div>
+
+        <div className="px-4 py-4">
+          <div className="flex items-center gap-3">
+            <p className="text-[17px] leading-6 text-foreground">开机自启</p>
+            <div className="ml-auto shrink-0">
+              <Switch
+                checked={autoStart}
+                disabled={busy}
+                aria-label="开机自启"
+                onCheckedChange={onAutoStartChange}
+              />
+            </div>
+          </div>
+          <p className="mt-1 text-[15px] leading-6 text-muted-foreground">
+            {autoStart ? '手机重启后会自动启动，系统里要允许「自启动」' : autoStartOffText}
+          </p>
+        </div>
+      </Card>
+    </Section>
+  )
+}
+
+/**
+ * 打开「开机自启」后的系统引导：应用开关只是第一步，
+ * 系统「自启动」不允许时重启后仍然不会起，必须把下一步说清楚。
+ */
+export function AutoStartGuide({
+  open,
+  onOpenChange,
+  onOpenSettings,
+}: {
+  open: boolean
+  onOpenChange: (open: boolean) => void
+  onOpenSettings: () => void
+}) {
+  return (
+    <Modal
+      open={open}
+      onOpenChange={onOpenChange}
+      variant="content"
+      fitContent
+      title="开机自启已开启"
+      description="还需要在系统设置里允许本应用「自启动」，否则重启手机后不会自动启动。"
+      footer={
+        <Button size="lg" onClick={onOpenSettings}>
+          去设置
+        </Button>
+      }
+    />
   )
 }
