@@ -466,16 +466,16 @@ export function extractPrefix({ debs, lock, cacheRoot }) {
  * 解包 Debian sysroot（glibc 运行库）：只保留运行期需要的 .so 与 nsswitch/hosts/passwd/group。
  *
  * Debian 13 合并了 /usr：deb 里没有 lib/，loader 在 usr/lib/ld-linux-aarch64.so.1。
- * 兼容层把 tree/lib 同时绑到 /lib 和 /usr/lib，所以这里只落一份真实文件（不建符号链接：
+ * 兼容层把 tree/usr 绑到 /usr、tree/usr/lib 绑到 /lib，所以这里只落一份真实文件（不建符号链接：
  * APK assets 不保存链接，manifest 也不会重建 runtime 树里的链接）。
  */
-export function extractSysroot({ debs, cacheRoot }) {
-	const key = sysrootCacheKey(debs)
+export function extractSysroot({ debs, cacheRoot, caCert }) {
+	const key = sysrootCacheKey(debs, undefined, caCert)
 	const root = materializeCache({
 		cacheRoot,
 		kind: 'sysroot',
 		key,
-		populate: (staging) => populateSysroot(staging, debs),
+		populate: (staging) => populateSysroot(staging, debs, caCert),
 	})
 	return join(root, 'tree')
 }
@@ -484,10 +484,12 @@ export function extractSysroot({ debs, cacheRoot }) {
  * sysroot 缓存键：deb 集合 + 仓库内的四个 /etc 模板内容。
  * 只改模板、不改 deb 时也必须换键，否则会复用带旧模板的缓存（模板文件名不变，仅靠 mtime 判断不出内容变化）。
  */
-export function sysrootCacheKey(debs, templatesDir = join(NATIVE_SOURCE_DIR, 'sysroot-etc')) {
+export function sysrootCacheKey(debs, templatesDir = join(NATIVE_SOURCE_DIR, 'sysroot-etc'), caCert = null) {
 	return createHash('sha256')
 		.update(`sysroot-${CACHE_LAYOUT_VERSION}\n`)
 		.update(debs.map((entry) => entry.sha256).join('\n'))
+		.update('\n')
+		.update(caCert?.sha256 ?? 'no-ca')
 		.update('\n')
 		.update(sysrootTemplatesFingerprint(templatesDir))
 		.digest('hex')
@@ -502,7 +504,7 @@ function sysrootTemplatesFingerprint(templatesDir) {
 	}).join('\n')
 }
 
-function populateSysroot(root, debs) {
+function populateSysroot(root, debs, caCert) {
 	const extracted = join(root, 'raw')
 	mkdirSync(extracted, { recursive: true })
 	for (const entry of debs) runCapture('dpkg-deb', ['-x', entry.path, extracted])
@@ -510,20 +512,20 @@ function populateSysroot(root, debs) {
 
 	const libDir = join(extracted, 'usr/lib/aarch64-linux-gnu')
 	if (!existsSync(libDir)) fail('sysroot 解包后没有 usr/lib/aarch64-linux-gnu：' + extracted)
-	mkdirSync(join(tree, 'lib/aarch64-linux-gnu'), { recursive: true })
+	mkdirSync(join(tree, 'usr/lib/aarch64-linux-gnu'), { recursive: true })
 	mkdirSync(join(tree, 'etc'), { recursive: true })
 	let libraries = 0
 	for (const name of readdirSync(libDir)) {
 		if (!name.includes('.so')) continue
 		// copyFileSync 跟随符号链接落成真实文件；cpSync(dereference) 对链接源会报 ERR_FS_EISDIR。
-		copyFileSync(join(libDir, name), join(tree, 'lib/aarch64-linux-gnu', name))
+		copyFileSync(join(libDir, name), join(tree, 'usr/lib/aarch64-linux-gnu', name))
 		libraries++
 	}
 	const loader = [join(extracted, 'usr/lib/ld-linux-aarch64.so.1'), join(libDir, 'ld-linux-aarch64.so.1')].find(
 		(candidate) => existsSync(candidate),
 	)
 	if (!loader) fail('sysroot 里没有 ld-linux-aarch64.so.1：' + extracted)
-	copyFileSync(loader, join(tree, 'lib/ld-linux-aarch64.so.1'))
+	copyFileSync(loader, join(tree, 'usr/lib/ld-linux-aarch64.so.1'))
 	/*
 	 * musl 的 loader 在 deb 里是软链（usr/lib/ld-musl-aarch64.so.1 → aarch64-linux-musl/libc.so），
 	 * 而 APK assets 不保存链接，所以直接落真实文件；musl loader 自己消化 libc 的 DT_NEEDED。
@@ -534,7 +536,7 @@ function populateSysroot(root, debs) {
 		join(extracted, 'usr/lib/ld-musl-aarch64.so.1'),
 	].find((candidate) => existsSync(candidate))
 	if (!muslLoader) fail('sysroot 里没有 musl libc（musl 包缺失）：' + extracted)
-	copyFileSync(muslLoader, join(tree, 'lib/ld-musl-aarch64.so.1'))
+	copyFileSync(muslLoader, join(tree, 'usr/lib/ld-musl-aarch64.so.1'))
 	// 自检程序：用 libc-bin 的 getent（glibc 动态 + 离线读 sysroot 的 passwd），
 	// 让 App 自检真正经过兼容层（proot + loader + sysroot + 状态 socket），而不是跑系统命令。
 	const getent = join(extracted, 'usr/bin/getent')
@@ -547,19 +549,33 @@ function populateSysroot(root, debs) {
 	for (const name of SYSROOT_TEMPLATES) {
 		copyFileSync(join(NATIVE_SOURCE_DIR, 'sysroot-etc', name), join(tree, 'etc', name))
 	}
+	/*
+	 * CA：glibc 程序零配置要用两处默认路径——curl 等读 /etc/ssl/certs/ca-certificates.crt，
+	 * Debian OpenSSL 的 OPENSSLDIR=/usr/lib/ssl 读 /usr/lib/ssl/cert.pem。
+	 * 复用运行时已有的 Termux ca-certificates（同一份 Mozilla 根证书），不额外引入 Debian 包。
+	 */
+	if (!caCert) fail('缺少 ca-certificates deb，无法给 sysroot 放 CA')
+	const caExtracted = join(root, 'ca')
+	mkdirSync(caExtracted, { recursive: true })
+	runCapture('dpkg-deb', ['-x', caCert.path, caExtracted])
+	const caBundle = join(caExtracted, 'data/data/com.termux/files/usr/etc/tls/cert.pem')
+	if (!existsSync(caBundle)) fail('ca-certificates 里没有 etc/tls/cert.pem：' + caBundle)
+	mkdirSync(join(tree, 'etc/ssl/certs'), { recursive: true })
+	mkdirSync(join(tree, 'usr/lib/ssl'), { recursive: true })
+	copyFileSync(caBundle, join(tree, 'etc/ssl/certs/ca-certificates.crt'))
+	copyFileSync(caBundle, join(tree, 'usr/lib/ssl/cert.pem'))
 	log('解包 ' + debs.length + ' 个 sysroot deb → ' + libraries + ' 个库 + loader')
 	return tree
 }
 
 /** 把 sysroot 树放进运行时 assets（usr/lib/bee-sysroot），供兼容层 proot -b 使用。 */
-function installSysroot({ runtimeRoot, debs, cacheRoot }) {
-	const tree = extractSysroot({ debs, cacheRoot })
+function installSysroot({ runtimeRoot, debs, cacheRoot, caCert }) {
+	const tree = extractSysroot({ debs, cacheRoot, caCert })
 	const target = join(runtimeRoot, 'usr/lib/bee-sysroot')
 	rmSync(target, { recursive: true, force: true })
 	mkdirSync(target, { recursive: true })
-	cpSync(join(tree, 'lib'), join(target, 'lib'), { recursive: true })
-	cpSync(join(tree, 'etc'), join(target, 'etc'), { recursive: true })
 	cpSync(join(tree, 'usr'), join(target, 'usr'), { recursive: true })
+	cpSync(join(tree, 'etc'), join(target, 'etc'), { recursive: true })
 	log('安装 sysroot → ' + target)
 }
 
@@ -1060,11 +1076,13 @@ export function verifyRuntime({ runtimeRoot, lock }) {
 	for (const path of [
 		'usr/bin/proot',
 		'usr/libexec/proot/loader',
-		'usr/lib/bee-sysroot/lib/ld-linux-aarch64.so.1',
-		'usr/lib/bee-sysroot/lib/ld-musl-aarch64.so.1',
-		'usr/lib/bee-sysroot/lib/aarch64-linux-gnu/libc.so.6',
+		'usr/lib/bee-sysroot/usr/lib/ld-linux-aarch64.so.1',
+		'usr/lib/bee-sysroot/usr/lib/ld-musl-aarch64.so.1',
+		'usr/lib/bee-sysroot/usr/lib/aarch64-linux-gnu/libc.so.6',
 		'usr/lib/bee-sysroot/etc/nsswitch.conf',
 		'usr/lib/bee-sysroot/usr/bin/bee-selfcheck',
+		'usr/lib/bee-sysroot/etc/ssl/certs/ca-certificates.crt',
+		'usr/lib/bee-sysroot/usr/lib/ssl/cert.pem',
 	]) {
 		if (!existsSync(join(runtimeRoot, path))) problems.push(`缺少兼容层文件：${path}`)
 	}
@@ -1273,6 +1291,7 @@ export function assemble({
 	installSysroot({
 		runtimeRoot,
 		debs: assets.sysrootDebs,
+		caCert: assets.debs.find((entry) => entry.package === 'ca-certificates'),
 		cacheRoot: DEFAULT_BUILD_CACHE_DIR,
 	})
 	installNativePrebuilt({ runtimeRoot, prefixRoot, lock })
