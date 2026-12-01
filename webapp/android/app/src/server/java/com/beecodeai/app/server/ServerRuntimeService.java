@@ -52,8 +52,9 @@ public class ServerRuntimeService extends Service {
     private static final String ACTION_START = "com.beecodeai.app.server.START";
     /** 只起接入器，不启动 PG / Server。 */
     private static final String ACTION_START_DAEMON = "com.beecodeai.app.server.START_DAEMON";
-    /** 国内镜像：npm 与 daemon 的引擎安装器保持同一个域名，pip 用阿里云。 */
+    /** 国内镜像：npm 与多数引擎安装器用 npmmirror，corepack 和 Goose 用腾讯云 npm；pip 用阿里云。 */
     private static final String NPM_REGISTRY = "https://registry.npmmirror.com";
+    private static final String COREPACK_REGISTRY = "https://mirrors.cloud.tencent.com/npm";
     private static final String PIP_INDEX_URL = "https://mirrors.aliyun.com/pypi/simple/";
     private static final String PIP_TRUSTED_HOST = "mirrors.aliyun.com";
 
@@ -1730,7 +1731,10 @@ public class ServerRuntimeService extends Service {
         env.put("GIT_EXEC_PATH", prefix + "/libexec/git-core");
         // 镜像：文件配置见 ensurePackageConfig()，这里再给一份环境变量，
         // 覆盖用户改了 $HOME 下配置、或 shell 里直接调用包管理器的情况。
+        // corepack 不读 npm_config_registry，单独给它的环境变量；pnpm/yarn 的 tar 包
+        // 在 npmmirror 上比腾讯云慢（真机 17s vs 6s），corepack 用腾讯云。
         env.put("npm_config_registry", NPM_REGISTRY);
+        env.put("COREPACK_NPM_REGISTRY", COREPACK_REGISTRY);
         env.put("PIP_INDEX_URL", PIP_INDEX_URL);
         env.put("PIP_TRUSTED_HOST", PIP_TRUSTED_HOST);
         env.put("PIP_DISABLE_PIP_VERSION_CHECK", "1");

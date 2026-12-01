@@ -12,7 +12,11 @@
  * 不要在这里加 sha256 校验：安全模型是信任 HTTPS + 官方源（见 tea-artifact.ts）。
  */
 const NPM_REGISTRY = 'https://registry.npmmirror.com'
-const NPMJS_REGISTRY = 'https://registry.npmjs.org'
+/**
+ * Goose 的 npm 适配器和平台二进制必须来自同一个 registry；npmmirror 的平台包
+ * 只同步到 1.60.1（1.61.1 缺失，装出来没有可执行文件），腾讯云 npm 有全套。
+ */
+const GOOSE_REGISTRY = 'https://mirrors.cloud.tencent.com/npm'
 /**
  * npm 12 起默认拦截依赖包的 install 脚本；引擎自己的 postinstall 负责把本机原生二进制
  * 落地（@anthropic-ai/claude-code、opencode-ai 被拦后 CLI 直接报错退出），所以引擎安装
@@ -118,7 +122,7 @@ export const ENGINE_INSTALL_CATALOG = Object.freeze({
   goose: {
     kind: 'npm',
     package: '@aaif/goose-acp',
-    registry: NPMJS_REGISTRY,
+    registry: GOOSE_REGISTRY,
     version: { default: 'latest', replaceable: true },
     posixArgs: `--registry={registry} ${ALLOW_ALL_SCRIPTS}`,
     windowsArgs: `--registry={registry} ${ALLOW_ALL_SCRIPTS}`,

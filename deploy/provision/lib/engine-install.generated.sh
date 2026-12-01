@@ -22,7 +22,7 @@ declare -A ENGINE_INSTALL_COMMAND=(
   [codex]='npm install --global --prefix "$HOME/.local" --registry=https://registry.npmmirror.com --dangerously-allow-all-scripts --force @openai/codex@latest'
   [codebuddy]='npm install --global --prefix "$HOME/.local" --registry=https://registry.npmmirror.com --dangerously-allow-all-scripts --force @tencent-ai/codebuddy-code@latest'
   [opencode]='npm install --global --prefix "$HOME/.local" --registry=https://registry.npmmirror.com --dangerously-allow-all-scripts --force opencode-ai@latest'
-  [goose]='npm install --global --prefix "$HOME/.local" --registry=https://registry.npmjs.org --dangerously-allow-all-scripts --force @aaif/goose-acp@latest'
+  [goose]='npm install --global --prefix "$HOME/.local" --registry=https://mirrors.cloud.tencent.com/npm --dangerously-allow-all-scripts --force @aaif/goose-acp@latest'
   [kimicode]='curl -fsSL --max-time 60 https://code.kimi.com/kimi-code/install.sh | bash'
   [mimocode]='curl -fsSL --max-time 60 https://mimo.xiaomi.com/install | bash'
   [qwencode]='curl -fsSL --max-time 60 https://qwen-code-assets.oss-cn-hangzhou.aliyuncs.com/installation/install-qwen-standalone.sh | bash -s -- --method standalone --version latest'
