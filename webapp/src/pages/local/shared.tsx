@@ -280,7 +280,14 @@ export function KeepAliveCard({
             </div>
           </div>
           <p className="mt-1 text-[15px] leading-6 text-muted-foreground">
-            {autoStart ? '手机重启后会自动启动，系统里要允许「自启动」' : autoStartOffText}
+            {autoStart ? (
+              <>
+                手机重启后会自动启动，系统里要允许
+                <span className="whitespace-nowrap">「自启动」</span>
+              </>
+            ) : (
+              autoStartOffText
+            )}
           </p>
         </div>
       </Card>
@@ -308,7 +315,13 @@ export function AutoStartGuide({
       variant="content"
       fitContent
       title="开机自启已开启"
-      description="还需要在系统设置里允许本应用「自启动」，否则重启手机后不会自动启动。"
+      description={
+        <>
+          还需要在系统设置里允许本应用
+          <span className="whitespace-nowrap">「自启动」</span>
+          ，否则重启手机后不会自动启动。
+        </>
+      }
       footer={
         <Button size="lg" onClick={onOpenSettings}>
           去设置
