@@ -25,9 +25,9 @@ cargo metadata --format-version 1 --manifest-path daemon/desktop/protocol/Cargo.
 
 同名同版本的组件只列一次。
 
-## npm 依赖（697 个）
+## npm 依赖（698 个）
 
-### MIT（580）
+### MIT（581）
 
 - `@antfu/install-pkg@1.1.0`
 - `@anthropic-ai/sdk@0.112.5`
@@ -114,6 +114,7 @@ cargo metadata --format-version 1 --manifest-path daemon/desktop/protocol/Cargo.
 - `@radix-ui/react-use-size@1.1.2`
 - `@radix-ui/react-use-size@1.1.5`
 - `@radix-ui/rect@1.1.2`
+- `@remix-run/route-pattern@0.22.1`
 - `@shikijs/core@4.2.0`
 - `@shikijs/engine-javascript@4.2.0`
 - `@shikijs/engine-oniguruma@4.2.0`
@@ -261,7 +262,7 @@ cargo metadata --format-version 1 --manifest-path daemon/desktop/protocol/Cargo.
 - `cors@2.8.6`
 - `cose-base@1.0.3`
 - `cose-base@2.2.0`
-- `cross-spawn@7.0.6`
+- `cross-spawn@7.1.2`
 - `csstype@3.2.3`
 - `cytoscape-cose-bilkent@4.1.0`
 - `cytoscape-fcose@2.2.0`
@@ -504,7 +505,7 @@ cargo metadata --format-version 1 --manifest-path daemon/desktop/protocol/Cargo.
 - `react-markdown@10.1.0`
 - `react-remove-scroll-bar@2.3.8`
 - `react-remove-scroll@2.7.2`
-- `react-router@8.3.0`
+- `react-router@8.5.3`
 - `react-style-singleton@2.2.3`
 - `react-virtuoso@4.18.7`
 - `react-zoom-pan-pinch@4.0.3`
@@ -600,7 +601,7 @@ cargo metadata --format-version 1 --manifest-path daemon/desktop/protocol/Cargo.
 - `w3c-keyname@2.2.8`
 - `web-namespaces@2.0.1`
 - `wrap-ansi@7.0.0`
-- `ws@8.21.3`
+- `ws@8.23.1`
 - `xml2js@0.6.2`
 - `xmlbuilder@11.0.1`
 - `xmlbuilder@15.1.1`
@@ -699,7 +700,7 @@ cargo metadata --format-version 1 --manifest-path daemon/desktop/protocol/Cargo.
 - `glob@14.0.4`
 - `lru-cache@11.5.1`
 - `lru-cache@11.5.3`
-- `minimatch@11.0.5`
+- `minimatch@11.0.10`
 - `minipass@7.1.3`
 - `package-json-from-dist@1.0.1`
 - `path-scurry@3.0.0`
