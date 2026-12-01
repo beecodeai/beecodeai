@@ -26,7 +26,7 @@ const POSIX_COMMANDS = {
   opencode:
     'npm install --global --prefix "$HOME/.local" --registry=https://registry.npmmirror.com --dangerously-allow-all-scripts --force opencode-ai@latest',
   goose:
-    'npm install --global --prefix "$HOME/.local" --registry=https://registry.npmjs.org --dangerously-allow-all-scripts --force @aaif/goose-acp@latest',
+    'npm install --global --prefix "$HOME/.local" --registry=https://mirrors.cloud.tencent.com/npm --dangerously-allow-all-scripts --force @aaif/goose-acp@latest',
   kimicode: 'curl -fsSL https://code.kimi.com/kimi-code/install.sh | bash',
   mimocode: 'curl -fsSL https://mimo.xiaomi.com/install | bash',
   qwencode:
@@ -48,7 +48,7 @@ const WINDOWS_COMMANDS = {
   opencode:
     'npm install -g --prefix "$env:USERPROFILE\\.local" --registry=https://registry.npmmirror.com --dangerously-allow-all-scripts --force opencode-ai@latest',
   goose:
-    'npm install -g --prefix "$env:USERPROFILE\\.local" --registry=https://registry.npmjs.org --dangerously-allow-all-scripts --force @aaif/goose-acp@latest',
+    'npm install -g --prefix "$env:USERPROFILE\\.local" --registry=https://mirrors.cloud.tencent.com/npm --dangerously-allow-all-scripts --force @aaif/goose-acp@latest',
   kimicode:
     "$script=Join-Path $env:TEMP 'kimi-code-install.ps1'; Invoke-WebRequest https://code.kimi.com/kimi-code/install.ps1 -OutFile $script; & $script; if ($LASTEXITCODE) { exit $LASTEXITCODE }",
   mimocode:
