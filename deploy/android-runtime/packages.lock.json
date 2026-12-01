@@ -1296,13 +1296,13 @@
     "files": [
       {
         "file": "libtermux-exec-direct-ld-preload.so",
-        "size": 88576,
-        "sha256": "85f09c8ea17ec09a942f0cb8b3359c3da6b68e3352fcb53c1f2266b2e0d38e6a"
+        "size": 88864,
+        "sha256": "30acb17ca4050303ceb1849520e5775834650d10a0317d747cf2595bb401e5cd"
       },
       {
         "file": "linux-run",
-        "size": 44088,
-        "sha256": "7b260c8e514860683566427f98d32318d56b76c8ac86d9c68b89b1254216529b"
+        "size": 44376,
+        "sha256": "5dacfb1675fbbeacdb4ef3424265c9b6b507c6bb72550fdccf4dbbcc9b3da3f0"
       }
     ]
   }

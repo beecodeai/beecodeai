@@ -466,7 +466,7 @@ export function extractPrefix({ debs, lock, cacheRoot }) {
  * 解包 Debian sysroot（glibc 运行库）：只保留运行期需要的 .so 与 nsswitch/hosts/passwd/group。
  *
  * Debian 13 合并了 /usr：deb 里没有 lib/，loader 在 usr/lib/ld-linux-aarch64.so.1。
- * 兼容层把 tree/lib 同时绑到 /lib 和 /usr/lib，所以这里只落一份真实文件（不建符号链接：
+ * 兼容层把 tree/usr 绑到 /usr、tree/usr/lib 绑到 /lib，所以这里只落一份真实文件（不建符号链接：
  * APK assets 不保存链接，manifest 也不会重建 runtime 树里的链接）。
  */
 export function extractSysroot({ debs, cacheRoot, caCert }) {

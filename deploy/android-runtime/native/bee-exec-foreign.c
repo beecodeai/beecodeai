@@ -709,6 +709,25 @@ static bool beeDirectoryExists(const char *path) {
 	return path != NULL && stat(path, &info) == 0 && S_ISDIR(info.st_mode);
 }
 
+/*
+ * proot 的 PROOT_TMP_DIR 必须是已存在、可写的宿主目录；缺了就建 <core>/tmp。
+ * 三个 proot 入口统一走这里，避免「新装运行时第一次进 remap 层就起不来」。
+ */
+static bool beeProotTempDir(char *out, size_t size) {
+	const char *tmp = beeEnv("TMPDIR");
+	struct stat info;
+	if (tmp != NULL && stat(tmp, &info) == 0 && S_ISDIR(info.st_mode) && access(tmp, W_OK) == 0) {
+		snprintf(out, size, "%s", tmp);
+		return true;
+	}
+	const char *core = beePrefix();
+	if (core == NULL || core[0] == '\0') return false;
+	snprintf(out, size, "%s/tmp", core);
+	if (mkdir(out, 0700) != 0 && errno != EEXIST) return false;
+	if (stat(out, &info) != 0 || !S_ISDIR(info.st_mode)) return false;
+	return true;
+}
+
 /* ---------------- guest 环境构造 ---------------- */
 
 /* 复制 envp，去掉 bionic 的预载与库路径：glibc/musl 进程不能带这两个。 */
@@ -863,8 +882,10 @@ static bool beeRunProot(BeeKind kind, const char *path, char *const argv[], char
 		return false;
 	}
 	char tmpDir[PATH_MAX];
-	snprintf(tmpDir, sizeof(tmpDir), "%s/tmp", prefix);
-	mkdir(tmpDir, 0700);
+	if (!beeProotTempDir(tmpDir, sizeof(tmpDir))) {
+		beeError("无法准备兼容层临时目录（PROOT_TMP_DIR）。");
+		return false;
+	}
 	const char *home = beeEnv("BEE_TERMUX_HOME");
 	const char *homeFallback = (home != NULL && beeDirectoryExists(home)) ? home : tmpDir;
 	beeGuestEnvNormalizeDir(nextEnv, &envCount, 96, "TMPDIR", tmpDir);
@@ -981,12 +1002,12 @@ static bool beeRunProotUser(BeeKind kind, const char *path, char *const argv[], 
 	size_t envCount = 0;
 	char loaderEnv[PATH_MAX + 16], tmpEnv[PATH_MAX + 16];
 	snprintf(loaderEnv, sizeof(loaderEnv), "PROOT_LOADER=%s", loader);
-	const char *tmpDir = beeEnv("TMPDIR");
-	if (tmpDir != NULL) {
-		snprintf(tmpEnv, sizeof(tmpEnv), "PROOT_TMP_DIR=%s", tmpDir);
-	} else {
-		snprintf(tmpEnv, sizeof(tmpEnv), "PROOT_TMP_DIR=%s/tmp", core);
+	char prootTmpDir[PATH_MAX];
+	if (!beeProotTempDir(prootTmpDir, sizeof(prootTmpDir))) {
+		beeError("无法准备兼容层临时目录（PROOT_TMP_DIR）。");
+		return false;
 	}
+	snprintf(tmpEnv, sizeof(tmpEnv), "PROOT_TMP_DIR=%s", prootTmpDir);
 	nextEnv[envCount++] = loaderEnv;
 	nextEnv[envCount++] = tmpEnv;
 	nextEnv[envCount++] = (char *)"PATH=/data/data/com.termux/files/usr/bin:/system/bin";
@@ -1107,7 +1128,12 @@ static bool beeRunProotRemap(BeeKind kind, const char *path, char *const argv[],
 	nextEnv[envCount++] = libEnv;
 	char loaderEnv[PATH_MAX + 16], prootTmp[PATH_MAX + 16];
 	snprintf(loaderEnv, sizeof(loaderEnv), "PROOT_LOADER=%s", loader);
-	snprintf(prootTmp, sizeof(prootTmp), "PROOT_TMP_DIR=%s/tmp", core);
+	char prootTmpDir[PATH_MAX];
+	if (!beeProotTempDir(prootTmpDir, sizeof(prootTmpDir))) {
+		beeError("无法准备兼容层临时目录（PROOT_TMP_DIR）。");
+		return false;
+	}
+	snprintf(prootTmp, sizeof(prootTmp), "PROOT_TMP_DIR=%s", prootTmpDir);
 	nextEnv[envCount++] = loaderEnv;
 	nextEnv[envCount++] = prootTmp;
 	const char *lang = beeEnv("LANG");
