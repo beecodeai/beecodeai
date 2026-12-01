@@ -83,6 +83,27 @@ describe('pi file tool rendering', () => {
     expect(container.textContent).toContain('const answer = 42')
   })
 
+  it('renders a pi codemode script with its output instead of the JSON fallback', () => {
+    const fixture = {
+      name: 'codemode',
+      input: {
+        code: 'const r = await tools.bash({ command: "ls" })\ntext(r.output)',
+      },
+      result: 'Script completed\nWall time 0.1 seconds\nOutput:\nREADME.md\nsrc',
+    }
+    const block = toolUseBlock(fixture)
+    expect(block.toolName).toBe('codemode')
+
+    const { container } = render(
+      <ToolUseBlockView block={block} expanded onToggle={() => undefined} />,
+    )
+    expect(screen.getByTestId('event-title')).toHaveTextContent('const r = await tools.bash')
+    expect(container.textContent).toContain('codemode.js')
+    expect(container.textContent).toContain('const r = await tools.bash')
+    expect(container.textContent).toContain('Script completed')
+    expect(container.textContent).not.toContain('参数')
+  })
+
   it('renders every diff of a multi-edit pi call', () => {
     const fixture = {
       name: 'edit',

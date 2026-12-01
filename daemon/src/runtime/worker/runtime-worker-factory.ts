@@ -45,7 +45,7 @@ export interface CreateRuntimeWorkerSessionOptions {
   /** 改写前的原始 Base URL；host/path 敏感判定使用。 */
   originalBaseUrl?: string
   reasoningEffort?: string
-  toolsMode?: 'native' | 'ptc'
+  toolsMode?: 'native' | 'ptc' | 'codemode'
   /** 所有 runtime 的上下文压缩阈值；null/缺省按 daemon 默认。 */
   contextCompactionPercent?: number | null
   /** 模型声明的上下文窗口；由 daemon 解析后下传。 */

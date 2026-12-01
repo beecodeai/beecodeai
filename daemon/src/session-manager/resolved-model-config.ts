@@ -7,7 +7,7 @@ export interface RuntimeModelConfig {
   /** 改写为观测网关前的原始 Base URL；host/path 敏感判定必须用它。 */
   originalBaseUrl?: string
   reasoningEffort?: string
-  toolsMode?: 'native' | 'ptc'
+  toolsMode?: 'native' | 'ptc' | 'codemode'
 }
 
 export function resolveRuntimeModelConfig(

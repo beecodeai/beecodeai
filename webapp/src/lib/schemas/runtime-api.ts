@@ -99,5 +99,5 @@ export interface AgentModelOptions {
   /** 老 Daemon 不返回该字段；缺省即不支持压缩阈值。 */
   contextCompaction?: ContextCompactionCapability
   /** 老 Daemon 不返回该字段；缺省即没有工具模式候选。 */
-  toolsModes?: Array<'native' | 'ptc'>
+  toolsModes?: Array<'native' | 'ptc' | 'codemode'>
 }

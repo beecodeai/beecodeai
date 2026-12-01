@@ -93,6 +93,14 @@ describe('ManagedRuntimeWorkerDefinition registry', () => {
 
     expect(config.piAgentDir).toBe(`${dataDir}/tasks/1019/sessions/pi-agent-586789`)
     expect(config.piSessionsRoot).toBe(`${dataDir}/session-stores/1019/pi`)
+    expect(config.piCodemode).toBeUndefined()
+
+    const codemodeConfig = managedRuntimeWorkerDefinitions.pi.buildStartConfig(
+      { ...buildOptions, runtimeType: 'pi', providerEnv: {}, toolsMode: 'codemode' },
+      '/stores/session.sqlite',
+      definitionContext,
+    )
+    expect(codemodeConfig.piCodemode).toBe(true)
   })
 
   it('materializes and cleans DeepSeek Harness Worker-private launch files', async () => {

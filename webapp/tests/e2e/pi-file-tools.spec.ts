@@ -56,4 +56,27 @@ test('renders pi file tools with path titles and expanded content', async ({ pag
   const editPath = testInfo.outputPath('pi-edit-expanded.png')
   await page.screenshot({ path: editPath })
   await testInfo.attach('pi-edit-expanded', { path: editPath, contentType: 'image/png' })
+
+  // 收起编辑卡，给代码模式的脚本与输出留出完整可视区域。
+  await editCard.click()
+
+  // 代码模式：折叠标题是脚本首行，展开是 JS 代码 + 输出，不再落 JSON 兜底。
+  const codemodeCard = page.getByRole('button', { name: /const files = await tools\.bash/ })
+  await expect(codemodeCard).toBeVisible()
+  await expect(page.getByText(/codemode: \{/)).toHaveCount(0)
+
+  await codemodeCard.scrollIntoViewIfNeeded()
+  await codemodeCard.click()
+  await expect(
+    page.getByText('const files = await tools.bash', { exact: false }).first(),
+  ).toBeVisible()
+  await expect(page.getByText('Script completed', { exact: false }).first()).toBeVisible()
+  await expect(page.getByText('参数', { exact: true })).toHaveCount(0)
+
+  const codemodePath = testInfo.outputPath('pi-codemode-expanded.png')
+  await page.screenshot({ path: codemodePath, fullPage: true })
+  await testInfo.attach('pi-codemode-expanded', {
+    path: codemodePath,
+    contentType: 'image/png',
+  })
 })

@@ -27,6 +27,9 @@ describe('resolveRuntimeModelConfig — tools mode', () => {
     expect(resolveRuntimeModelConfig(materialization({ toolsMode: 'native' })).toolsMode).toBe(
       'native',
     )
+    expect(resolveRuntimeModelConfig(materialization({ toolsMode: 'codemode' })).toolsMode).toBe(
+      'codemode',
+    )
     expect(
       resolveRuntimeModelConfig(materialization({ toolsMode: null })).toolsMode,
     ).toBeUndefined()

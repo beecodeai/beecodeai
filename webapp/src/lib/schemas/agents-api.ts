@@ -11,7 +11,7 @@ export interface AgentResponse {
   modelId: string | null
   modelApi: import('./provider-api').ModelApi | null
   reasoningEffort: string | null
-  toolsMode: 'native' | 'ptc' | null
+  toolsMode: 'native' | 'ptc' | 'codemode' | null
   /** 0–100；null = 未显式设置，由应用/引擎默认。 */
   contextCompactionPercent: number | null
   description: string
@@ -46,8 +46,8 @@ export interface CreateAgentParams {
   modelId?: string | null
   modelApi?: import('./provider-api').ModelApi | null
   reasoningEffort?: string | null
-  /** 工具呈现模式；仅 DSH 有候选，未选择即 PTC */
-  toolsMode?: 'native' | 'ptc' | null
+  /** 工具呈现模式；候选按 runtime（DSH: native/ptc，Pi: native/codemode），未选择即该 runtime 的默认 */
+  toolsMode?: 'native' | 'ptc' | 'codemode' | null
   /** 0–100；省略/null = 不落显式值 */
   contextCompactionPercent?: number | null
   description?: string
@@ -64,8 +64,8 @@ export interface UpdateAgentParams {
   modelId?: string | null
   modelApi?: import('./provider-api').ModelApi | null
   reasoningEffort?: string | null
-  /** 工具呈现模式；仅 DSH 有候选，未选择即 PTC */
-  toolsMode?: 'native' | 'ptc' | null
+  /** 工具呈现模式；候选按 runtime（DSH: native/ptc，Pi: native/codemode），未选择即该 runtime 的默认 */
+  toolsMode?: 'native' | 'ptc' | 'codemode' | null
   /** 0–100；省略/null = 不落显式值 */
   contextCompactionPercent?: number | null
   description?: string

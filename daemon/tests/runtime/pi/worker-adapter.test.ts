@@ -168,6 +168,55 @@ describe('Pi Worker adapter', () => {
     await session.close()
   })
 
+  describe('codemode', () => {
+    function usePiVersion(version: string) {
+      mocks.resolveExternalProduct.mockImplementation(async (command: string) => {
+        if (command === 'node') return { executable: '/usr/local/bin/node', version: '24.21.0' }
+        return { executable: '/usr/local/bin/pi', version }
+      })
+    }
+
+    it('loads the builtin codemode extension and adds the tool', async () => {
+      usePiVersion('1.5.1')
+      const session = await createPiWorkerSession(config({ piCodemode: true }))
+      const args = mocks.rpcOptions?.args as string[]
+      expect(args.slice(args.indexOf('--tools'), args.indexOf('--tools') + 2)).toEqual([
+        '--tools',
+        '+codemode',
+      ])
+      expect(args.slice(args.indexOf('--extension'), args.indexOf('--extension') + 2)).toEqual([
+        '--extension',
+        'builtin:codemode',
+      ])
+      await session.close()
+    })
+
+    it('leaves the default tool selection untouched without the switch', async () => {
+      usePiVersion('1.5.1')
+      const session = await createPiWorkerSession(config())
+      const args = mocks.rpcOptions?.args as string[]
+      expect(args).not.toContain('--tools')
+      expect(args).not.toContain('builtin:codemode')
+      await session.close()
+    })
+
+    it('fails before spawning when the installed pi predates +name', async () => {
+      usePiVersion('1.0.4')
+      await expect(createPiWorkerSession(config({ piCodemode: true }))).rejects.toThrow(
+        '代码模式需要 Pi 1.1.0 或更高版本；当前版本 1.0.4，请升级 Pi 后重试',
+      )
+      expect(mocks.rpcInstances).toHaveLength(0)
+    })
+
+    it('fails closed when the version cannot be parsed', async () => {
+      usePiVersion('dev-build')
+      await expect(createPiWorkerSession(config({ piCodemode: true }))).rejects.toThrow(
+        '当前版本 dev-build',
+      )
+      expect(mocks.rpcInstances).toHaveLength(0)
+    })
+  })
+
   it('launches the resolved Node script entry through the engine node', async () => {
     mocks.resolveNodeScriptEntry.mockReturnValue(
       '/home/user/.local/lib/node_modules/@earendil-works/pi-coding-agent/dist/bundle/cli.js',

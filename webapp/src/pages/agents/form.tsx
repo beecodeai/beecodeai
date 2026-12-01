@@ -28,7 +28,11 @@ import type { ModelApi } from '@/lib/schemas/provider-api'
 import type { AgentModelOptions, ContextCompactionCapability } from '@/lib/schemas/runtime-api'
 import { errorText, isSdkError } from '@/lib/sdk'
 import type { SelfTestResult } from '@/lib/sdk/index.js'
-import { formatToolsMode, type ToolsMode } from '@/lib/tools-mode-labels'
+import {
+  formatToolsMode,
+  formatToolsModeDescription,
+  type ToolsMode,
+} from '@/lib/tools-mode-labels'
 import { getClient } from '@/services/agent-client'
 import { type AgentConfig, useAgentStore } from '@/services/agent-store'
 import { getComputerLabel } from '@/services/computer-ownership'
@@ -248,6 +252,9 @@ export function AgentForm() {
   const [thresholdDraft, setThresholdDraft] = useState(60)
   const [thresholdTouched, setThresholdTouched] = useState(false)
   const [modelOptions, setModelOptions] = useState<AgentModelOptions | null>(null)
+  // 候选顺序即默认：DSH 是 PTC，Pi 是标准模式。未选过的 Agent（null）按该默认展示与比较。
+  const defaultToolsMode = modelOptions?.toolsModes?.[0] ?? null
+  const effectiveToolsMode = toolsMode ?? defaultToolsMode
   const [loadingBuiltinModels, setLoadingBuiltinModels] = useState(false)
   const [codeBuddyLoginOpen, setCodeBuddyLoginOpen] = useState(false)
   const [modelPickerSignal, setModelPickerSignal] = useState(0)
@@ -604,8 +611,10 @@ export function AgentForm() {
                 reasoningEffort: modelValue.type === 'builtin' ? null : reasoningEffort,
               }
             : {}),
-          // 工具模式独立于模型选择：null 与 ptc 行为一致，归一化后比较，避免多发字段。
-          ...((toolsMode ?? 'ptc') !== (agent.toolsMode ?? 'ptc') ? { toolsMode } : {}),
+          // 工具模式独立于模型选择：null 与 runtime 默认一致，归一化后比较，避免多发字段。
+          ...(effectiveToolsMode !== (agent.toolsMode ?? defaultToolsMode)
+            ? { toolsMode: effectiveToolsMode }
+            : {}),
           ...(normalizedCompactionPercent !== (agent.contextCompactionPercent ?? null)
             ? { contextCompactionPercent: normalizedCompactionPercent }
             : {}),
@@ -639,7 +648,7 @@ export function AgentForm() {
         modelId: modelValue.type === 'provider' ? modelValue.modelId : null,
         modelApi: modelValue.type === 'provider' ? modelApi : null,
         reasoningEffort: modelValue.type === 'builtin' ? null : reasoningEffort,
-        toolsMode,
+        toolsMode: effectiveToolsMode,
         contextCompactionPercent: normalizedCompactionPercent,
         runtimeType: createRuntimeType,
         order: order.trim() ? Number(order) : null,
@@ -731,7 +740,7 @@ export function AgentForm() {
         modelApi !== agent.modelApi ||
         reasoningEffort !== agent.reasoningEffort ||
         contextCompactionPercent !== agent.contextCompactionPercent ||
-        (toolsMode ?? 'ptc') !== (agent.toolsMode ?? 'ptc') ||
+        effectiveToolsMode !== (agent.toolsMode ?? defaultToolsMode) ||
         order !== (agent.order != null ? String(agent.order) : '')
       : false
   const builtinSelectionInvalid =
@@ -1053,7 +1062,9 @@ export function AgentForm() {
             className="flex h-11 w-full items-center justify-between rounded-[var(--radius)] border border-input px-3 text-sm"
             onClick={() => setToolsModePickerOpen(true)}
           >
-            <span className="truncate">{formatToolsMode(toolsMode)}</span>
+            <span className="truncate">
+              {effectiveToolsMode ? formatToolsMode(effectiveToolsMode) : null}
+            </span>
             <span aria-hidden="true">›</span>
           </button>
         </div>
@@ -1136,9 +1147,9 @@ export function AgentForm() {
         items={(modelOptions?.toolsModes ?? []).map((mode) => ({
           id: mode,
           label: formatToolsMode(mode),
-          subtitle: mode === 'ptc' ? '能力和标准模式相同，更高效更省Token' : '功能完整的编码智能体',
+          subtitle: formatToolsModeDescription(mode),
         }))}
-        selectedId={toolsMode ?? 'ptc'}
+        selectedId={effectiveToolsMode}
         onSelect={(item) => setToolsMode(item.id as ToolsMode)}
         onClose={() => setToolsModePickerOpen(false)}
       />

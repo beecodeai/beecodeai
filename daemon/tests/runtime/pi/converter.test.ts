@@ -138,6 +138,28 @@ describe('piEventToRuntimeMessages', () => {
       ])
     })
 
+    it('drops nested tool events from codemode scripts', () => {
+      expect(
+        piEventToRuntimeMessages({
+          type: 'tool_execution_start',
+          toolCallId: 'call_1/1',
+          toolName: 'read',
+          args: { path: 'models.json' },
+          parentToolCallId: 'call_1',
+        }),
+      ).toEqual([])
+      expect(
+        piEventToRuntimeMessages({
+          type: 'tool_execution_end',
+          toolCallId: 'call_1/1',
+          toolName: 'read',
+          result: { content: [{ type: 'text', text: 'nested output' }] },
+          isError: false,
+          parentToolCallId: 'call_1',
+        }),
+      ).toEqual([])
+    })
+
     it('projects only the real text content from a tool result wrapper', () => {
       const result = piEventToRuntimeMessages({
         type: 'tool_execution_end',

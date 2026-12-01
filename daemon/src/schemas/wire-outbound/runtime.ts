@@ -73,7 +73,7 @@ export const AgentModelOptionsResponseSchema = z.object({
   reasoningEfforts: z.array(z.string().nullable()),
   reasoningEffortModelApis: z.array(ModelApiSchema).optional(),
   contextCompaction: ContextCompactionCapabilitySchema,
-  toolsModes: z.array(z.enum(['native', 'ptc'])),
+  toolsModes: z.array(z.enum(['native', 'ptc', 'codemode'])),
 })
 export type AgentModelOptionsResponse = z.infer<typeof AgentModelOptionsResponseSchema>
 

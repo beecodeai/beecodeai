@@ -49,6 +49,15 @@ export function ToolUseBlockView({ block, expanded, onToggle }: ToolUseBlockView
         return <BashToolView input={block.input} result={block.result} />
       case 'run_code':
         return <RunCodeToolView input={block.input} result={block.result} />
+      case 'codemode':
+        return (
+          <RunCodeToolView
+            input={block.input}
+            result={block.result}
+            filename="codemode.js"
+            lang="javascript"
+          />
+        )
       default:
         return <ToolUseJSONFallback block={block} variant="default" />
     }

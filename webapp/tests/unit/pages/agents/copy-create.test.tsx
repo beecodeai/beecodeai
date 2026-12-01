@@ -360,6 +360,100 @@ describe('Agent copy through create page', () => {
     )
   })
 
+  it('offers Pi code mode with standard as default and creates with codemode after switching', async () => {
+    const piSource = {
+      ...source,
+      id: 8,
+      name: 'Pi Source',
+      runtimeType: 'pi',
+      toolsMode: null,
+    }
+    const addAgent = vi.fn().mockResolvedValue({ ...piSource, id: 9, name: 'Pi Agent' })
+    const modelOptions = vi.fn().mockResolvedValue({
+      modelApis: ['openai.chat', 'anthropic.messages'],
+      reasoningEfforts: [null],
+      toolsModes: ['native', 'codemode'],
+      builtinModels: {
+        supported: false,
+        loggedIn: false,
+        account: null,
+        items: [],
+        emptyMessage: '请使用自配模型',
+      },
+    })
+    const piRuntime = {
+      type: 'pi',
+      registered: true,
+      included: true,
+      execution: 'externalProduct',
+      deliveryLevel: 'required',
+      availability: 'available',
+      installable: true,
+      installing: false,
+      supportsBuiltinModels: false,
+    }
+    vi.mocked(getClient).mockReturnValue({
+      computer: {
+        runtimeInfo: vi.fn().mockResolvedValue({ items: [piRuntime] }),
+      },
+      agent: { modelOptions },
+    } as never)
+    useAgentStore.setState({
+      agents: [piSource],
+      addAgent,
+      fetchAgents: vi.fn().mockResolvedValue(undefined),
+    })
+    useComputerStore.setState({
+      computers: [{ id: 11, name: 'QA Computer', deletedAt: null, createdAt: 1, updatedAt: 1 }],
+      fetchComputers: vi.fn().mockResolvedValue(undefined),
+    })
+    useProviderStore.setState({
+      providers: [
+        {
+          id: 31,
+          name: 'Provider QA',
+          modelApis: ['openai.chat'],
+          models: [{ id: 'provider-model' }],
+          order: null,
+          createdAt: 1,
+          updatedAt: 1,
+        },
+      ],
+    })
+    useRuntimeInfoStore.setState({
+      statusItemsByComputerId: { 11: [piRuntime] },
+      statusLoadingByComputerId: {},
+      statusErrorByComputerId: {},
+      fetchRuntimeInfos: vi.fn().mockResolvedValue(undefined),
+    })
+
+    render(
+      <MemoryRouter initialEntries={['/agents/8']}>
+        <Routes>
+          <Route path="/agents/:id" element={<AgentDetail />} />
+          <Route path="/agents/create" element={<AgentCreate />} />
+        </Routes>
+      </MemoryRouter>,
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: '复制智能体' }))
+
+    // Pi 候选顺序 ['native','codemode']：null（未选过）= 标准模式。
+    fireEvent.click(await screen.findByRole('button', { name: '标准模式' }))
+    fireEvent.click(screen.getByRole('button', { name: /写脚本批量调用工具/ }))
+    expect(screen.getByRole('button', { name: '代码模式' })).toBeInTheDocument()
+
+    const nameInput = await screen.findByPlaceholderText('例如：代码助手')
+    fireEvent.change(nameInput, { target: { value: 'Pi Agent' } })
+    await waitFor(() => expect(screen.getByRole('button', { name: '创建' })).toBeEnabled())
+    fireEvent.click(screen.getByRole('button', { name: '创建' }))
+    await waitFor(() =>
+      expect(addAgent).toHaveBeenCalledWith(
+        expect.objectContaining({ runtimeType: 'pi', toolsMode: 'codemode' }),
+      ),
+    )
+  })
+
   it('defaults a brand new DeepSeek Harness Agent to PTC', async () => {
     const modelOptions = vi.fn().mockResolvedValue({
       modelApis: ['openai.chat'],

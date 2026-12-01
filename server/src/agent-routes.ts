@@ -26,9 +26,13 @@ import { AGENT_RUNTIME_TYPES } from './schemas/runtime-types.js'
 const NullableIdSchema = IdSchema.nullable()
 const NullableStringSchema = z.string().nullable()
 
-/** 工具呈现模式目前只由 DeepSeek Harness 实现；其余 runtime 不接受该字段。 */
-const ToolsModeSchema = z.enum(['native', 'ptc'])
-const TOOLS_MODE_RUNTIME_TYPE = 'deepseekharness'
+/** 工具呈现模式按 runtime 白名单校验；未列出的 runtime 不接受该字段。 */
+const ToolsModeSchema = z.enum(['native', 'ptc', 'codemode'])
+type ToolsMode = z.infer<typeof ToolsModeSchema>
+const TOOLS_MODES_BY_RUNTIME: Partial<Record<string, readonly ToolsMode[]>> = {
+  deepseekharness: ['native', 'ptc'],
+  pi: ['native', 'codemode'],
+}
 
 /** agent/update 审计白名单与顺序（提案 §3.4.1）。 */
 const AGENT_UPDATE_AUDIT_FIELDS = [
@@ -44,9 +48,14 @@ const AGENT_UPDATE_AUDIT_FIELDS = [
   'order',
 ] as const
 
-function assertToolsModeRuntime(runtimeType: string, toolsMode: string | null | undefined): void {
-  if (toolsMode !== null && toolsMode !== undefined && runtimeType !== TOOLS_MODE_RUNTIME_TYPE)
-    throw new RpcError('InvalidParams', '仅 DeepSeek Harness 支持工具模式')
+function assertToolsModeRuntime(
+  runtimeType: string,
+  toolsMode: ToolsMode | null | undefined,
+): void {
+  if (toolsMode === null || toolsMode === undefined) return
+  const allowed = TOOLS_MODES_BY_RUNTIME[runtimeType]
+  if (!allowed?.includes(toolsMode))
+    throw new RpcError('InvalidParams', '当前编程引擎不支持该工具模式')
 }
 
 interface ModelSelection {
