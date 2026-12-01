@@ -607,6 +607,82 @@ describe('AgentDetail', () => {
     fireEvent.click(screen.getByRole('button', { name: '保存', exact: true }))
     await waitFor(() => expect(updateAgent).toHaveBeenCalledWith(1, { description: 'changed' }))
   })
+  it('shows standard mode for a Pi Agent without an explicit toolsMode and omits it on description-only saves', async () => {
+    const piAgent = { ...agent, runtimeType: 'pi', toolsMode: null }
+    const updateAgent = vi.fn().mockResolvedValue(undefined)
+    vi.mocked(getClient).mockReturnValue({
+      agent: {
+        modelOptions: vi.fn().mockResolvedValue({
+          modelApis: ['openai.chat', 'anthropic.messages'],
+          reasoningEfforts: [null],
+          toolsModes: ['native', 'codemode'],
+          builtinModels: {
+            supported: false,
+            loggedIn: false,
+            account: null,
+            items: [],
+            emptyMessage: '',
+          },
+        }),
+      },
+    } as never)
+    useAgentStore.setState({
+      agents: [piAgent],
+      updateAgent,
+      fetchAgents: vi.fn().mockResolvedValue(undefined),
+    })
+    useComputerStore.setState({
+      computers: [
+        {
+          id: 11,
+          name: 'QA Computer',
+          deletedAt: null,
+          createdAt: 1,
+          updatedAt: 1,
+          ownerUserId: 1,
+        },
+      ],
+      fetchComputers: vi.fn().mockResolvedValue(undefined),
+    })
+    useProviderStore.setState({
+      providers: [],
+      fetchProviders: vi.fn().mockResolvedValue(undefined),
+    })
+    useRuntimeInfoStore.setState({
+      statusItemsByComputerId: {
+        11: [
+          {
+            type: 'pi',
+            registered: true,
+            included: true,
+            execution: 'externalProduct',
+            availability: 'available',
+            installable: true,
+            installing: false,
+            supportsBuiltinModels: true,
+          },
+        ],
+      },
+      statusLoadingByComputerId: {},
+      statusErrorByComputerId: {},
+      fetchRuntimeInfos: vi.fn().mockResolvedValue(undefined),
+    })
+    render(
+      <MemoryRouter initialEntries={['/agents/1']}>
+        <Routes>
+          <Route path="/agents/:id" element={<AgentDetail />} />
+        </Routes>
+      </MemoryRouter>,
+    )
+
+    expect(await screen.findByRole('button', { name: '标准模式' })).toBeInTheDocument()
+    fireEvent.change(await screen.findByPlaceholderText('可选，智能体的描述信息'), {
+      target: { value: 'changed' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: '保存', exact: true }))
+    await waitFor(() => expect(updateAgent).toHaveBeenCalledWith(1, { description: 'changed' }))
+  })
+
   it('keeps the Agent form fieldset shrinkable so long Computer/Provider names ellipsize in place', async () => {
     const modelOptions = vi.fn().mockResolvedValue({
       modelApis: ['openai.chat'],

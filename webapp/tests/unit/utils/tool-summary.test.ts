@@ -45,6 +45,25 @@ describe('getToolSummary', () => {
     })
   })
 
+  describe('codemode', () => {
+    it('uses the first non-empty script line as the title', () => {
+      const summary = getToolSummary(
+        'codemode',
+        JSON.stringify({ code: '\nconst r = await tools.bash({ command: "ls" })\ntext(r.output)' }),
+      )
+      expect(summary).toBe('const r = await tools.bash({ command: "ls" })')
+    })
+
+    it('truncates a long script line instead of folding it', () => {
+      const summary = getToolSummary(
+        'codemode',
+        JSON.stringify({ code: `const value = "${'x'.repeat(80)}"` }),
+      )
+      expect(summary.endsWith('...')).toBe(true)
+      expect(summary.length).toBeLessThanOrEqual(53)
+    })
+  })
+
   describe('Edit', () => {
     it('shows path with edit line count', () => {
       const summary = getToolSummary('Edit', '{"file_path": "/src/app.ts", "old_string": "a\\nb"}')

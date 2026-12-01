@@ -64,6 +64,13 @@ describe('WorkerStartConfigSchema runtimeType', () => {
     ).toThrow(/runtimeType/)
   })
 
+  it('accepts the Pi codemode launch switch', () => {
+    expect(
+      WorkerStartConfigSchema.parse({ ...baseConfig, runtimeType: 'pi', piCodemode: true })
+        .piCodemode,
+    ).toBe(true)
+  })
+
   it('accepts first-start initialization facts without adding environment data', () => {
     const parsed = WorkerStartConfigSchema.parse({
       ...baseConfig,

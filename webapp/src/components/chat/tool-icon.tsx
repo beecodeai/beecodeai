@@ -41,6 +41,7 @@ export function ToolIcon({ toolName, ...props }: ToolIconProps) {
     case 'WebFetch':
       return <Globe {...props} />
     case 'run_code':
+    case 'codemode':
       return <Code2 {...props} />
     default:
       return <Wrench {...props} />

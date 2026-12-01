@@ -16,6 +16,8 @@
  * - message_end        → assistant thinking / text
  * - tool_execution_start  → tool_use
  * - tool_execution_end    → tool_result
+ * - 带 parentToolCallId 的嵌套事件（codemode 脚本内部调用）不投影：
+ *   脚本输出已经汇总了结果，再投影会和脚本卡片重复。
  */
 
 import type { RuntimeMessage } from '../types'
@@ -70,6 +72,8 @@ interface PiToolExecStartEvent {
   toolCallId: string
   toolName: string
   args: unknown
+  /** 脚本内部（codemode）发起的嵌套调用：不单独投影为会话消息。 */
+  parentToolCallId?: string
 }
 
 interface PiToolExecEndEvent {
@@ -78,6 +82,7 @@ interface PiToolExecEndEvent {
   toolName: string
   result: unknown
   isError: boolean
+  parentToolCallId?: string
 }
 
 interface PiToolResult {
@@ -144,6 +149,7 @@ export function piEventToRuntimeMessages(event: PiEvent): RuntimeMessage[] {
 
     case 'tool_execution_start': {
       const tsEvent = event as PiToolExecStartEvent
+      if (tsEvent.parentToolCallId) return []
       return [
         {
           type: 'tool_use',
@@ -156,6 +162,7 @@ export function piEventToRuntimeMessages(event: PiEvent): RuntimeMessage[] {
 
     case 'tool_execution_end': {
       const teEvent = event as PiToolExecEndEvent
+      if (teEvent.parentToolCallId) return []
       const content = formatToolResult(teEvent.result)
       return [
         {

@@ -297,6 +297,18 @@ const runtimeInfo = {
       installable: true,
       installing: false,
     },
+    {
+      type: 'pi',
+      supportsBuiltinModels: true,
+      included: true,
+      execution: 'externalProduct',
+      deliveryLevel: 'required',
+      registered: true,
+      availability: 'available',
+      installable: true,
+      installing: false,
+      version: '1.5.1',
+    },
   ],
 }
 
@@ -584,10 +596,35 @@ const piMessageEvents = [
     parent_tool_use_id: null,
   }),
   sdkEvent(7, toolResult('pi-edit-1', 'Edited /home/ubuntu/project/src/config.ts', false)),
+  sdkEvent(8, {
+    type: 'assistant',
+    message: {
+      role: 'assistant',
+      content: [
+        {
+          type: 'tool_use',
+          id: 'pi-codemode-1',
+          name: 'codemode',
+          input: {
+            code: 'const files = await tools.bash({ command: "ls" })\ntext(files.output)',
+          },
+        },
+      ],
+    },
+    parent_tool_use_id: null,
+  }),
+  sdkEvent(
+    9,
+    toolResult(
+      'pi-codemode-1',
+      'Script completed\nWall time 0.1 seconds\nOutput:\nREADME.md\nsrc',
+      false,
+    ),
+  ),
   {
     type: 'TurnEnded',
     sessionId: 41,
-    seq: 8,
+    seq: 10,
     data: { outcome: 'completed' },
   },
 ].map((event) => ({
@@ -2707,6 +2744,26 @@ const server = http
             account: null,
             items: [],
             emptyMessage: '请使用自配模型',
+          },
+        })
+      }
+      if (params.runtimeType === 'pi') {
+        return send(res, 200, {
+          modelApis: ['openai.chat', 'anthropic.messages'],
+          reasoningEfforts: [null, 'low', 'medium', 'high', 'xhigh', 'max'],
+          toolsModes: ['native', 'codemode'],
+          builtinModels: {
+            supported: true,
+            loggedIn: true,
+            account: null,
+            items: [
+              {
+                value: '',
+                displayName: '默认模型',
+                description: '使用该编程引擎自身登录与默认模型',
+              },
+            ],
+            emptyMessage: '',
           },
         })
       }

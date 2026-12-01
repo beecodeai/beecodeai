@@ -83,6 +83,39 @@ it('stores and reads back toolsMode for DeepSeek Harness agents', async () => {
   }
 })
 
+it('stores and reads back codemode for Pi agents', async () => {
+  await createComputer()
+
+  const withCodemode = await createAgent('pi', 'codemode')
+  expect(withCodemode.response.status).toBe(200)
+  expect(withCodemode.body.toolsMode).toBe('codemode')
+  expect((await rpc('agent/get', { id: withCodemode.body.id as number })).body).toMatchObject({
+    toolsMode: 'codemode',
+  })
+
+  const native = await createAgent('pi', 'native')
+  expect(native.response.status).toBe(200)
+  expect(native.body.toolsMode).toBe('native')
+
+  const cleared = await rpc('agent/update', {
+    id: withCodemode.body.id as number,
+    toolsMode: null,
+  })
+  expect(cleared.body.toolsMode).toBeNull()
+})
+
+it('rejects tools mode values owned by another runtime', async () => {
+  await createComputer()
+
+  const piPtc = await createAgent('pi', 'ptc')
+  expect(piPtc.response.status).toBe(400)
+  expect(piPtc.body.code).toBe('InvalidParams')
+
+  const dshCodemode = await createAgent('deepseekharness', 'codemode')
+  expect(dshCodemode.response.status).toBe(400)
+  expect(dshCodemode.body.code).toBe('InvalidParams')
+})
+
 it('rejects toolsMode for runtimes that do not implement it', async () => {
   await createComputer()
 

@@ -296,7 +296,7 @@ export const agents = pgTable(
     ),
     check(
       'agents_toolsMode',
-      sql`${table.toolsMode} IS NULL OR ${table.toolsMode} IN ('native', 'ptc')`,
+      sql`${table.toolsMode} IS NULL OR ${table.toolsMode} IN ('native', 'ptc', 'codemode')`,
     ),
     uniqueIndex('idx_agents_active_name')
       .on(sql`lower(${table.name})`)

@@ -4,11 +4,13 @@ import { v7 } from 'uuid'
 import { ensurePiShellPath } from '../../services/git-dependency'
 import { resolveExternalProduct, resolveNodeScriptEntry } from '../external-product'
 import { stripRuntimeProviderEnv } from '../provider-env'
+import { extractSemver } from '../version-utils'
 import {
   type ResolvedWorkerConfig,
   RuntimeWorkerResumeInvalidError,
   type RuntimeWorkerResumeInvalidReason,
 } from '../worker/worker-protocol'
+import { supportsPiCodemode } from './compatibility'
 import type { PiEvent } from './converter'
 import { PiRuntimeSession } from './PiRuntimeSession'
 import { PiRpcClient } from './rpc-client'
@@ -47,6 +49,15 @@ export async function createPiWorkerSession(
       throw new Error('Pi is unavailable: pi is not installed or could not be started')
     }
 
+    // 代码模式要求 1.1.0：0.99–1.0.4 的 --tools 不支持 +name 追加，实测会把工具
+    // 清空成 0 个且不报错；低版本/无法识别一律提前失败，不能静默跑坏。
+    const codemode = config.piCodemode === true
+    if (codemode && !supportsPiCodemode(product.version)) {
+      const current = extractSemver(product.version) ?? product.version ?? '未知'
+      // 调用方会在句末补「。」，这里不带句号，避免拼出「。。」。
+      throw new Error(`代码模式需要 Pi 1.1.0 或更高版本；当前版本 ${current}，请升级 Pi 后重试`)
+    }
+
     const sessionFilePath = config.runtimeSessionId
       ? findSessionFileById(piSessionDir, config.runtimeSessionId)
       : undefined
@@ -59,6 +70,9 @@ export async function createPiWorkerSession(
 
     let env: Record<string, string>
     const args = ['--mode', 'rpc', '--no-extensions', '--no-prompt-templates', '--no-themes']
+    // codemode 是内置扩展：--no-extensions 会一并关掉它，必须显式加载；
+    // 只加 --tools +codemode 而不加载扩展会静默无效。
+    if (codemode) args.push('--tools', '+codemode', '--extension', 'builtin:codemode')
     if (provider && modelId) {
       const material = resolveProviderMaterial(provider, config.providerEnv ?? {})
       writePiModelsJson(

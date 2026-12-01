@@ -88,7 +88,7 @@ export interface OpenManagedRuntimeOptions {
     modelProviderId?: number
     originalBaseUrl?: string
     reasoningEffort?: string
-    toolsMode?: 'native' | 'ptc'
+    toolsMode?: 'native' | 'ptc' | 'codemode'
     contextCompactionPercent?: number | null
     runtimeSessionId: string | undefined
     runtimeType: ManagedRuntimeType

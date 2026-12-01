@@ -148,6 +148,14 @@ export function getToolSummary(toolName: string, input: string): string {
       return `${url.slice(0, MAX_PATH_LENGTH)}...`
     }
 
+    // Pi 代码模式：没有 description，用脚本首个非空行当折叠标题。
+    case 'codemode': {
+      const code = typeof parsed.code === 'string' ? parsed.code : ''
+      const text = firstNonEmptyLine(code) || 'codemode'
+      if (text.length <= MAX_PATH_LENGTH) return text
+      return `${text.slice(0, MAX_PATH_LENGTH)}...`
+    }
+
     // DSH（deepseekharness）PTC 工具：description 是官方声明的 UI 摘要字段
     case 'run_code': {
       const description = typeof parsed.description === 'string' ? parsed.description.trim() : ''

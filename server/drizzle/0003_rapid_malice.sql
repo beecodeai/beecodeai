@@ -1,0 +1,2 @@
+ALTER TABLE "agents" DROP CONSTRAINT "agents_toolsMode";--> statement-breakpoint
+ALTER TABLE "agents" ADD CONSTRAINT "agents_toolsMode" CHECK ("agents"."toolsMode" IS NULL OR "agents"."toolsMode" IN ('native', 'ptc', 'codemode'));

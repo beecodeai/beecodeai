@@ -57,7 +57,10 @@ export function registerAgentCommands(program: Command, services: CliCommandServ
     .option('--model-id <id>', 'Provider 模型 ID')
     .option('--model-api <api>', '模型 API（须为 Provider 支持的协议）')
     .option('--reasoning-effort <effort>', '推理强度')
-    .option('--tools-mode <mode>', '工具呈现模式（native | ptc，仅 deepseekharness）')
+    .option(
+      '--tools-mode <mode>',
+      '工具呈现模式（deepseekharness: native | ptc；pi: native | codemode）',
+    )
     .option(
       '--context-compaction-percent <n>',
       '上下文压缩阈值（30–90；不填按接入器默认；部分 runtime 引擎上限低于 90，会话按上限收口；agent get 返回配置值/null）',
@@ -112,7 +115,10 @@ export function registerAgentCommands(program: Command, services: CliCommandServ
     .option('--model-id <id>', 'Provider 模型 ID')
     .option('--model-api <api>', '模型 API（须为 Provider 支持的协议）')
     .option('--reasoning-effort <effort>', '推理强度')
-    .option('--tools-mode <mode>', '工具呈现模式（native | ptc，仅 deepseekharness）')
+    .option(
+      '--tools-mode <mode>',
+      '工具呈现模式（deepseekharness: native | ptc；pi: native | codemode）',
+    )
     .option(
       '--context-compaction-percent <n>',
       '上下文压缩阈值（30–90；不填按接入器默认；部分 runtime 引擎上限低于 90，会话按上限收口；agent get 返回配置值/null）',

@@ -1,6 +1,6 @@
 {
-  "id": "3bbce5de-0dd7-40d8-956e-619af7d23279",
-  "prevId": "aa429e32-9b3c-4bb5-83de-037c0e3043ec",
+  "id": "4aa989e9-6178-45d8-9a26-f7c543a3f528",
+  "prevId": "3bbce5de-0dd7-40d8-956e-619af7d23279",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -342,7 +342,7 @@
         },
         "agents_toolsMode": {
           "name": "agents_toolsMode",
-          "value": "\"agents\".\"toolsMode\" IS NULL OR \"agents\".\"toolsMode\" IN ('native', 'ptc')"
+          "value": "\"agents\".\"toolsMode\" IS NULL OR \"agents\".\"toolsMode\" IN ('native', 'ptc', 'codemode')"
         }
       },
       "isRLSEnabled": false

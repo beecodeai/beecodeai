@@ -1,3 +1,19 @@
+import { compareSemver, extractSemver } from '../version-utils'
+
+/**
+ * Pi 代码模式的最低版本。
+ *
+ * codemode 从 0.99.0 起就有，但 CLI 的 `--tools +name` 追加语法到 1.1.0 才支持；
+ * 0.99–1.0.4 会把 `+codemode` 当普通工具名，工具清单变成 0 个且不报错。
+ */
+export const PI_CODEMODE_MIN_VERSION = '1.1.0'
+
+export function supportsPiCodemode(version: string | undefined | null): boolean {
+  const parsed = extractSemver(version)
+  if (!parsed) return false
+  return compareSemver(parsed, PI_CODEMODE_MIN_VERSION) >= 0
+}
+
 export function isPiNodeVersionSupported(value: string): boolean {
   const match = /(?:^|\s)v?(\d+)\.(\d+)\.(\d+)/u.exec(value)
   if (!match) return false

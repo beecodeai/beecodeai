@@ -151,22 +151,25 @@ function buildPi(
   const piSessionsRoot = taskPiSessionsDir(options.taskId)
   const providerEnv = options.providerEnv ?? {}
   const hasProvider = Boolean(providerEnv.ANTHROPIC_AUTH_TOKEN || providerEnv.OPENAI_API_KEY)
+  // 代码模式是 Pi 私有启动开关：DSH 的 toolsMode 在 daemon 侧物化成自己的 patch，
+  // Worker 只能靠这个字段知道要显式加载内置 codemode 扩展。
+  const piExtras = {
+    piAgentDir,
+    piSessionsRoot,
+    ...(options.toolsMode === 'codemode' ? { piCodemode: true } : {}),
+  }
   let config: WorkerStartConfig
   if (!hasProvider) {
     // Builtin: pi reads its own config/login from the user's default agent dir;
     // session files still go to the product session store (piSessionsRoot).
-    config = baseConfig('pi', options, messageStorePath, context, {
-      piAgentDir,
-      piSessionsRoot,
-    })
+    config = baseConfig('pi', options, messageStorePath, context, piExtras)
   } else {
     const model = resolvePiModel(providerEnv)
     config = baseConfig('pi', options, messageStorePath, context, {
       provider: model.provider,
       modelId: model.modelId,
       providerEnv: model.extraEnv,
-      piAgentDir,
-      piSessionsRoot,
+      ...piExtras,
       ...(model.contextWindow === undefined ? {} : { contextWindow: model.contextWindow }),
     })
   }
@@ -188,6 +191,9 @@ async function buildDeepSeekHarness(
   path: string,
   context: WorkerDefinitionContext,
 ): Promise<WorkerStartConfig> {
+  // codemode 是 Pi 的模式；Server 按 runtime 白名单拒绝，不应走到这里。
+  if (options.toolsMode === 'codemode')
+    throw new Error('DeepSeek Harness does not support the codemode tools mode')
   const config = baseConfig('deepseekharness', options, path, context)
   const launch = await materializeDeepSeekHarnessLaunch({
     taskId: options.taskId,

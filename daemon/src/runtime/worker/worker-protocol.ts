@@ -24,6 +24,8 @@ export const WorkerStartConfigSchema = z
     codexCatalogDir: z.string().min(1).optional(),
     piAgentDir: z.string().min(1).optional(),
     piSessionsRoot: z.string().min(1).optional(),
+    /** Pi 代码模式：显式加载内置 codemode 扩展并启用该工具。 */
+    piCodemode: z.boolean().optional(),
     workdir: z.string().min(1),
     messageStorePath: z.string().min(1),
     deepseekHarnessDir: z.string().min(1).optional(),

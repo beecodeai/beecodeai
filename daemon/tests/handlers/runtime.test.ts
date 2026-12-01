@@ -316,9 +316,12 @@ describe('handleAgentModelOptions — model API order', () => {
     },
   )
 
-  it('exposes tools modes only for DeepSeek Harness, PTC first', async () => {
+  it('exposes tools modes per runtime: DSH PTC first, Pi standard first', async () => {
     const dsh = await handleAgentModelOptions(makeCtx(), { runtimeType: 'deepseekharness' })
     expect(dsh.toolsModes).toEqual(['ptc', 'native'])
+
+    const pi = await handleAgentModelOptions(makeCtx(), { runtimeType: 'pi' })
+    expect(pi.toolsModes).toEqual(['native', 'codemode'])
 
     for (const runtimeType of [
       'claude',
@@ -329,7 +332,6 @@ describe('handleAgentModelOptions — model API order', () => {
       'mimocode',
       'qwencode',
       'kimicode',
-      'pi',
     ]) {
       const result = await handleAgentModelOptions(makeCtx(), { runtimeType })
       expect(result.toolsModes, runtimeType).toEqual([])

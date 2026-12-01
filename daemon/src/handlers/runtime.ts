@@ -132,7 +132,8 @@ const REASONING_EFFORTS = {
   pi: [null, 'low', 'medium', 'high', 'xhigh', 'max'],
 } as const
 
-// 数组顺序即 Agent 编辑页「模式」候选顺序与默认选中优先级（PTC 在前 = 新默认）。
+// 数组顺序即 Agent 编辑页「模式」候选顺序与默认选中优先级。
+// DSH 的 PTC 在前 = 新默认；Pi 的标准模式在前 = 保持现状，代码模式手动开。
 // 只有实现了该概念的 runtime 有候选；前端按候选列表是否非空决定是否显示选择器。
 const TOOLS_MODES = {
   claude: [],
@@ -144,7 +145,7 @@ const TOOLS_MODES = {
   qwencode: [],
   kimicode: [],
   deepseekharness: ['ptc', 'native'],
-  pi: [],
+  pi: ['native', 'codemode'],
 } as const
 
 /**
