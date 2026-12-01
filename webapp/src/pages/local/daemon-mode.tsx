@@ -11,7 +11,17 @@ import { errorText } from '@/lib/sdk'
 import { type LocalAdbState, type LocalRuntimeStatus, localRuntime } from '@/services/local-runtime'
 import { DeviceControlSheet } from './device-control-sheet'
 import { FileAccessCard } from './file-access-card'
-import { adbDescription, adbInfo, Card, Dot, KeepAliveGuide, Section, type Tone } from './shared'
+import {
+  AutoStartGuide,
+  adbDescription,
+  adbInfo,
+  Card,
+  Dot,
+  KeepAliveCard,
+  KeepAliveGuide,
+  Section,
+  type Tone,
+} from './shared'
 
 interface DaemonView {
   tone: Tone
@@ -155,6 +165,7 @@ export function DaemonModePage({ status, refresh }: DaemonModePageProps) {
   const [actionError, setActionError] = useState<string | null>(null)
   const [deviceOpen, setDeviceOpen] = useState(false)
   const [keepAliveOpen, setKeepAliveOpen] = useState(false)
+  const [autoStartGuideOpen, setAutoStartGuideOpen] = useState(false)
   const [exitOpen, setExitOpen] = useState(false)
   const { copy } = useClipboard()
   const view = daemonView(daemon)
@@ -227,13 +238,29 @@ export function DaemonModePage({ status, refresh }: DaemonModePageProps) {
 
   const stop = useCallback(() => {
     void runAction('stop', async () => {
+      // 用户明确停止：同时关掉开机自启，避免下次重启又自己起来。
+      await localRuntime.setAutoStart(false)
       await localRuntime.stopDaemon()
       await refreshInfo()
     })
   }, [runAction, refreshInfo])
 
+  const setAutoStart = useCallback(
+    (enabled: boolean) => {
+      void runAction('autoStart', async () => {
+        await localRuntime.setAutoStart(enabled)
+        // 开关是受控的（status.autoStart）：写完必须重新读一次状态，否则开关停在旧值。
+        // 这里不走 refreshInfo：只关心本机状态，不需要顺带查服务器。
+        if (await refresh()) setAutoStartGuideOpen(enabled)
+      })
+    },
+    [runAction, refresh],
+  )
+
   const exitServer = useCallback(() => {
     void runAction('exit', async () => {
+      // 退出后回到启动页；开关一并清掉，避免下次重启按旧配置又起来。
+      await localRuntime.setAutoStart(false)
       await localRuntime.uninstallDaemon()
       setExitOpen(false)
       await refresh()
@@ -244,6 +271,13 @@ export function DaemonModePage({ status, refresh }: DaemonModePageProps) {
   const openBatterySettings = useCallback(() => {
     setKeepAliveOpen(false)
     void localRuntime.openBatterySettings().catch((cause) => {
+      setActionError(errorText(cause))
+    })
+  }, [])
+
+  const openAutoStartSettings = useCallback(() => {
+    setAutoStartGuideOpen(false)
+    void localRuntime.openAppSettings().catch((cause) => {
       setActionError(errorText(cause))
     })
   }, [])
@@ -316,9 +350,6 @@ export function DaemonModePage({ status, refresh }: DaemonModePageProps) {
   const adbState = adb.state
   const adbText = adbInfo(adbState)
   const adbLabel = adbAction(adbState)
-  const batteryText = status.battery.ignoring
-    ? '锁屏后，任务不停，服务器照常派任务'
-    : '锁屏后，任务可能停，服务器也派不了任务'
 
   return (
     <PageLayout className="bg-muted">
@@ -409,26 +440,14 @@ export function DaemonModePage({ status, refresh }: DaemonModePageProps) {
           </Card>
         </Section>
 
-        <Section title="后台运行">
-          <Card>
-            <div className="px-4 py-4">
-              <div className="flex items-center gap-3">
-                <span className="flex items-center gap-1.5">
-                  <Dot tone={status.battery.ignoring ? 'ok' : 'warn'} />
-                  <span className="text-[14px] leading-5 text-muted-foreground">
-                    {status.battery.ignoring ? '已设置' : '未设置'}
-                  </span>
-                </span>
-                <div className="ml-auto shrink-0">
-                  <Button variant="secondary" onClick={() => setKeepAliveOpen(true)}>
-                    {status.battery.ignoring ? '查看设置' : '去设置'}
-                  </Button>
-                </div>
-              </div>
-              <p className="mt-1 text-[15px] leading-6 text-muted-foreground">{batteryText}</p>
-            </div>
-          </Card>
-        </Section>
+        <KeepAliveCard
+          mode="daemon"
+          batteryIgnoring={status.battery.ignoring}
+          autoStart={status.autoStart}
+          busy={busy !== null}
+          onOpenGuide={() => setKeepAliveOpen(true)}
+          onAutoStartChange={setAutoStart}
+        />
 
         <Section title="设备控制">
           <Card>
@@ -540,6 +559,11 @@ export function DaemonModePage({ status, refresh }: DaemonModePageProps) {
         onOpenChange={setKeepAliveOpen}
         onOpenSettings={openBatterySettings}
         description="锁屏时，任务不停、服务器照常派任务。"
+      />
+      <AutoStartGuide
+        open={autoStartGuideOpen}
+        onOpenChange={setAutoStartGuideOpen}
+        onOpenSettings={openAutoStartSettings}
       />
       <DeviceControlSheet
         open={deviceOpen}

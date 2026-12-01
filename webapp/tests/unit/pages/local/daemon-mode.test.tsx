@@ -1,4 +1,5 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { useCallback, useRef, useState } from 'react'
 import { MemoryRouter } from 'react-router'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { LocalRuntimeStatus } from '@/services/local-runtime'
@@ -13,6 +14,8 @@ const mocks = vi.hoisted(() => ({
   disableAdb: vi.fn(),
   refreshAdb: vi.fn(),
   openBatterySettings: vi.fn(),
+  setAutoStart: vi.fn(),
+  openAppSettings: vi.fn(),
 }))
 
 vi.mock('@/services/local-runtime', () => ({
@@ -27,6 +30,8 @@ vi.mock('@/services/local-runtime', () => ({
     disableAdb: mocks.disableAdb,
     refreshAdb: mocks.refreshAdb,
     openBatterySettings: mocks.openBatterySettings,
+    setAutoStart: mocks.setAutoStart,
+    openAppSettings: mocks.openAppSettings,
   },
 }))
 
@@ -55,6 +60,7 @@ function status(daemon: Partial<LocalRuntimeStatus['daemon']>): LocalRuntimeStat
     },
     adb: { available: true, state: 'disabled', detail: '', paired: false },
     battery: { ignoring: false },
+    autoStart: false,
     storage: { state: 'prompt' },
     version: '20261212103000-3f2a91c8d7e0',
   }
@@ -65,6 +71,23 @@ function renderPage(value: LocalRuntimeStatus) {
     <MemoryRouter initialEntries={['/local']}>
       <DaemonModePage status={value} refresh={async () => true} />
     </MemoryRouter>,
+  )
+}
+
+/** 受控开关的渲染级用例：refresh 把 status.autoStart 改掉后，开关必须跟着变。 */
+function StatefulPage({ initial }: { initial: LocalRuntimeStatus }) {
+  const [value, setValue] = useState(initial)
+  // 首次 refresh 是页面挂载时的状态读取；第二次才是保存开关后的刷新。
+  const refreshes = useRef(0)
+  const refresh = useCallback(async () => {
+    refreshes.current += 1
+    if (refreshes.current > 1) setValue((prev) => ({ ...prev, autoStart: true }))
+    return true
+  }, [])
+  return (
+    <MemoryRouter initialEntries={['/local']}>
+      <DaemonModePage status={value} refresh={refresh} />
+    </MemoryRouter>
   )
 }
 
@@ -79,6 +102,8 @@ describe('接入模式的本机页', () => {
     mocks.startDaemon.mockResolvedValue(undefined)
     mocks.stopDaemon.mockResolvedValue(undefined)
     mocks.uninstallDaemon.mockResolvedValue(undefined)
+    mocks.setAutoStart.mockResolvedValue(undefined)
+    mocks.openAppSettings.mockResolvedValue(undefined)
   })
 
   it('已接入时给出结论，并把电脑名称和编号放在一行', async () => {
@@ -135,11 +160,43 @@ describe('接入模式的本机页', () => {
     await waitFor(() => expect(mocks.startDaemon).toHaveBeenCalledTimes(1))
   })
 
-  it('退出需要确认，确认后清配置并回首页', async () => {
+  it('退出需要确认，确认后先关开机自启再清配置回首页', async () => {
     renderPage(status({ link: 'online' }))
     fireEvent.click(await screen.findByText('退出当前服务器'))
     expect(await screen.findByText('退出当前服务器？')).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: '退出当前服务器' }))
     await waitFor(() => expect(mocks.uninstallDaemon).toHaveBeenCalledTimes(1))
+    expect(mocks.setAutoStart).toHaveBeenCalledWith(false)
+    expect(mocks.setAutoStart.mock.invocationCallOrder[0]).toBeLessThan(
+      mocks.uninstallDaemon.mock.invocationCallOrder[0],
+    )
+  })
+
+  it('打开开机自启会保存并弹系统引导，去设置打开应用信息', async () => {
+    renderPage(status({ link: 'online' }))
+    fireEvent.click(await screen.findByRole('switch', { name: '开机自启' }))
+    await waitFor(() => expect(mocks.setAutoStart).toHaveBeenCalledWith(true))
+    expect(await screen.findByText('开机自启已开启')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: '去设置' }))
+    await waitFor(() => expect(mocks.openAppSettings).toHaveBeenCalledTimes(1))
+  })
+
+  it('保存后刷新状态，受控开关跟随 status.autoStart 变成开启', async () => {
+    render(<StatefulPage initial={status({ link: 'online' })} />)
+    const toggle = await screen.findByRole('switch', { name: '开机自启' })
+    expect(toggle).toHaveAttribute('aria-checked', 'false')
+    fireEvent.click(toggle)
+    await waitFor(() => expect(toggle).toHaveAttribute('aria-checked', 'true'))
+    expect(mocks.setAutoStart).toHaveBeenCalledWith(true)
+  })
+
+  it('停止接入器会先关开机自启', async () => {
+    renderPage(status({ link: 'online' }))
+    fireEvent.click(await screen.findByRole('button', { name: '停止' }))
+    await waitFor(() => expect(mocks.stopDaemon).toHaveBeenCalledTimes(1))
+    expect(mocks.setAutoStart).toHaveBeenCalledWith(false)
+    expect(mocks.setAutoStart.mock.invocationCallOrder[0]).toBeLessThan(
+      mocks.stopDaemon.mock.invocationCallOrder[0],
+    )
   })
 })

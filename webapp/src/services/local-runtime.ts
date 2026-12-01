@@ -85,6 +85,11 @@ export interface LocalRuntimeStatus {
   }
   /** 系统是否已对本应用关闭电池优化；「后台运行」卡「已设置」的唯一判据。 */
   battery: { ignoring: boolean }
+  /**
+   * 用户是否允许开机自启；这是应用自己的开关，
+   * 不代表系统「自启动」权限已允许（系统状态读不到）。
+   */
+  autoStart: boolean
   /** 共享存储的权限状态；文件访问卡只分「未开启 / 已开启」，这里决定按钮走申请还是去设置。 */
   storage: { state: LocalStoragePermissionState }
   /** 内置运行环境构建号。 */
@@ -133,6 +138,8 @@ export interface LocalRuntimePlugin {
   openDeveloperSettings(): Promise<void>
   /** 打开本应用的电池优化设置页（MIUI 落在「电量详情 → 省电策略」）。 */
   openBatterySettings(): Promise<void>
+  /** 写开机自启开关；只写偏好，不启停服务。 */
+  setAutoStart(options: { enabled: boolean }): Promise<void>
   /** 申请文件访问权限；返回时系统弹窗已关闭，结果用 getStatus 重读。 */
   requestFileAccess(): Promise<void>
   pairAdb(options: { code: string }): Promise<void>
@@ -227,6 +234,10 @@ export const localRuntime = {
   openBatterySettings: async (): Promise<void> => {
     ensureAvailable()
     await LocalRuntime.openBatterySettings()
+  },
+  setAutoStart: async (enabled: boolean): Promise<void> => {
+    ensureAvailable()
+    await LocalRuntime.setAutoStart({ enabled })
   },
   requestFileAccess: async (): Promise<void> => {
     ensureAvailable()

@@ -9,6 +9,9 @@ const mocks = vi.hoisted(() => ({
   refreshAdb: vi.fn(),
   backupStatus: vi.fn(),
   onBackupChange: vi.fn(),
+  stopServer: vi.fn(),
+  setAutoStart: vi.fn(),
+  openAppSettings: vi.fn(),
 }))
 
 vi.mock('@/app/app-controller', () => ({
@@ -28,6 +31,9 @@ vi.mock('@/services/local-runtime', () => ({
     refreshAdb: mocks.refreshAdb,
     backupStatus: mocks.backupStatus,
     onBackupChange: mocks.onBackupChange,
+    stopServer: mocks.stopServer,
+    setAutoStart: mocks.setAutoStart,
+    openAppSettings: mocks.openAppSettings,
   },
 }))
 vi.mock('@/services/local-computer', () => ({
@@ -52,6 +58,7 @@ function localStatus(adbState: string) {
     daemon: { state: 'running', detail: '', computerId: 1, serverUrl: 'http://127.0.0.1:9630' },
     adb: { available: true, state: adbState, detail: '', paired: true },
     battery: { ignoring: true },
+    autoStart: false,
     storage: { state: 'prompt' },
     version: 'test',
   }
@@ -131,6 +138,44 @@ describe('设备控制按钮', () => {
 
     await waitFor(() => expect(mocks.refreshAdb).toHaveBeenCalledTimes(1))
     expect(await screen.findByRole('button', { name: '关闭' })).toBeInTheDocument()
+  })
+})
+
+describe('开机自启', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    mocks.status.mockResolvedValue(localStatus('connected'))
+    mocks.setAutoStart.mockResolvedValue(undefined)
+    mocks.stopServer.mockResolvedValue(undefined)
+    mocks.openAppSettings.mockResolvedValue(undefined)
+    mocks.backupStatus.mockResolvedValue({
+      state: 'idle',
+      phase: null,
+      progress: { processed: 0, total: 0 },
+      displayPath: null,
+      error: null,
+      lastResult: null,
+    })
+    mocks.onBackupChange.mockReturnValue(() => undefined)
+  })
+
+  it('打开开关会保存并弹系统引导，去设置打开应用信息', async () => {
+    renderPage()
+    fireEvent.click(await screen.findByRole('switch', { name: '开机自启' }))
+    await waitFor(() => expect(mocks.setAutoStart).toHaveBeenCalledWith(true))
+    expect(await screen.findByText('开机自启已开启')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: '去设置' }))
+    await waitFor(() => expect(mocks.openAppSettings).toHaveBeenCalledTimes(1))
+  })
+
+  it('停止服务会先关开机自启', async () => {
+    renderPage()
+    fireEvent.click(await screen.findByRole('button', { name: '停止' }))
+    await waitFor(() => expect(mocks.stopServer).toHaveBeenCalledTimes(1))
+    expect(mocks.setAutoStart).toHaveBeenCalledWith(false)
+    expect(mocks.setAutoStart.mock.invocationCallOrder[0]).toBeLessThan(
+      mocks.stopServer.mock.invocationCallOrder[0],
+    )
   })
 })
 
