@@ -249,10 +249,12 @@ export function DaemonModePage({ status, refresh }: DaemonModePageProps) {
     (enabled: boolean) => {
       void runAction('autoStart', async () => {
         await localRuntime.setAutoStart(enabled)
-        setAutoStartGuideOpen(enabled)
+        // 开关是受控的（status.autoStart）：写完必须重新读一次状态，否则开关停在旧值。
+        // 这里不走 refreshInfo：只关心本机状态，不需要顺带查服务器。
+        if (await refresh()) setAutoStartGuideOpen(enabled)
       })
     },
-    [runAction],
+    [runAction, refresh],
   )
 
   const exitServer = useCallback(() => {

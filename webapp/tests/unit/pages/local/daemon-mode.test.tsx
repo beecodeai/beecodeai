@@ -1,4 +1,5 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { useCallback, useRef, useState } from 'react'
 import { MemoryRouter } from 'react-router'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { LocalRuntimeStatus } from '@/services/local-runtime'
@@ -70,6 +71,23 @@ function renderPage(value: LocalRuntimeStatus) {
     <MemoryRouter initialEntries={['/local']}>
       <DaemonModePage status={value} refresh={async () => true} />
     </MemoryRouter>,
+  )
+}
+
+/** 受控开关的渲染级用例：refresh 把 status.autoStart 改掉后，开关必须跟着变。 */
+function StatefulPage({ initial }: { initial: LocalRuntimeStatus }) {
+  const [value, setValue] = useState(initial)
+  // 首次 refresh 是页面挂载时的状态读取；第二次才是保存开关后的刷新。
+  const refreshes = useRef(0)
+  const refresh = useCallback(async () => {
+    refreshes.current += 1
+    if (refreshes.current > 1) setValue((prev) => ({ ...prev, autoStart: true }))
+    return true
+  }, [])
+  return (
+    <MemoryRouter initialEntries={['/local']}>
+      <DaemonModePage status={value} refresh={refresh} />
+    </MemoryRouter>
   )
 }
 
@@ -161,6 +179,15 @@ describe('接入模式的本机页', () => {
     expect(await screen.findByText('开机自启已开启')).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: '去设置' }))
     await waitFor(() => expect(mocks.openAppSettings).toHaveBeenCalledTimes(1))
+  })
+
+  it('保存后刷新状态，受控开关跟随 status.autoStart 变成开启', async () => {
+    render(<StatefulPage initial={status({ link: 'online' })} />)
+    const toggle = await screen.findByRole('switch', { name: '开机自启' })
+    expect(toggle).toHaveAttribute('aria-checked', 'false')
+    fireEvent.click(toggle)
+    await waitFor(() => expect(toggle).toHaveAttribute('aria-checked', 'true'))
+    expect(mocks.setAutoStart).toHaveBeenCalledWith(true)
   })
 
   it('停止接入器会先关开机自启', async () => {
