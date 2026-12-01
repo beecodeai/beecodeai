@@ -172,6 +172,8 @@ export const TaskAgentSheet = memo(function TaskAgentSheet({
       title="@ 团队成员"
       // 两个 tab + 搜索 + 行内角色按钮：富选择器，桌面走 512 内容对话框。
       desktopDialog
+      // tabs 就是头部：两端都不渲染可见标题（旧设计也是 sr-only，11/28 迁移带出了 50px 标题块）。
+      titleHidden
       onClose={onClose}
       onCloseAutoFocus={(event) => {
         // 回焦交给调用方的 onAfterClose：桌面还给编辑器，手机由平台分支决定（touch 直接 return）。
@@ -183,7 +185,8 @@ export const TaskAgentSheet = memo(function TaskAgentSheet({
           <div
             role="tablist"
             aria-label="@ 成员类型"
-            className="grid shrink-0 grid-cols-2 border-b border-slate-100 px-4 pt-1"
+            // 左 / 中 / 右三个空隙相等：标签按自身宽度排布，间距全交给 justify-evenly。
+            className="flex shrink-0 justify-evenly border-b border-slate-100 pt-1"
           >
             <button
               type="button"
@@ -191,11 +194,13 @@ export const TaskAgentSheet = memo(function TaskAgentSheet({
               aria-selected={tab === 'agent'}
               onClick={() => setTab('agent')}
               className={cn(
-                'relative inline-flex min-h-11 items-center justify-center text-[16px] transition-colors',
+                // 16px 透明热区把可点范围补回 80px（标签本身只有 48px 宽）。
+                'relative inline-flex min-h-11 items-center text-[16px] transition-colors',
                 'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
                 tab === 'agent' ? 'font-semibold text-foreground' : 'text-muted-foreground',
               )}
             >
+              <span aria-hidden className="absolute inset-y-0 -left-4 -right-4" />
               <span className="relative inline-flex h-11 items-center">
                 智能体
                 {tab === 'agent' && (
@@ -212,11 +217,13 @@ export const TaskAgentSheet = memo(function TaskAgentSheet({
               aria-selected={tab === 'user'}
               onClick={() => setTab('user')}
               className={cn(
-                'relative inline-flex min-h-11 items-center justify-center text-[16px] transition-colors',
+                // 16px 透明热区把可点范围补回 64px（标签本身只有 32px 宽）。
+                'relative inline-flex min-h-11 items-center text-[16px] transition-colors',
                 'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
                 tab === 'user' ? 'font-semibold text-foreground' : 'text-muted-foreground',
               )}
             >
+              <span aria-hidden className="absolute inset-y-0 -left-4 -right-4" />
               <span className="relative inline-flex h-11 items-center">
                 用户
                 {tab === 'user' && (

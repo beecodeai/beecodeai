@@ -46,7 +46,7 @@ DrawerOverlay.displayName = 'DrawerOverlay'
 type DrawerContentProps = React.ComponentPropsWithoutRef<typeof VaulDrawer.Content> & {
   /** 覆盖遮罩样式（默认 bg-black/50）；只给需要更浅遮罩的个别弹层用 */
   overlayClassName?: string
-  /** 按内容贴合：短内容不撑 30vh 下限（只给确实很短的弹层用）。 */
+  /** 按内容贴合：短内容不撑 33vh 下限（只给确实很短的弹层用）。 */
   fitContent?: boolean
 }
 
@@ -61,15 +61,15 @@ const DrawerContent = React.forwardRef<
       className={cn(
         'fixed inset-x-0 bottom-0 z-50 mt-24 flex flex-col rounded-t-xl border border-border bg-background outline-none',
         // 底部弹层统一高度规则：
-        // - 所有触屏弹层必须有下限，统一 min-h-[30vh]，保证短内容也有一致体量与可点区域；禁止 min-h-0。
+        // - 所有触屏弹层必须有下限，统一 min-h-[33vh]，保证短内容也有一致体量与可点区域；禁止 min-h-0。
         //   唯一例外是确实很短的弹层（fitContent）。
         // - 常规弹层上限 max-h-[70vh]（选择器 / 列表 / 表单），超出由内容区内部滚动。
         // - 内容很长的抽屉（详情 / 日志 / 筛选等，内容随数据增长）上限 max-h-[85vh]；具体清单以各组件处的覆盖为准。
         // - 若 85vh 仍不够，说明它不该是弹层，应改成独立页面。
         // 调用方不要随手改高度；共享组件默认行为是契约，改动前先 grep 全部调用方。
-        // 默认 30vh 下限；确实很短的弹层用 fitContent 退出下限。
-        'min-h-[30vh] max-h-[70vh]',
-        fitContent && 'min-h-0',
+        // 默认 33vh 下限；确实很短的弹层用 fitContent 退出下限（两者互斥，不靠 CSS 顺序）。
+        fitContent ? 'min-h-0' : 'min-h-[33vh]',
+        'max-h-[70vh]',
         className,
       )}
       style={{

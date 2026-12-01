@@ -2,7 +2,7 @@
  * RepoPicker — 代码库单选底部弹层（列表页 / 建任务 / 换库 / 凭证归属 / @代码库共用）。
  *
  * 只做 RepoConfig → PickerItem / PickerGroup 的领域映射；弹层骨架、搜索、分组折叠与
- * 高度统一在共享 PickerModal（min-h-[30vh] max-h-[70vh]），不再自建 portal / 遮罩 / 列表。
+ * 高度统一在共享 PickerModal（min-h-[33vh] max-h-[70vh]），不再自建 portal / 遮罩 / 列表。
  *
  * 平铺（默认）：候选是全量代码库 → 搜索框常显；置顶优先 → 名称；点行即选并关闭；
  * showCurrent=true 时把当前项置灰并标「当前」，false 时只置灰（@代码库）。

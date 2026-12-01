@@ -37,9 +37,9 @@ describe('PickerModal 默认高度与内容区', () => {
     return screen.getByRole('dialog') as HTMLElement
   }
 
-  it('容器用共享高度区间 30/70，不写死高度（单 tab / 双 tab）', () => {
+  it('容器用共享高度区间 33/70，不写死高度（单 tab / 双 tab）', () => {
     const { unmount } = render(<PickerModal {...baseProps} selectedId={null} />)
-    expect(sheetElement()).toHaveClass('min-h-[30vh]', 'max-h-[70vh]')
+    expect(sheetElement()).toHaveClass('min-h-[33vh]', 'max-h-[70vh]')
     expect(Array.from(sheetElement().classList).some((c) => /^h-\[/.test(c))).toBe(false)
     unmount()
 
@@ -50,7 +50,7 @@ describe('PickerModal 默认高度与内容区', () => {
         secondaryTab={{ label: '临时', content: <div>临时表单内容</div> }}
       />,
     )
-    expect(sheetElement()).toHaveClass('min-h-[30vh]', 'max-h-[70vh]')
+    expect(sheetElement()).toHaveClass('min-h-[33vh]', 'max-h-[70vh]')
     expect(Array.from(sheetElement().classList).some((c) => /^h-\[/.test(c))).toBe(false)
   })
 
@@ -378,5 +378,31 @@ describe('PickerModal 自定义内容', () => {
     expect(screen.getByTestId('custom-body')).toBeInTheDocument()
     expect(screen.queryByRole('textbox')).toBeNull()
     expect(screen.queryByRole('button', { name: /完成 \(/ })).toBeNull()
+  })
+})
+
+describe('PickerModal titleHidden（tabs 即头部）', () => {
+  it('手机：标题只留给屏幕阅读器，不再渲染 50px 可见标题块', () => {
+    render(
+      <PickerModal
+        visible
+        title="@ 团队成员"
+        titleHidden
+        content={<div data-testid="custom-body">自定义成员列表</div>}
+        onClose={vi.fn()}
+      />,
+    )
+
+    // 标题仍在（弹层有可访问名称），但整块被 sr-only 收起，没有 px-4 py-3 的标题块。
+    expect(screen.getByText('@ 团队成员').closest('.sr-only')).not.toBeNull()
+    expect(document.querySelector('.shrink-0.px-4.py-3')).toBeNull()
+    expect(screen.getByTestId('custom-body')).toBeInTheDocument()
+  })
+
+  it('不传 titleHidden 时标题照常可见（用户名片这类选择器不受影响）', () => {
+    render(<PickerModal visible title="张三" content={<div>名片内容</div>} onClose={vi.fn()} />)
+
+    expect(screen.getByText('张三').closest('.sr-only')).toBeNull()
+    expect(document.querySelector('.shrink-0.px-4.py-3')).not.toBeNull()
   })
 })

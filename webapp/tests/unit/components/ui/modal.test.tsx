@@ -315,3 +315,19 @@ describe('Modal 初始焦点', () => {
     expect(document.activeElement).not.toBe(screen.getByRole('button', { name: '删除' }))
   })
 })
+
+describe('Modal 去可见标题与地板', () => {
+  it('titleHidden：桌面标题只给屏幕阅读器，X 仍在右上角可关闭', () => {
+    mockViewport(true)
+    renderModal({ variant: 'content', titleHidden: true })
+
+    expect(screen.getByText('标题').closest('.sr-only')).not.toBeNull()
+    expect(screen.getByRole('button', { name: '关闭' })).toBeInTheDocument()
+  })
+
+  it('手机 confirm / edit 退出共享下限（fitContent），不再被 33vh 撑高', () => {
+    mockViewport(false)
+    renderModal({ variant: 'confirm' })
+    expect(screen.getByRole('dialog')).toHaveClass('min-h-0')
+  })
+})
