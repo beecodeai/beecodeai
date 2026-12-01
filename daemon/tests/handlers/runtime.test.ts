@@ -38,6 +38,7 @@ import {
   handleRuntimeInstall,
 } from '../../src/handlers/runtime'
 import type { HandlerCtx } from '../../src/rpc'
+import { clearCodeBuddyModelCache } from '../../src/runtime/codebuddy/model-cache'
 import { setToolInstaller, type ToolInstaller } from '../../src/services/tool-installer'
 import type { SessionRegistry } from '../../src/session/registry'
 
@@ -47,6 +48,8 @@ function makeCtx(): HandlerCtx {
 
 beforeEach(() => {
   vi.clearAllMocks()
+  // The 30-minute model cache is process-wide; clear it so each case starts cold.
+  clearCodeBuddyModelCache()
   mocks.readLoginState.mockResolvedValue({ state: 'logged-in', accountName: null })
   mocks.resolveIdentity.mockResolvedValue({
     executable: '/home/user/.local/bin/codebuddy',
@@ -142,12 +145,15 @@ describe('handleAgentModelOptions — CodeBuddy', () => {
     })
   })
 
-  it('queries the SDK on every request so account or site changes are immediately visible', async () => {
+  it('reuses the cached list for the same account and refreshes it when the account changes', async () => {
     await handleAgentModelOptions(makeCtx(), { runtimeType: 'codebuddy' })
     await handleAgentModelOptions(makeCtx(), { runtimeType: 'codebuddy' })
 
-    expect(mocks.resolveIdentity).toHaveBeenCalledTimes(2)
-    expect(mocks.createSession).toHaveBeenCalledTimes(2)
+    expect(mockSession.getAvailableModels).toHaveBeenCalledTimes(1)
+
+    mocks.readLoginState.mockResolvedValue({ state: 'logged-in', accountName: 'another' })
+    await handleAgentModelOptions(makeCtx(), { runtimeType: 'codebuddy' })
+
     expect(mockSession.getAvailableModels).toHaveBeenCalledTimes(2)
   })
 
