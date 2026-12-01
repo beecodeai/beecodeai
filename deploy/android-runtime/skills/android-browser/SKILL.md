@@ -22,6 +22,12 @@ browser close                     # 关闭实例（幂等）
 - 实例没人占用、也没有 CDP 流量时，5 分钟后自动关闭；`--timeout` 只决定没有流量时占用保留多久，有流量会续期。
 - 浏览器数据和登录状态持久化：关闭实例不删 cookie/localStorage；重建后页面是 `about:blank`，登录态还在。
 
+## 页面环境
+
+- 视口固定 `390×844 CSS @2x`（DPR=2，截图/全页截图都是 `780×1688` 起）；UA 是移动端，站点给移动版单列。
+- 不要用 `Emulation.setDeviceMetricsOverride` 硬切视口：表面尺寸固定，切了会出横向重复伪影。需要桌面版页面时，本能力不提供。
+- 要更清晰的截图用 `Page.captureScreenshot` 的 `clip.scale`（例如 2），不要改视口。
+
 ## 连 CDP
 
 唯一入口是 start/acquire 给出的 ws 地址（浏览器级 CDP 端点，`?token=` 是实例凭证）：

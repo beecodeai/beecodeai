@@ -75,10 +75,14 @@ public class AgentBrowserService extends Service {
     private static final long ACCEPT_BACKOFF_MS = 1_000L;
     private static final int MAX_HEADER_BYTES = 64 * 1024;
     private static final int MAX_BODY_BYTES = 64 * 1024;
-    // 1280×720 @160dpi：桌面版布局、截图尺寸标准，内存比手机竖屏分辨率更低。
-    private static final int VIEWPORT_WIDTH = 1280;
-    private static final int VIEWPORT_HEIGHT = 720;
-    private static final int VIEWPORT_DPI = 160;
+    /**
+     * 390×844 CSS @2x（物理 780×1688，density 320）：和主流手机的逻辑分辨率一致，
+     * 移动 UA 配移动视口才自洽——否则站点按 UA 给移动版、却被摊到桌面宽度。
+     * 视口固定、不跟随设备屏幕：跟随会让不同机型拿到不同宽度，Agent 行为不可复现。
+     */
+    private static final int VIEWPORT_WIDTH = 780;
+    private static final int VIEWPORT_HEIGHT = 1688;
+    private static final int VIEWPORT_DPI = 320;
     private static final String DATA_DIR_SUFFIX = "agent-browser";
 
     private final Object stateLock = new Object();
