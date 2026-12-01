@@ -5,11 +5,15 @@ import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.app.Service;
+import android.content.ComponentName;
 import android.content.Context;
+import android.content.ServiceConnection;
 import android.net.wifi.WifiManager;
 import android.content.Intent;
 import android.os.Build;
+import android.os.Handler;
 import android.os.IBinder;
+import android.os.Looper;
 import android.os.PowerManager;
 import android.util.Log;
 
@@ -293,6 +297,8 @@ public class ServerRuntimeService extends Service {
 
     /** 停止本机服务器：只停 PG / Server，接入器的生命周期独立，不在这里动。 */
     public static void stopRuntime() {
+        ServerRuntimeService service = instance;
+        if (service != null) service.stopBrowser();
         cancelled = true;
         killChildren();
         if (STATE_INSTALLING.equals(state)) {
@@ -485,6 +491,11 @@ public class ServerRuntimeService extends Service {
     private volatile Thread worker;
     /** 本轮安装上报；运行时已就绪或上报已结束时为 null。 */
     private volatile InstallReporter.Attempt installAttempt;
+    /** 隐藏浏览器服务：绑定只为把前台服务优先级传给 :browser 进程（BIND_ABOVE_CLIENT）。 */
+    private ServiceConnection browserConnection;
+    private boolean browserBound;
+    private volatile boolean serviceDestroyed;
+    private final Handler mainHandler = new Handler(Looper.getMainLooper());
 
     public static void start(Context context) {
         Intent intent = new Intent(context, ServerRuntimeService.class);
@@ -550,6 +561,8 @@ public class ServerRuntimeService extends Service {
             new Thread(this::startDaemonOnlyIfConfigured, "bee-daemon-only").start();
             return START_STICKY;
         }
+        // 服务端模式才需要隐藏浏览器；接入器模式不拉 WebView（能力由本机服务器提供）。
+        ensureBrowserBound();
         boolean active = STATE_RUNNING.equals(state) || STATE_INSTALLING.equals(state);
         startForeground(NOTIFICATION_ID, notification(
                 STATE_RUNNING.equals(state) ? "服务已启动"
@@ -564,6 +577,77 @@ public class ServerRuntimeService extends Service {
         cancelled = false;
         startWorker();
         return START_STICKY;
+    }
+
+    /** 绑定隐藏浏览器服务（幂等）。失败只记日志：浏览器是附加能力，不能挡住服务器启动。 */
+    private void ensureBrowserBound() {
+        if (browserBound) return;
+        if (browserConnection == null) {
+            browserConnection = new ServiceConnection() {
+                @Override
+                public void onServiceConnected(ComponentName name, IBinder binder) {
+                    Log.i(TAG, "browser service connected");
+                }
+
+                /**
+                 * 进程被杀时系统仍保留这条绑定，进程回来后会自动回调 onServiceConnected；
+                 * 这里再 bindService 一次会多出一条绑定，而停止服务只会解掉一条，
+                 * :browser 会带着控制面和 WebView 一直活着。
+                 */
+                @Override
+                public void onServiceDisconnected(ComponentName name) {
+                    Log.w(TAG, "browser service disconnected");
+                }
+
+                /** 绑定本身死了（进程被强杀等）：框架要求先解绑再重新绑定。 */
+                @Override
+                public void onBindingDied(ComponentName name) {
+                    Log.w(TAG, "browser service binding died");
+                    // 框架要求先解绑再重绑；解绑放在 rebindBrowser 里做，保留 browserBound 才能真解掉。
+                    mainHandler.postDelayed(ServerRuntimeService.this::rebindBrowser, 1_000L);
+                }
+            };
+        }
+        try {
+            browserBound = bindService(new Intent(this, AgentBrowserService.class), browserConnection,
+                    BIND_AUTO_CREATE | BIND_ABOVE_CLIENT);
+        } catch (Throwable error) {
+            Log.w(TAG, "bind browser service failed", error);
+        }
+    }
+
+    /**
+     * 浏览器进程重建后重新绑定：控制面和 browser.json 会随新进程重建。
+     *
+     * <p>检查放在任务执行时而不是安排时：这 1 秒内用户可能已经点了「停止服务」，
+     * 那时再绑就把浏览器在已停止的状态下重新拉起来了。
+     */
+    private void rebindBrowser() {
+        if (cancelled || serviceDestroyed) return;
+        unbindBrowser();
+        ensureBrowserBound();
+    }
+
+    private void unbindBrowser() {
+        if (!browserBound) return;
+        try {
+            unbindService(browserConnection);
+        } catch (Throwable error) {
+            Log.w(TAG, "unbind browser service failed", error);
+        }
+        browserBound = false;
+    }
+
+    /** 解绑并停掉 :browser，连同它拉起的 WebView 一起收口。 */
+    private void stopBrowser() {
+        // 先撤掉待执行的重绑，否则停止服务后它还会把浏览器拉回来。
+        mainHandler.removeCallbacksAndMessages(null);
+        unbindBrowser();
+        try {
+            stopService(new Intent(this, AgentBrowserService.class));
+        } catch (Throwable error) {
+            Log.w(TAG, "stop browser service failed", error);
+        }
     }
 
     /**
@@ -1796,6 +1880,9 @@ public class ServerRuntimeService extends Service {
 
     @Override
     public void onDestroy() {
+        serviceDestroyed = true;
+        stopBrowser();
+        mainHandler.removeCallbacksAndMessages(null);
         if (runtimeDns != null) {
             runtimeDns.stop();
             runtimeDns = null;

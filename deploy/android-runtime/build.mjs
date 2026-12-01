@@ -31,6 +31,7 @@ export class RuntimeBuildError extends Error {}
 
 const HERE = dirname(fileURLToPath(import.meta.url))
 const VISION_SOURCE_DIR = join(HERE, 'vision')
+const BROWSER_SOURCE_DIR = join(HERE, 'browser')
 /** 兼容层源码与预编译产物（构建不需要 NDK：产物随仓库提交，重建用 native/build-termux-exec.mjs）。 */
 const NATIVE_SOURCE_DIR = join(HERE, 'native')
 const REPO_ROOT = resolve(HERE, '../..')
@@ -710,6 +711,22 @@ export function prunePiRuntime({ runtimeRoot }) {
 	return removed
 }
 
+/** 安装 browser 命令：Node 脚本放 usr/lib/browser，入口脚本放 usr/bin（和 vision 同一套）。 */
+function installBrowser({ runtimeRoot }) {
+	const libDir = join(runtimeRoot, 'usr/lib/browser')
+	mkdirSync(libDir, { recursive: true })
+	for (const entry of readdirSync(BROWSER_SOURCE_DIR)) {
+		if (!entry.endsWith('.mjs')) continue
+		cpSync(join(BROWSER_SOURCE_DIR, entry), join(libDir, entry))
+	}
+	const binDir = join(runtimeRoot, 'usr/bin')
+	mkdirSync(binDir, { recursive: true })
+	const launcher = join(binDir, 'browser')
+	cpSync(join(BROWSER_SOURCE_DIR, 'browser'), launcher)
+	chmodSync(launcher, 0o755)
+	log('browser: 安装管理命令')
+}
+
 /** 安装 vision：代码、入口脚本、模型与许可文本。放在生成清单之前，清单会自动收录。 */
 function installVision({ runtimeRoot, visionModels }) {
 	const libDir = join(runtimeRoot, 'usr/lib/vision')
@@ -1083,6 +1100,7 @@ export function verifyRuntime({ runtimeRoot, lock }) {
 	// 内置技能：SKILL.md 是入口，参考文档由 Agent 按需加载；缺一个都算打包漏文件。
 	for (const path of [
 		'skills/android-runtime/SKILL.md',
+		'skills/android-browser/SKILL.md',
 		'skills/android-device-control/SKILL.md',
 		'skills/android-device-control/references/device-control.md',
 		'skills/android-device-control/scripts/adb-device.sh',
@@ -1098,6 +1116,7 @@ export function verifyRuntime({ runtimeRoot, lock }) {
 		'usr/bin/ssh',
 		'usr/bin/gh',
 		'usr/bin/dig',
+		'usr/bin/browser',
 	]) {
 		if (!entries.has(required) && !entries.has(`LINK:${required}`)) {
 			problems.push(`清单缺少必需工具：${required}`)
@@ -1270,6 +1289,9 @@ export function assemble({
 
 	log('安装 vision 命令与模型')
 	installVision({ runtimeRoot, visionModels: assets.visionModels })
+
+	log('安装 browser 管理命令')
+	installBrowser({ runtimeRoot })
 
 	log('生成安装清单')
 	const manifestOutput = runCapture(process.execPath, [
