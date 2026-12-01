@@ -876,6 +876,17 @@ static bool beeRunProot(BeeKind kind, const char *path, char *const argv[], char
 	snprintf(bindFakePrefix, sizeof(bindFakePrefix), "%s:%s", prefix, BEE_TERMUX_FAKE_PREFIX);
 	next[count++] = "-b";
 	next[count++] = bindFakePrefix;
+	/*
+	 * Debian 的 gcc 元包只给 /usr/bin/gcc，没有 cc；build script 按名字调 cc 时会落到
+	 * 用户前缀的 bionic cc（CANNOT LINK libclang-cpp.so）。装了工具链就把 gcc 绑成 cc。
+	 */
+	char bindCc[PATH_MAX + 32], ccHost[PATH_MAX];
+	snprintf(ccHost, sizeof(ccHost), "%s/usr/bin/gcc", sysroot);
+	if (beeFileExists(ccHost)) {
+		snprintf(bindCc, sizeof(bindCc), "%s:/usr/bin/cc", ccHost);
+		next[count++] = "-b";
+		next[count++] = bindCc;
+	}
 	snprintf(bindResolv, sizeof(bindResolv), "%s:/etc/resolv.conf", resolv);
 	next[count++] = "-b";
 	next[count++] = bindResolv;

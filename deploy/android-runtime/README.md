@@ -177,7 +177,7 @@ spawn 动态子进程——Codex 自带的 `rg` 是 glibc 动态的，只按静�
 
 层内重入（C1）：guest 里有 `PROOT_LOADER` 就按「已在兼容层里」直接 exec，不再套第二层 proot；core 层可跑一切，user-remap / user-rootfs 层没有 sysroot 的 loader，glibc/musl 目标会给出明确错误而不是嵌套。
 
-**按需的 glibc C 工具链（C6）**：Debian trixie arm64 的 `gcc`（元包，提供 `/usr/bin/gcc`）、`gcc-14`、`libc6-dev`、`binutils`、`openssl`（含依赖）解到 `<core>/lib/bee-sysroot/usr` 后，core 层的 `/usr/bin` 排在 PATH 最前（按路径段去重；bionic 可执行在层内本来就跑不动，放末尾会让 gcc 按名字撞上 bionic 的 ld/as）；`command -v gcc` 是 `/usr/bin/gcc`。工具链装在核心运行时里，APK 升级重解运行时会丢，升级后要重装。
+**按需的 glibc C 工具链（C6）**：Debian trixie arm64 的 `gcc`（元包，提供 `/usr/bin/gcc`）、`gcc-14`、`libc6-dev`、`binutils`、`openssl`（含依赖）解到 `<core>/lib/bee-sysroot/usr` 后，core 层的 `/usr/bin` 排在 PATH 最前（按路径段去重；bionic 可执行在层内本来就跑不动，放末尾会让 gcc 按名字撞上 bionic 的 ld/as）；`command -v gcc` 是 `/usr/bin/gcc`。Debian 的 gcc 元包不提供 `cc`，装了工具链时把 `<sysroot>/usr/bin/gcc` 绑成 `/usr/bin/cc`，build script 按名字调 `cc` 也命中 glibc gcc。工具链装在核心运行时里，APK 升级重解运行时会丢，升级后要重装。
 
 已知限制：musl 只补 loader + libc，**C++ 的 musl 程序缺 `libstdc++`/`libgcc_s`**（Alpine 版约 2.9 MB，本期不补）；x86 不能运行；严格 Private DNS 下
 兼容层只能用系统暴露给应用的普通 DNS，系统加密与按域名分流对它不生效（详见内置技能）。
