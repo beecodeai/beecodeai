@@ -19,9 +19,9 @@ go: module github.com/google/uuid: Get "https://goproxy.cn/...":
 ## 安装（一次）
 
 ```sh
-mkdir -p ~/.local/go && cd ~/.local
+cd ~/.local
 curl -sSL -o go.tgz https://mirrors.aliyun.com/golang/go1.27.4.linux-arm64.tar.gz
-rm -rf ~/.local/go && tar xzf go.tgz && mv go ~/.local/go
+rm -rf ~/.local/go && tar xzf go.tgz && mv go ~/.local/go && rm -f go.tgz
 export PATH=$HOME/.local/go/bin:$PATH
 go version          # go1.27.4 linux/arm64
 ```
