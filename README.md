@@ -58,6 +58,8 @@ curl -fsSL https://code.ezboti.com/install.sh -o /tmp/beecodeai-install.sh && ba
 
 **离线包安装**：解压离线包，在包目录执行 `./install-quick.sh`；参数和在线安装一致，见 [`docs/deployment-runbook.md`](./docs/deployment-runbook.md) §2。
 
+安装和使用时会向官网发送少量必要的诊断与运行状态数据，详见[隐私政策](https://code.ezboti.com/privacy/)。
+
 ### 2. 添加更多电脑（可选）
 
 默认装法会在服务器所在电脑装好本机接入器，开箱即可用。需要把任务分到其他电脑时，在「电脑」页复制安装命令，在目标电脑执行；见 [`docs/deploy-daemon.md`](./docs/deploy-daemon.md)。
@@ -67,16 +69,6 @@ curl -fsSL https://code.ezboti.com/install.sh -o /tmp/beecodeai-install.sh && ba
 - **Android / Windows**：打开[安装页](https://code.ezboti.com/install/)下载。
 - **iPhone / iPad**：用浏览器打开服务器地址，不需要安装。
 - **版本一致的安装包**：打开服务器的「帮助中心 → 下载安装包」获取。
-
-## 数据与隐私
-
-安装、服务器运行状态和客户端启动会请求官网，用于安装诊断、运行状态统计和客户端配置下发；任务、对话、代码和文件留在你自己的服务器上。
-
-- **安装/升级**：上报安装结果、系统与版本、安装权限类型；不发送系统用户名。
-- **服务器运行状态**：启动约 60 秒后及此后每 24 小时一次，只有数量和状态。可在「系统管理 → 运行统计」关闭；关闭后不再获取云端下发的编程引擎清单、兼容范围和接入器下载地址。高级用户也可以用环境变量 `BEECODEAI_SERVER_USAGE_STATS` 关闭（`false` / `0` / `off` / `no`），默认开启，界面设置优先于环境变量。
-- **客户端启动**：上报启动状态，用于下发公告、联系方式和版本提示。
-
-访问官网时使用网站统计。详见[隐私政策](https://code.ezboti.com/privacy/)。
 
 ## 仓库结构
 

@@ -91,7 +91,7 @@ function generateBuildId(gitSha) {
 /**
  * 解析构建所用的 commit：优先 .git；没有 .git 时（源码 tarball / git archive）
  * 读根目录 `git-commit.txt`——该文件用 `$Format:%H$` + export-subst 在归档时展开成 commit。
- * 见 .gitattributes 与 docs/release-build.md「开源构建」。
+ * 见 .gitattributes。
  */
 function resolveGitSha() {
 	try {
