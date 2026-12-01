@@ -5,17 +5,6 @@
 # 产出：<工程目录>/build/app-debug.apk
 set -eu
 
-# 统一在运行时核心 bash 里跑：Termux 的 bash/sh 会把 HOME、PREFIX 改写成 /data/data/com.termux/files/...
-# （bionic 程序的假前缀），而 glibc 程序（JDK）用的是真实路径，两边混用就会报「required file not found」。
-CORE=$(cd "$(dirname "$(command -v linux-run)")/.." && pwd)   # 运行时核心前缀
-if [ -z "${BEE_CORE_BASH:-}" ]; then
-  # Termux 的 bash 启动时会把 HOME 改成 /data/data/com.termux/files/home（bionic 假前缀）。
-  # glibc 程序（JDK）只认真实路径，所以这里换回真实 HOME，再交给核心 bash。
-  export BEE_CORE_BASH=1
-  export HOME="$(cd "$CORE/../.." && pwd)/data/home"
-  exec "$CORE/bin/bash" "$0" "$@"
-fi
-
 SCRIPT_DIR=$(cd "$(dirname "$0")" && pwd)
 PROJ=${1:?用法：build-native-apk.sh <工程目录>}
 cd "$PROJ"

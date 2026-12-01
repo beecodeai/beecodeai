@@ -50,8 +50,9 @@ STATUS=$?
 cat "$LOG"
 echo "screenshots: $OUT (before.png/after.png)"
 if [ "$STATUS" -ne 0 ]; then
-  if [ "$tapped" -eq 0 ]; then
-    echo "安装失败，且没有出现可识别的安装确认框（不是小米安装窗口，或已被自动拒绝）。" >&2
+  # 只对「确认框没点成」这种情况补一句提示；签名不符、包名冲突这类错误看上面的 adb 原文就够了。
+  if [ "$tapped" -eq 0 ] && grep -q INSTALL_FAILED_USER_RESTRICTED "$LOG"; then
+    echo "安装被系统拒绝，且没有出现可识别的安装确认框（可能不是小米安装窗口，或被自动拒绝）。" >&2
   fi
   exit "$STATUS"
 fi

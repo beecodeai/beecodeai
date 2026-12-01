@@ -1,9 +1,9 @@
 #!/system/bin/sh
 # 构建 beecodeai 的 Capacitor 安卓客户端（在仓库根目录执行）。
 #
-# 用法（直接执行，不要用 Termux 的 sh/bash 起，见下面 BEE_CORE_BASH 处的说明）：
-#   ./build-capacitor-apk.sh --deployment t45353            # 前端 + 原生
-#   ./build-capacitor-apk.sh --deployment t45353 --skip-web # 只跑原生（前端 dist 已就绪）
+# 用法（在仓库根目录直接执行）：
+#   ./scripts/build-capacitor-apk.sh --deployment t45353            # 前端 + 原生
+#   ./scripts/build-capacitor-apk.sh --deployment t45353 --skip-web # 只跑原生（前端 dist 已就绪）
 #
 # --deployment 是包名后缀（applicationId = com.beecodeai.app.<代号>），必填：
 # 代号同时决定装到手机上会不会和已有包签名冲突，不能靠默认值猜。
@@ -11,16 +11,7 @@
 # 产出：webapp/android/app/build/outputs/apk/standard/debug/app-standard-debug.apk
 set -eu
 
-# 统一在运行时核心 bash 里跑：Termux 的 bash/sh 会把 HOME、PREFIX 改写成 /data/data/com.termux/files/...
-# （bionic 程序的假前缀），而 glibc 程序（JDK）用的是真实路径，两边混用就会报「required file not found」。
-CORE=$(cd "$(dirname "$(command -v linux-run)")/.." && pwd)   # 运行时核心前缀
-if [ -z "${BEE_CORE_BASH:-}" ]; then
-  # Termux 的 bash 启动时会把 HOME 改成 /data/data/com.termux/files/home（bionic 假前缀）。
-  # glibc 程序（JDK）只认真实路径，所以这里换回真实 HOME，再交给核心 bash。
-  export BEE_CORE_BASH=1
-  export HOME="$(cd "$CORE/../.." && pwd)/data/home"
-  exec "$CORE/bin/bash" "$0" "$@"
-fi
+CORE=$(cd "$(dirname "$(command -v linux-run)")/.." && pwd)   # 运行时核心前缀（只用来调 gradlew 的 bash）
 
 SCRIPT_DIR=$(cd "$(dirname "$0")" && pwd)
 DEPLOYMENT=

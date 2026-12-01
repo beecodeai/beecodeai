@@ -17,6 +17,16 @@ description: 在这台安卓手机上做安卓开发：写原生 Java/Kotlin 应
 
 ## 一、安装（一次）
 
+装好的技能在 `~/.agents/skills/android-dev/`，脚本没有可执行位，统一用 `sh` 调：
+
+```sh
+sh ~/.agents/skills/android-dev/scripts/build-native-apk.sh <工程目录>
+```
+
+（在仓库里干活时可直接跑 `./deploy/android-runtime/skills/android-dev/scripts/build-native-apk.sh`，仓库副本带可执行位。）
+
+环境准备：
+
 ```sh
 pkg install -y openjdk-21 aapt2 d8 apksigner kotlin
 ```

@@ -6,12 +6,6 @@
 
 CORE=$(cd "$(dirname "$(command -v linux-run)")/.." && pwd)   # 运行时核心前缀
 export CORE
-# Termux 的 shell 会把 HOME 改成 /data/data/com.termux/files/home（bionic 假前缀），
-# glibc 程序只认真实路径；这里统一换回真实 HOME。
-case "$HOME" in
-  /data/data/com.termux/files/*) HOME="$(cd "$CORE/../.." && pwd)/data/home" ;;
-esac
-export HOME
 CACHE=${ANDROID_CACHE:-$HOME/.cache/beecodeai/android-build}
 SDK=$CACHE/sdk
 JDK=$CACHE/jdk21
