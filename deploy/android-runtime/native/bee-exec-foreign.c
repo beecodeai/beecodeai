@@ -39,6 +39,7 @@
 #include <sys/mman.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
+#include <sys/syscall.h>
 #include <sys/types.h>
 #include <sys/un.h>
 #include <unistd.h>
@@ -62,6 +63,8 @@ typedef enum {
 	BEE_USER_STATIC = 5,
 	/* musl 动态程序：loader 由 sysroot 提供，执行路径与 glibc 相同。 */
 	BEE_MUSL = 6,
+	/* 用户前缀下、RUNPATH 写死假前缀的 bionic 程序：在不 -r 的 remap 层跑。 */
+	BEE_USER_REMAP = 7,
 } BeeKind;
 
 /* 缓存里连「为什么是 NONE」一起记：约定目录只覆盖 no-clue，不能覆盖 android-note / 其它解释器。 */
@@ -76,6 +79,7 @@ typedef enum {
 	BEE_CODE_USER_STATIC = 8,
 	BEE_CODE_USER_DYNAMIC = 9,
 	BEE_CODE_MUSL = 10,
+	BEE_CODE_USER_REMAP = 11,
 } BeeCacheCode;
 
 static int beeCodeFrom(BeeKind kind, const char *reason) {
@@ -85,6 +89,7 @@ static int beeCodeFrom(BeeKind kind, const char *reason) {
 	if (kind == BEE_STATIC) return BEE_CODE_STATIC;
 	if (kind == BEE_USER_PKG) return BEE_CODE_USER_PKG;
 	if (kind == BEE_USER_STATIC) return BEE_CODE_USER_STATIC;
+	if (kind == BEE_USER_REMAP) return BEE_CODE_USER_REMAP;
 	if (kind == BEE_NONE && reason != NULL && strcmp(reason, "user-dynamic") == 0) return BEE_CODE_USER_DYNAMIC;
 	if (reason != NULL && strcmp(reason, "android-note") == 0) return BEE_CODE_NONE_ANDROID_NOTE;
 	if (reason != NULL && strcmp(reason, "other-interp") == 0) return BEE_CODE_NONE_OTHER_INTERP;
@@ -98,6 +103,7 @@ static BeeKind beeKindFromCode(int code) {
 	if (code == BEE_CODE_STATIC) return BEE_STATIC;
 	if (code == BEE_CODE_USER_PKG) return BEE_USER_PKG;
 	if (code == BEE_CODE_USER_STATIC) return BEE_USER_STATIC;
+	if (code == BEE_CODE_USER_REMAP) return BEE_USER_REMAP;
 	return BEE_NONE;
 }
 
@@ -136,6 +142,15 @@ static void beeError(const char *format, ...) {
 	vfprintf(stderr, format, args);
 	fputc('\n', stderr);
 	va_end(args);
+}
+
+/* proot 会把 PROOT_LOADER 传给 guest：它就是「已经在兼容层里」的判据。 */
+static bool beeInLayer(void) {
+	return beeEnv("PROOT_LOADER") != NULL;
+}
+
+static bool beeExecutableExists(const char *path) {
+	return path != NULL && access(path, X_OK) == 0;
 }
 
 /* prefix 本身或其子路径（避免 /a/bc 被当成 /a/b 的子路径）。 */
@@ -294,6 +309,40 @@ static const char *beeElfInterp(const BeeElf *elf, char *buffer, size_t bufferSi
 	return NULL;
 }
 
+/*
+ * 动态段 DT_RUNPATH / DT_RPATH 是否写死假前缀。
+ *
+ * bionic 链接器在 libc 加载前解析 RUNPATH，预载库拦不到；这类程序只有进 remap 层
+ * （把假前缀绑到真实用户前缀）才能起来，Termux 装的 openjdk 就是这种。
+ */
+static bool beeElfHasFakeRunpath(const BeeElf *elf) {
+	const unsigned char *dynamic = NULL;
+	size_t dynamicSize = 0;
+	if (!beeElfSection(elf, ".dynamic", &dynamic, &dynamicSize)) return false;
+	const Elf64_Shdr *section = NULL;
+	for (size_t index = 0; index < elf->eh->e_shnum; index++) {
+		const Elf64_Shdr *candidate = beeElfSectionAt(elf, index);
+		if (candidate == NULL || candidate->sh_type != SHT_DYNAMIC) continue;
+		section = candidate;
+		break;
+	}
+	if (section == NULL) return false;
+	const Elf64_Shdr *strings = beeElfSectionAt(elf, section->sh_link);
+	if (strings == NULL || strings->sh_offset >= elf->size) return false;
+	const char *data = (const char *)(elf->map + strings->sh_offset);
+	size_t size = strings->sh_size < elf->size - strings->sh_offset
+		? (size_t)strings->sh_size : elf->size - (size_t)strings->sh_offset;
+	for (size_t offset = 0; offset + sizeof(Elf64_Dyn) <= dynamicSize; offset += sizeof(Elf64_Dyn)) {
+		const Elf64_Dyn *entry = (const Elf64_Dyn *)(dynamic + offset);
+		if (entry->d_tag != DT_RUNPATH && entry->d_tag != DT_RPATH) continue;
+		size_t at = (size_t)entry->d_un.d_val;
+		if (at >= size) continue;
+		size_t length = strnlen(data + at, size - at);
+		if (length < size - at && strstr(data + at, BEE_TERMUX_FAKE_PREFIX) != NULL) return true;
+	}
+	return false;
+}
+
 static bool beeContains(const unsigned char *data, size_t size, const char *needle) {
 	size_t needleSize = strlen(needle);
 	if (size < needleSize) return false;
@@ -342,7 +391,7 @@ static void beeRuleVersion(char *buffer, size_t size) {
 		char path[PATH_MAX];
 		snprintf(path, sizeof(path), "%s/lib/libtermux-exec-direct-ld-preload.so", prefix);
 		beeIdentity(path, shim, sizeof(shim));
-		snprintf(path, sizeof(path), "%s/lib/bee-sysroot/lib/ld-linux-aarch64.so.1", prefix);
+		snprintf(path, sizeof(path), "%s/lib/bee-sysroot/usr/lib/ld-linux-aarch64.so.1", prefix);
 		beeIdentity(path, sysroot, sizeof(sysroot));
 	}
 	/* 判定版本：shim（termux-exec 补丁）与 sysroot 任一变化都让旧缓存失效。 */
@@ -575,8 +624,26 @@ static BeeKind beeClassifyUser(const char *path) {
 	}
 	char interp[PATH_MAX];
 	const char *interpreter = beeElfInterp(&elf, interp, sizeof(interp));
-	BeeKind kind = interpreter == NULL ? BEE_USER_STATIC : BEE_NONE;
-	const char *reason = kind == BEE_USER_STATIC ? "user-static" : "user-dynamic";
+	BeeKind kind;
+	const char *reason;
+	if (interpreter == NULL) {
+		kind = BEE_USER_STATIC;
+		reason = "user-static";
+	} else if (strcmp(interpreter, BEE_GLIBC_INTERP) == 0) {
+		/* 用户前缀下的 glibc：必须有 sysroot 的 loader，走 core 层。 */
+		kind = BEE_GLIBC;
+		reason = "glibc-interp";
+	} else if (strcmp(interpreter, BEE_MUSL_INTERP) == 0) {
+		kind = BEE_MUSL;
+		reason = "musl-interp";
+	} else if (beeElfHasFakeRunpath(&elf)) {
+		/* bionic 程序，但 RUNPATH 写死假前缀：进 remap 层。 */
+		kind = BEE_USER_REMAP;
+		reason = "user-remap";
+	} else {
+		kind = BEE_NONE;
+		reason = "user-dynamic";
+	}
 	beeElfClose(&elf);
 	beeDebug("%s user-class=%d (%s)", path, (int)kind, reason);
 	beeCacheStore(&info, beeCodeFrom(kind, reason));
@@ -642,6 +709,74 @@ static bool beeDirectoryExists(const char *path) {
 	return path != NULL && stat(path, &info) == 0 && S_ISDIR(info.st_mode);
 }
 
+/* ---------------- guest 环境构造 ---------------- */
+
+/* 复制 envp，去掉 bionic 的预载与库路径：glibc/musl 进程不能带这两个。 */
+static char **beeGuestEnv(char *const envp[], size_t capacity, size_t *countOut) {
+	char **next = (char **)calloc(capacity, sizeof(char *));
+	if (next == NULL) return NULL;
+	size_t count = 0;
+	for (size_t index = 0; envp != NULL && envp[index] != NULL && count + 1 < capacity; index++) {
+		if (strncmp(envp[index], "LD_PRELOAD=", 11) == 0) continue;
+		if (strncmp(envp[index], "LD_LIBRARY_PATH=", 16) == 0) continue;
+		next[count++] = envp[index];
+	}
+	next[count] = NULL;
+	*countOut = count;
+	return next;
+}
+
+static bool beeGuestEnvSet(char **env, size_t *count, size_t capacity, const char *key, const char *value) {
+	if (value == NULL || *count + 2 > capacity) return false;
+	size_t keyLength = strlen(key);
+	for (size_t index = 0; index < *count; index++) {
+		if (strncmp(env[index], key, keyLength) != 0 || env[index][keyLength] != '=') continue;
+		size_t size = keyLength + 1 + strlen(value) + 1;
+		char *entry = (char *)malloc(size);
+		if (entry == NULL) return false;
+		snprintf(entry, size, "%s=%s", key, value);
+		env[index] = entry;
+		return true;
+	}
+	size_t size = keyLength + 1 + strlen(value) + 1;
+	char *entry = (char *)malloc(size);
+	if (entry == NULL) return false;
+	snprintf(entry, size, "%s=%s", key, value);
+	env[(*count)++] = entry;
+	return true;
+}
+
+static const char *beeGuestEnvGet(char *const env[], size_t count, const char *key) {
+	size_t keyLength = strlen(key);
+	for (size_t index = 0; index < count; index++) {
+		if (strncmp(env[index], key, keyLength) == 0 && env[index][keyLength] == '=') return env[index] + keyLength + 1;
+	}
+	return NULL;
+}
+
+/* 目录存在且可写；不满足就换成 fallback（fallback 由调用方保证存在）。 */
+static void beeGuestEnvNormalizeDir(char **env, size_t *count, size_t capacity, const char *key, const char *fallback) {
+	const char *value = beeGuestEnvGet(env, *count, key);
+	struct stat info;
+	if (value != NULL && stat(value, &info) == 0 && S_ISDIR(info.st_mode) && access(value, W_OK) == 0) return;
+	beeGuestEnvSet(env, count, capacity, key, fallback);
+}
+
+static void beeGuestEnvAppendPath(char **env, size_t *count, size_t capacity, const char *suffix) {
+	const char *value = beeGuestEnvGet(env, *count, "PATH");
+	if (value == NULL) {
+		beeGuestEnvSet(env, count, capacity, "PATH", "/system/bin:/usr/bin");
+		return;
+	}
+	if (strstr(value, suffix) != NULL) return;
+	size_t size = strlen(value) + strlen(suffix) + 2;
+	char *joined = (char *)malloc(size);
+	if (joined == NULL) return;
+	snprintf(joined, size, "%s:%s", value, suffix);
+	beeGuestEnvSet(env, count, capacity, "PATH", joined);
+	free(joined);
+}
+
 /** 启动 proot 执行 target；成功时不返回，失败返回 false（原因已打印）。 */
 static bool beeRunProot(BeeKind kind, const char *path, char *const argv[], char *const envp[]) {
 	const char *prefix = beePrefix();
@@ -676,11 +811,24 @@ static bool beeRunProot(BeeKind kind, const char *path, char *const argv[], char
 	size_t count = 0;
 	next[count++] = proot;
 	next[count++] = "--kill-on-exit";
-	char bindLib[PATH_MAX + 8], bindUsrLib[PATH_MAX + 8], bindEtc[PATH_MAX + 8], bindResolv[PATH_MAX + 16];
+	char bindUsr[PATH_MAX + 16], bindLib[PATH_MAX + 16], bindEtc[PATH_MAX + 8], bindResolv[PATH_MAX + 16];
 	char bindEnv[PATH_MAX + 32], bindFakePrefix[PATH_MAX + 64], envHost[PATH_MAX];
 	/*
-	 * 所有外来程序分类都要这两条：scripts 用 #!/usr/bin/env X 或 Termux 假前缀 shebang。
-	 * proot 会给不存在的 guest 目录（/usr/bin）建 glue，所以宿主机有 env 就够。
+	 * 合并 /usr（Debian 13 本来就是）：sysroot 的真实文件全在 usr/ 下，/lib 也指向 usr/lib。
+	 * 先绑 /usr，再绑单独文件——proot 后绑覆盖前绑，否则 /usr/bin/env 会被 /usr 盖掉。
+	 */
+	snprintf(bindUsr, sizeof(bindUsr), "%s/usr:/usr", sysroot);
+	snprintf(bindLib, sizeof(bindLib), "%s/usr/lib:/lib", sysroot);
+	snprintf(bindEtc, sizeof(bindEtc), "%s/etc:/etc", sysroot);
+	next[count++] = "-b";
+	next[count++] = bindUsr;
+	next[count++] = "-b";
+	next[count++] = bindLib;
+	next[count++] = "-b";
+	next[count++] = bindEtc;
+	/*
+	 * 所有外来程序分类都要这条：scripts 用 #!/usr/bin/env X 或 Termux 假前缀 shebang。
+	 * proot 会给不存在的 guest 目录建 glue，所以宿主机有 env 就够；必须排在 /usr 之后。
 	 */
 	snprintf(envHost, sizeof(envHost), "%s/bin/env", prefix);
 	if (!beeFileExists(envHost)) {
@@ -693,22 +841,6 @@ static bool beeRunProot(BeeKind kind, const char *path, char *const argv[], char
 	snprintf(bindFakePrefix, sizeof(bindFakePrefix), "%s:%s", prefix, BEE_TERMUX_FAKE_PREFIX);
 	next[count++] = "-b";
 	next[count++] = bindFakePrefix;
-	/*
-	 * sysroot 的 lib/usr-lib/etc 对所有外来分类都绑（44754 真机实测）：
-	 * 静态程序自己不需要 loader，但它们会 spawn 动态子进程——Codex 自带的 rg 是 glibc 动态的，
-	 * 只在静态分类里跑时缺 /lib/ld-linux-aarch64.so.1 会 ENOENT（exit 127）。绑定对静态程序无害，
-	 * 却让「静态父进程 + 动态子进程」这条通用路径成立。
-	 * Debian 13 合并 /usr：sysroot 只保留一份真实库（lib/），同时绑到 /lib 和 /usr/lib。
-	 */
-	snprintf(bindLib, sizeof(bindLib), "%s/lib:/lib", sysroot);
-	snprintf(bindUsrLib, sizeof(bindUsrLib), "%s/lib:/usr/lib", sysroot);
-	snprintf(bindEtc, sizeof(bindEtc), "%s/etc:/etc", sysroot);
-	next[count++] = "-b";
-	next[count++] = bindLib;
-	next[count++] = "-b";
-	next[count++] = bindUsrLib;
-	next[count++] = "-b";
-	next[count++] = bindEtc;
 	snprintf(bindResolv, sizeof(bindResolv), "%s:/etc/resolv.conf", resolv);
 	next[count++] = "-b";
 	next[count++] = bindResolv;
@@ -717,35 +849,35 @@ static bool beeRunProot(BeeKind kind, const char *path, char *const argv[], char
 	for (size_t index = 1; index < argc; index++) next[count++] = argv[index];
 	next[count] = NULL;
 
-	char **nextEnv = (char **)calloc(64, sizeof(char *));
+	/*
+	 * guest 环境：去掉 bionic 的 LD_PRELOAD/LD_LIBRARY_PATH（C7），TMPDIR/HOME 必须是真实
+	 * 可写目录（C4/C5），PATH 末尾补 /usr/bin（C6 的 gcc/as）。
+	 * 注意 proot 必须用裸 syscall 启动：libc execve 会被 termux-exec 拦截，把环境按 core
+	 * 目标重写一遍（LD_LIBRARY_PATH 指回 <core>/lib，glibc 的 cc1 会拿到 bionic libz）。
+	 */
+	char loaderEnv[PATH_MAX + 16], tmpEnv[PATH_MAX + 16];
+	size_t envCount = 0;
+	char **nextEnv = beeGuestEnv(envp, 96, &envCount);
 	if (nextEnv == NULL) {
 		beeError("内存不足，无法启动兼容层。");
 		return false;
 	}
-	size_t envCount = 0;
-	char loaderEnv[PATH_MAX + 16], tmpEnv[PATH_MAX + 16];
-	size_t index = 0;
-	while (envp != NULL && envp[index] != NULL && envCount < 56) {
-		if (strncmp(envp[index], "LD_PRELOAD=", 11) == 0
-			|| strncmp(envp[index], "LD_LIBRARY_PATH=", 16) == 0) {
-			index++;
-			continue;
-		}
-		nextEnv[envCount++] = envp[index++];
-	}
-	snprintf(loaderEnv, sizeof(loaderEnv), "PROOT_LOADER=%s", loader);
-	const char *tmpDir = beeEnv("TMPDIR");
-	if (tmpDir != NULL) {
-		snprintf(tmpEnv, sizeof(tmpEnv), "PROOT_TMP_DIR=%s", tmpDir);
-	} else {
-		snprintf(tmpEnv, sizeof(tmpEnv), "PROOT_TMP_DIR=%s/tmp", prefix);
-	}
-	nextEnv[envCount++] = loaderEnv;
-	nextEnv[envCount++] = tmpEnv;
+	char tmpDir[PATH_MAX];
+	snprintf(tmpDir, sizeof(tmpDir), "%s/tmp", prefix);
+	mkdir(tmpDir, 0700);
+	const char *home = beeEnv("BEE_TERMUX_HOME");
+	const char *homeFallback = (home != NULL && beeDirectoryExists(home)) ? home : tmpDir;
+	beeGuestEnvNormalizeDir(nextEnv, &envCount, 96, "TMPDIR", tmpDir);
+	beeGuestEnvNormalizeDir(nextEnv, &envCount, 96, "HOME", homeFallback);
+	beeGuestEnvAppendPath(nextEnv, &envCount, 96, "/usr/bin");
+	snprintf(loaderEnv, sizeof(loaderEnv), "%s", loader);
+	snprintf(tmpEnv, sizeof(tmpEnv), "%s", tmpDir);
+	beeGuestEnvSet(nextEnv, &envCount, 96, "PROOT_LOADER", loaderEnv);
+	beeGuestEnvSet(nextEnv, &envCount, 96, "PROOT_TMP_DIR", tmpEnv);
 	nextEnv[envCount] = NULL;
 
 	beeDebug("exec proot: target=%s kind=%d", path, (int)kind);
-	execve(proot, next, nextEnv);
+	syscall(SYS_execve, proot, next, nextEnv);
 	beeError("无法启动兼容层（proot）：%s", strerror(errno));
 	return false;
 }
@@ -873,8 +1005,124 @@ static bool beeRunProotUser(BeeKind kind, const char *path, char *const argv[], 
 	nextEnv[envCount] = NULL;
 
 	beeDebug("exec proot(user): target=%s kind=%d", path, (int)kind);
-	execve(proot, next, nextEnv);
+	syscall(SYS_execve, proot, next, nextEnv);
 	beeError("无法启动用户 Termux 环境（proot）：%s", strerror(errno));
+	return false;
+}
+
+/*
+ * 用户前缀的 remap 层（C3）：不 -r，把真实用户前缀绑到 Termux 假前缀。
+ *
+ * 只给 RUNPATH 写死假前缀的 bionic 程序用（例如 Termux 装的 openjdk）：宿主工程目录、
+ * JAVA_HOME、真实 cacerts 路径都还在，假前缀路径也能解析，两头都成立。
+ */
+static bool beeRunProotRemap(BeeKind kind, const char *path, char *const argv[], char *const envp[]) {
+	static const char *fakeHome = "/data/data/com.termux/files/home";
+	const char *core = beePrefix();
+	const char *user = beeUserPrefix();
+	const char *hostHome = beeEnv("BEE_TERMUX_HOME");
+	if (core == NULL) {
+		beeError("运行时前缀未知（缺少 PREFIX），无法启动兼容层。");
+		return false;
+	}
+	if (user == NULL || user[0] == '\0') {
+		beeError("用户 Termux 环境未就绪（缺少 BEE_TERMUX_USER_PREFIX），请重新打开 App。");
+		return false;
+	}
+	if (!beePathUnder(path, user)) {
+		beeError("程序不在用户 Termux 前缀里：%s", path);
+		return false;
+	}
+	char proot[PATH_MAX], loader[PATH_MAX];
+	snprintf(proot, sizeof(proot), "%s/%s", core, BEE_PROOT_NAME);
+	snprintf(loader, sizeof(loader), "%s/%s", core, BEE_LOADER_NAME);
+	if (!beeFileExists(proot)) {
+		beeError("运行时缺少兼容层程序（%s），请升级 App。", proot);
+		return false;
+	}
+	if (!beeFileExists(loader)) {
+		beeError("运行时缺少兼容层加载器（%s），请升级 App。", loader);
+		return false;
+	}
+	if (!beeRefreshRuntime()) return false;
+
+	size_t argc = 0;
+	while (argv[argc] != NULL) argc++;
+	size_t capacity = argc + 48;
+	char **next = (char **)calloc(capacity, sizeof(char *));
+	if (next == NULL) {
+		beeError("内存不足，无法启动兼容层。");
+		return false;
+	}
+	size_t count = 0;
+	next[count++] = proot;
+	next[count++] = "--kill-on-exit";
+	static const char *bindDirs[] = {"/system", "/dev", "/proc", "/sys", "/apex", "/vendor", "/product", "/odm", NULL};
+	for (int index = 0; bindDirs[index] != NULL; index++) {
+		char *bind = (char *)malloc(PATH_MAX + 8);
+		if (bind == NULL) continue;
+		snprintf(bind, PATH_MAX + 8, "%s:%s", bindDirs[index], bindDirs[index]);
+		next[count++] = "-b";
+		next[count++] = bind;
+	}
+	if (access("/linkerconfig/ld.config.txt", R_OK) == 0) {
+		next[count++] = "-b";
+		next[count++] = (char *)"/linkerconfig/ld.config.txt:/linkerconfig/ld.config.txt";
+	}
+	char bindUser[PATH_MAX * 2 + 64], bindHome[PATH_MAX * 2 + 64];
+	snprintf(bindUser, sizeof(bindUser), "%s:%s", user, BEE_TERMUX_FAKE_PREFIX);
+	next[count++] = "-b";
+	next[count++] = bindUser;
+	if (hostHome != NULL && beeDirectoryExists(hostHome)) {
+		snprintf(bindHome, sizeof(bindHome), "%s:%s", hostHome, fakeHome);
+		next[count++] = "-b";
+		next[count++] = bindHome;
+	}
+	char userTmp[PATH_MAX];
+	snprintf(userTmp, sizeof(userTmp), "%s/tmp", user);
+	mkdir(userTmp, 0700);
+	/* guest 里按假前缀路径执行；宿主路径仍然可见，cwd 不变。 */
+	char guestPath[PATH_MAX];
+	snprintf(guestPath, sizeof(guestPath), "%s%s", BEE_TERMUX_FAKE_PREFIX, path + strlen(user));
+	next[count++] = guestPath;
+	for (size_t index = 1; index < argc; index++) next[count++] = argv[index];
+	next[count] = NULL;
+
+	char **nextEnv = (char **)calloc(16, sizeof(char *));
+	if (nextEnv == NULL) {
+		beeError("内存不足，无法启动兼容层。");
+		return false;
+	}
+	size_t envCount = 0;
+	char pathEnv[PATH_MAX * 2 + 32], homeEnv[PATH_MAX + 8], tmpEnv[PATH_MAX + 8], libEnv[PATH_MAX + 32];
+	snprintf(pathEnv, sizeof(pathEnv), "PATH=%s/bin:%s/bin:/system/bin", user, core);
+	snprintf(homeEnv, sizeof(homeEnv), "HOME=%s", fakeHome);
+	snprintf(tmpEnv, sizeof(tmpEnv), "TMPDIR=%s/tmp", BEE_TERMUX_FAKE_PREFIX);
+	snprintf(libEnv, sizeof(libEnv), "LD_LIBRARY_PATH=%s/lib", user);
+	nextEnv[envCount++] = pathEnv;
+	nextEnv[envCount++] = (char *)"PREFIX=/data/data/com.termux/files/usr";
+	nextEnv[envCount++] = (char *)"TERMUX__PREFIX=/data/data/com.termux/files/usr";
+	nextEnv[envCount++] = homeEnv;
+	nextEnv[envCount++] = tmpEnv;
+	nextEnv[envCount++] = libEnv;
+	char loaderEnv[PATH_MAX + 16], prootTmp[PATH_MAX + 16];
+	snprintf(loaderEnv, sizeof(loaderEnv), "PROOT_LOADER=%s", loader);
+	snprintf(prootTmp, sizeof(prootTmp), "PROOT_TMP_DIR=%s/tmp", core);
+	nextEnv[envCount++] = loaderEnv;
+	nextEnv[envCount++] = prootTmp;
+	const char *lang = beeEnv("LANG");
+	if (lang != NULL) {
+		char *entry = (char *)malloc(strlen(lang) + 8);
+		if (entry != NULL) {
+			snprintf(entry, strlen(lang) + 8, "LANG=%s", lang);
+			nextEnv[envCount++] = entry;
+		}
+	}
+	nextEnv[envCount] = NULL;
+
+	beeDebug("exec proot(remap): target=%s kind=%d", guestPath, (int)kind);
+	syscall(SYS_execve, proot, next, nextEnv);
+	beeError("无法启动用户 Termux 兼容层（proot）：%s", strerror(errno));
 	return false;
 }
 
@@ -966,6 +1214,42 @@ static int beeExecEnvShebang(const char *path, char *const argv[], char *const e
 	return -1;
 }
 
+/* 已经在兼容层里：直接 exec，不能再起 proot（C1）。 */
+static bool beeExecInLayer(const char *path, char *const argv[], char *const envp[]) {
+	BeeElf elf;
+	if (beeElfOpen(path, &elf)) {
+		char interp[PATH_MAX];
+		const char *interpreter = beeElfInterp(&elf, interp, sizeof(interp));
+		if (interpreter != NULL
+			&& (strcmp(interpreter, BEE_GLIBC_INTERP) == 0 || strcmp(interpreter, BEE_MUSL_INTERP) == 0)
+			&& !beeExecutableExists(interpreter)) {
+			beeError("当前兼容层里没有 %s，无法执行 %s；请回到 Agent shell 执行。", interpreter, path);
+			beeElfClose(&elf);
+			errno = ENOEXEC;
+			return false;
+		}
+		beeElfClose(&elf);
+	}
+	size_t count = 0;
+	while (envp != NULL && envp[count] != NULL) count++;
+	char **next = (char **)calloc(count + 1, sizeof(char *));
+	if (next == NULL) {
+		errno = ENOMEM;
+		return false;
+	}
+	size_t out = 0;
+	for (size_t index = 0; index < count; index++) {
+		if (strncmp(envp[index], "LD_PRELOAD=", 11) == 0) continue;
+		if (strncmp(envp[index], "LD_LIBRARY_PATH=", 16) == 0) continue;
+		next[out++] = envp[index];
+	}
+	next[out] = NULL;
+	beeDebug("exec in-layer: %s", path);
+	syscall(SYS_execve, path, argv, next);
+	beeError("层内执行失败（%s）：%s", path, strerror(errno));
+	return false;
+}
+
 int beeExecForeignExec(const char *path, char *const argv[], char *const envp[]) {
 	if (path == NULL) return 0;
 	char resolved[PATH_MAX];
@@ -985,11 +1269,35 @@ int beeExecForeignExec(const char *path, char *const argv[], char *const envp[])
 	/* 2. #!/usr/bin/env 脚本：交给目标前缀的 env，-S / 赋值形式都按 env 语义走。 */
 	if (beeExecEnvShebang(path, argv, envp) != 0) return -1;
 
-	/* 3. 用户前缀：动态程序原生（用户库路径），apt/dpkg 与静态 ELF 进 proot。 */
+	/* 3. 已经在兼容层里（core / remap / user-rootfs 都算）：直接 exec，不再套 proot。 */
+	if (beeInLayer()) {
+		if (!beeExecInLayer(path, argv, envp)) {
+			errno = ENOEXEC;
+			return -1;
+		}
+		return -1;
+	}
+
+	/* 4. 用户前缀：apt/dpkg 与静态 ELF 进 user-rootfs；假前缀 RUNPATH 的 bionic 进 remap；
+	 * glibc/musl 进 core；其余动态程序原生。 */
 	if (beePathUnderUserPrefix(path)) {
 		BeeKind userKind = beeClassifyUser(path);
 		if (userKind == BEE_USER_PKG || userKind == BEE_USER_STATIC) {
 			if (!beeRunProotUser(userKind, path, argv, envp)) {
+				errno = ENOEXEC;
+				return -1;
+			}
+			return -1;
+		}
+		if (userKind == BEE_USER_REMAP) {
+			if (!beeRunProotRemap(userKind, path, argv, envp)) {
+				errno = ENOEXEC;
+				return -1;
+			}
+			return -1;
+		}
+		if (userKind == BEE_GLIBC || userKind == BEE_MUSL) {
+			if (!beeRunProot(userKind, path, argv, envp)) {
 				errno = ENOEXEC;
 				return -1;
 			}
@@ -1022,7 +1330,7 @@ int beeExecForeignExec(const char *path, char *const argv[], char *const envp[])
 		return -1;
 	}
 
-	/* 5. 原有外来 Linux 判定保持不变。 */
+	/* 6. 原有外来 Linux 判定保持不变。 */
 	BeeKind kind = beeClassify(path);
 	if (kind == BEE_NONE) return 0;
 	if (!beeRunProot(kind, path, argv, envp)) {
@@ -1081,10 +1389,22 @@ int beeLinuxRunMain(int argc, char **argv) {
 	char mapped[PATH_MAX];
 	if (beeMapExecPath(command, mapped, sizeof(mapped))) command = mapped;
 	childArgv[0] = command;
+	if (beeInLayer()) {
+		if (!beeExecInLayer(command, childArgv, environ)) return 126;
+		return 126;
+	}
 	if (beePathUnderUserPrefix(command)) {
 		BeeKind userKind = beeClassifyUser(command);
 		if (userKind == BEE_USER_PKG || userKind == BEE_USER_STATIC) {
 			beeRunProotUser(userKind, command, childArgv, environ);
+			return 126;
+		}
+		if (userKind == BEE_USER_REMAP) {
+			beeRunProotRemap(userKind, command, childArgv, environ);
+			return 126;
+		}
+		if (userKind == BEE_GLIBC || userKind == BEE_MUSL) {
+			beeRunProot(userKind, command, childArgv, environ);
 			return 126;
 		}
 		beeExecNative(command, childArgv, environ, 1);

@@ -9,7 +9,7 @@
 | 目录 | 来源 |
 | --- | --- |
 | `usr/` | Termux aarch64 包解包 + `patchelf` 重写 RUNPATH |
-| `usr/lib/bee-sysroot/` | Debian 13 arm64 的最小 glibc 运行库（loader + 常用 .so + nsswitch），供兼容层绑定 |
+| `usr/lib/bee-sysroot/` | Debian 13 arm64 的最小 glibc 运行库（合并 `/usr` 布局：`usr/lib` 下的 loader/常用 .so、`etc` 模板、两处 CA），供兼容层绑定 |
 | `usr/bin/linux-run`、`usr/lib/libtermux-exec-direct-ld-preload.so` | 兼容层预编译产物（`native/prebuilt/`，源码与重建脚本在 `native/`） |
 | `pi/` | Pi 运行时归档（`@earendil-works/pi-coding-agent` 1.5.2，离线；拼装时去掉 source map、类型声明、docs 截图与 CHANGELOG，保留 docs 的 md 与许可证） |
 | `usr/bin/ccusage` | 用量统计工具 ccusage 20.1.2（静态二进制，来自 `@ccusage/ccusage-linux-arm64`） |
@@ -97,7 +97,7 @@ APK 内置 Termux 官方 bootstrap（版本固定在 `packages.lock.json` 的 `t
 - **环境双向切换**：用户进程执行核心 ELF（用户 shell 里的核心 `node`/`git`）时，exec 入口切回核心
   `PREFIX`/`TERMUX__PREFIX`/`LD_LIBRARY_PATH`，并补回核心的 `GIT_EXEC_PATH`/`GIT_SSH`/`OPENSSL_CONF`/
   `SSL_CERT_FILE`/`CURL_CA_BUNDLE`/`GIT_SSL_CAINFO`；核心进程执行用户程序时反过来切到用户前缀。
-- **分流**：用户前缀下的动态程序原生；`apt`/`apt-get`/`dpkg`/`dpkg-deb` 和静态 ELF 走 proot（约 90 ms/次）。
+- **分流**：用户前缀下的普通动态程序原生；`apt`/`apt-get`/`dpkg`/`dpkg-deb` 和静态 ELF 走 `-r` 的 user-rootfs proot（约 90 ms/次）；RUNPATH 写死假前缀的 bionic 程序（如按需装的 openjdk）走不 `-r` 的 remap 层（假前缀绑到用户前缀，宿主工程目录/真实 cacerts 都可见）；glibc/musl 动态程序走 core 层拿 sysroot 的 loader。
   核心运行时自己的 `node`/`drill` 读的写死路径由同一条重定向映射回核心前缀。
 - **镜像**：首次解包后把 `sources.list` 固定到 bootstrap 自带镜像条目里的 `MAIN`（当前 `mirrors.aliyun.com`；
   各镜像路径格式不同，不手拼），并注入 `TERMUX_PKG_NO_MIRROR_SELECT=1`，pkg 不会重新测速改选到不可达镜像。
@@ -159,10 +159,10 @@ DNS / VPN / Private DNS 状态每次启动都向 App 查询。
 
 | 绑定 | glibc | musl | Go 静态 | 其它静态 | 作用 |
 | --- | --- | --- | --- | --- | --- |
-| `bee-sysroot/lib:/lib` | ✓ | ✓ | ✓ | ✓ | loader 与 libc（静态程序也会 spawn 动态子进程） |
-| `bee-sysroot/lib:/usr/lib` | ✓ | ✓ | ✓ | ✓ | Debian 13 合并 /usr |
-| `bee-sysroot/etc:/etc` | ✓ | ✓ | ✓ | ✓ | nsswitch / hosts / passwd |
-| `<core>/bin/env:/usr/bin/env` | ✓ | ✓ | ✓ | ✓ | `#!/usr/bin/env node` 这类脚本头（Termux 的 npm/npx/corepack 都是） |
+| `bee-sysroot/usr:/usr` | ✓ | ✓ | ✓ | ✓ | 合并 /usr：`/usr/bin`、`/usr/include`、`/usr/lib` 一次全可见（C6） |
+| `bee-sysroot/usr/lib:/lib` | ✓ | ✓ | ✓ | ✓ | loader 与 libc（静态程序也会 spawn 动态子进程） |
+| `bee-sysroot/etc:/etc` | ✓ | ✓ | ✓ | ✓ | nsswitch / hosts / passwd / CA |
+| `<core>/bin/env:/usr/bin/env` | ✓ | ✓ | ✓ | ✓ | `#!/usr/bin/env node` 这类脚本头；**必须排在 `bee-sysroot/usr:/usr` 之后**（后绑覆盖前绑） |
 | `<core>:/data/data/com.termux/files/usr` | ✓ | ✓ | ✓ | ✓ | Termux 假前缀：旧式 `#!/data/data/com.termux/files/usr/bin/sh` |
 | 本次 resolv.conf | ✓ | ✓ | ✓ | ✓ | DNS |
 
@@ -174,6 +174,10 @@ spawn 动态子进程——Codex 自带的 `rg` 是 glibc 动态的，只按静�
 走 PATH 绝对路径的用户工具不受影响（已知限制）。
 
 `env` 缺失时构建直接失败（`verifyRuntime` 会查），不会带着不完整的兼容层发版。
+
+层内重入（C1）：guest 里有 `PROOT_LOADER` 就按「已在兼容层里」直接 exec，不再套第二层 proot；core 层可跑一切，user-remap / user-rootfs 层没有 sysroot 的 loader，glibc/musl 目标会给出明确错误而不是嵌套。
+
+**按需的 glibc C 工具链（C6）**：Debian trixie arm64 的 `gcc`（元包，提供 `/usr/bin/gcc`）、`gcc-14`、`libc6-dev`、`binutils`、`openssl`（含依赖）解到 `<core>/lib/bee-sysroot/usr` 后，层内 `/usr/bin` 在 PATH 末尾可见；`command -v gcc` 是 `/usr/bin/gcc`（用户装了 bionic gcc 时 bionic 优先，需显式 `CC=/usr/bin/gcc`）。工具链装在核心运行时里，APK 升级重解运行时会丢，升级后要重装。
 
 已知限制：musl 只补 loader + libc，**C++ 的 musl 程序缺 `libstdc++`/`libgcc_s`**（Alpine 版约 2.9 MB，本期不补）；x86 不能运行；严格 Private DNS 下
 兼容层只能用系统暴露给应用的普通 DNS，系统加密与按域名分流对它不生效（详见内置技能）。

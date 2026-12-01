@@ -529,11 +529,13 @@ function makeRuntime(t, mutate) {
 		write(join(runtimeRoot, path), path, 0o755)
 	}
 	// 兼容层资产：最小 glibc 运行库、补丁版 shim、libtalloc。
-	write(join(runtimeRoot, 'usr/lib/bee-sysroot/lib/ld-linux-aarch64.so.1'), 'loader')
-	write(join(runtimeRoot, 'usr/lib/bee-sysroot/lib/ld-musl-aarch64.so.1'), 'musl-loader')
+	write(join(runtimeRoot, 'usr/lib/bee-sysroot/usr/lib/ld-linux-aarch64.so.1'), 'loader')
+	write(join(runtimeRoot, 'usr/lib/bee-sysroot/usr/lib/ld-musl-aarch64.so.1'), 'musl-loader')
 	write(join(runtimeRoot, 'usr/lib/bee-node-linux-shim.cjs'), "Object.defineProperty(process, 'platform', { value: 'linux' })")
-	write(join(runtimeRoot, 'usr/lib/bee-sysroot/lib/aarch64-linux-gnu/libc.so.6'), 'libc')
+	write(join(runtimeRoot, 'usr/lib/bee-sysroot/usr/lib/aarch64-linux-gnu/libc.so.6'), 'libc')
 	write(join(runtimeRoot, 'usr/lib/bee-sysroot/etc/nsswitch.conf'), 'hosts: files dns\n')
+	write(join(runtimeRoot, 'usr/lib/bee-sysroot/etc/ssl/certs/ca-certificates.crt'), 'ca')
+	write(join(runtimeRoot, 'usr/lib/bee-sysroot/usr/lib/ssl/cert.pem'), 'ca')
 	write(join(runtimeRoot, 'usr/lib/bee-sysroot/usr/bin/bee-selfcheck'), 'selfcheck', 0o755)
 	write(join(runtimeRoot, 'usr/lib/libtermux-exec-direct-ld-preload.so'), 'bee-exec patched')
 	write(join(runtimeRoot, 'usr/lib/libtalloc.so.2'), 'talloc')
@@ -590,22 +592,29 @@ test('extractSysroot 把 musl 的 loader 落成真实文件（不建链接、不
 	execFileSync('dpkg-deb', ['--build', join(root, 'musl-link-src'), join(root, 'musl-link.deb')])
 	void muslLink
 
+	const ca = makeDeb(root, 'ca-certificates', {
+		'data/data/com.termux/files/usr/etc/tls/cert.pem': 'ca-bundle',
+	})
 	const tree = extractSysroot({
 		debs: [
 			{ path: glibc.path, sha256: glibc.sha256 },
 			{ path: musl.path, sha256: musl.sha256 },
 			{ path: join(root, 'musl-link.deb'), sha256: sha256File(join(root, 'musl-link.deb')) },
 		],
+		caCert: { path: ca.path, sha256: ca.sha256 },
 		cacheRoot: join(root, 'cache'),
 	})
-	const loader = join(tree, 'lib/ld-musl-aarch64.so.1')
+	const loader = join(tree, 'usr/lib/ld-musl-aarch64.so.1')
 	assert.ok(existsSync(loader), '缺少 musl loader')
 	assert.ok(!statSync(loader).isSymbolicLink(), 'musl loader 必须是真实文件（APK assets 不保存链接）')
 	// 真实文件来自 aarch64-linux-musl/libc.so
 	assert.equal(statSync(loader).size, 'musl-libc'.length)
-	assert.ok(existsSync(join(tree, 'lib/ld-linux-aarch64.so.1')))
-	assert.ok(existsSync(join(tree, 'lib/aarch64-linux-gnu/libc.so.6')))
+	assert.ok(existsSync(join(tree, 'usr/lib/ld-linux-aarch64.so.1')))
+	assert.ok(existsSync(join(tree, 'usr/lib/aarch64-linux-gnu/libc.so.6')))
 	assert.ok(!existsSync(join(tree, 'lib/libc.musl-aarch64.so.1')))
+	// CA 两处默认路径都要有（curl / Debian OpenSSL）。
+	assert.equal(readFileSync(join(tree, 'etc/ssl/certs/ca-certificates.crt'), 'utf8'), 'ca-bundle')
+	assert.equal(readFileSync(join(tree, 'usr/lib/ssl/cert.pem'), 'utf8'), 'ca-bundle')
 })
 
 test('verifyRuntime 校验 vision 模型：缺失或大小不符都失败', (t) => {
