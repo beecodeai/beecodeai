@@ -550,6 +550,13 @@ function makeRuntime(t, mutate) {
 	write(join(runtimeRoot, 'skills/android-device-control/references/device-control.md'), '# 设备控制\n')
 	write(join(runtimeRoot, 'skills/android-device-control/scripts/adb-device.sh'), '#!/bin/sh\nexit 1\n')
 	write(join(runtimeRoot, 'skills/android-device-control/scripts/type-text.sh'), '#!/bin/sh\nexit 1\n')
+	write(join(runtimeRoot, 'skills/android-device-control/scripts/adb-install.sh'), '#!/bin/sh\nexit 1\n', 0o755)
+	write(join(runtimeRoot, 'skills/android-dev/SKILL.md'), '---\nname: android-dev\n---\n')
+	write(join(runtimeRoot, 'skills/android-dev/scripts/env.sh'), '#!/system/bin/sh\n', 0o755)
+	write(join(runtimeRoot, 'skills/android-dev/scripts/build-native-apk.sh'), '#!/system/bin/sh\n', 0o755)
+	write(join(runtimeRoot, 'skills/android-dev/scripts/build-capacitor-apk.sh'), '#!/system/bin/sh\n', 0o755)
+	write(join(runtimeRoot, 'skills/rust-dev/SKILL.md'), '---\nname: rust-dev\n---\n')
+	write(join(runtimeRoot, 'skills/go-dev/SKILL.md'), '---\nname: go-dev\n---\n')
 	write(join(runtimeRoot, 'manifest.txt'), manifestLines(runtimeRoot))
 	mutate?.(runtimeRoot)
 	return { root, runtimeRoot }
