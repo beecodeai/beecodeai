@@ -1,9 +1,10 @@
 /**
  * Mermaid 校验模块（会被单独打包成压缩文件，在 Worker 里按需加载）。
  *
- * 为什么需要 DOM：Mermaid 11 在 parse 阶段用 DOMPurify 处理标签，Node 下没有 DOM 时
- * DOMPurify 的默认导出是工厂函数（没有 addHook/sanitize）。这里用 Happy DOM 建一个实例，
- * 把方法挂回模块导出——不污染 globalThis，也不改 Mermaid 源码。
+ * 为什么需要 DOM：Mermaid 11 在 parse 阶段用 DOMPurify 处理标签，部分图（如带 box 的
+ * 时序图）还会直接访问 window；Node 下没有这些全局时 DOMPurify 的默认导出是工厂函数，
+ * Mermaid 也会抛 `window is not defined`。这里用 Happy DOM 建一个实例，把方法挂回
+ * DOMPurify 导出，并把浏览器全局指向它——只在 Worker 线程内生效，不影响服务器主线程。
  */
 import createDOMPurify from 'dompurify'
 import { Window } from 'happy-dom'
@@ -15,8 +16,35 @@ type Mermaid = {
 
 let parser: Promise<Mermaid> | undefined
 
+/** 把 Happy DOM 的浏览器全局装到当前线程（幂等）。 */
+function installBrowserGlobals(target: Window): void {
+  const scope = globalThis as unknown as Record<string, unknown>
+  const globals: Record<string, unknown> = {
+    window: target,
+    document: target.document,
+    DOMParser: (target as unknown as Record<string, unknown>).DOMParser,
+    HTMLElement: (target as unknown as Record<string, unknown>).HTMLElement,
+    SVGElement: (target as unknown as Record<string, unknown>).SVGElement,
+    Element: (target as unknown as Record<string, unknown>).Element,
+    Node: (target as unknown as Record<string, unknown>).Node,
+    MutationObserver: (target as unknown as Record<string, unknown>).MutationObserver,
+    XMLSerializer: (target as unknown as Record<string, unknown>).XMLSerializer,
+    getComputedStyle: (target as unknown as Record<string, unknown>).getComputedStyle,
+    navigator: target.navigator,
+  }
+  for (const [key, value] of Object.entries(globals)) {
+    if (value === undefined) continue
+    try {
+      Object.defineProperty(scope, key, { value, configurable: true, writable: true })
+    } catch {
+      // 某些全局在运行时不可配置；跳过不影响其它注入。
+    }
+  }
+}
+
 async function createParser(): Promise<Mermaid> {
   const window = new Window()
+  installBrowserGlobals(window)
   const purifier = createDOMPurify(window as unknown as Window)
   const keys = [
     'sanitize',

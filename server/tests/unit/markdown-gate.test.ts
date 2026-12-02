@@ -35,6 +35,24 @@ describe('markdown-gate 错误映射', () => {
     expect(parseMermaidMock).toHaveBeenCalledTimes(1)
   })
 
+  it('Worker 原始堆栈进入日志，响应仍是通用 InternalError', async () => {
+    const failure = new MarkdownCheckerUnavailable('boom')
+    failure.workerStack = 'Error: boom\n    at parse (worker.js:10:3)'
+    parseMermaidMock.mockRejectedValue(failure)
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    try {
+      await expect(assertMarkdownOrThrow(mermaidFence, '评论正文', 'rid-9')).rejects.toMatchObject({
+        code: 'InternalError',
+        message: '服务器内部错误，请稍后重试',
+      })
+      const logged = spy.mock.calls.map((call) => call.map(String).join(' ')).join('\n')
+      expect(logged).toContain('rid-9')
+      expect(logged).toContain('at parse (worker.js:10:3)')
+    } finally {
+      spy.mockRestore()
+    }
+  })
+
   it('校验器故障抛 InternalError，原始原因只进日志（带请求 ID）', async () => {
     parseMermaidMock.mockRejectedValue(new MarkdownCheckerUnavailable('boom'))
     const spy = vi.spyOn(console, 'error').mockImplementation(() => undefined)

@@ -83,6 +83,63 @@ describe('markdown-lint 规则', () => {
     expect(await rules(fence('md', '[x](./a.md) mention://task/1'))).toHaveLength(0)
   })
 
+  it('围栏闭合以解析结果为准：列表缩进、HTML 注释不误报，引用/嵌套列表未闭合会报', async () => {
+    // 开始缩进 4、结束缩进 2：前端正常渲染，不能拦。
+    const listFence = [
+      '1. 步骤',
+      '',
+      '    ' + BT.repeat(3) + 'ts',
+      '    const a = 1',
+      '  ' + BT.repeat(3),
+    ].join('\n')
+    expect(await rules(listFence)).toHaveLength(0)
+    // HTML 注释里的反引号不是围栏。
+    expect(await rules(['<!--', BT.repeat(3) + 'ts', '-->', '', '正文'].join('\n'))).toHaveLength(0)
+    // 引用里真正没闭合的围栏会吞掉引用内的后文。
+    expect(
+      await rules(['> ' + BT.repeat(3) + 'ts', '> const a = 1', '', '后文'].join('\n')),
+    ).toHaveLength(1)
+    // 嵌套列表里没闭合的围栏。
+    expect(
+      await rules(
+        ['- 外层', '  - 内层', '', '    ' + BT.repeat(3) + 'ts', '    const a = 1'].join('\n'),
+      ),
+    ).toHaveLength(1)
+  })
+
+  it('引用式链接/图片按定义地址判断', async () => {
+    expect(await rules(['[文档][a]', '', '[a]: ./tmp/a.md'].join('\n'))).toHaveLength(1)
+    expect(
+      await rules(['![图][b]', '', '[b]: data:image/png;base64,AAAA'].join('\n')),
+    ).toHaveLength(1)
+    expect(await rules(['[文档][a]', '', '[a]: https://example.com'].join('\n'))).toHaveLength(0)
+    expect(await rules(['![图][b]', '', '[b]: https://example.com/a.png'].join('\n'))).toHaveLength(
+      0,
+    )
+  })
+
+  it('图片不能指向 taskevent；表格多出的单元格里有图片也算内容', async () => {
+    expect(await rules('![图](mention://taskevent/123/456)')).toHaveLength(1)
+    expect(
+      await rules(
+        ['| a | b |', '| - | - |', '| 1 | 2 | ![](https://example.com/a.png) |'].join('\n'),
+      ),
+    ).toHaveLength(1)
+    expect(await rules(['| a | b |', '| - | - |', '| 1 | 2 | |'].join('\n'))).toHaveLength(0)
+  })
+
+  it('带 box 的时序图是合法 Mermaid', async () => {
+    const boxSequence = [
+      'sequenceDiagram',
+      '    box Purple',
+      '    participant A',
+      '    participant B',
+      '    end',
+      '    A->>B: hi',
+    ].join('\n')
+    expect(await rules(fence('mermaid', boxSequence))).toHaveLength(0)
+  }, 30_000)
+
   it('错误列表最多 20 条并汇总剩余', () => {
     const issues = Array.from({ length: 23 }, (_, index) => ({
       line: index + 1,

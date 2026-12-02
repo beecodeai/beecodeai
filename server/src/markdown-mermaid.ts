@@ -3,7 +3,8 @@
  *
  * Worker 脚本本身很小；Mermaid + Happy DOM 的校验模块以 Brotli 压缩随产物发布，
  * 由 Worker 在第一次遇到图时解压并以 blob: 模块加载（见 markdown-mermaid-worker.ts）。
- * 加载/运行失败属于校验器故障，抛 MarkdownCheckerUnavailable；语法错误作为结果返回。
+ * 加载/运行失败属于校验器故障，抛 MarkdownCheckerUnavailable 并保留 Worker 原始堆栈；
+ * 语法错误作为结果返回。
  */
 import { MarkdownCheckerUnavailable } from './markdown-errors.js'
 
@@ -24,6 +25,12 @@ function workerUrl(): URL {
   return new URL('./markdown-mermaid-worker' + extension, import.meta.url)
 }
 
+function checkerError(message: string, stack?: string): MarkdownCheckerUnavailable {
+  const error = new MarkdownCheckerUnavailable(message)
+  if (stack) error.workerStack = stack
+  return error
+}
+
 function rejectAll(error: Error): void {
   for (const request of pending.values()) request.reject(error)
   pending.clear()
@@ -38,6 +45,7 @@ function ensureWorker(): Worker {
       ok?: boolean
       internal?: boolean
       message?: string
+      stack?: string
     }
     if (typeof data?.id !== 'number') return
     const request = pending.get(data.id)
@@ -45,12 +53,12 @@ function ensureWorker(): Worker {
     pending.delete(data.id)
     if (data.ok === true) request.resolve({ ok: true })
     else if (data.internal === true)
-      request.reject(new MarkdownCheckerUnavailable(data.message ?? 'Mermaid 校验器加载失败'))
+      request.reject(checkerError(data.message ?? 'Mermaid 校验器加载失败', data.stack))
     else request.resolve({ ok: false, message: data.message ?? 'Mermaid 语法错误' })
   }
   created.onerror = (event: ErrorEvent) => {
     const message = event.message || 'Mermaid 校验 Worker 运行失败'
-    rejectAll(new MarkdownCheckerUnavailable(message))
+    rejectAll(checkerError(message, event.error instanceof Error ? event.error.stack : undefined))
     try {
       created.terminate()
     } catch {
@@ -72,9 +80,10 @@ function send(definition: string): Promise<MermaidParseResult> {
     } catch (error) {
       pending.delete(id)
       reject(
-        new MarkdownCheckerUnavailable(error instanceof Error ? error.message : String(error), {
-          cause: error,
-        }),
+        checkerError(
+          error instanceof Error ? error.message : String(error),
+          error instanceof Error ? error.stack : undefined,
+        ),
       )
     }
   })
