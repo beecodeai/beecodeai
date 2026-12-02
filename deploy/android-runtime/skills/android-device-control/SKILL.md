@@ -72,6 +72,27 @@ sh ~/.agents/skills/android-device-control/scripts/adb-device.sh shell am start 
 
 `am` 是 Android 的 Activity Manager，只能通过 `adb shell` 调用；在 App 里直接跑会没有权限。不要用 `am broadcast`、`am startservice` 绕过正常界面操作。
 
+## 安装应用
+
+```bash
+sh ~/.agents/skills/android-device-control/scripts/adb-install.sh <apk>
+```
+
+小米手机上 `adb install` 会弹「USB 安装提示」，**约 10 秒不点就自动拒绝**（返回 `INSTALL_FAILED_USER_RESTRICTED`）。脚本会：
+
+- 后台执行 `adb install -r`，同时每 0.3 秒读一次界面节点；
+- 只在读到「继续安装」时点它的 bounds 中心，其它情况一概不点（不盲点坐标）；
+- 点击前后各存一张截图（脚本最后一行会打印目录），事后可核对是不是真的点掉了；
+- 安装失败时原样输出 adb 的错误，并说明「确认框没出现」还是「装了但失败」。
+
+不要自己写 `sleep 3 && input tap x y`：坐标随机型/语言/分辨率变化，而且确认框有时间窗，盲点很容易点空。
+
+装完按名字启动：
+
+```bash
+sh ~/.agents/skills/android-device-control/scripts/adb-device.sh shell monkey -p <包名> -c android.intent.category.LAUNCHER 1
+```
+
 ## 边界
 
 - 删除、退出登录、支付、卸载等不可逆操作，先截图并向用户确认。

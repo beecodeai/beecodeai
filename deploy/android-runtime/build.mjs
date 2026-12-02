@@ -1123,6 +1123,13 @@ export function verifyRuntime({ runtimeRoot, lock }) {
 		'skills/android-device-control/references/device-control.md',
 		'skills/android-device-control/scripts/adb-device.sh',
 		'skills/android-device-control/scripts/type-text.sh',
+		'skills/android-device-control/scripts/adb-install.sh',
+		'skills/android-dev/SKILL.md',
+		'skills/android-dev/scripts/env.sh',
+		'skills/android-dev/scripts/build-native-apk.sh',
+		'skills/android-dev/scripts/build-capacitor-apk.sh',
+		'skills/rust-dev/SKILL.md',
+		'skills/go-dev/SKILL.md',
 	]) {
 		if (!existsSync(join(runtimeRoot, path))) problems.push(`缺少内置技能文件：${path}`)
 	}
