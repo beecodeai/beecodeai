@@ -7,7 +7,6 @@ import {
   extractMentionedCredentialIds,
   extractMentionedRepoIds,
   extractMentionedTaskIds,
-  extractMentionedUserIds,
   extractMentionLinks,
   extractMentions,
 } from '../../src/utils/markdown-mentions'
@@ -283,11 +282,5 @@ describe('@ 才算 mention', () => {
   it('user 重复只保留一个', () => {
     const result = extractMentions('[@boss](mention://user/1) [@boss](mention://user/1)')
     expect(result.userIds).toEqual([1])
-  })
-
-  it('extractMentionedUserIds 只返回 user id', () => {
-    expect(
-      extractMentionedUserIds('[@boss](mention://user/1) [@agent](mention://agent/2)'),
-    ).toEqual([1])
   })
 })
