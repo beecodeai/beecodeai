@@ -286,7 +286,7 @@ export function ImagePreviewContent({
       ? () =>
           onAnnotateImage({
             src: resolvedUrl,
-            name: effectiveFilename || '图片标注',
+            name: effectiveFilename || '图片',
           })
       : undefined
 

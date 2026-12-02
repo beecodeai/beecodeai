@@ -74,6 +74,26 @@ export function truncateName(name: string, maxLen = 6): string {
   return name
 }
 
+/** 无名图片的兜底基础名：不要用「图片标注」，否则标注后会变成「图片标注-标注」。 */
+const DEFAULT_ANNOTATED_BASE = '图片'
+
+/**
+ * 标注保存后的文件名。
+ *
+ * 标注图是上传的新附件，沿用原名会让新旧两张图同名，Agent 会当成同一张。
+ * 第一次加 `-标注`；对已经带 `-标注` / `-标注N` 的名字递增成 `-标注2`、`-标注3`，
+ * 不叠加后缀（`-标注-标注`），也不重新命名原图。
+ */
+export function annotatedFileName(sourceName: string): string {
+  const base =
+    (sourceName || DEFAULT_ANNOTATED_BASE).replace(/\.[^.]+$/, '') || DEFAULT_ANNOTATED_BASE
+  const match = /^(.*)-标注(\d*)$/.exec(base)
+  if (!match) return `${base}-标注.jpg`
+  const root = match[1] || DEFAULT_ANNOTATED_BASE
+  const version = match[2] ? Number(match[2]) : 1
+  return `${root}-标注${version + 1}.jpg`
+}
+
 /**
  * 生成附件引用 Markdown
  * 图片：![name](mention://attachment/<id>)

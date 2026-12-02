@@ -1,13 +1,14 @@
 /**
  * attachment-utils 工具函数单元测试
  *
- * 测试：getFileIcon, truncateName, getAttachmentMarkdown, getCredentialMarkdown
+ * 测试：getFileIcon, truncateName, annotatedFileName, getAttachmentMarkdown, getCredentialMarkdown
  */
 import { fromMarkdown } from 'mdast-util-from-markdown'
 import { gfmFromMarkdown } from 'mdast-util-gfm'
 import { gfm } from 'micromark-extension-gfm'
 import { describe, expect, it } from 'vitest'
 import {
+  annotatedFileName,
   getAttachmentMarkdown,
   getCredentialMarkdown,
   getFileIcon,
@@ -104,6 +105,36 @@ describe('truncateName', () => {
   it('扩展名很长也截断', () => expect(truncateName('x.verylongext')).toBe('x.very…'))
 })
 
+describe('annotatedFileName', () => {
+  it('第一次标注：原名去扩展名后加 -标注', () => {
+    expect(annotatedFileName('图.png')).toBe('图-标注.jpg')
+    expect(annotatedFileName('图.jpg')).toBe('图-标注.jpg')
+    expect(annotatedFileName('图')).toBe('图-标注.jpg')
+  })
+
+  it('已标注过的图片：序号递增，不叠加 -标注', () => {
+    expect(annotatedFileName('图-标注.jpg')).toBe('图-标注2.jpg')
+    expect(annotatedFileName('图-标注2.png')).toBe('图-标注3.jpg')
+    expect(annotatedFileName('图-标注9')).toBe('图-标注10.jpg')
+  })
+
+  it('截图名也能和原截图区分', () => {
+    expect(annotatedFileName('图片标注-20261202092100.jpg')).toBe(
+      '图片标注-20261202092100-标注.jpg',
+    )
+  })
+
+  it('没有可用名字时兜底为 图片-标注', () => {
+    expect(annotatedFileName('')).toBe('图片-标注.jpg')
+    expect(annotatedFileName('.png')).toBe('图片-标注.jpg')
+  })
+
+  it('只认末尾的 -标注 / -标注N，不误伤名字中间的标注', () => {
+    expect(annotatedFileName('图-标注x.jpg')).toBe('图-标注x-标注.jpg')
+    expect(annotatedFileName('标注图.jpg')).toBe('标注图-标注.jpg')
+  })
+})
+
 describe('getCredentialMarkdown', () => {
   it('生成 [🔑 name](mention://credential/<id>)', () => {
     expect(getCredentialMarkdown([{ credentialId: 42, name: 'secret.env' }])).toBe(
@@ -126,6 +157,11 @@ describe('getAttachmentMarkdown', () => {
   })
   it('文件生成 [name](mention://attachment/<id>) 语法', () => {
     expect(getAttachmentMarkdown([FILE])).toBe('[report.pdf](mention://attachment/file-1)')
+  })
+  it('标注后缀是中文，写进图片 alt 不被清理', () => {
+    expect(getAttachmentMarkdown([{ ...IMG, name: '图-标注.jpg' }])).toBe(
+      '![图-标注.jpg](mention://attachment/img-1)',
+    )
   })
   it('文件名下划线按下划线转义输出', () => {
     expect(getAttachmentMarkdown([{ ...FILE, name: 'sshd_config' }])).toBe(
