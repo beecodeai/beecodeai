@@ -98,7 +98,7 @@ describe('MemorySheet', () => {
     expect(title).toHaveClass('text-center')
 
     const dialog = screen.getByRole('dialog')
-    expect(dialog).toHaveClass('min-h-[30vh]', 'max-h-[85vh]')
+    expect(dialog).toHaveClass('min-h-[33vh]', 'max-h-[85vh]')
 
     expect(screen.getByRole('button', { name: '查看完整记忆' })).toBeInTheDocument()
     expect(screen.queryByText('删除这条记忆')).not.toBeInTheDocument()

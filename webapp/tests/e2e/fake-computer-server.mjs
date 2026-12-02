@@ -2702,7 +2702,7 @@ const server = http
         if (codeBuddyInstallMode === 'fail') {
           item.availability = 'unavailable'
           item.error = '安装失败：下载超时'
-          // 单行短错误：用来证明 fitContent 下错误详情保持紧凑，不会撑成 30vh 空壳。
+          // 单行短错误：用来证明 fitContent 下错误详情保持紧凑，不会撑成 33vh 空壳。
           item.errorDetail = 'ETIMEDOUT 10.0.0.1:443（下载超时）'
         } else {
           item.availability = 'available'

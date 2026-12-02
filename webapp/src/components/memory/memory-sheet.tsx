@@ -115,7 +115,7 @@ export function MemorySheet({
             ))}
           </div>
         ) : error ? (
-          <div className="flex min-h-[30vh] flex-col items-center justify-center gap-4 px-6 text-center">
+          <div className="flex min-h-[33vh] flex-col items-center justify-center gap-4 px-6 text-center">
             <p className="text-sm text-muted-foreground">{error}</p>
             <Button variant="outline" size="sm" onClick={() => void load()}>
               重试
@@ -166,7 +166,7 @@ export function MemorySheet({
               </>
             )}
             {display.kind === 'deleted-hidden' && (
-              <div className="flex min-h-[30vh] items-center justify-center px-6">
+              <div className="flex min-h-[33vh] items-center justify-center px-6">
                 <p className="text-sm text-muted-foreground">这条记忆已删除</p>
               </div>
             )}

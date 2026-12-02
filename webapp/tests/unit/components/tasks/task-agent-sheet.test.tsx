@@ -163,10 +163,10 @@ describe('TaskAgentSheet', () => {
     expect(screen.getByText('工作电脑 · empty-models · 默认')).toBeInTheDocument()
   })
 
-  it('底部弹层维持 30–70vh，两个 tab panel 同格叠放、非激活 invisible', () => {
+  it('底部弹层维持 33–70vh，两个 tab panel 同格叠放、非激活 invisible', () => {
     renderSheet()
 
-    // 高度收在 PickerModal 外壳（手机 30–70vh），Sheet 自己不再写高度
+    // 高度收在 PickerModal 外壳（手机 33–70vh），Sheet 自己不再写高度
     const sheet = screen.getByRole('dialog')
     expect(sheet).toBeInTheDocument()
     expect(document.querySelector('[class*="max-h-[70vh]"]')).not.toBeNull()
@@ -459,5 +459,28 @@ describe('TaskAgentSheet', () => {
     fireEvent.click(screen.getByRole('tab', { name: '用户' }))
 
     expect(screen.getByText('暂无可选的用户')).toBeInTheDocument()
+  })
+})
+
+describe('TaskAgentSheet 头部', () => {
+  it('tabs 即头部：标题只给屏幕阅读器，两个 tab 三向等距', () => {
+    renderSheet()
+
+    expect(screen.getByText('@ 团队成员').closest('.sr-only')).not.toBeNull()
+
+    const tablist = screen.getByRole('tablist', { name: '@ 成员类型' })
+    expect(tablist).toHaveClass('justify-evenly')
+    // 不能再退回两等分栅格：那样左右空隙会被半栏宽度吃掉。
+    expect(tablist).not.toHaveClass('grid-cols-2')
+  })
+
+  it('两个 tab 带 16px 透明热区，标签很窄时也能点到', () => {
+    renderSheet()
+
+    const heat = Array.from(document.querySelectorAll('[role="tab"] > span[aria-hidden]'))
+    expect(heat).toHaveLength(2)
+    for (const node of heat) {
+      expect(node).toHaveClass('absolute', 'inset-y-0', '-left-4', '-right-4')
+    }
   })
 })

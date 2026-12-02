@@ -35,8 +35,10 @@ const MIGRATED_TO_MODAL = [
 ]
 
 describe('底部弹层高度规则（源级契约）', () => {
-  it('DrawerContent 基类是下限 30 / 上限 70', () => {
-    expect(read('src/components/ui/drawer.tsx')).toContain("'min-h-[30vh] max-h-[70vh]'")
+  it('DrawerContent 基类是下限 33 / 上限 70', () => {
+    const drawer = read('src/components/ui/drawer.tsx')
+    expect(drawer).toContain('min-h-[33vh]')
+    expect(drawer).toContain("'max-h-[70vh]'")
   })
 
   it('PickerModal 手机端复用共享 Drawer 外壳，不自己写高度', () => {
@@ -65,7 +67,7 @@ describe('底部弹层高度规则（源级契约）', () => {
   })
 
   it('workflow-sheet 去掉与基类同值的冗余 min', () => {
-    expect(read('src/components/tasks/workflow-sheet.tsx')).not.toContain('min-h-[30vh]')
+    expect(read('src/components/tasks/workflow-sheet.tsx')).not.toContain('min-h-[33vh]')
   })
 
   it('repo 选择器并入 PickerModal，不再自建骨架', () => {

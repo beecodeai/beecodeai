@@ -118,6 +118,14 @@ interface PickerCommonProps {
    * 纯列表（团队、负责人、模型等）不传，仍贴触发器展开。
    */
   desktopDialog?: boolean
+  /**
+   * 不渲染可见标题：tabs / 首行控件本身就是头部（@ 成员这类「选谁」的选择器）。
+   *
+   * - 手机：标题与说明放进 sr-only，不再占 `px-4 py-3` 的标题块；
+   * - 桌面：透传给 Modal，头部收起、关闭 X 浮到右上角，内容顶部留 12px。
+   * 标题仍是弹层的可访问名称；用户名片这种「标题就是内容」的选择器不要传。
+   */
+  titleHidden?: boolean
 }
 
 /** 候选列表与自定义内容互斥：两套列表入口只会让调用方纠结走哪套。 */
@@ -165,10 +173,12 @@ function TabButton({
       aria-selected={active}
       onClick={onClick}
       className={cn(
-        'relative inline-flex h-11 items-center justify-center text-[16px] transition-colors',
+        // 按标签自身宽度排布（父级三向等距）；16px 透明热区把可点范围补回 80/64px。
+        'relative inline-flex h-11 items-center text-[16px] transition-colors',
         active ? 'font-semibold text-foreground' : 'text-muted-foreground',
       )}
     >
+      <span aria-hidden className="absolute inset-y-0 -left-4 -right-4" />
       <span className="relative inline-flex h-11 items-center">
         {label}
         {active && (
@@ -212,6 +222,7 @@ export function PickerModal({
   content,
   anchorRef,
   desktopDialog = false,
+  titleHidden = false,
   onCloseAutoFocus,
 }: PickerModalProps) {
   const desktop = useIsDesktop()
@@ -523,7 +534,8 @@ export function PickerModal({
     <div
       role="tablist"
       aria-label={title}
-      className="grid grid-cols-2 shrink-0 border-b border-border px-4"
+      // 左 / 中 / 右三个空隙相等：标签按自身宽度排布，间距全交给 justify-evenly。
+      className="flex shrink-0 justify-evenly border-b border-border"
     >
       <TabButton
         label={primaryTabLabel ?? title}
@@ -614,8 +626,14 @@ export function PickerModal({
         variant="content"
         title={title}
         description={description}
+        titleHidden={titleHidden}
         className="max-w-lg"
-        bodyClassName="flex min-h-0 flex-1 flex-col overflow-hidden px-0 py-0"
+        // 去标题时内容从顶部开始：留 12px，X（top 16、size 40）与首行控件垂直居中。
+        bodyClassName={
+          titleHidden
+            ? 'flex min-h-0 flex-1 flex-col overflow-hidden px-0 pb-0 pt-3'
+            : 'flex min-h-0 flex-1 flex-col overflow-hidden px-0 py-0'
+        }
         onCloseAutoFocus={onCloseAutoFocus}
       >
         {content ?? (
@@ -644,16 +662,24 @@ export function PickerModal({
         {/* 标题必须是 DrawerTitle：Radix 按 DialogTitle 判空，缺了会报 TitleWarning，
             弹层也没有可访问名称；tab 取代标题时用 sr-only 保留名称。 */}
         {content ? (
-          <div className="shrink-0 px-4 py-3">
-            <DrawerTitle className="text-center text-[17px] font-semibold text-foreground">
-              {title}
-            </DrawerTitle>
-            {description && (
-              <DrawerDescription className="mt-1.5 text-center text-[13px] leading-[18px] text-muted-foreground">
-                {description}
-              </DrawerDescription>
-            )}
-          </div>
+          titleHidden ? (
+            /* tabs 就是头部：标题只留给屏幕阅读器，不再占 50px 的可见标题块。 */
+            <div className="sr-only">
+              <DrawerTitle>{title}</DrawerTitle>
+              {description && <DrawerDescription>{description}</DrawerDescription>}
+            </div>
+          ) : (
+            <div className="shrink-0 px-4 py-3">
+              <DrawerTitle className="text-center text-[17px] font-semibold text-foreground">
+                {title}
+              </DrawerTitle>
+              {description && (
+                <DrawerDescription className="mt-1.5 text-center text-[13px] leading-[18px] text-muted-foreground">
+                  {description}
+                </DrawerDescription>
+              )}
+            </div>
+          )
         ) : tabRow ? (
           <>
             <DrawerTitle className="sr-only">{title}</DrawerTitle>

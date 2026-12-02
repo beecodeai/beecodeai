@@ -41,7 +41,7 @@ describe('DrawerContent', () => {
     )
 
     const drawer = screen.getByTestId('drawer')
-    expect(drawer).toHaveClass('min-h-[30vh]', 'max-h-[70vh]')
+    expect(drawer).toHaveClass('min-h-[33vh]', 'max-h-[70vh]')
     expect(drawer).toHaveStyle({
       paddingBottom: 'max(var(--safe-area-bottom), 0px)',
       paddingLeft: 'max(var(--safe-area-left), 0px)',
@@ -161,5 +161,21 @@ describe('Drawer overlay back', () => {
       expect(consumeOverlayBack()).toBe(true)
     })
     expect(childClose).toHaveBeenCalledOnce()
+  })
+})
+
+describe('DrawerContent fitContent', () => {
+  it('退出下限：只留 70vh 上限，不再带 33vh', () => {
+    render(
+      <Drawer open>
+        <DrawerContent data-testid="drawer" fitContent aria-describedby={undefined}>
+          <DrawerTitle>短弹层</DrawerTitle>
+        </DrawerContent>
+      </Drawer>,
+    )
+
+    const drawer = screen.getByTestId('drawer')
+    expect(drawer).toHaveClass('min-h-0', 'max-h-[70vh]')
+    expect(drawer).not.toHaveClass('min-h-[33vh]')
   })
 })

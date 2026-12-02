@@ -21,11 +21,11 @@ import { Drawer, DrawerContent, DrawerDescription, DrawerHeader, DrawerTitle } f
  * 整页表单（添加同步目标、设备配对、备份导出）不是 Modal，走整页 + 左上返回。
  *
  * 高度：
- * - content 变体桌面居中对话框与手机底部抽屉同一口径：min-h-[30vh] 下限、max-h-[85vh] 上限，
+ * - content 变体桌面居中对话框与手机底部抽屉同一口径：min-h-[33vh] 下限、max-h-[85vh] 上限，
  *   超出由内容区内部滚动。短内容也有一致体量，避免同一个弹层高度忽大忽小。
- *   （手机抽屉的 30vh 下限在 drawer.tsx；这里补齐桌面。）
+ *   （手机抽屉的 33vh 下限在 drawer.tsx；这里补齐桌面。）
  * - 确实要随内容收缩的短弹层（错误详情、单行提示）传 fitContent 退出下限。
- * - confirm / edit 不加下限：确认弹层和单字段编辑本来就跟着内容走。
+ * - confirm / edit 不加下限（两端一致）：确认弹层和单字段编辑本来就跟着内容走。
  *
  * 关闭：
  * - confirm / edit：不加右上角 X，底部必须有「取消 / 关闭」。
@@ -80,12 +80,22 @@ interface ModalProps {
   /** 内容区样式：默认带 24px 内边距；整幅内容（如分组自带 padding）传「px-0 py-0」 */
   bodyClassName?: string
   /**
-   * 退出「content 变体的 30vh 下限」，让弹层随内容收缩。
+   * 退出「content 变体的 33vh 下限」，让弹层随内容收缩。
    *
    * 只给内容确实很短的弹层用（错误详情、单行提示）；详情 / 列表 / 选择器不要传，
    * 否则短内容会把弹层压成一个高度忽大忽小的小壳。和 DrawerContent 的同名参数同义。
    */
   fitContent?: boolean
+  /**
+   * 不渲染可见标题：标题与说明只留给屏幕阅读器，弹层仍有可访问名称。
+   *
+   * 只给「tabs / 首行控件本身就是头部」的弹层用（如 @ 成员选择器），让内容从顶部开始：
+   * - 桌面：头部整行收起，关闭 X 浮到右上角（top 16、size 40），与首行 44–49px 的控件垂直居中；
+   *   内容顶部内距由调用方给（PickerModal 给 12px）。
+   * - 手机：头部只剩 sr-only（抽屉本来就没有 X）。
+   * 与 headerTop / titleAction / headerExtra 互斥：标题行都不渲染了，这些附加行没有位置。
+   */
+  titleHidden?: boolean
 }
 
 export function Modal({
@@ -105,6 +115,7 @@ export function Modal({
   className,
   bodyClassName,
   fitContent = false,
+  titleHidden = false,
   onCloseAutoFocus,
 }: ModalProps) {
   const desktop = useIsDesktop()
@@ -211,6 +222,17 @@ export function Modal({
     </>
   )
 
+  // content 变体的关闭出口：常规头部在右上角；去标题时浮到首行右侧（同一颗按钮，只换定位）。
+  const closeButton = (
+    <DialogPrimitive.Close
+      aria-label="关闭"
+      disabled={busy}
+      className="flex size-10 shrink-0 items-center justify-center rounded-full bg-muted text-foreground outline-none transition-colors hover:bg-muted/70 focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50"
+    >
+      <X size={18} />
+    </DialogPrimitive.Close>
+  )
+
   const body = (
     <>
       {children && (
@@ -251,32 +273,40 @@ export function Modal({
             className={cn(
               'fixed left-1/2 top-1/2 z-50 flex max-h-[85vh] w-[calc(100%-32px)] -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-xl bg-background shadow-xl outline-none',
               variant === 'content' ? 'max-w-3xl' : 'max-w-lg',
-              // 桌面 content 弹层与手机抽屉同一口径：30vh 下限，短内容也有一致体量；
+              // 桌面 content 弹层与手机抽屉同一口径：33vh 下限，短内容也有一致体量；
               // 确实要随内容收缩的短弹层用 fitContent 退出。confirm / edit 不加。
-              variant === 'content' && !fitContent && 'min-h-[30vh]',
+              variant === 'content' && !fitContent && 'min-h-[33vh]',
               'data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95',
               variant === 'edit' && 'max-md:top-[12%] max-md:translate-y-0',
               className,
             )}
           >
-            <DialogHeader
-              className={cn('relative shrink-0 px-6 pt-6', variant === 'confirm' && 'text-center')}
-            >
-              {header(
-                DialogPrimitive.Title,
-                DialogPrimitive.Description,
-                dialogTitleClassName,
-                variant === 'content' ? (
-                  <DialogPrimitive.Close
-                    aria-label="关闭"
-                    disabled={busy}
-                    className="flex size-10 shrink-0 items-center justify-center rounded-full bg-muted text-foreground outline-none transition-colors hover:bg-muted/70 focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50"
-                  >
-                    <X size={18} />
-                  </DialogPrimitive.Close>
-                ) : undefined,
-              )}
-            </DialogHeader>
+            {titleHidden ? (
+              <>
+                {/* 标题只留给屏幕阅读器；X 浮到右上角，与首行的 44–49px 控件垂直居中。 */}
+                <div className="sr-only">
+                  <DialogPrimitive.Title>{title}</DialogPrimitive.Title>
+                  {description && (
+                    <DialogPrimitive.Description>{description}</DialogPrimitive.Description>
+                  )}
+                </div>
+                <div className="absolute right-4 top-4">{closeButton}</div>
+              </>
+            ) : (
+              <DialogHeader
+                className={cn(
+                  'relative shrink-0 px-6 pt-6',
+                  variant === 'confirm' && 'text-center',
+                )}
+              >
+                {header(
+                  DialogPrimitive.Title,
+                  DialogPrimitive.Description,
+                  dialogTitleClassName,
+                  variant === 'content' ? closeButton : undefined,
+                )}
+              </DialogHeader>
+            )}
             {body}
           </DialogPrimitive.Content>
         </DialogPrimitive.Portal>
@@ -292,7 +322,8 @@ export function Modal({
     >
       <DrawerContent
         ref={contentRef}
-        fitContent={fitContent}
+        // confirm / edit 跟着内容走（和桌面同一口径），不再吃共享外壳的下限。
+        fitContent={fitContent || variant !== 'content'}
         tabIndex={-1}
         onOpenAutoFocus={handleOpenAutoFocus}
         onEscapeKeyDown={(event) => {
@@ -306,14 +337,21 @@ export function Modal({
         }}
         className="max-h-[85vh]"
       >
-        <DrawerHeader
-          className={cn(
-            'relative shrink-0 px-6 pt-6',
-            variant === 'confirm' ? 'text-center' : 'text-left',
-          )}
-        >
-          {header(DrawerTitle, DrawerDescription, drawerTitleClassName)}
-        </DrawerHeader>
+        {titleHidden ? (
+          <div className="sr-only">
+            <DrawerTitle>{title}</DrawerTitle>
+            {description && <DrawerDescription>{description}</DrawerDescription>}
+          </div>
+        ) : (
+          <DrawerHeader
+            className={cn(
+              'relative shrink-0 px-6 pt-6',
+              variant === 'confirm' ? 'text-center' : 'text-left',
+            )}
+          >
+            {header(DrawerTitle, DrawerDescription, drawerTitleClassName)}
+          </DrawerHeader>
+        )}
         {body}
       </DrawerContent>
     </Drawer>
