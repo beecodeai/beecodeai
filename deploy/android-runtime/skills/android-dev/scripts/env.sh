@@ -2,7 +2,8 @@
 # 安卓开发环境：准备 JDK 21（glibc）与 Android SDK，并导出 PATH / JAVA_HOME / ANDROID_HOME。
 # 被 build-native-apk.sh / build-capacitor-apk.sh 引用（. 方式），也可以单独 source 进交互 shell。
 #
-# 首次执行会下载约 350MB（JDK 210MB + platform 66MB + build-tools 64MB）；之后复用。
+# 首次执行会下载约 350MB（JDK 210MB + platform 66MB + build-tools 64MB）；
+# 加上首次 Gradle/AGP/androidx 依赖约 350MB，合计约 700MB（与 SKILL.md 一致）；之后复用。
 
 CORE=$(cd "$(dirname "$(command -v linux-run)")/.." && pwd)   # 运行时核心前缀
 export CORE
