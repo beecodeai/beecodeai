@@ -299,9 +299,8 @@ function collect(content: string): PendingLint {
     const column = current.position?.start.column ?? 1
     switch (current.type) {
       case 'code': {
-        // 只报吞掉了后续段落的未闭合块：块内出现空行说明本应是分段正文。
-        // 容器自然结束的单个代码块（例如列表缩进写法）前端内容照样显示，不拦。
-        // 只跳过完全没有内容的未闭合块（没吞任何东西）；有内容就按未闭合处理。
+        // 只跳过完全没有内容的未闭合块（没吞任何东西）；有内容就按未闭合处理，
+        // 不靠空行之类的写法线索猜作者意图。
         if (unclosedLines.has(line) && (current.value ?? '').trim().length > 0) {
           pushIssue(
             pending.issues,
