@@ -58,6 +58,7 @@ export function toNodeHandler(
       const url = new URL(req.url ?? '/', `http://${req.headers.host ?? 'localhost'}`)
       if (req.method === 'POST' && url.pathname === '/api/attachment/upload') {
         let actor: RepoReadActor
+        let isAgentUpload = false
         try {
           const auth = await authenticateRpcRequest(
             deps,
@@ -76,6 +77,7 @@ export function toNodeHandler(
           const uploadCtx = makeHandlerCtx(deps, requestId, auth)
           assertActorNotReadOnly(uploadCtx, 'attachment/upload')
           actor = await requireRepoReadActor(uploadCtx)
+          isAgentUpload = uploadCtx.agentPrincipal !== undefined
         } catch (error) {
           req.resume()
           const rpcError = publicRpcError(error, requestId, url.pathname)
@@ -126,7 +128,7 @@ export function toNodeHandler(
           )
           return
         }
-        await handleAttachmentStreamUpload(req, res, deps, requestId, actor)
+        await handleAttachmentStreamUpload(req, res, deps, requestId, actor, isAgentUpload)
         return
       }
       const headers = new Headers()

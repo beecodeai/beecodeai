@@ -44,6 +44,7 @@ import {
 } from './db/schema.js'
 import { userDisplayNames } from './human-projection.js'
 import { extractAttachmentRefs } from './markdown-attachments.js'
+import { assertMarkdownOrThrow } from './markdown-gate.js'
 import { extractMentions } from './markdown-mentions.js'
 import {
   DEFAULT_PAGE_SIZE,
@@ -219,6 +220,9 @@ const taskCreate: RpcHandler = async (ctx, raw) => {
   const actorUserId = actor?.userId ?? null
   const at = Date.now()
   const description = input.description ?? ''
+  // 发布口：Agent 新建任务时校验描述正文；附件正文在上传口校验。
+  if (author.type === 'agent' && description.length > 0)
+    await assertMarkdownOrThrow(description, '任务描述', ctx.requestId)
   const mentions = extractMentions(description)
   const attachmentRefs = [...extractAttachmentRefs(description)]
     .map((ref) => ({ ref, ...parseAttachmentRef(ref) }))

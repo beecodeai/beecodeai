@@ -1,0 +1,136 @@
+import { readFileSync } from 'node:fs'
+import { describe, expect, it } from 'vitest'
+import { formatMarkdownIssues, lintMarkdown } from '../../src/markdown-lint.js'
+
+const BT = String.fromCharCode(96)
+const fence = (lang: string, body: string) =>
+  BT.repeat(3) + lang + '\n' + body + '\n' + BT.repeat(3)
+
+function rules(content: string): Promise<string[]> {
+  return lintMarkdown(content).then((issues) => issues.map((issue) => issue.message))
+}
+
+describe('markdown-lint 规则', () => {
+  it('围栏未闭合会报，闭合、引用内、列表内与四反引号不误报', async () => {
+    expect(await rules('第一段\n\n' + BT.repeat(3) + 'ts\ncode\n')).toHaveLength(1)
+    expect(await rules(fence('ts', 'code'))).toHaveLength(0)
+    expect(await rules('> ' + BT.repeat(3) + 'ts\n> code\n> ' + BT.repeat(3))).toHaveLength(0)
+    expect(await rules('- 项\n\n  ' + BT.repeat(3) + 'ts\n  code\n  ' + BT.repeat(3))).toHaveLength(
+      0,
+    )
+    expect(
+      await rules(
+        BT.repeat(4) + 'md\n' + BT.repeat(3) + 'ts\ncode\n' + BT.repeat(3) + '\n' + BT.repeat(4),
+      ),
+    ).toHaveLength(0)
+    // CRLF 与 BOM
+    expect(await rules('\uFEFF' + BT.repeat(3) + 'ts\r\ncode\r\n' + BT.repeat(3))).toHaveLength(0)
+  })
+
+  it('Mermaid 语法错误会报并指到图内行，合法图不报', async () => {
+    const issues = await lintMarkdown(fence('mermaid', 'flowchart TD\n A[Broken'))
+    expect(issues).toHaveLength(1)
+    expect(issues[0]?.line).toBe(3)
+    expect(await rules(fence('mermaid', 'flowchart TD\n A-->B'))).toHaveLength(0)
+    expect(await rules(fence('Mermaid', 'sequenceDiagram\n A->>B: hi'))).toHaveLength(0)
+  }, 30_000)
+
+  it('mention 类型与目标格式复用现有解析规则', async () => {
+    expect(await rules('[x](mention://file/1)')).toHaveLength(1)
+    expect(await rules('[x](mention://agent/abc)')).toHaveLength(1)
+    expect(await rules('[x](mention://agent/0)')).toHaveLength(1)
+    expect(await rules('[x](mention://agent/9007199254740993)')).toHaveLength(1)
+    expect(await rules('[x](mention://taskevent/123)')).toHaveLength(1)
+    expect(await rules('[x](mention://taskevent/123/456)')).toHaveLength(0)
+    expect(await rules('[x](mention://attachment/abc)')).toHaveLength(1)
+    expect(await rules('[x](mention://attachment/123.md)')).toHaveLength(0)
+    expect(await rules('[x](mention://workfile/abc/def.md)')).toHaveLength(1)
+    expect(await rules('[x](mention://workfile/1/2.md)')).toHaveLength(0)
+  })
+
+  it('裸 mention、裸链接、自动链接会报；代码与公式内不误报', async () => {
+    expect(await rules('看 mention://task/123 这条')).toHaveLength(1)
+    expect(await rules('看 https://example.com 这个')).toHaveLength(1)
+    expect(await rules('自动 <https://example.com>')).toHaveLength(1)
+    expect(await rules('行内 ' + BT + 'https://example.com' + BT)).toHaveLength(0)
+    expect(await rules(fence('ts', '// https://example.com'))).toHaveLength(0)
+    expect(await rules('$$ mention://task/1 $$')).toHaveLength(0)
+    expect(await rules('[https://example.com](https://example.com)')).toHaveLength(0)
+  })
+
+  it('链接/图片协议与图片 mention 类型', async () => {
+    expect(await rules('[x](https://example.com)')).toHaveLength(0)
+    expect(await rules('[x](mailto:a@b.com)')).toHaveLength(0)
+    expect(await rules('[x](tel:123)')).toHaveLength(0)
+    expect(await rules('[x](./tmp/a.md)')).toHaveLength(1)
+    expect(await rules('[x](#anchor)')).toHaveLength(1)
+    expect(await rules('![x](data:image/png;base64,AAAA)')).toHaveLength(1)
+    expect(await rules('![x](https://example.com/a.png)')).toHaveLength(0)
+    expect(await rules('![x](mention://attachment/1.png)')).toHaveLength(0)
+    expect(await rules('![x](mention://task/1)')).toHaveLength(1)
+  })
+
+  it('表格只报「多写非空单元格」，少列/多写空单元格/无分隔行不报', async () => {
+    expect(await rules('| a | b |\n| - | - |\n| 1 |')).toHaveLength(0)
+    expect(await rules('| a | b |\n| - | - |\n| 1 | 2 | |')).toHaveLength(0)
+    expect(await rules('| a | b |\n| - | - |\n| 1 | 2 | 3 |')).toHaveLength(1)
+    expect(await rules('| a | b |\n| 1 | 2 |')).toHaveLength(0)
+    expect(await rules('命令输出：\n| a | b\n| c | d')).toHaveLength(0)
+  })
+
+  it('原生 HTML 占位、代码块里的 Markdown 不误报', async () => {
+    expect(await rules('占位 <deployment> 与 <buildId>')).toHaveLength(0)
+    expect(await rules(fence('md', '[x](./a.md) mention://task/1'))).toHaveLength(0)
+  })
+
+  it('错误列表最多 20 条并汇总剩余', () => {
+    const issues = Array.from({ length: 23 }, (_, index) => ({
+      line: index + 1,
+      column: 1,
+      message: '问题',
+    }))
+    const text = formatMarkdownIssues('评论正文', issues)
+    expect(text).toContain('评论正文有 23 处 Markdown 格式问题')
+    expect(text).toContain('第 20 行')
+    expect(text).not.toContain('第 21 行')
+    expect(text).toContain('还有 3 处未列出')
+  })
+})
+
+describe('与前端契约一致', () => {
+  it('链接/图片协议白名单与 webapp markdown-url 一致', async () => {
+    const webapp = await import('../../../webapp/src/components/markdown/markdown-url.js')
+    const samples = [
+      'https://example.com',
+      'http://example.com',
+      'mailto:a@b.com',
+      'tel:123',
+      'mention://task/1',
+      'attachment://x',
+      './relative',
+      '#anchor',
+      'data:image/png;base64,AAAA',
+      'javascript:alert(1)',
+    ]
+    for (const url of samples) {
+      const linkAllowed = webapp.transformMarkdownUrl(url) !== ''
+      const imageAllowed = webapp.isAllowedImageSrc(url)
+      const content = linkAllowed ? '[x](' + url + ')' : '[x](' + url + ')'
+      const issues = await lintMarkdown(content)
+      const linkReported = issues.some((issue) => issue.message.includes('链接地址'))
+      expect(linkReported, 'link ' + url).toBe(!linkAllowed)
+      const imageIssues = await lintMarkdown('![x](' + url + ')')
+      const imageReported = imageIssues.some((issue) => issue.message.includes('图片地址'))
+      expect(imageReported, 'image ' + url).toBe(!imageAllowed)
+    }
+  })
+
+  it('Mermaid 版本与 webapp 锁定版本一致', () => {
+    const server = JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8'))
+    const webappLock = JSON.parse(
+      readFileSync(new URL('../../../webapp/package-lock.json', import.meta.url), 'utf8'),
+    )
+    const locked = webappLock.packages?.['node_modules/mermaid']?.version
+    expect(server.dependencies.mermaid).toBe(locked)
+  })
+})

@@ -1,4 +1,4 @@
-import { mkdir, rename, rm, stat } from 'node:fs/promises'
+import { mkdir, readFile, rename, rm, stat } from 'node:fs/promises'
 import { dirname } from 'node:path'
 import { eq } from 'drizzle-orm'
 import { z } from 'zod'
@@ -13,6 +13,7 @@ import { loadAttachmentById } from './attachment-resolve.js'
 import { parse, type Register, stamp } from './business-shared.js'
 import { attachments, tasks } from './db/schema.js'
 import type { ServerDependencies } from './dependencies.js'
+import { assertMarkdownOrThrow } from './markdown-gate.js'
 import { resolveFileContentType } from './mime-resolver.js'
 import { type RepoReadActor, requireRepoReadActor } from './repo-visibility.js'
 import { RpcError, type RpcHandler } from './rpc.js'
@@ -57,6 +58,8 @@ export async function commitAttachment(
     tempPath: string
     sizeBytes: number
     actor: RepoReadActor
+    isAgentUpload: boolean
+    requestId: string
   },
 ): Promise<Record<string, unknown>> {
   if (
@@ -75,6 +78,12 @@ export async function commitAttachment(
   if (actual.size !== input.sizeBytes) throw new RpcError('InternalError', '附件大小不一致')
   const createdAt = stamp()
   const extension = attachmentExtension(input.filename)
+  // 上传口：Agent 上传的 Markdown 文档先校验正文；失败不落附件行，临时文件由外层清理。
+  const mediaType = await resolveFileContentType(input.filename, input.tempPath)
+  if (input.isAgentUpload && mediaType.startsWith('text/markdown')) {
+    const content = await readFile(input.tempPath, 'utf8')
+    await assertMarkdownOrThrow(content, `附件「${input.filename}」`, input.requestId)
+  }
   let final: string | undefined
   try {
     const row = await deps.db.orm.transaction(async (tx) => {

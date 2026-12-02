@@ -40,6 +40,7 @@ export async function handleAttachmentStreamUpload(
   deps: ServerDependencies,
   requestId: string,
   actor: RepoReadActor,
+  isAgentUpload: boolean,
 ): Promise<number> {
   const start = Date.now()
   const method = req.method ?? 'POST'
@@ -195,6 +196,8 @@ export async function handleAttachmentStreamUpload(
           tempPath,
           sizeBytes,
           actor,
+          isAgentUpload,
+          requestId,
         })
         settled = true
         const serialized = serializeJson(attachment)
