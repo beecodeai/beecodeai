@@ -268,7 +268,7 @@ export function LocalPage({ standalone = false }: { standalone?: boolean }) {
   const openAutoStartSettings = useCallback(() => {
     // 先收起引导层；系统页返回后页面会重新读状态，开关保持已开启。
     setAutoStartGuideOpen(false)
-    void localRuntime.openAppSettings().catch((cause) => {
+    void localRuntime.openAutoStartSettings().catch((cause) => {
       setActionError(errorText(cause))
     })
   }, [])
@@ -653,6 +653,7 @@ export function LocalPage({ standalone = false }: { standalone?: boolean }) {
           <AutoStartGuide
             open={autoStartGuideOpen}
             onOpenChange={setAutoStartGuideOpen}
+            platform={status.autoStartPlatform}
             onOpenSettings={openAutoStartSettings}
           />
           <DeviceControlSheet

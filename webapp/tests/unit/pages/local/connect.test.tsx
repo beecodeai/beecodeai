@@ -43,6 +43,7 @@ function status(daemon: Record<string, unknown>) {
     adb: { available: true, state: 'not_ready', detail: '', paired: false },
     battery: { ignoring: false },
     autoStart: false,
+    autoStartPlatform: 'default',
     version: 'test',
   }
 }

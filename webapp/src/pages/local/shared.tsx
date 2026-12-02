@@ -2,7 +2,12 @@ import { Plug, ShieldCheck } from 'lucide-react'
 import { BrandMark } from '@/components/brand-mark'
 import { Button, Switch } from '@/components/ui'
 import { Modal } from '@/components/ui/modal'
-import type { LocalAdbState, LocalAddressType, LocalDaemonState } from '@/services/local-runtime'
+import type {
+  LocalAdbState,
+  LocalAddressType,
+  LocalAutoStartPlatform,
+  LocalDaemonState,
+} from '@/services/local-runtime'
 
 /**
  * 本机页与接入模式页共用的展示件。
@@ -298,16 +303,22 @@ export function KeepAliveCard({
 /**
  * 打开「开机自启」后的系统引导：应用开关只是第一步，
  * 系统「自启动」不允许时重启后仍然不会起，必须把下一步说清楚。
+ *
+ * 平台只决定文案和按钮：华为的开关在手机管家，其他机型在应用信息页；
+ * 打开哪一页由原生处理，组件不参与判断。
  */
 export function AutoStartGuide({
   open,
   onOpenChange,
+  platform,
   onOpenSettings,
 }: {
   open: boolean
   onOpenChange: (open: boolean) => void
+  platform: LocalAutoStartPlatform
   onOpenSettings: () => void
 }) {
+  const huawei = platform === 'huawei'
   return (
     <Modal
       open={open}
@@ -316,15 +327,33 @@ export function AutoStartGuide({
       fitContent
       title="开机自启已开启"
       description={
-        <>
-          还需要在系统设置里允许本应用
-          <span className="whitespace-nowrap">「自启动」</span>
-          ，否则重启手机后不会自动启动。
-        </>
+        huawei ? (
+          <>
+            {'还需要在 '}
+            <span className="whitespace-nowrap">手机管家</span>
+            {' → '}
+            <span className="whitespace-nowrap">应用启动管理</span>
+            {' 里找到'}
+            <span className="whitespace-nowrap">本应用</span>
+            {'，关闭'}
+            <span className="whitespace-nowrap">「自动管理」</span>
+            {'，允许'}
+            <span className="whitespace-nowrap">「自启动」</span>
+            {'和'}
+            <span className="whitespace-nowrap">「后台活动」</span>
+            {'。否则重启手机后不会自动启动。'}
+          </>
+        ) : (
+          <>
+            {'还需要在系统设置里允许本应用'}
+            <span className="whitespace-nowrap">「自启动」</span>
+            {'，否则重启手机后不会自动启动。'}
+          </>
+        )
       }
       footer={
         <Button size="lg" onClick={onOpenSettings}>
-          去设置
+          {huawei ? '打开手机管家' : '去设置'}
         </Button>
       }
     />

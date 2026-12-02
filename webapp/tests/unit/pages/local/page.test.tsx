@@ -12,6 +12,7 @@ const mocks = vi.hoisted(() => ({
   stopServer: vi.fn(),
   setAutoStart: vi.fn(),
   openAppSettings: vi.fn(),
+  openAutoStartSettings: vi.fn(),
 }))
 
 vi.mock('@/app/app-controller', () => ({
@@ -34,6 +35,7 @@ vi.mock('@/services/local-runtime', () => ({
     stopServer: mocks.stopServer,
     setAutoStart: mocks.setAutoStart,
     openAppSettings: mocks.openAppSettings,
+    openAutoStartSettings: mocks.openAutoStartSettings,
   },
 }))
 vi.mock('@/services/local-computer', () => ({
@@ -59,6 +61,7 @@ function localStatus(adbState: string) {
     adb: { available: true, state: adbState, detail: '', paired: true },
     battery: { ignoring: true },
     autoStart: false,
+    autoStartPlatform: 'default',
     storage: { state: 'prompt' },
     version: 'test',
   }
@@ -148,6 +151,7 @@ describe('开机自启', () => {
     mocks.setAutoStart.mockResolvedValue(undefined)
     mocks.stopServer.mockResolvedValue(undefined)
     mocks.openAppSettings.mockResolvedValue(undefined)
+    mocks.openAutoStartSettings.mockResolvedValue(undefined)
     mocks.backupStatus.mockResolvedValue({
       state: 'idle',
       phase: null,
@@ -159,13 +163,23 @@ describe('开机自启', () => {
     mocks.onBackupChange.mockReturnValue(() => undefined)
   })
 
-  it('打开开关会保存并弹系统引导，去设置打开应用信息', async () => {
+  it('打开开关会保存并弹系统引导，默认平台去设置打开应用信息', async () => {
     renderPage()
     fireEvent.click(await screen.findByRole('switch', { name: '开机自启' }))
     await waitFor(() => expect(mocks.setAutoStart).toHaveBeenCalledWith(true))
     expect(await screen.findByText('开机自启已开启')).toBeInTheDocument()
+    expect(screen.getByText(/还需要在系统设置里允许本应用/)).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: '去设置' }))
-    await waitFor(() => expect(mocks.openAppSettings).toHaveBeenCalledTimes(1))
+    await waitFor(() => expect(mocks.openAutoStartSettings).toHaveBeenCalledTimes(1))
+  })
+
+  it('华为平台显示手机管家路径，按钮打开手机管家', async () => {
+    mocks.status.mockResolvedValue({ ...localStatus('connected'), autoStartPlatform: 'huawei' })
+    renderPage()
+    fireEvent.click(await screen.findByRole('switch', { name: '开机自启' }))
+    expect(await screen.findByText(/应用启动管理/)).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: '打开手机管家' }))
+    await waitFor(() => expect(mocks.openAutoStartSettings).toHaveBeenCalledTimes(1))
   })
 
   it('停止服务会先关开机自启', async () => {

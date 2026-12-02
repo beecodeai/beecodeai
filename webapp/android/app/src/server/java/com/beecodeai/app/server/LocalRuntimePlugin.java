@@ -1,6 +1,7 @@
 package com.beecodeai.app.server;
 
 import android.Manifest;
+import android.content.ActivityNotFoundException;
 import android.content.Intent;
 import android.net.Uri;
 import android.os.Build;
@@ -60,6 +61,11 @@ public class LocalRuntimePlugin extends Plugin {
      * 这段时间一律显示「接入中」，不把还在连误报成连不上。
      */
     private static final long CONNECT_GRACE_MS = 45_000;
+    /** 系统「自启动」引导的平台：只有确认华为手机管家可用才走厂商入口。 */
+    private static final String PLATFORM_HUAWEI = "huawei";
+    private static final String PLATFORM_DEFAULT = "default";
+    private static final String HUAWEI_MANAGER_PACKAGE = "com.huawei.systemmanager";
+    private static final String HUAWEI_MANAGER_ACTION = "huawei.intent.action.PHONE_MANAGER";
 
     /** 最近一次接入器自读结果：getStatus 只读缓存，网络只在 refreshComputerInfo 里做。 */
     private static volatile String lastComputerName = null;
@@ -131,6 +137,7 @@ public class LocalRuntimePlugin extends Plugin {
 
         result.put("mode", HostMode.read(getContext()));
         result.put("autoStart", AutoStart.enabled(getContext()));
+        result.put("autoStartPlatform", autoStartPlatform());
         result.put("version", com.beecodeai.app.BuildConfig.RUNTIME_BUILD_ID);
 
         call.resolve(result);
@@ -484,12 +491,57 @@ public class LocalRuntimePlugin extends Plugin {
         call.resolve();
     }
 
+    /** 系统「自启动」引导的平台：华为且手机管家首页可解析才算 huawei，其余 default。 */
+    private String autoStartPlatform() {
+        if ("HUAWEI".equalsIgnoreCase(Build.MANUFACTURER)) {
+            Intent intent = huaweiManagerIntent();
+            if (intent.resolveActivity(getContext().getPackageManager()) != null) {
+                return PLATFORM_HUAWEI;
+            }
+        }
+        return PLATFORM_DEFAULT;
+    }
+
+    private Intent huaweiManagerIntent() {
+        return new Intent(HUAWEI_MANAGER_ACTION)
+                .setPackage(HUAWEI_MANAGER_PACKAGE)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+    }
+
+    private Intent appInfoIntent() {
+        return new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                Uri.parse("package:" + getContext().getPackageName()))
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+    }
+
+    /**
+     * 打开系统「自启动」设置：华为落到手机管家首页（应用启动管理入口），其他落到应用信息页。
+     * 没有参数，平台由原生自己判断；华为入口打不开时退回应用信息页，不把用户停在打不开的页面。
+     */
+    @PluginMethod
+    public void openAutoStartSettings(PluginCall call) {
+        if (PLATFORM_HUAWEI.equals(autoStartPlatform())) {
+            try {
+                getContext().startActivity(huaweiManagerIntent());
+                call.resolve();
+                return;
+            } catch (ActivityNotFoundException | SecurityException error) {
+                Log.w(TAG, "open huawei phone manager failed", error);
+            }
+        }
+        try {
+            getContext().startActivity(appInfoIntent());
+            call.resolve();
+        } catch (Exception error) {
+            Log.w(TAG, "open app info failed", error);
+            call.reject("打不开系统设置，请手动到手机的管家应用里允许本应用自启动。", "OpenSettingsFailed");
+        }
+    }
+
     /** 权限被永久拒绝时，只能去系统设置里打开；这里打开本应用详情页。 */
     @PluginMethod
     public void openAppSettings(PluginCall call) {
-        Intent intent = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                Uri.parse("package:" + getContext().getPackageName()));
-        getContext().startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        getContext().startActivity(appInfoIntent());
         call.resolve();
     }
 
