@@ -10,6 +10,7 @@
  */
 import { readFileSync } from 'node:fs'
 import { brotliDecompressSync } from 'node:zlib'
+import { mermaidFailureKind } from './markdown-mermaid-error.js'
 
 type Mermaid = {
   parse: (definition: string) => Promise<unknown>
@@ -53,14 +54,6 @@ function stackOf(error: unknown): string {
   return String(error)
 }
 
-/** Mermaid 的语法错误文案；其余异常一律视为校验器内部故障。 */
-function isSyntaxError(message: string): boolean {
-  return (
-    /^(Parse error|Lexical error|No diagram type detected|UnknownDiagramError)/i.test(message) ||
-    message.includes("Expecting '")
-  )
-}
-
 scope.onmessage = (event) => {
   const input = event.data as { id: number; definition: string }
   void (async () => {
@@ -82,7 +75,7 @@ scope.onmessage = (event) => {
       scope.postMessage({ id: input.id, ok: true })
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error)
-      const internal = !isSyntaxError(message)
+      const internal = mermaidFailureKind(error) === 'internal'
       scope.postMessage({
         id: input.id,
         ok: false,

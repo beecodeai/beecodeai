@@ -19,7 +19,11 @@ beforeEach(() => {
 describe('markdown-gate 错误映射', () => {
   it('内容问题抛 InvalidParams 并带行号', async () => {
     await expect(
-      assertMarkdownOrThrow('第一段\n\n' + BT.repeat(3) + 'ts\ncode\n', '评论正文', 'rid-1'),
+      assertMarkdownOrThrow(
+        '第一段\n\n' + BT.repeat(3) + 'ts\ncode\n\n第二段',
+        '评论正文',
+        'rid-1',
+      ),
     ).rejects.toMatchObject({ code: 'InvalidParams' })
     expect(parseMermaidMock).not.toHaveBeenCalled()
   })

@@ -12,7 +12,8 @@ function rules(content: string): Promise<string[]> {
 
 describe('markdown-lint 规则', () => {
   it('围栏未闭合会报，闭合、引用内、列表内与四反引号不误报', async () => {
-    expect(await rules('第一段\n\n' + BT.repeat(3) + 'ts\ncode\n')).toHaveLength(1)
+    // 吞掉了空行之后的正文才是用户可见的内容丢失。
+    expect(await rules('第一段\n\n' + BT.repeat(3) + 'ts\ncode\n\n第二段')).toHaveLength(1)
     expect(await rules(fence('ts', 'code'))).toHaveLength(0)
     expect(await rules('> ' + BT.repeat(3) + 'ts\n> code\n> ' + BT.repeat(3))).toHaveLength(0)
     expect(await rules('- 项\n\n  ' + BT.repeat(3) + 'ts\n  code\n  ' + BT.repeat(3))).toHaveLength(
@@ -83,6 +84,36 @@ describe('markdown-lint 规则', () => {
     expect(await rules(fence('md', '[x](./a.md) mention://task/1'))).toHaveLength(0)
   })
 
+  it('缩进代码块里的字面围栏、HTML 注释不误报，引用后的新围栏不算闭合', async () => {
+    // 四空格缩进代码块里展示围栏写法：前端正常显示。
+    expect(
+      await rules(
+        [
+          '示例：',
+          '',
+          '    ' + BT.repeat(3) + 'ts',
+          '    code',
+          '    ' + BT.repeat(3),
+          '',
+          '继续',
+        ].join('\n'),
+      ),
+    ).toHaveLength(0)
+    // 引用里吞掉后文的未闭合围栏会报；引用结束后另起的围栏要单独算，不能被当成它的闭合。
+    const quoted = await lintMarkdown(
+      ['> ' + BT.repeat(3) + 'ts', '> code', '>', '> 后文'].join('\n'),
+    )
+    expect(quoted.map((issue) => issue.line)).toEqual([1])
+    const afterQuote = await lintMarkdown(
+      ['> ' + BT.repeat(3) + 'ts', '> code', BT.repeat(3), '', '后文'].join('\n'),
+    )
+    expect(afterQuote.map((issue) => issue.line)).toEqual([])
+    // 空的未闭合块不会吞内容。
+    expect(await rules(['第一段', '', BT.repeat(3) + 'ts', BT.repeat(3)].join('\n'))).toHaveLength(
+      0,
+    )
+  })
+
   it('围栏闭合以解析结果为准：列表缩进、HTML 注释不误报，引用/嵌套列表未闭合会报', async () => {
     // 开始缩进 4、结束缩进 2：前端正常渲染，不能拦。
     const listFence = [
@@ -95,14 +126,22 @@ describe('markdown-lint 规则', () => {
     expect(await rules(listFence)).toHaveLength(0)
     // HTML 注释里的反引号不是围栏。
     expect(await rules(['<!--', BT.repeat(3) + 'ts', '-->', '', '正文'].join('\n'))).toHaveLength(0)
-    // 引用里真正没闭合的围栏会吞掉引用内的后文。
+    // 引用里真正没闭合、吞掉了段落的围栏。
     expect(
-      await rules(['> ' + BT.repeat(3) + 'ts', '> const a = 1', '', '后文'].join('\n')),
+      await rules(['> ' + BT.repeat(3) + 'ts', '> const a = 1', '>', '> 后文'].join('\n')),
     ).toHaveLength(1)
-    // 嵌套列表里没闭合的围栏。
+    // 嵌套列表里没闭合并吞掉段落的围栏。
     expect(
       await rules(
-        ['- 外层', '  - 内层', '', '    ' + BT.repeat(3) + 'ts', '    const a = 1'].join('\n'),
+        [
+          '- 外层',
+          '  - 内层',
+          '',
+          '    ' + BT.repeat(3) + 'ts',
+          '    const a = 1',
+          '',
+          '    后文',
+        ].join('\n'),
       ),
     ).toHaveLength(1)
   })

@@ -15,6 +15,7 @@
 import { fromMarkdown, type Options } from 'mdast-util-from-markdown'
 import { gfmTableFromMarkdown } from 'mdast-util-gfm-table'
 import { mathFromMarkdown } from 'mdast-util-math'
+import { parse, postprocess, preprocess } from 'micromark'
 import { gfmTable } from 'micromark-extension-gfm-table'
 import { math } from 'micromark-extension-math'
 import { parseAttachmentRef } from './attachment-ref.js'
@@ -29,8 +30,6 @@ export interface MarkdownIssue {
 
 /** 错误一次最多展示的条数；其余汇总。 */
 const MAX_ISSUES = 20
-
-const BT = String.fromCharCode(96)
 
 const NUMERIC_MENTION_TYPES = new Set([
   'agent',
@@ -59,6 +58,13 @@ function normalize(content: string): string {
   return content.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n')
 }
 
+function containsCode(node: unknown): boolean {
+  if (!node || typeof node !== 'object') return false
+  const current = node as { type?: string; children?: unknown[] }
+  if (current.type === 'code') return true
+  return (current.children ?? []).some((child) => containsCode(child))
+}
+
 /** 节点在原文里的起始/结束 offset（没有位置信息时退回 0）。 */
 function offsets(node: unknown): { start: number; end: number } {
   const position = (
@@ -68,41 +74,35 @@ function offsets(node: unknown): { start: number; end: number } {
 }
 
 /**
- * 围栏是否闭合：以解析出来的代码节点为准，只做「结束行是不是围栏」这一个判断。
+ * 未闭合围栏：用解析器（micromark）确认的围栏事件判断，不猜行。
  *
- * 为什么不能按行扫描：列表里合法的代码块（开始缩进 4、结束缩进 2）会被当成两个开始；
- * HTML 注释里的反引号根本不是围栏。这些只有解析器知道。
- *
- * 结束围栏可能不在节点原文范围内（缩进比内容浅时），所以同时看节点结束行之后一行。
- * 内容为空且未闭合的块（例如结束行被解析成新的空块）不会吞掉任何正文，不报。
+ * 每个 fenced code 块在事件流里有一条 codeFenced 记录；闭合围栏会产生第二个
+ * codeFencedFence 事件，只有开始围栏时只有一个。
+ * - 四空格缩进的代码块里字面的反引号不是围栏事件，不会误报；
+ * - HTML 注释里的反引号同理；
+ * - 引用、嵌套列表里各自的围栏分开计数，引用结束后的新围栏不会被当成它的闭合；
+ * - 只扫一遍全文，不对每个代码块重新切分整篇文本。
  */
-function unclosedFenceLine(node: unknown, source: string): number | undefined {
-  const current = node as { type?: string; value?: string }
-  if (current.type !== 'code') return undefined
-  const position = (node as { position?: { start?: { line?: number }; end?: { line?: number } } })
-    .position
-  const startLine = position?.start?.line ?? 1
-  const endLine = position?.end?.line ?? startLine
-  const { start, end } = offsets(node)
-  const rawLines = source.slice(start, end).split('\n')
-  const opening = rawLines[0] ?? ''
-  const fence = new RegExp('[ \\t>]*(' + BT + '{3,}|~{3,})').exec(opening)
-  if (!fence) return undefined
-  const marker = fence[1] ?? ''
-  const char = marker[0] === BT ? BT : '~'
-  const closing = new RegExp('[ \\t>]*' + char + '{' + marker.length + ',}[ \\t]*$')
-
-  const sourceLines = source.split('\n')
-  const candidates = [
-    rawLines.filter((line) => line.trim().length > 0).at(-1) ?? '',
-    sourceLines[endLine - 1] ?? '',
-    sourceLines[endLine] ?? '',
-  ]
-  if (candidates.some((line) => closing.test(line))) return undefined
-  // 空块不会吞内容：只有带正文的未闭合围栏才值得拦。
-  if ((current.value ?? '').trim().length === 0) return undefined
-  // 指向围栏开始的那一行：用户要改的是开头，不是被吞掉的最后一行。
-  return startLine
+function unclosedFences(source: string, extensions: Options['extensions']): number[] {
+  const parser = parse({ extensions })
+  const chunks = preprocess()(source, undefined, true)
+  const events = postprocess(parser.document().write(chunks))
+  const candidates: Array<{ line: number; start: number; end: number }> = []
+  let open: { line: number; fences: number; start: number } | null = null
+  for (const [kind, token] of events) {
+    if (token.type === 'codeFenced') {
+      if (kind === 'enter') open = { line: token.start.line, fences: 0, start: token.start.offset }
+      else if (open) {
+        if (open.fences < 2)
+          candidates.push({ line: open.line, start: open.start, end: token.end.offset })
+        open = null
+      }
+    } else if (!open) {
+    } else if (token.type === 'codeFencedFence' && kind === 'enter') {
+      open.fences += 1
+    }
+  }
+  return candidates.map((candidate) => candidate.line)
 }
 
 /**
@@ -252,14 +252,18 @@ function collect(content: string): PendingLint {
   const source = normalize(content)
   const pending: PendingLint = { issues: [], mermaid: [] }
 
+  const extensions = [gfmTable(), math({ singleDollarTextMath: false })]
   const options: Options = {
-    extensions: [gfmTable(), math({ singleDollarTextMath: false })],
+    extensions,
     mdastExtensions: [gfmTableFromMarkdown(), mathFromMarkdown()],
   }
   const tree = fromMarkdown(source, options) as unknown as {
     type: string
     children?: unknown[]
   }
+  // 没有代码块就不必再跑一遍事件流（大文档上这一步等于一次完整解析）。
+  const hasCodeBlock = (tree.children ?? []).some((child) => containsCode(child))
+  const unclosedLines = new Set(hasCodeBlock ? unclosedFences(source, extensions) : [])
 
   /** 引用式链接/图片的定义：identifier -> url。 */
   const definitions = new Map<string, string>()
@@ -293,11 +297,12 @@ function collect(content: string): PendingLint {
     const column = current.position?.start.column ?? 1
     switch (current.type) {
       case 'code': {
-        const unclosed = unclosedFenceLine(current, source)
-        if (unclosed !== undefined) {
+        // 只报吞掉了后续段落的未闭合块：块内出现空行说明本应是分段正文。
+        // 容器自然结束的单个代码块（例如列表缩进写法）前端内容照样显示，不拦。
+        if (unclosedLines.has(line) && /\n[ \t]*\n/.test(current.value ?? '')) {
           pushIssue(
             pending.issues,
-            unclosed,
+            line,
             1,
             '代码围栏没有闭合，后面的内容会全部渲染成代码块；请补上结束围栏',
           )

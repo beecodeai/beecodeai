@@ -14,7 +14,8 @@ import { type OpenTestDatabase, openTestDatabase } from '../fixtures/postgres.js
 import { encryptSeededSecrets } from '../fixtures/secrets.js'
 
 const BT = String.fromCharCode(96)
-const unclosedFence = '第一段\n\n' + BT.repeat(3) + 'ts\nconst a = 1\n'
+// 未闭合围栏吞掉了空行之后的正文，用户可见的内容丢失。
+const unclosedFence = '第一段\n\n' + BT.repeat(3) + 'ts\nconst a = 1\n\n第二段\n'
 const mermaidBad = BT.repeat(3) + 'mermaid\nflowchart TD\n A[Broken\n' + BT.repeat(3)
 
 let root: string
@@ -148,6 +149,22 @@ describe('发布口 Markdown 校验', () => {
     expect(result.response.status).toBe(400)
     expect(String(result.body.message)).toContain('Mermaid 图语法错误')
   }, 30_000)
+
+  it('Mermaid 内容错误（负数饼图、父组不存在、图头 YAML 坏）给 400 而不是 500', async () => {
+    const definitions = [
+      ['pie', ' "Apples": -20', ' "Bananas": 30'].join('\n'),
+      ['architecture-beta', ' group api(cloud)[API]', ' service db(database)[DB] in missing'].join(
+        '\n',
+      ),
+      ['---', 'title: [unclosed', '---', 'flowchart TD', ' A-->B'].join('\n'),
+    ]
+    for (const definition of definitions) {
+      const content = BT.repeat(3) + 'mermaid\n' + definition + '\n' + BT.repeat(3)
+      const result = await agentRpc('comment/create', { taskId: 1, content })
+      expect(result.response.status, definition.split('\n')[0]).toBe(400)
+      expect(String(result.body.message)).toContain('Mermaid 图语法错误')
+    }
+  }, 60_000)
 
   it('Agent 任务描述格式错误被拒（task/create 与 task/update）', async () => {
     const createBad = await agentRpc('task/create', {
