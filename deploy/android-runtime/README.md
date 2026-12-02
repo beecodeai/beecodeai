@@ -4,6 +4,10 @@
 `webapp/android/app/src/server/assets/runtime`（被 gitignore 的产物目录），再由
 `webapp/scripts/build-android.mjs --edition server` 打进 APK。
 
+进入 Gradle 前，用 `zip`、`unzip` 和 `zstd` 把安装清单中的普通文件封包：启动自修复的源文件
+各自存成 `runtime/<路径>.zst`，其余文件经无内层压缩的 ZIP 合成 `runtime-extra.zip.zst`。
+App 首装流式解包，单文件修复不打开归档。Termux 初始化包仍独立，不参与此封包。
+
 拼装内容：
 
 | 目录 | 来源 |

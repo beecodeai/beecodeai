@@ -1,35 +1,54 @@
 import { execFileSync } from 'node:child_process'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join, resolve } from 'node:path'
 
-/**
- * 校验"安装清单里的普通文件"都真实存在于 APK 的 assets 里（44613）。
- *
- * 为什么要对着 APK 比、而不是 assets 目录：AGP 的资源合并会做隐式变换
- * （实测把 npm 手册的 .gz 解压并去掉扩展名），assets 目录与清单都看不出来，
- * 只有 APK 里的条目才是安装器真正能读到的东西。
- *
- * LINK: 行跳过：符号链接和目录本来就不会作为 zip 条目存在。
- */
+const runtime = 'assets/runtime/'
+
+function unzip(apk, ...args) {
+  return execFileSync('unzip', ['-p', apk, ...args], { encoding: 'utf8' })
+}
+
+function listZip(path) {
+  return execFileSync('unzip', ['-Z1', path], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 })
+    .trimEnd()
+    .split('\n')
+}
+
+// 对最终 APK 核对资产；AGP 可能变换原始文件（例如曾把 .gz 解开），不能只检查组装目录。
 export function checkApkRuntimeAssets(apkPath) {
-  const entries = new Set(
-    execFileSync('unzip', ['-Z1', apkPath], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 })
-      .split('\n')
-      .map((line) => line.trim())
-      .filter(Boolean),
+  const apk = resolve(apkPath)
+  const entries = new Set(listZip(apk))
+  const manifest = unzip(apk, runtime + 'manifest.txt')
+    .split('\n')
+    .map((line) => line.trim())
+    .filter((line) => line && !line.startsWith('#') && !line.startsWith('LINK:'))
+    .map((line) => line.split('\t')[0])
+  const repairs = new Set(
+    JSON.parse(unzip(apk, runtime + 'integrity.json')).files.map(({ path }) => path),
   )
-  const manifest = execFileSync('unzip', ['-p', apkPath, 'assets/runtime/manifest.txt'], {
-    encoding: 'utf8',
-    maxBuffer: 64 * 1024 * 1024,
-  })
-  const missing = []
-  let checked = 0
-  for (const raw of manifest.split('\n')) {
-    const line = raw.trim()
-    if (!line || line.startsWith('#') || line.startsWith('LINK:')) continue
-    const path = line.split('\t')[0]
-    checked += 1
-    if (!entries.has('assets/runtime/' + path)) missing.push(path)
+  const dir = mkdtempSync(join(tmpdir(), 'bee-runtime-apk-'))
+  try {
+    const zip = join(dir, 'runtime-extra.zip')
+    execFileSync('bash', [
+      '-o',
+      'pipefail',
+      '-c',
+      'unzip -p "$1" assets/runtime-extra.zip.zst | zstd -dq -o "$2"',
+      'check-apk-runtime-assets',
+      apk,
+      zip,
+    ])
+    const archived = new Set(listZip(zip))
+    const missing = manifest.filter((path) =>
+      repairs.has(path) ? !entries.has(`${runtime}${path}.zst`) : !archived.delete(path),
+    )
+    if (archived.size > 0)
+      throw new Error(`APK 运行时归档包含清单外文件：${[...archived].slice(0, 5).join(', ')}`)
+    return { checked: manifest.length, missing }
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
   }
-  return { checked, missing }
 }
 
 const isMain = process.argv[1]?.endsWith('check-apk-runtime-assets.mjs')

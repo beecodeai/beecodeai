@@ -1345,6 +1345,8 @@ Gitea CLI `tea` 不随 Server 制品分发。daemon 在本机 PATH 缺失时从 
 
 - Gitea CLI `tea`（各平台二进制）：MIT License，© Gitea Authors。源码与许可：<https://gitea.com/gitea/tea>。
 
+Android 主机版运行时安装器使用 `com.github.luben:zstd-jni:1.5.7-12`（BSD-2-Clause），内含 Zstandard 1.5.7（BSD-3-Clause）。完整许可见 [zstd-jni-licenses](deploy/android-runtime/zstd-jni-licenses)，随主机版运行时分发至 `usr/share/licenses/zstd-jni/`。
+
 ## 随包分发的 Android 手机服务端运行时（Termux aarch64 包）
 
 手机服务端版 APK 内置下列 Termux aarch64 运行时包（未修改二进制；仅按 App 私有目录重写 RUNPATH）。

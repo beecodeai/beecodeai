@@ -1,6 +1,7 @@
 package com.beecodeai.app.server;
 
 import android.content.Context;
+import android.content.res.AssetManager;
 import android.util.Log;
 
 import org.json.JSONArray;
@@ -18,6 +19,8 @@ import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.nio.file.StandardCopyOption;
 import java.security.MessageDigest;
+import java.util.LinkedHashSet;
+import java.util.Set;
 
 /**
  * 启动自愈：只校验/恢复「启动必需集」——bun、postgres、meilisearch、它们依赖的库（含 soname 链接）
@@ -128,6 +131,24 @@ final class RuntimeIntegrity {
         }
     }
 
+    static Set<String> readRepairPaths(Context context) throws IOException {
+        Set<String> paths = new LinkedHashSet<>();
+        try {
+            JSONArray files = readIntegrity(context).getJSONArray("files");
+            for (int index = 0; index < files.length(); index++) {
+                paths.add(files.getJSONObject(index).getString("path"));
+            }
+        } catch (JSONException error) {
+            throw new IOException("integrity 清单格式非法：" + error, error);
+        }
+        return paths;
+    }
+
+    // 新装和修复使用同一个独立文件来源；修复不用打开完整运行时归档。
+    static InputStream openRepairAsset(AssetManager assets, String path) throws IOException {
+        return RuntimeInstaller.openZstdAsset(assets, "runtime/" + path + ".zst");
+    }
+
     private static void restoreFile(Context context, File root, JSONObject entry)
             throws IOException, JSONException {
         String path = entry.getString("path");
@@ -138,7 +159,7 @@ final class RuntimeIntegrity {
         }
         File temp = new File(parent, "." + target.getName() + ".restore-" + System.nanoTime());
         try {
-            try (InputStream in = context.getAssets().open("runtime/" + path);
+            try (InputStream in = openRepairAsset(context.getAssets(), path);
                  OutputStream out = new FileOutputStream(temp)) {
                 byte[] buffer = new byte[128 * 1024];
                 int count;
