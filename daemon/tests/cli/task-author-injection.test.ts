@@ -33,11 +33,6 @@ describe('task and comment author injection', () => {
     ],
     [['task', 'reopen', '--id', '9'], 'task/reopen', { id: 9, ...author }],
     [
-      ['task', 'auto-follow-up', '--id', '9', '--disable'],
-      'task/setAutoFollowUp',
-      { id: 9, enabled: false, ...author },
-    ],
-    [
       ['task', 'set-owner', '--id', '9', '--user-id', '7'],
       'task/setOwner',
       { id: 9, userId: 7, ...author },

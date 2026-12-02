@@ -294,4 +294,133 @@ describe('transactional event projection', () => {
       ),
     ).toEqual({ autoFollowUpEnabled: false, autoFollowUpLastActivityAt: null })
   })
+
+  it('keeps the pause across executor comments and resumes on human activity', async () => {
+    const target = await database()
+    const snapshot = () =>
+      target.one(
+        'SELECT "autoFollowUpEnabled","autoFollowUpLastActivityAt"::float8 AS "autoFollowUpLastActivityAt" FROM "tasks" WHERE "id"=1',
+      )
+    await target.client.query(
+      `UPDATE "tasks" SET "autoFollowUpEnabled"=true, "autoFollowUpLastActivityAt"=5, "executorAgentId"=7 WHERE "id"=1`,
+    )
+
+    // 审查者接受提案：任务停在讨论阶段等负责人批准实施，自动跟进暂停但保留开启。
+    await target.database.orm.transaction((tx) =>
+      recordTaskEvent(tx, {
+        taskId: 1,
+        type: 'comment',
+        workflowAction: 'accept',
+        oldStage: 'discussing',
+        newStage: 'discussing',
+        content: '通过',
+        author: { type: 'agent', id: 7, taskId: 1 },
+        awaitsOwnerConfirm: true,
+        at: 20,
+      }),
+    )
+    expect(await snapshot()).toEqual({
+      autoFollowUpEnabled: true,
+      autoFollowUpLastActivityAt: null,
+    })
+
+    // 执行者自己的评论不解除暂停：任务仍停在等负责人处理。
+    await target.database.orm.transaction((tx) =>
+      recordTaskEvent(tx, {
+        taskId: 1,
+        type: 'comment',
+        content: '还在等负责人批准',
+        author: { type: 'agent', id: 7, taskId: 1 },
+        at: 22,
+      }),
+    )
+    expect(await snapshot()).toEqual({
+      autoFollowUpEnabled: true,
+      autoFollowUpLastActivityAt: null,
+    })
+
+    // 人类（不限于负责人）评论：任务恢复推进，自动跟进随新活动恢复。
+    await target.database.orm.transaction((tx) =>
+      recordTaskEvent(tx, {
+        taskId: 1,
+        type: 'comment',
+        content: '成员补充',
+        author: { type: 'user', id: 9, taskId: null },
+        at: 30,
+      }),
+    )
+    expect(await snapshot()).toEqual({ autoFollowUpEnabled: true, autoFollowUpLastActivityAt: 30 })
+  })
+
+  it('resumes the pause on a parent executor comment even when it is the same Agent', async () => {
+    const target = await database()
+    const snapshot = () =>
+      target.one(
+        'SELECT "autoFollowUpEnabled","autoFollowUpLastActivityAt"::float8 AS "autoFollowUpLastActivityAt" FROM "tasks" WHERE "id"=1',
+      )
+    await target.client.query(
+      `UPDATE "tasks" SET "autoFollowUpEnabled"=true, "autoFollowUpLastActivityAt"=5, "executorAgentId"=7 WHERE "id"=1`,
+    )
+
+    // 子任务提案被接受 → 暂停。
+    await target.database.orm.transaction((tx) =>
+      recordTaskEvent(tx, {
+        taskId: 1,
+        type: 'comment',
+        workflowAction: 'accept',
+        oldStage: 'discussing',
+        newStage: 'discussing',
+        content: '通过',
+        author: { type: 'agent', id: 8, taskId: 2 },
+        awaitsOwnerConfirm: true,
+        at: 20,
+      }),
+    )
+    expect(await snapshot()).toEqual({
+      autoFollowUpEnabled: true,
+      autoFollowUpLastActivityAt: null,
+    })
+
+    // 父 executor 与子 executor 是同一个 Agent（id=7），但作者分身属于父任务（taskId=9）：
+    // 父 executor 的普通评论不改阶段，也要让子任务恢复自动跟进。
+    await target.database.orm.transaction((tx) =>
+      recordTaskEvent(tx, {
+        taskId: 1,
+        type: 'comment',
+        content: '父任务补充',
+        author: { type: 'agent', id: 7, taskId: 9 },
+        at: 22,
+      }),
+    )
+    expect(await snapshot()).toEqual({ autoFollowUpEnabled: true, autoFollowUpLastActivityAt: 22 })
+  })
+
+  it('writes back activity on a reaction accept when the executor still has unfinished children', async () => {
+    const target = await database()
+    const snapshot = () =>
+      target.one(
+        'SELECT "autoFollowUpEnabled","autoFollowUpLastActivityAt"::float8 AS "autoFollowUpLastActivityAt" FROM "tasks" WHERE "id"=1',
+      )
+    await target.client.query(
+      `UPDATE "tasks" SET "autoFollowUpEnabled"=true, "autoFollowUpLastActivityAt"=null, "executorAgentId"=7 WHERE "id"=1`,
+    )
+
+    // 验收被接受，但执行者还有未收完的子任务（awaitsOwnerConfirm=false）：不暂停，无条件写回。
+    // 短正文 accept 是 reaction，作者又是执行者本人，不能落到 recordsActivity 的判断里。
+    await target.database.orm.transaction((tx) =>
+      recordTaskEvent(tx, {
+        taskId: 1,
+        type: 'reaction',
+        workflowAction: 'accept',
+        oldStage: 'acceptance',
+        newStage: 'acceptance',
+        content: '👍',
+        reactionToEventId: 555,
+        author: { type: 'agent', id: 7, taskId: 1 },
+        awaitsOwnerConfirm: false,
+        at: 20,
+      }),
+    )
+    expect(await snapshot()).toEqual({ autoFollowUpEnabled: true, autoFollowUpLastActivityAt: 20 })
+  })
 })

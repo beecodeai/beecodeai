@@ -10,7 +10,6 @@
  *   [--parent-task-id <parent> | --clear-parent]
  * beecodeai task close --id <id> [--permanent]
  * beecodeai task reopen --id <id>
- * beecodeai task auto-follow-up --id <id> --disable
  * beecodeai task set-owner --id <id> [--user-id <id> | --clear]
  * beecodeai task set-pinned --id <id> --pinned <true|false>
  * beecodeai task set-watching --id <id> --watching <true|false>
@@ -542,23 +541,6 @@ export function registerTaskCommands(program: Command, services: CliCommandServi
     .action(
       withErrorHandling(async (opts: { id: number }) => {
         const result = await serverApiCall('task/reopen', { id: opts.id, ...currentAuthor() })
-        output(taskView(result))
-      }),
-    )
-
-  // task auto-follow-up
-  task
-    .command('auto-follow-up')
-    .description('以 reviewer 身份关闭任务自动跟进')
-    .requiredOption('--id <id>', '任务 ID', parseTaskId)
-    .requiredOption('--disable', '关闭自动跟进')
-    .action(
-      withErrorHandling(async (opts: { id: number; disable: boolean }) => {
-        const result = await serverApiCall('task/setAutoFollowUp', {
-          id: opts.id,
-          enabled: false,
-          ...currentAuthor(),
-        })
         output(taskView(result))
       }),
     )

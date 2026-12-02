@@ -65,6 +65,7 @@ export type TaskEventInput =
       newStage?: string
       /** 回复评论 / 审查退回：指向被回复或受审的事件。 */
       reactionToEventId?: number
+      awaitsOwnerConfirm?: boolean
     })
   | (Base & { type: 'auto_follow_up' | 'pull_request_merged'; content: string })
   | (Base & { type: 'tasks_linked'; author: Author; relatedTaskId: number })
@@ -99,6 +100,7 @@ export type TaskEventInput =
       reactionToEventId: number
       /** accept：压在被审评论上的轻信号。 */
       workflowAction?: string
+      awaitsOwnerConfirm?: boolean
     })
 
 export type TaskTransaction = Parameters<Parameters<ServerOrm['transaction']>[0]>[0]
@@ -220,6 +222,7 @@ export async function recordTaskEvent(
     newStage?: string
     reactionToEventId?: number
     externalSourceKey?: string
+    awaitsOwnerConfirm?: boolean
   }
   const carriesWorkflow =
     input.type === 'comment' ||
@@ -444,8 +447,28 @@ export async function recordTaskEvent(
   if (closesActivity) {
     updates.autoFollowUpLastActivityAt = null
     updates.autoFollowUpEnabled = false
-  } else if (recordsActivity)
+  } else if (workflowFields.awaitsOwnerConfirm === true) {
+    // 提案/验收被接受且确实只剩负责人处理：暂停（只清活动时间，保留开启状态）。
+    updates.autoFollowUpLastActivityAt = null
+  } else if (workflowFields.awaitsOwnerConfirm === false) {
+    // 验收被接受但执行者还有收尾工作（未收完的子任务）：不暂停，无条件写回活动时间。
+    // accept 短正文是 reaction、作者也可能是执行者本人，不能落到 recordsActivity 的判断里。
     updates.autoFollowUpLastActivityAt = sql`CASE WHEN ${tasks.autoFollowUpEnabled} THEN ${at} ELSE ${tasks.autoFollowUpLastActivityAt} END`
+  } else if (recordsActivity) {
+    // 暂停期间：人类、非本任务执行者（父 executor / 特权 executor / 独立审查者）或改变了阶段的动作恢复；
+    // 执行者自己的评论不算，否则停在等负责人时会被自己的评论重新唤醒定时。
+    // 执行者按「分身」判定：父/子任务可能是同一个 Agent，author.taskId 必须是本任务。
+    const authorIsExecutor =
+      author.type === 'agent' && author.id === task.executorAgentId && author.taskId === task.id
+    const stageChanged =
+      workflowFields.newStage !== undefined &&
+      workflowFields.newStage !== null &&
+      workflowFields.newStage !== task.workflowStage
+    const resumesPausedFollowUp = author.type === 'user' || !authorIsExecutor || stageChanged
+    updates.autoFollowUpLastActivityAt = resumesPausedFollowUp
+      ? sql`CASE WHEN ${tasks.autoFollowUpEnabled} THEN ${at} ELSE ${tasks.autoFollowUpLastActivityAt} END`
+      : sql`CASE WHEN ${tasks.autoFollowUpEnabled} AND ${tasks.autoFollowUpLastActivityAt} IS NOT NULL THEN ${at} ELSE ${tasks.autoFollowUpLastActivityAt} END`
+  }
 
   const [updated] = await tx
     .update(tasks)

@@ -1,4 +1,4 @@
-import { and, eq } from 'drizzle-orm'
+import { and, eq, ne } from 'drizzle-orm'
 import { z } from 'zod'
 import { assertActiveAgentIds } from './active-agents.js'
 import { recordAudit, requireAuditActor } from './audit.js'
@@ -270,6 +270,30 @@ export async function applyWorkflow(
       targetAction,
       taskLevel: eventType === 'workflow_action',
     }) ?? task.workflowStage
+  const decisionAccepted =
+    action === 'accept' &&
+    ((targetAction === 'proposal' && toStage === 'discussing') ||
+      (targetAction === 'acceptance' && toStage === 'acceptance'))
+  // 父任务验收被接受时，执行者还要收子任务，不是「只剩负责人」；有未收完的子任务就不暂停，
+  // 让自动跟进覆盖这段工作。叶任务没有子任务，正常暂停。
+  const hasUnfinishedChildren =
+    decisionAccepted && toStage === 'acceptance'
+      ? (
+          await tx
+            .select({ id: tasks.id })
+            .from(tasks)
+            .where(
+              and(
+                eq(tasks.parentTaskId, task.id),
+                eq(tasks.status, 'open'),
+                ne(tasks.workflowStage, 'done'),
+              ),
+            )
+            .limit(1)
+        ).length > 0
+      : false
+  // true = 暂停；false = 验收被接受但还有收尾工作，写回活动时间。
+  const awaitsOwnerConfirm = decisionAccepted && !hasUnfinishedChildren
   // eventType 是运行时选的联合，逐字段构造后按 TaskEventInput 收窄（形态与列写入都由 recordTaskEvent 保证）。
   const eventInput = {
     taskId: input.taskId,
@@ -290,16 +314,11 @@ export async function applyWorkflow(
       ? { reactionToEventId: input.reactionToEventId }
       : {}),
     ...(input.agentUpdate ? { agentUpdate: input.agentUpdate } : {}),
+    ...(decisionAccepted ? { awaitsOwnerConfirm } : {}),
   } as TaskEventInput
   const eventId = await recordTaskEvent(tx, eventInput, changes)
 
   // 阶段变化照常写父任务流；accept 提案 / 验收时（即使阶段不变）也写一条决策通知。
-  // 通知判据只回答“下一步是批准实施还是验收通过”，与上面的审查门禁职责不同。
-  // child_event 只作展示，绝不改父任务阶段。
-  const decisionAccepted =
-    action === 'accept' &&
-    ((targetAction === 'proposal' && toStage === 'discussing') ||
-      (targetAction === 'acceptance' && toStage === 'acceptance'))
   let childEventParentTaskId: number | null = null
   if (toStage !== task.workflowStage || decisionAccepted) {
     const parentTaskId = task.parentTaskId
