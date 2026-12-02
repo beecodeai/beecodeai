@@ -327,7 +327,11 @@ export function TaskDetail() {
     hasInitiallyScrolledRef.current = true
     // 从附件预览里点事件链接属于同任务内跳转，预览层不会自己关。
     setPreview(null)
-    if (isProcessItem(item)) setExpandedProcess((prev) => new Set(prev).add(item.id))
+    if (isProcessItem(item)) {
+      setExpandedProcess((prev) => new Set(prev).add(item.id))
+      // 定位到被手动收起的最后一条时同样要清掉收起标记。
+      setCollapsedLastId((prev) => (prev === item.id ? null : prev))
+    }
     virtuosoRef.current?.scrollToIndex({ index: focusIndex, align: 'start', offset: -8 })
     setFocusedKey(taskDisplayItemKey(item))
     window.clearTimeout(focusTimerRef.current)
@@ -386,6 +390,8 @@ export function TaskDetail() {
 
   const handleExpandProcess = useCallback((itemId: number) => {
     setExpandedProcess((prev) => new Set(prev).add(itemId))
+    // 手动收起的最后一条被重新展开时，收起标记必须一起失效，否则这一行永远打不开。
+    setCollapsedLastId((prev) => (prev === itemId ? null : prev))
   }, [])
   const handleCollapseProcess = useCallback(
     (itemId: number) => {

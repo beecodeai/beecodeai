@@ -81,6 +81,38 @@ describe('过程项分类', () => {
     expect(isProcessItem(item({ id: 5, type: 'task_closed' }))).toBe(false)
   })
 
+  it('用户手动触发任务仍然是过程消息，不因为作者是 user 就整条展开', () => {
+    expect(
+      isProcessItem(
+        item({
+          id: 21,
+          type: 'task_triggered',
+          authorType: 'user',
+          authorId: 1,
+          content: '提示：',
+        }),
+      ),
+    ).toBe(true)
+    // 用户自己写的评论与流程动作正文仍走完整卡。
+    expect(
+      isProcessItem(
+        item({ id: 22, type: 'comment', authorType: 'user', authorId: 1, content: '我的话' }),
+      ),
+    ).toBe(false)
+    expect(
+      isProcessItem(
+        item({
+          id: 23,
+          type: 'workflow_action',
+          authorType: 'user',
+          authorId: 1,
+          workflowAction: 'end',
+          content: '结束',
+        }),
+      ),
+    ).toBe(false)
+  })
+
   it('Agent 过程评论、程序令牌、自动跟进、子任务、任务触发、变更合并、带正文流程动作都进过程层', () => {
     expect(
       isProcessItem(item({ id: 1, type: 'comment', authorType: 'agent', content: '过程' })),

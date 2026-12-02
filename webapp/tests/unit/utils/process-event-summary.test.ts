@@ -16,13 +16,23 @@ describe('compactSummary', () => {
 
   it('keeps image alt text and table cell text', () => {
     expect(compactSummary('![标注图](mention://attachment/1.png)')).toBe('[图片：标注图]')
-    expect(compactSummary('| 视口 | 高度 |\n|---|---|\n| 390 | 528 |')).toBe('视口 · 高度390 · 528')
+    // 表格行之间用「；」分开，避免多行粘成一句
+    expect(compactSummary('| 视口 | 高度 |\n|---|---|\n| 390 | 528 |')).toBe(
+      '视口 · 高度；390 · 528',
+    )
   })
 
   it('renders mentions and links as their visible text', () => {
     expect(compactSummary('[@boss](mention://user/1) 请看 [提案](mention://attachment/2.md)')).toBe(
       '@boss 请看 提案',
     )
+  })
+
+  it('keeps word-internal underscores and paired inline markers only', () => {
+    expect(compactSummary('改 task_briefing 里的字段')).toBe('改 task_briefing 里的字段')
+    expect(compactSummary('路径 ~/foo/bar 不要动')).toBe('路径 ~/foo/bar 不要动')
+    expect(compactSummary('a * b 是乘法')).toBe('a * b 是乘法')
+    expect(compactSummary('改 **加粗** 和 *斜体* 和 `代码`')).toBe('改 加粗 和 斜体 和 代码')
   })
 
   it('never returns an empty string for image-only or code-only content', () => {
@@ -51,6 +61,10 @@ describe('stripTagPrefix', () => {
     expect(stripTagPrefix('子任务「登录页重做」提交了提案', '子任务')).toBe(
       '「登录页重做」提交了提案',
     )
+  })
+
+  it('keeps the original text when the body is only the tag word', () => {
+    expect(stripTagPrefix('审查通过。', '审查通过')).toBe('审查通过。')
   })
 
   it('leaves the text untouched when it does not start with the tag', () => {

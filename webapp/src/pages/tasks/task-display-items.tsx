@@ -94,7 +94,10 @@ export function processEventHeader(
  */
 export function isProcessItem(item: TaskDisplayItem): boolean {
   if (item.type === 'task_created' || item.type === 'reaction') return false
-  if (item.authorType === 'user') return false
+  // 完整层只包含：用户评论、用户自己的 workflow_action 正文。用户触发的 task_triggered
+  // 仍然是过程消息（系统提示），不因为作者是用户就整条展开。
+  if (item.authorType === 'user' && (item.type === 'comment' || item.type === 'workflow_action'))
+    return false
   if (item.type === 'comment' && isBriefingEvent(item)) return false
   return hasTaskEventContent(item)
 }
