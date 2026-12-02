@@ -94,10 +94,11 @@ APK 内置 Termux 官方 bootstrap（版本固定在 `packages.lock.json` 的 `t
   - 用户前缀脚本第一次被执行时把假前缀头行改成真实解释器（临时文件 + rename，文件长度可以变），之后任何入口直接执行；
   - 核心运行时不可变：核心脚本（`npm`、`corepack` 等）不改文件，每次由 exec 入口直接用核心解释器执行；
   - `#!/usr/bin/env ...` 由 exec 入口执行目标前缀的 `bin/env`，`-S` 拆词、`VAR=...` 赋值交给 env 自己处理。
+- **层内环境**：remap 层从调用方复制环境（不再从零拼白名单），只覆盖 `PREFIX`/`TERMUX__PREFIX`/`HOME`/`TMPDIR`/`PATH`/`PROOT_*`，并剔除 `LD_PRELOAD`/`LD_LIBRARY_PATH`；App 注入的 `GIT_EXEC_PATH`/`GIT_TEMPLATE_DIR`/证书/时区/镜像因此在层里也可见。
 - **环境双向切换**：用户进程执行核心 ELF（用户 shell 里的核心 `node`/`git`）时，exec 入口切回核心
   `PREFIX`/`TERMUX__PREFIX`/`LD_LIBRARY_PATH`，并补回核心的 `GIT_EXEC_PATH`/`GIT_SSH`/`OPENSSL_CONF`/
   `SSL_CERT_FILE`/`CURL_CA_BUNDLE`/`GIT_SSL_CAINFO`；核心进程执行用户程序时反过来切到用户前缀。
-- **分流**：用户前缀下的普通动态程序原生；`apt`/`apt-get`/`dpkg`/`dpkg-deb` 和静态 ELF 走 `-r` 的 user-rootfs proot（约 90 ms/次）；RUNPATH 写死假前缀的 bionic 程序（如按需装的 openjdk）走不 `-r` 的 remap 层（假前缀绑到用户前缀，宿主工程目录/真实 cacerts 都可见）；glibc/musl 动态程序走 core 层拿 sysroot 的 loader。
+- **分流**：用户前缀下的普通动态程序原生；`apt`/`apt-get`/`dpkg`/`dpkg-deb` 和静态 ELF 走 `-r` 的 user-rootfs proot（约 90 ms/次）；RUNPATH 写死假前缀的 bionic 程序（如按需装的 openjdk）走不 `-r` 的 remap 层（假前缀绑到用户前缀，宿主工程目录/真实 cacerts 都可见）；glibc/musl 动态程序走 core 层拿 sysroot 的 loader；remap 层同样绑 sysroot，所以层里的核心 bash 再起 java/rustc 也能跑。
   核心运行时自己的 `node`/`drill` 读的写死路径由同一条重定向映射回核心前缀。
 - **镜像**：首次解包后把 `sources.list` 固定到 bootstrap 自带镜像条目里的 `MAIN`（当前 `mirrors.aliyun.com`；
   各镜像路径格式不同，不手拼），并注入 `TERMUX_PKG_NO_MIRROR_SELECT=1`，pkg 不会重新测速改选到不可达镜像。
@@ -130,6 +131,9 @@ APK 内置 Termux 官方 bootstrap（版本固定在 `packages.lock.json` 的 `t
   正常路径会先重写）；严格 Private DNS / VPN 与兼容层同一条限制（用系统暴露的普通 DNS）。
   用户 rootfs 里不要 `sudo`、也不要直接写 `/data/data/com.termux/...`（真实路径不存在，重定向只在 Termux 程序里生效）。
   运行中的进程不会跟随 DNS 变化：`resolv.conf` 只在启动/首次解析时被读取并缓存，换网络后需要重启进程。
+  remap 层里用户自装 git 会继承 App 的 `GIT_EXEC_PATH`（指向核心 git 的插件），可能和它自己的插件版本不一致；`GIT_SSH` 也会随环境透传进层，ssh 行为未单独验证。
+  三个层共用一个 `/tmp`（`<PROOT_TMP_DIR>/guest-tmp`），跨任务可见、不自动清理；一个任务清空 `/tmp` 会影响同时运行的其他任务。
+  不进 proot 的 bionic 程序仍然写不了 Android 的系统 `/tmp`。
 
 ## 外部 Linux 程序兼容层
 
@@ -179,8 +183,9 @@ Android 没有 `/etc/resolv.conf`，静态 Go 会回退到 `127.0.0.1:53` 直接
 | `bee-sysroot/usr/lib:/lib` | ✓ | ✓ | ✓ | ✓ | loader 与 libc（静态程序也会 spawn 动态子进程） |
 | `bee-sysroot/etc:/etc` | ✓ | ✓ | ✓ | ✓ | nsswitch / hosts / passwd / CA |
 | `<core>/bin/env:/usr/bin/env` | ✓ | ✓ | ✓ | ✓ | `#!/usr/bin/env node` 这类脚本头；**必须排在 `bee-sysroot/usr:/usr` 之后**（后绑覆盖前绑） |
-| `<core>:/data/data/com.termux/files/usr` | ✓ | ✓ | ✓ | ✓ | Termux 假前缀：旧式 `#!/data/data/com.termux/files/usr/bin/sh` |
+| `<core>:/data/data/com.termux/files/usr` | ✓ | ✓ | ✓ | ✓ | Termux 假前缀：旧式 `#!/data/data/com.termux/files/usr/bin/sh`（remap 层这一项换成用户前缀） |
 | 本次 resolv.conf（源文件不存在则跳过） | ✓ | ✓ | ✓ | ✓ | DNS；remap 层同样绑这一份 |
+| `<PROOT_TMP_DIR>/guest-tmp:/tmp` | ✓ | ✓ | ✓ | ✓ | 三个层共用：guest 的 `/tmp` 可写；只暴露专用子目录，proot 自己的在途文件留在父目录 |
 
 所有绑定对所有外来程序分类生效（44754 真机实测）：静态程序本身不需要 loader，但它会
 spawn 动态子进程——Codex 自带的 `rg` 是 glibc 动态的，只按静态分类绑定时缺
@@ -191,7 +196,7 @@ spawn 动态子进程——Codex 自带的 `rg` 是 glibc 动态的，只按静�
 
 `env` 缺失时构建直接失败（`verifyRuntime` 会查），不会带着不完整的兼容层发版。
 
-层内重入（C1）：guest 里有 `PROOT_LOADER` 就按「已在兼容层里」直接 exec，不再套第二层 proot；core 层可跑一切，user-remap / user-rootfs 层没有 sysroot 的 loader，glibc/musl 目标会给出明确错误而不是嵌套。
+层内重入（C1）：guest 里有 `PROOT_LOADER` 就按「已在兼容层里」直接 exec，不再套第二层 proot；core 层与 remap 层都带 sysroot 的 loader（remap 里可以跑 glibc 子进程），只有 user-rootfs 层没有，glibc/musl 目标会给出明确错误而不是嵌套。
 
 **按需的 glibc C 工具链（C6）**：Debian trixie arm64 的 `gcc`（元包，提供 `/usr/bin/gcc`）、`gcc-14`、`libc6-dev`、`binutils`、`openssl`（含依赖）解到 `<core>/lib/bee-sysroot/usr` 后，core 层的 `/usr/bin` 排在 PATH 最前（按路径段去重；bionic 可执行在层内本来就跑不动，放末尾会让 gcc 按名字撞上 bionic 的 ld/as）；`command -v gcc` 是 `/usr/bin/gcc`。Debian 的 gcc 元包不提供 `cc`，装了工具链时把 `<sysroot>/usr/bin/gcc` 绑成 `/usr/bin/cc`，build script 按名字调 `cc` 也命中 glibc gcc。工具链装在核心运行时里，APK 升级重解运行时会丢，升级后要重装。
 

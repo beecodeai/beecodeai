@@ -66,12 +66,11 @@ node node_modules/.bin/cap sync android   # 约 1.5 秒，同步 web 产物与�
 ./gradlew assembleStandardDebug   # AGP 出包：干净构建 37 秒
 ```
 
-必须的四个前提（否则报错都不指向真因）：
+必须的三个前提（否则报错都不指向真因）：
 
 1. `gradlew` 用 **bash** 跑：`/system/bin/sh`（mksh）会把带引号的 `-Xmx64m` 原样传出去，java 报「找不到主类 "-Xmx64m"」。
 2. `-Pandroid.aapt2FromMavenOverride=<arm64 aapt2>`：否则 AGP 去 Maven 拉 x86_64 的 aapt2。
 3. `-Porg.gradle.java.installations.paths=<jdk21>` + `JAVA_HOME` 都指 JDK 21：Capacitor 插件要求 Java 21 toolchain。
-4. `-Djava.io.tmpdir=<可写目录>`：Android 没有可写的 `/tmp`（系统 `/tmp` 属 `shell:shell`，别人不能写），不指定时 AGP 的压缩/合并资源 worker 会报 `/tmp/xxxx.tmp`。
 
 包名后缀用 `--deployment <代号>` 指定（必填，`applicationId` 就是 `com.beecodeai.app.<代号>`）。`dev` 不能当客户端代号（它是本地运行时身份），与已装包签名不同会 `INSTALL_FAILED_UPDATE_INCOMPATIBLE`，用任务代号（如 `t45353`）隔离。
 
@@ -101,6 +100,5 @@ vision screenshot      # 存到 ./tmp/screen.png，交付时作为证据
 | `Exec format error`（aapt2） | 用了 Maven 的 x86_64 aapt2 | `android.aapt2FromMavenOverride` 指 Termux 的 arm64 版 |
 | `INSTALL_FAILED_USER_RESTRICTED` | 小米安装确认框超时自动拒绝 | 用 `adb-install.sh` |
 | `INSTALL_FAILED_UPDATE_INCOMPATIBLE` | 与已装包签名不同 | 换 `--deployment` 代号 |
-| `/tmp/xxxx.tmp`（复制/压缩资源时） | JVM 往不可写的 `/tmp` 写临时文件 | `-Djava.io.tmpdir=<可写目录>` |
 
 程序在手机上怎么跑、兼容层边界，见 `android-runtime` 技能。

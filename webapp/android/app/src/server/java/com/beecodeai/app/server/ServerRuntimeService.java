@@ -1739,6 +1739,9 @@ public class ServerRuntimeService extends Service {
         // Termux 的 git 编译时把 exec-path 写死成 /data/data/com.termux/files/usr/libexec/git-core，
         // 不改会让 git-remote-https 等外部子命令找不到（实测报 "'remote-https' is not a git command"）。
         env.put("GIT_EXEC_PATH", prefix + "/libexec/git-core");
+        // 模板目录和 exec-path 一样是 git 编译期写死的假前缀；两者都要给，否则 clone 会打
+        // "templates not found" 警告。登录 shell 侧还要在 login-shell.ts 的 RUNTIME_ENV_KEYS 里同步。
+        env.put("GIT_TEMPLATE_DIR", prefix + "/share/git-core/templates");
         // 镜像：文件配置见 ensurePackageConfig()，这里再给一份环境变量，
         // 覆盖用户改了 $HOME 下配置、或 shell 里直接调用包管理器的情况。
         // corepack 不读 npm_config_registry，单独给它的环境变量；pnpm/yarn 的 tar 包
