@@ -131,6 +131,7 @@
     "qs": "6.17.1",
     "fast-uri": "3.1.9",
     "ip-address": "10.7.6",
+    "cross-spawn": "7.1.2",
     "@qwen-code/sdk": {
       "zod": "4.6.7"
     }
