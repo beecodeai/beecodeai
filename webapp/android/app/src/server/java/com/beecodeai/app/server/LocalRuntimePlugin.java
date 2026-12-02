@@ -322,6 +322,12 @@ public class LocalRuntimePlugin extends Plugin {
     /** 启动已配置的接入器；服务器可以没在跑。 */
     @PluginMethod
     public void startDaemon(PluginCall call) {
+        // 先置状态再递启动意图：界面在这之后会立刻重读一次状态，读到旧值就不会再自动复查。
+        ServerRuntimeService.markDaemonStarting();
+        // 链接结论也置成过渡态：上一次的「未接入」是停止前的旧结论，留着会让页面按 30 秒
+        // 节拍等下一次复查，启动后先显示半分钟「未连上服务器」。
+        lastLink = "connecting";
+        lastLinkDetail = null;
         ServerRuntimeService.startDaemonOnly(getContext());
         call.resolve();
     }

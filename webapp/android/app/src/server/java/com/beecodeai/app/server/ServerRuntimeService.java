@@ -182,8 +182,7 @@ public class ServerRuntimeService extends Service {
             return "接入配置没有保存成功：" + error;
         }
         daemonComputerId = computerId;
-        daemonState = DAEMON_STARTING;
-        daemonDetail = "正在准备运行环境…";
+        markDaemonStarting();
         startDaemonOnly(context);
         return null;
     }
@@ -451,6 +450,20 @@ public class ServerRuntimeService extends Service {
                 java.nio.file.Files.deleteIfExists(runtime.toPath());
             } catch (Exception ignored) {
             }
+        }
+    }
+
+    /**
+     * 用户要求启动接入器（点「启动」/ 新接入）：先把状态置成启动中，再拉起前台服务。
+     *
+     * 前台服务由系统异步创建，startDaemonOnly 返回时接入器还没起来；界面点完启动会立刻重读
+     * 一次状态，不置位就会读回上一次的「已停止」。而停止态按设计不再复查，页面会一直停在停止，
+     * 要手动刷新才看到真实状态。
+     */
+    public static void markDaemonStarting() {
+        if (DAEMON_STOPPED.equals(daemonState) || DAEMON_UNCONFIGURED.equals(daemonState)) {
+            daemonState = DAEMON_STARTING;
+            daemonDetail = "正在准备运行环境…";
         }
     }
 
