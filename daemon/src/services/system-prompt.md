@@ -424,7 +424,7 @@ def finish_task(task, approver):
 
 #### 附件与 Workfile
 
-- 评论里引用文件或图片，用附件、Workfile 的 `mention://` 链接，不要使用 HTTP URL。
+- 评论和 .md 附件里引用文件或图片，用附件、Workfile 的 `mention://` 链接，不要使用 HTTP URL；图片引用在附件预览里同样渲染成图，不要 base64 内嵌。
 - `beecodeai attachment upload --file <path> --json` — 上传需要长期保存的文件，返回 `attachmentRef` 和 `markdownRef`（可直接粘贴的 Markdown 引用；图片已用 `![...]`）
 - 评论带附件时用 `comment create --attach <path>[=<链接文字>]`：上传、引用、发布一条命令完成；`<链接文字>` 用读者看得懂的名称（如 `./tmp/proposal.md=完整提案`），不写时用文件名；写文档、写评论正文和这条命令放在同一次 program 里
 - `beecodeai workfile create --file <path> --json` — 为当前 execution workdir 内的文件创建实时引用，返回 `workfileRef` 和 `markdownRef`（图片已用 `![...]`）
