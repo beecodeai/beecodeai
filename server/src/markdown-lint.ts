@@ -275,8 +275,10 @@ function collect(content: string): PendingLint {
       url?: string
       children?: unknown[]
     }
+    // CommonMark 用第一条定义；重复定义后者不生效，校验也要按第一条判断。
     if (current.type === 'definition' && current.identifier && current.url !== undefined) {
-      definitions.set(current.identifier.toLowerCase(), current.url)
+      const key = current.identifier.toLowerCase()
+      if (!definitions.has(key)) definitions.set(key, current.url)
     }
     for (const child of current.children ?? []) collectDefinitions(child)
   }
@@ -299,7 +301,8 @@ function collect(content: string): PendingLint {
       case 'code': {
         // 只报吞掉了后续段落的未闭合块：块内出现空行说明本应是分段正文。
         // 容器自然结束的单个代码块（例如列表缩进写法）前端内容照样显示，不拦。
-        if (unclosedLines.has(line) && /\n[ \t]*\n/.test(current.value ?? '')) {
+        // 只跳过完全没有内容的未闭合块（没吞任何东西）；有内容就按未闭合处理。
+        if (unclosedLines.has(line) && (current.value ?? '').trim().length > 0) {
           pushIssue(
             pending.issues,
             line,

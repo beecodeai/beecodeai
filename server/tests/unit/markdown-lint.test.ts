@@ -99,16 +99,21 @@ describe('markdown-lint 规则', () => {
         ].join('\n'),
       ),
     ).toHaveLength(0)
-    // 引用里吞掉后文的未闭合围栏会报；引用结束后另起的围栏要单独算，不能被当成它的闭合。
+    // 引用里未闭合的围栏会报；引用结束后另起的围栏要单独算，不能被当成它的闭合。
     const quoted = await lintMarkdown(
       ['> ' + BT.repeat(3) + 'ts', '> code', '>', '> 后文'].join('\n'),
     )
     expect(quoted.map((issue) => issue.line)).toEqual([1])
+    // 引用结束后的新围栏单独算：两个未闭合块各报各的，不合并成一个。
     const afterQuote = await lintMarkdown(
       ['> ' + BT.repeat(3) + 'ts', '> code', BT.repeat(3), '', '后文'].join('\n'),
     )
-    expect(afterQuote.map((issue) => issue.line)).toEqual([])
-    // 空的未闭合块不会吞内容。
+    expect(afterQuote.map((issue) => issue.line)).toEqual([1, 3])
+    // 紧跟代码的正文也会被吞，不需要空行才能判断。
+    expect(
+      await rules([BT.repeat(3) + 'sh', 'echo ok', '接下来确认输出。'].join('\n')),
+    ).toHaveLength(1)
+    // 完全没有内容的未闭合块不报。
     expect(await rules(['第一段', '', BT.repeat(3) + 'ts', BT.repeat(3)].join('\n'))).toHaveLength(
       0,
     )
@@ -117,7 +122,7 @@ describe('markdown-lint 规则', () => {
   it('围栏闭合以解析结果为准：列表缩进、HTML 注释不误报，引用/嵌套列表未闭合会报', async () => {
     // 开始缩进 4、结束缩进 2：前端正常渲染，不能拦。
     const listFence = [
-      '1. 步骤',
+      '- 步骤',
       '',
       '    ' + BT.repeat(3) + 'ts',
       '    const a = 1',
@@ -147,6 +152,20 @@ describe('markdown-lint 规则', () => {
   })
 
   it('引用式链接/图片按定义地址判断', async () => {
+    // 重复定义按第一条（与 CommonMark 一致），后一条不生效。
+    expect(
+      await rules(['[文档][a]', '', '[a]: https://example.com', '[a]: ./tmp/a.md'].join('\n')),
+    ).toHaveLength(0)
+    expect(
+      await rules(['[文档][a]', '', '[a]: ./tmp/a.md', '[a]: https://example.com'].join('\n')),
+    ).toHaveLength(1)
+    expect(
+      await rules(
+        ['![图][b]', '', '[b]: https://example.com/a.png', '[b]: data:image/png;base64,AA'].join(
+          '\n',
+        ),
+      ),
+    ).toHaveLength(0)
     expect(await rules(['[文档][a]', '', '[a]: ./tmp/a.md'].join('\n'))).toHaveLength(1)
     expect(
       await rules(['![图][b]', '', '[b]: data:image/png;base64,AAAA'].join('\n')),

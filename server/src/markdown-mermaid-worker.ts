@@ -5,12 +5,12 @@
  * - 生产：读同目录的 markdown-mermaid-runner.js.br，解压后以 blob: 模块加载。
  *   用 blob: 而不是 data:：实测非法语法反复报错时 data: 路径会让 RSS 异常上涨。
  *
- * 错误按原因分开：语法错误回给调用方（内容问题）；加载/内部异常带原始 stack 回传，
- * 由服务端映射成 500 并只写日志。
+ * 错误分类只看故障位置，不看错误文案：
+ * - 加载 runner、初始化、自检失败 → 内部故障（500，带原始 stack）；
+ * - 自检通过后 parse 报错 → 图的内容问题（400，带 Mermaid 原始原因）。
  */
 import { readFileSync } from 'node:fs'
 import { brotliDecompressSync } from 'node:zlib'
-import { mermaidFailureKind } from './markdown-mermaid-error.js'
 
 type Mermaid = {
   parse: (definition: string) => Promise<unknown>
@@ -74,14 +74,11 @@ scope.onmessage = (event) => {
       await parser.parse(input.definition)
       scope.postMessage({ id: input.id, ok: true })
     } catch (error) {
-      const message = error instanceof Error ? error.message : String(error)
-      const internal = mermaidFailureKind(error) === 'internal'
       scope.postMessage({
         id: input.id,
         ok: false,
-        internal,
-        message,
-        ...(internal ? { stack: stackOf(error) } : {}),
+        internal: false,
+        message: error instanceof Error ? error.message : String(error),
       })
     }
   })()

@@ -153,6 +153,8 @@ describe('发布口 Markdown 校验', () => {
   it('Mermaid 内容错误（负数饼图、父组不存在、图头 YAML 坏）给 400 而不是 500', async () => {
     const definitions = [
       ['pie', ' "Apples": -20', ' "Bananas": 30'].join('\n'),
+      // 切片名里出现 DOMPurify 这类词，不能改变 400/500 归类。
+      ['pie', ' "DOMPurify": -20', ' "window": 30'].join('\n'),
       ['architecture-beta', ' group api(cloud)[API]', ' service db(database)[DB] in missing'].join(
         '\n',
       ),
