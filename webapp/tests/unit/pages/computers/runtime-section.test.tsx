@@ -144,6 +144,36 @@ describe('runtimeAvailabilityText', () => {
     ).toBe('此版本未包含')
   })
 
+  it('daemon 明确 supported=false → 「此平台暂不支持」', () => {
+    expect(
+      runtimeAvailabilityText(
+        makeRuntimeInfo({
+          supported: false,
+          availability: 'unavailable',
+          unavailableReason: '引擎不可用',
+        }),
+      ),
+    ).toBe('此平台暂不支持')
+  })
+
+  it('supported=true 时探测失败显示「暂不可用」，不再误报平台不支持（带 installable=false）', () => {
+    expect(
+      runtimeAvailabilityText(
+        makeRuntimeInfo({
+          supported: true,
+          installable: false,
+          availability: 'unavailable',
+          unavailableReason: 'pi version failed with exit code 127',
+        }),
+      ),
+    ).toBe('暂不可用')
+  })
+
+  it('老 daemon 不带 supported：沿用「不可安装 + 不可用 = 平台不支持」的旧推断', () => {
+    expect(
+      runtimeAvailabilityText(makeRuntimeInfo({ installable: false, availability: 'unavailable' })),
+    ).toBe('此平台暂不支持')
+  })
   it('其余原因统一为「暂不可用」，不泄漏英文串', () => {
     expect(
       runtimeAvailabilityText(

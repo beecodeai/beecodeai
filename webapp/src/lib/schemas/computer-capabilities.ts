@@ -18,6 +18,8 @@ export const RuntimeInfoSchema = z.object({
   deliveryLevel: z.enum(['required', 'bestEffort']),
   registered: z.boolean(),
   availability: z.enum(['available', 'unavailable']),
+  /** 本机平台能否运行该引擎；老 daemon 不带 → 交给现状逻辑判断。 */
+  supported: z.boolean().optional(),
   installable: z.boolean(),
   installing: z.boolean(),
   installPhase: z.enum(['queued', 'preparing', 'installing', 'verifying']).optional(),

@@ -392,6 +392,7 @@ async function listInstalledRuntimeInfos(): Promise<RuntimeInfoOut[]> {
       return [
         RuntimeInfoSchema.parse({
           ...info,
+          supported: installer.isSupported(info.type),
           installable: true,
           installing: installer.getState(info.type).installing,
         }),
@@ -474,6 +475,7 @@ export const handleRuntimeInfo: RpcHandler<Record<string, unknown>, unknown> = a
         info.availability !== 'available'
       return {
         ...info,
+        supported: installer.isSupported(info.type),
         installable,
         installing: status.installing,
         ...(status.phase ? { installPhase: status.phase } : {}),

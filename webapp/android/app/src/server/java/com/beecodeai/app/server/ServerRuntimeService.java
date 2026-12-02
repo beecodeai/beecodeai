@@ -259,7 +259,13 @@ public class ServerRuntimeService extends Service {
             home.mkdirs();
             tmp.mkdirs();
             File termuxPrefix = ensureTermuxBootstrap(dataRoot, root, log);
-            startRuntimeDns(root, dataRoot, termuxPrefix, log);
+            // 安装/解包期间用户可能已取消或服务已销毁：不为已取消的接入器创建 DNS。
+            // 不看 cancelled：接入器与本机服务生命周期独立，停本机服务不拦接入器。
+            if (daemonCancelled || serviceDestroyed) {
+                stopDaemonStart();
+                return;
+            }
+            startRuntimeDns(root, dataRoot, termuxPrefix, log, true);
             // 内置技能是辅助资产：复制失败只记日志，不阻断接入。
             try {
                 RuntimeInstaller.copySkills(root, home);
@@ -268,9 +274,7 @@ public class ServerRuntimeService extends Service {
             }
             if (daemonCancelled) {
                 // 用户在安装期间点了停止/退出：不要再拉起一个没人管的接入器。
-                daemonState = DAEMON_STOPPED;
-                daemonDetail = "";
-                refreshNotification();
+                stopDaemonStart();
                 return;
             }
             daemonDetail = "正在接入服务器…";
@@ -791,7 +795,7 @@ public class ServerRuntimeService extends Service {
             home.setReadable(true, true); home.setWritable(true, true); home.setExecutable(true, true);
             tmp.setReadable(true, true); tmp.setWritable(true, true); tmp.setExecutable(true, true);
             File termuxPrefix = ensureTermuxBootstrap(dataRoot, root, log);
-            startRuntimeDns(root, dataRoot, termuxPrefix, log);
+            startRuntimeDns(root, dataRoot, termuxPrefix, log, false);
             writeLog(log, "runtime=" + root.getAbsolutePath());
             // 内置技能是辅助资产：复制失败只记日志，不阻断服务启动。
             try {
@@ -1801,11 +1805,58 @@ public class ServerRuntimeService extends Service {
         }
     }
 
-    private void startRuntimeDns(File root, File dataRoot, File userPrefix, FileOutputStream log) {
+    /** 接入器启动收口：状态复位成「未接入」，避免界面停在「正在启动接入器…」。 */
+    private void stopDaemonStart() {
+        daemonState = DAEMON_STOPPED;
+        daemonDetail = "";
+        refreshNotification();
+    }
+
+    /**
+     * 启动 DNS 状态服务：一个 service 实例最多一个对象。
+     *
+     * 创建与销毁在同一把锁里：服务已销毁（或本机服务已取消）时一律不创建，避免在
+     * 已销毁的 service 上留下没人 stop 的实例（固定名字会被它占住，下次 bind 报
+     * EADDRINUSE）。daemonOnly 路径不看 cancelled：接入器与本机服务生命周期独立。
+     */
+    private synchronized void startRuntimeDns(File root, File dataRoot, File userPrefix, FileOutputStream log, boolean daemonOnly) {
+        if (serviceDestroyed || (!daemonOnly && cancelled)) {
+            writeLog(log, "dns: 服务已销毁或已取消，跳过启动");
+            return;
+        }
         if (runtimeDns != null) return;
-        RuntimeDns dns = new RuntimeDns(getApplicationContext(), root, dataRoot, userPrefix, line -> writeLog(log, line));
-        dns.start();
+        RuntimeDns dns = new RuntimeDns(getApplicationContext(), root, dataRoot, userPrefix,
+                TermuxBootstrap.rootfsDir(dataRoot), this::appendRuntimeLog);
+        if (!dns.start()) {
+            // 失败实例立即收口并丢弃，下次启动创建新对象；不复用半成品。
+            dns.stop();
+            return;
+        }
         runtimeDns = dns;
+    }
+
+    /**
+     * DNS 状态服务的日志出口。
+     *
+     * 启动流程用的是 try-with-resources 的日志流，服务进入运行态后它已经关闭；网络回调里
+     * 的刷新日志不能写进关闭的流（会被吞掉），所以这里按行追加。
+     */
+    private void appendRuntimeLog(String line) {
+        try (FileOutputStream log = new FileOutputStream(new File(getFilesDir(), "runtime-spike.log"), true)) {
+            writeLog(log, line);
+        } catch (Exception ignored) {
+        }
+    }
+
+    /** 销毁路径：在同一把锁里置位并停止，与 startRuntimeDns 互斥。 */
+    private synchronized void shutdownRuntimeDns() {
+        serviceDestroyed = true;
+        cancelled = true;
+        daemonCancelled = true;
+        if (runtimeDns != null) {
+            runtimeDns.stop();
+            runtimeDns = null;
+        }
     }
 
     /** 跑命令并收集输出，用于需要校验输出标记的自检（退出码为 0 不等于真的执行了）。 */
@@ -1890,13 +1941,10 @@ public class ServerRuntimeService extends Service {
 
     @Override
     public void onDestroy() {
-        serviceDestroyed = true;
+        // 先在同一把锁里置销毁标志并停 DNS：之后再走到启动路径的 worker 不会创建实例。
+        shutdownRuntimeDns();
         stopBrowser();
         mainHandler.removeCallbacksAndMessages(null);
-        if (runtimeDns != null) {
-            runtimeDns.stop();
-            runtimeDns = null;
-        }
         if (instance == this) instance = null;
         // 服务销毁时子进程随之被 killChildren 清掉；把 RUNNING 收回未启动，
         // 否则上面 onStartCommand 的守卫会挡住下一次启动，界面停在假的“运行中”。

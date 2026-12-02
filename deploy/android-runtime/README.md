@@ -111,7 +111,9 @@ APK 内置 Termux 官方 bootstrap（版本固定在 `packages.lock.json` 的 `t
 - **PATH**：用户前缀 `bin` 在核心 `bin` 之前——核心里有 `pkg` 脚本但没有 `apt`，顺序反了会先命中核心脚本再失败；
   用户装了同名工具就盖住核心同名命令。`PREFIX` 仍指向核心（termux-exec 和核心脚本依赖），用户进程由 exec 入口
   改成用户前缀；`HOME`/`TMPDIR` 仍是 `data/home`、`data/tmp`。
-- **DNS**：`RuntimeDns` 同一份系统 DNS 同时写核心与用户前缀的 `etc/resolv.conf`。
+- **DNS**：`RuntimeDns` 是 `resolv.conf` 的唯一写者，同一份内容写三处：核心 `usr/etc/resolv.conf`（glibc/musl/静态外部层绑定到 guest 的 `/etc`）、
+  用户前缀 `etc/resolv.conf`（Termux 编译、写死 `$PREFIX` 路径的程序读它）、用户 rootfs `etc/resolv.conf`（user-rootfs 里静态 ELF 的 `/etc`）。
+  任一文件缺失时下一次刷新会重写（即使 DNS 内容没变）；没有默认网络是正常状态，只保留旧文件并记日志。
 - **首次配置**：解包后跑 Termux 的 `termux-bootstrap-second-stage.sh`（执行 bootstrap 包的 postinst，
   补 ca-certificates 之类的配置），输出在 `data/termux-second-stage.log`；失败只记日志，不阻断服务。
 - **HOME**：用户环境 `HOME` 是 `data/home`，proot 里把 `data/home` 绑到 guest 的
@@ -127,6 +129,7 @@ APK 内置 Termux 官方 bootstrap（版本固定在 `packages.lock.json` 的 `t
   `/system/bin/sh` 用裸 syscall 直接 exec 且还没被重写过头行的用户脚本会报 bad interpreter（Agent shell 是 Termux bash，
   正常路径会先重写）；严格 Private DNS / VPN 与兼容层同一条限制（用系统暴露的普通 DNS）。
   用户 rootfs 里不要 `sudo`、也不要直接写 `/data/data/com.termux/...`（真实路径不存在，重定向只在 Termux 程序里生效）。
+  运行中的进程不会跟随 DNS 变化：`resolv.conf` 只在启动/首次解析时被读取并缓存，换网络后需要重启进程。
 
 ## 外部 Linux 程序兼容层
 
@@ -147,13 +150,26 @@ Android 没有 `/etc/resolv.conf`，静态 Go 会回退到 `127.0.0.1:53` 直接
 
 
 判定结果缓存在 `$PREFIX/var/bee-exec-cache`，键是 `dev/ino/size/mtime_ns/ctime_ns` + 判定版本
-（取 shim 自身的大小与 mtime，APK 升级自动失效）；只缓存「是不是外来程序、要哪种映射」，
-DNS / VPN / Private DNS 状态每次启动都向 App 查询。
+（取 shim 自身的大小与 mtime，APK 升级自动失效）；只缓存「是不是外来程序、要哪种映射」。
 
-`resolv.conf` 的唯一写者是 `ServerRuntimeService` 里的 `RuntimeDns`：默认网络回调只投递刷新任务，
-所有写入走同一个串行执行器（实时读状态 → 临时文件 + rename）；兼容层启动前通过本地 socket 请求刷新并读取状态（抽象命名空间，socket 名字由 App 写在
-`$PREFIX/var/bee-dns.name`，兼容层每次 exec 前读取）；App 回 `ok …` 才放行，回 `error …`
-按「状态未知」失败（126），不拿旧配置兜底。
+### DNS 契约（按层区分）
+
+`resolv.conf` 的唯一写者是 `ServerRuntimeService` 里的 `RuntimeDns`：网络回调只投递刷新任务，
+所有写入走同一个串行执行器（实时读状态 → 临时文件 + rename）。刷新触发有三个：网络回调（权威来源）、
+服务启动（兜底）、兼容层 exec 前的 `snap`（补充确认，1 秒超时）。socket 名是
+`bee-dns.<包名>.<userId>`（同一用户内稳定），由 App 写在 `$PREFIX/var/bee-dns.name`。
+
+| 层 | 进入前查询 App | 绑定 `resolv.conf` | 拿不到状态/文件缺失时 |
+| --- | --- | --- | --- |
+| glibc / musl / 静态外部 | 是（best-effort） | guest `/etc/resolv.conf` ← 核心那份 | 文件存在就放行；缺失则跳过绑定、放行 |
+| remap（用户前缀 bionic 程序） | 是（best-effort） | guest `/etc/resolv.conf` ← 核心那份；`$PREFIX/etc` ← 用户前缀副本 | 放行 |
+| user-rootfs（apt/dpkg、静态 ELF） | 否 | guest `/etc/resolv.conf` 就是 rootfs 里那份 | 放行 |
+
+刷新永远是 best-effort：拿不到状态只记 debug，不阻断命令；没有默认网络视为正常状态。
+**残留风险**：文件可能是上一次网络的内容——若那台 DNS 仍可达，程序会解析成功但拿到不是当前网络预期的
+地址（分域解析、服务迁移、VPN 未就绪时走旧公共 DNS）。窗口分两类：切网/服务刚启动是秒级；
+断网、飞行模式、VPN / Private DNS 未就绪会一直保留旧文件直到网络恢复。共性的「运行中进程不跟随新 DNS」
+见已知限制。
 
 ### proot 的绑定（谁在什么分类下绑什么）
 
@@ -164,7 +180,7 @@ DNS / VPN / Private DNS 状态每次启动都向 App 查询。
 | `bee-sysroot/etc:/etc` | ✓ | ✓ | ✓ | ✓ | nsswitch / hosts / passwd / CA |
 | `<core>/bin/env:/usr/bin/env` | ✓ | ✓ | ✓ | ✓ | `#!/usr/bin/env node` 这类脚本头；**必须排在 `bee-sysroot/usr:/usr` 之后**（后绑覆盖前绑） |
 | `<core>:/data/data/com.termux/files/usr` | ✓ | ✓ | ✓ | ✓ | Termux 假前缀：旧式 `#!/data/data/com.termux/files/usr/bin/sh` |
-| 本次 resolv.conf | ✓ | ✓ | ✓ | ✓ | DNS |
+| 本次 resolv.conf（源文件不存在则跳过） | ✓ | ✓ | ✓ | ✓ | DNS；remap 层同样绑这一份 |
 
 所有绑定对所有外来程序分类生效（44754 真机实测）：静态程序本身不需要 loader，但它会
 spawn 动态子进程——Codex 自带的 `rg` 是 glibc 动态的，只按静态分类绑定时缺
