@@ -34,6 +34,8 @@ export interface RuntimeInfo {
   /** 当前 daemon 实例是否已成功注册该 runtime */
   registered: boolean
   availability: 'available' | 'unavailable'
+  /** 本机平台能否运行该引擎（与是否安装无关）；由 handler 用 installer.isSupported 填。 */
+  supported?: boolean
   unavailableReason?: string
   /** Runtime SDK/CLI 版本号，未获取到时为 undefined */
   version?: string

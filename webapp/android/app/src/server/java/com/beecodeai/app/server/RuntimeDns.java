@@ -21,21 +21,27 @@ import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 
 /**
- * 系统 DNS 快照与 /etc/resolv.conf 的唯一写者。
+ * 系统 DNS 快照与 resolv.conf 的唯一写者。
  *
- * Android 的系统解析器在 netd，应用侧的 glibc / 静态 Go 程序读不到它，只能读
- * $PREFIX/etc/resolv.conf。这里把「系统当前暴露给应用的 DNS + 搜索域 + 是否严格
- * Private DNS」取出来，按需原子写入该文件，并开一个本地 socket 应答兼容层的
- * 启动查询（每次 exec 前刷新一次，不依赖网络回调时序）。
+ * Android 的系统解析器在 netd，外部 Linux 程序读不到它，只能读文件。这里把系统当前
+ * 暴露给应用的 DNS + 搜索域取出来，原子写入三份文件：
  *
- * 约束：所有写入都走同一个串行执行器（重新读状态 → 生成内容 → 临时文件 + rename），
- * 回调只负责投递刷新任务，不拿回调参数里的 LinkProperties 写文件；状态未知时
- * 不写文件、应答失败，让兼容层 fail closed。
+ *   1. <runtime>/usr/etc/resolv.conf        —— glibc/musl/静态外部层绑定到 guest 的 /etc；
+ *   2. <用户前缀>/etc/resolv.conf            —— Termux 编译、路径写死 $PREFIX 的程序（c-ares/ldns）；
+ *   3. <rootfs>/etc/resolv.conf              —— user-rootfs 的 guest /etc（静态 ELF）。
+ *
+ * 刷新时机：网络回调（权威来源）+ 服务启动（兜底）+ 兼容层 exec 前的 snap（补充确认）。
+ * 刷新永远是 best-effort：失败只保留旧文件并记日志，不阻断任何命令；没有默认网络
+ * 是正常状态（不写文件、不报错）。所有写入走同一个串行执行器，保证唯一写者。
+ *
+ * 生命周期：一个 service 实例最多一个对象，名字稳定（包名 + userId），失败即丢弃。
  */
 final class RuntimeDns {
     interface Logger {
         void log(String line);
     }
+
+    private enum State { NEW, RUNNING, STOPPED }
 
     private static final String SOCKET_NAME_FILE = "bee-dns.name";
     private static final int SOCKET_TIMEOUT_MS = 3000;
@@ -45,6 +51,8 @@ final class RuntimeDns {
     private final File dataRoot;
     /** 用户 Termux 前缀：装了 bootstrap 时也维护一份相同的 resolv.conf。 */
     private final File userPrefix;
+    /** 用户 rootfs：静态 ELF 在 guest 里读的就是 <rootfs>/etc/resolv.conf。 */
+    private final File rootfsDir;
     private final Logger logger;
     private final ExecutorService serial = Executors.newSingleThreadExecutor(r -> {
         Thread thread = new Thread(r, "bee-runtime-dns");
@@ -56,25 +64,54 @@ final class RuntimeDns {
     private ConnectivityManager.NetworkCallback callback;
     private LocalServerSocket server;
     private Thread acceptThread;
-    private volatile boolean closed;
+    private String socketName;
+    private State state = State.NEW;
     private String lastContent = "";
     private volatile String snapshot = null;
 
-    RuntimeDns(Context context, File root, File dataRoot, File userPrefix, Logger logger) {
+    RuntimeDns(Context context, File root, File dataRoot, File userPrefix, File rootfsDir, Logger logger) {
         this.context = context;
         this.prefix = new File(root, "usr");
         this.dataRoot = dataRoot;
         this.userPrefix = userPrefix;
+        this.rootfsDir = rootfsDir;
         this.logger = logger;
     }
 
-    void start() {
+    /** 抽象 socket 名：同一用户内稳定；工作资料/双开是不同 userId，天然隔离。 */
+    static String socketName(String packageName, int userId) {
+        return "bee-dns." + packageName + "." + userId;
+    }
+
+    /**
+     * 启动：先 bind + 写指针，成功后才注册网络回调并触发首次刷新。
+     * 任一步失败返回 false，由调用方 stop() 收口并丢弃对象；不复用失败实例。
+     */
+    synchronized boolean start() {
+        if (state == State.RUNNING) return true;
+        if (state == State.STOPPED) return false;
         try {
             connectivity = (ConnectivityManager) context.getSystemService(Context.CONNECTIVITY_SERVICE);
             if (connectivity == null) {
-                logger.log("dns: ConnectivityManager 不可用");
-                return;
+                logger.log("dns: ConnectivityManager 不可用，状态不可用（对象已丢弃，下次启动重建）");
+                return false;
             }
+            // userId 由 uid 推导（Android 多用户编码：uid = userId * 100000 + appId）；
+            // UserHandle.myUserId 是隐藏 API，公开 SDK 里没有。
+            int userId = android.os.Process.myUid() / 100000;
+            socketName = socketName(context.getPackageName(), userId);
+            server = new LocalServerSocket(socketName);
+        } catch (Throwable error) {
+            logger.log("dns: socket 启动失败 " + error + "，状态不可用（对象已丢弃，下次启动重建）");
+            closeServer();
+            return false;
+        }
+        if (!writeSocketName()) {
+            logger.log("dns: 写入 socket 名称失败，状态不可用（对象已丢弃，下次启动重建）");
+            closeServer();
+            return false;
+        }
+        try {
             callback = new ConnectivityManager.NetworkCallback() {
                 @Override
                 public void onAvailable(Network network) {
@@ -93,22 +130,38 @@ final class RuntimeDns {
                 }
             };
             connectivity.registerDefaultNetworkCallback(callback);
-            startSocketServer();
+            acceptThread = new Thread(this::acceptLoop, "bee-runtime-dns-socket");
+            acceptThread.setDaemon(true);
+            acceptThread.start();
+            state = State.RUNNING;
             requestRefresh();
             logger.log("dns: 已启动（resolv.conf 单一写者）");
+            return true;
         } catch (Throwable error) {
-            logger.log("dns: 启动失败 " + error);
+            logger.log("dns: 启动失败 " + error + "，状态不可用（对象已丢弃，下次启动重建）");
+            stop();
+            return false;
         }
     }
 
-    void stop() {
-        closed = true;
-        serial.shutdownNow();
-        try {
-            if (callback != null && connectivity != null) connectivity.unregisterNetworkCallback(callback);
-        } catch (Throwable ignored) {
+    /** 停止：关 socket、注销回调、停执行器、只删自己写的指针；幂等。 */
+    synchronized void stop() {
+        if (state == State.STOPPED) return;
+        state = State.STOPPED;
+        if (callback != null && connectivity != null) {
+            try {
+                connectivity.unregisterNetworkCallback(callback);
+            } catch (Throwable ignored) {
+            }
         }
         callback = null;
+        closeServer();
+        serial.shutdownNow();
+        deleteOwnSocketName();
+        logger.log("dns: 已停止");
+    }
+
+    private void closeServer() {
         try {
             if (server != null) server.close();
         } catch (Throwable ignored) {
@@ -117,61 +170,61 @@ final class RuntimeDns {
     }
 
     private void requestRefresh() {
-        if (closed) return;
+        if (state != State.RUNNING) return;
         try {
             serial.submit(this::refreshLocked);
         } catch (Throwable ignored) {
         }
     }
 
-    private void startSocketServer() {
-        // 用抽象命名空间的本地 socket：LocalServerSocket 只公开了 name 构造器，它走 abstract，
-        // 而且不占文件系统路径（Android 上 App 私有目录之外的 unix 路径容易撞权限/长度限制）。
-        // 名字带包名，prod / acc 装在同一台设备上也不会互相占用。
-        String name = "bee-dns." + context.getPackageName();
-        try {
-            server = new LocalServerSocket(name);
-        } catch (Throwable error) {
-            logger.log("dns: socket 启动失败 " + error);
-            return;
-        }
+    private boolean writeSocketName() {
         File var = new File(prefix, "var");
         var.mkdirs();
         File nameFile = new File(var, SOCKET_NAME_FILE);
         File temporary = new File(var, SOCKET_NAME_FILE + ".tmp");
         try (FileOutputStream stream = new FileOutputStream(temporary, false)) {
-            stream.write((name + "\n").getBytes(StandardCharsets.UTF_8));
+            stream.write((socketName + "\n").getBytes(StandardCharsets.UTF_8));
         } catch (Throwable error) {
-            logger.log("dns: 写入 socket 名称失败 " + error);
-            return;
+            return false;
         }
-        if (!temporary.renameTo(nameFile)) {
-            logger.log("dns: 写入 socket 名称失败（rename）");
-            return;
+        return temporary.renameTo(nameFile);
+    }
+
+    /** 只删内容等于自己的指针，避免误删新实例的。 */
+    private void deleteOwnSocketName() {
+        if (socketName == null) return;
+        File nameFile = new File(new File(prefix, "var"), SOCKET_NAME_FILE);
+        try (java.io.FileInputStream stream = new java.io.FileInputStream(nameFile)) {
+            byte[] buffer = new byte[256];
+            int length = stream.read(buffer);
+            if (length > 0) {
+                String current = new String(buffer, 0, length, StandardCharsets.UTF_8).trim();
+                if (current.equals(socketName)) nameFile.delete();
+            }
+        } catch (Throwable ignored) {
         }
-        acceptThread = new Thread(() -> {
-            while (!closed) {
-                LocalSocket client;
+    }
+
+    private void acceptLoop() {
+        while (state == State.RUNNING) {
+            LocalSocket client;
+            try {
+                client = server.accept();
+            } catch (Throwable error) {
+                if (state == State.RUNNING) logger.log("dns: accept 失败 " + error);
+                return;
+            }
+            try {
+                handleClient(client);
+            } catch (Throwable error) {
+                logger.log("dns: 应答失败 " + error);
+            } finally {
                 try {
-                    client = server.accept();
-                } catch (Throwable error) {
-                    if (!closed) logger.log("dns: accept 失败 " + error);
-                    return;
-                }
-                try {
-                    handleClient(client);
-                } catch (Throwable error) {
-                    logger.log("dns: 应答失败 " + error);
-                } finally {
-                    try {
-                        client.close();
-                    } catch (Throwable ignored) {
-                    }
+                    client.close();
+                } catch (Throwable ignored) {
                 }
             }
-        }, "bee-runtime-dns-socket");
-        acceptThread.setDaemon(true);
-        acceptThread.start();
+        }
     }
 
     private void handleClient(LocalSocket client) throws Exception {
@@ -195,7 +248,16 @@ final class RuntimeDns {
         out.flush();
     }
 
-    /** 串行执行体：实时读状态 → 生成内容 → 变化才原子写 → 返回一行状态。 */
+    /**
+     * 是否要写文件：内容变化，或任意一份文件缺失。
+     *
+     * 缺失判断不能省：rootfs 被重装、用户手动删文件后，内容可能与 lastContent 相同，
+     * 只看内容就永远不会补回来。
+     */
+    static boolean needsWrite(String text, String lastContent, boolean coreMissing, boolean userMissing, boolean rootfsMissing) {
+        return !text.equals(lastContent) || coreMissing || userMissing || rootfsMissing;
+    }
+
     /** 临时文件 + rename 的原子写；目录不存在时创建。 */
     private boolean writeAtomic(File dir, String name, String text) {
         if (dir == null) return false;
@@ -210,8 +272,9 @@ final class RuntimeDns {
         return temporary.renameTo(new File(dir, name));
     }
 
+    /** 串行执行体：实时读状态 → 生成内容 → 有变化或文件缺失才原子写 → 返回一行状态。 */
     private String refreshLocked() {
-        if (closed) return null;
+        if (state != State.RUNNING) return null;
         try {
             Network network = connectivity.getActiveNetwork();
             LinkProperties properties = network == null ? null : connectivity.getLinkProperties(network);
@@ -234,8 +297,12 @@ final class RuntimeDns {
             }
             String text = content.toString();
             File userTarget = userPrefix == null ? null : new File(userPrefix, "etc/resolv.conf");
+            File rootfsTarget = rootfsDir == null ? null : new File(rootfsDir, "etc/resolv.conf");
+            File coreTarget = new File(new File(prefix, "etc"), "resolv.conf");
+            boolean coreMissing = !coreTarget.isFile();
             boolean userMissing = userTarget != null && userPrefix.isDirectory() && !userTarget.isFile();
-            if (!text.equals(lastContent) || userMissing) {
+            boolean rootfsMissing = rootfsTarget != null && rootfsDir.isDirectory() && !rootfsTarget.isFile();
+            if (needsWrite(text, lastContent, coreMissing, userMissing, rootfsMissing)) {
                 if (!writeAtomic(new File(prefix, "etc"), "resolv.conf", text)) {
                     logger.log("dns: 写入 resolv.conf 失败");
                     return null;
@@ -244,6 +311,12 @@ final class RuntimeDns {
                 if (userTarget != null && userPrefix.isDirectory()) {
                     if (!writeAtomic(new File(userPrefix, "etc"), "resolv.conf", text)) {
                         logger.log("dns: 写入用户前缀 resolv.conf 失败");
+                    }
+                }
+                // 用户 rootfs 的 /etc：静态 ELF 在 guest 里直接读它。
+                if (rootfsTarget != null && rootfsDir.isDirectory()) {
+                    if (!writeAtomic(new File(rootfsDir, "etc"), "resolv.conf", text)) {
+                        logger.log("dns: 写入用户 rootfs resolv.conf 失败");
                     }
                 }
                 lastContent = text;

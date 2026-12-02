@@ -23,6 +23,8 @@ export const RuntimeInfoSchema = z.object({
   execution: z.enum(['embedded', 'externalProduct']),
   registered: z.boolean(),
   availability: z.enum(['available', 'unavailable']),
+  /** 本机平台能否运行该引擎（与是否安装无关）；老 daemon 不带，前端保持现状逻辑。 */
+  supported: z.boolean().optional(),
   installable: z.boolean(),
   installing: z.boolean(),
   installPhase: z.enum(['queued', 'preparing', 'installing', 'verifying']).optional(),

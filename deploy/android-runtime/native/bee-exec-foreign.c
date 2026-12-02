@@ -20,7 +20,15 @@
  *
  * 判定结果按「文件身份（dev/ino/size/mtime/ctime）+ 判定版本」缓存在
  * $PREFIX/var/bee-exec-cache；文件一换、原地更新、运行时升级都会重测。
- * 缓存只记「是不是外来程序、要哪种映射」，DNS / VPN / Private DNS 状态每次实时问 App。
+ * 缓存只记「是不是外来程序、要哪种映射」。
+ *
+ * DNS 契约（42244 定，45384 调整为 best-effort）：
+ *   - 主刷新来自 App 的网络回调与服务启动，不属于这里；
+ *   - 进入 glibc/musl/静态外部层与 remap 层前各问一次 App（`snap`），只是确认，
+ *     超时 1 秒；拿不到只记 debug，**不阻断执行**；
+ *   - 拒绝执行的条件只有「该层没有可用的 resolv.conf」：绑定前用 access 判断，
+ *     缺失就跳过绑定，让程序自己报 DNS 错误；
+ *   - user-rootfs 层不询问：apt/dpkg 走 netd，静态 ELF 读的 rootfs/etc 由 App 写好。
  */
 
 #include "bee-exec-foreign.h"
@@ -39,6 +47,7 @@
 #include <sys/mman.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
+#include <sys/time.h>
 #include <sys/syscall.h>
 #include <sys/types.h>
 #include <sys/un.h>
@@ -513,19 +522,28 @@ static bool beeRuntimeSocketName(char *buffer, size_t size) {
 	return true;
 }
 
-/* 让 App 串行刷新一次 resolv.conf，并读取当前状态（严格 Private DNS 只记录、不拦截）。 */
+/*
+ * 让 App 串行刷新一次 resolv.conf，并读取当前状态（严格 Private DNS 只记录、不拦截）。
+ *
+ * 永远是 best-effort：拿不到状态只记 debug、继续执行。拒绝执行的条件只有「这一层没有
+ * 文件可用」，由各层自己在绑定前判断（`beeBindResolvIfPresent`），不在这里做门禁。
+ * 读名字文件和连接都设 1 秒超时：服务卡住不能把每条命令拖住。
+ */
 static bool beeRefreshRuntime(void) {
-	const char *unavailable = "无法获取系统 DNS 状态（运行时服务不可用或网络尚未就绪），已停止执行。请稍后重试；若持续出现，重启 App。";
 	char name[108];
 	if (!beeRuntimeSocketName(name, sizeof(name))) {
-		beeError("%s", unavailable);
+		beeDebug("runtime state: 名字文件不可用，跳过刷新");
 		return false;
 	}
 	int fd = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
 	if (fd < 0) {
-		beeError("%s", unavailable);
+		beeDebug("runtime state: socket 创建失败 %s", strerror(errno));
 		return false;
 	}
+	/* 1 秒上限：服务卡住或应答慢时按「这次没刷新成功」处理，不拖住命令。 */
+	struct timeval limit = {1, 0};
+	setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &limit, sizeof(limit));
+	setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &limit, sizeof(limit));
 	struct sockaddr_un address;
 	memset(&address, 0, sizeof(address));
 	address.sun_family = AF_UNIX;
@@ -534,8 +552,8 @@ static bool beeRefreshRuntime(void) {
 	memcpy(address.sun_path + 1, name, nameLength);
 	socklen_t addressLength = (socklen_t)(offsetof(struct sockaddr_un, sun_path) + 1 + nameLength);
 	if (connect(fd, (struct sockaddr *)&address, addressLength) != 0) {
+		beeDebug("runtime state: 连接失败 %s", strerror(errno));
 		close(fd);
-		beeError("%s", unavailable);
 		return false;
 	}
 	const char request[] = "snap\n";
@@ -545,17 +563,12 @@ static bool beeRefreshRuntime(void) {
 	ssize_t length = read(fd, response, sizeof(response) - 1);
 	close(fd);
 	if (length <= 0) {
-		beeError("%s", unavailable);
+		beeDebug("runtime state: 无应答");
 		return false;
 	}
 	response[length] = '\0';
 	beeDebug("runtime state: %s", response);
-	/* App 在状态未知时回 "error ..."：不能拿旧 resolv.conf 继续跑。 */
-	if (strncmp(response, "ok ", 3) != 0) {
-		beeError("%s", unavailable);
-		return false;
-	}
-	return true;
+	return strncmp(response, "ok ", 3) == 0;
 }
 
 /* ---------------- 分类 ---------------- */
@@ -813,6 +826,8 @@ static void beeGuestEnvPrependPath(char *const env[], size_t *count, size_t capa
 }
 
 /** 启动 proot 执行 target；成功时不返回，失败返回 false（原因已打印）。 */
+static void beeBindResolvIfPresent(char **next, size_t *count, const char *prefix);
+
 static bool beeRunProot(BeeKind kind, const char *path, char *const argv[], char *const envp[]) {
 	const char *prefix = beePrefix();
 	if (prefix == NULL) {
@@ -833,7 +848,8 @@ static bool beeRunProot(BeeKind kind, const char *path, char *const argv[], char
 		beeError("运行时缺少兼容层加载器（%s），请升级 App。", loader);
 		return false;
 	}
-	if (!beeRefreshRuntime()) return false;
+	/* best-effort：拿不到状态只记 debug，拒绝执行的条件只有「没有文件可用」。 */
+	beeRefreshRuntime();
 
 	size_t argc = 0;
 	while (argv[argc] != NULL) argc++;
@@ -846,7 +862,7 @@ static bool beeRunProot(BeeKind kind, const char *path, char *const argv[], char
 	size_t count = 0;
 	next[count++] = proot;
 	next[count++] = "--kill-on-exit";
-	char bindUsr[PATH_MAX + 16], bindLib[PATH_MAX + 16], bindEtc[PATH_MAX + 8], bindResolv[PATH_MAX + 16];
+	char bindUsr[PATH_MAX + 16], bindLib[PATH_MAX + 16], bindEtc[PATH_MAX + 8];
 	char bindEnv[PATH_MAX + 32], bindFakePrefix[PATH_MAX + 64], envHost[PATH_MAX];
 	/*
 	 * 合并 /usr（Debian 13 本来就是）：sysroot 的真实文件全在 usr/ 下，/lib 也指向 usr/lib。
@@ -887,9 +903,7 @@ static bool beeRunProot(BeeKind kind, const char *path, char *const argv[], char
 		next[count++] = "-b";
 		next[count++] = bindCc;
 	}
-	snprintf(bindResolv, sizeof(bindResolv), "%s:/etc/resolv.conf", resolv);
-	next[count++] = "-b";
-	next[count++] = bindResolv;
+	beeBindResolvIfPresent(next, &count, prefix);
 	// proot 5.1 不支持 `--` 分隔符：选项之后直接跟目标程序（绝对路径，不会被当成选项）。
 	next[count++] = (char *)path;
 	for (size_t index = 1; index < argc; index++) next[count++] = argv[index];
@@ -965,7 +979,7 @@ static bool beeRunProotUser(BeeKind kind, const char *path, char *const argv[], 
 		beeError("运行时缺少兼容层加载器（%s），请升级 App。", loader);
 		return false;
 	}
-	if (!beeRefreshRuntime()) return false;
+	/* 这一层不需要刷新：apt/dpkg 走 netd，静态 ELF 读的 rootfs/etc 由 RuntimeDns 写好。 */
 
 	/* 用户 rootfs 里的 tmp；home 优先把宿主的 data/home 绑进去，工具配置两边一致。 */
 	char homePath[PATH_MAX], homeBind[PATH_MAX * 2], tmpPath[PATH_MAX], cachePath[PATH_MAX];
@@ -1059,6 +1073,26 @@ static bool beeRunProotUser(BeeKind kind, const char *path, char *const argv[], 
 }
 
 /*
+ * 把本次刷新的 resolv.conf 绑进 guest 的 /etc：源文件不存在时跳过。
+ *
+ * 源文件缺失时 proot 会因为绑定源不存在直接报错；跳过才能保证「文件缺失也放行」，
+ * 让程序自己报 DNS 错误。
+ */
+static void beeBindResolvIfPresent(char **next, size_t *count, const char *prefix) {
+	static const char target[] = "/etc/resolv.conf";
+	char source[PATH_MAX];
+	snprintf(source, sizeof(source), "%s/etc/resolv.conf", prefix);
+	if (access(source, R_OK) != 0) {
+		beeDebug("resolv.conf 不存在，跳过绑定：%s", source);
+		return;
+	}
+	char *bind = (char *)malloc(PATH_MAX + sizeof(target) + 2);
+	if (bind == NULL) return;
+	snprintf(bind, PATH_MAX + sizeof(target) + 2, "%s:%s", source, target);
+	next[(*count)++] = "-b";
+	next[(*count)++] = bind;
+}
+/*
  * 用户前缀的 remap 层（C3）：不 -r，把真实用户前缀绑到 Termux 假前缀。
  *
  * 只给 RUNPATH 写死假前缀的 bionic 程序用（例如 Termux 装的 openjdk）：宿主工程目录、
@@ -1092,7 +1126,9 @@ static bool beeRunProotRemap(BeeKind kind, const char *path, char *const argv[],
 		beeError("运行时缺少兼容层加载器（%s），请升级 App。", loader);
 		return false;
 	}
-	if (!beeRefreshRuntime()) return false;
+	/* remap 的消费者是 Termux 编译、写死 $PREFIX 的库（c-ares/ldns）：进层前刷一次；
+	 * 失败只记 debug、继续执行（bionic 程序本身走 netd）。 */
+	beeRefreshRuntime();
 
 	size_t argc = 0;
 	while (argv[argc] != NULL) argc++;
@@ -1117,6 +1153,8 @@ static bool beeRunProotRemap(BeeKind kind, const char *path, char *const argv[],
 		next[count++] = "-b";
 		next[count++] = (char *)"/linkerconfig/ld.config.txt:/linkerconfig/ld.config.txt";
 	}
+	/* 读 /etc/resolv.conf 的程序也覆盖一份（宿主 /etc 本来没有这个文件）。 */
+	beeBindResolvIfPresent(next, &count, core);
 	char bindUser[PATH_MAX * 2 + 64], bindHome[PATH_MAX * 2 + 64];
 	snprintf(bindUser, sizeof(bindUser), "%s:%s", user, BEE_TERMUX_FAKE_PREFIX);
 	next[count++] = "-b";
