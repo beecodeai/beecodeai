@@ -31,9 +31,6 @@ REPO=$(pwd)
 . "$SCRIPT_DIR/env.sh"
 
 BUILD_ID=${BEECODEAI_BUILD_ID:-$(date -u +%Y%m%d%H%M%S)-$(date +%s | sha256sum | cut -c1-12)}
-CACHE=${ANDROID_CACHE:-$HOME/.cache/beecodeai/android-build}
-mkdir -p "$CACHE/tmpdir"
-
 say() { printf '%s\n' "$*"; }
 
 if [ "$SKIP_WEB" = 0 ]; then
@@ -49,13 +46,11 @@ say "== assembleStandardDebug（首次会下载 Gradle/AGP/androidx）=="
 cd "$REPO/webapp/android"
 # gradlew 必须用 bash 跑：/system/bin/sh（mksh）会把带引号的 -Xmx64m 原样传出去，
 # java 报「找不到主类 "-Xmx64m"」。
-# -Djava.io.tmpdir：JVM 在 Linux 上默认把临时目录写死成 /tmp，而 /tmp 在手机上不可写；
-# 不指定时 AGP 的压缩/合并资源 worker 会报 /tmp/xxxx.tmp。
 BEECODEAI_BUILD_ID="$BUILD_ID" \
   ANDROID_USER_HOME="$HOME/.android-user" \
   GRADLE_USER_HOME="$HOME/.gradle-home" \
   "$CORE/bin/bash" gradlew --no-daemon \
-  -Dorg.gradle.jvmargs="-Xmx1536m -Djava.io.tmpdir=$CACHE/tmpdir" \
+  -Dorg.gradle.jvmargs="-Xmx1536m" \
   -PbeecodeaiDeployment="$DEPLOYMENT" \
   -Porg.gradle.java.installations.paths="$JAVA_HOME" \
   -Pandroid.aapt2FromMavenOverride="$AAPT2_MANIFEST_OVERRIDE" \

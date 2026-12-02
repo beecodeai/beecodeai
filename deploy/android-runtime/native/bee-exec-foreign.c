@@ -741,6 +741,19 @@ static bool beeProotTempDir(char *out, size_t size) {
 	return true;
 }
 
+/*
+ * guest 的 /tmp：在 PROOT_TMP_DIR 下开专用子目录，proot 自己建的在途文件留在父目录，
+ * guest 里清空 /tmp 不会删到它们。
+ */
+static bool beeGuestTempDir(char *out, size_t size) {
+	char root[PATH_MAX];
+	if (!beeProotTempDir(root, sizeof(root))) return false;
+	int written = snprintf(out, size, "%s/guest-tmp", root);
+	if (written < 0 || (size_t)written >= size) return false;
+	if (mkdir(out, 0700) != 0 && errno != EEXIST) return false;
+	return true;
+}
+
 /* ---------------- guest 环境构造 ---------------- */
 
 /* 复制 envp，去掉 bionic 的预载与库路径：glibc/musl 进程不能带这两个。 */
@@ -902,6 +915,14 @@ static bool beeRunProot(BeeKind kind, const char *path, char *const argv[], char
 		next[count++] = "-b";
 		next[count++] = bindCc;
 	}
+	char bindTmp[PATH_MAX * 2 + 16], guestTmp[PATH_MAX];
+	if (!beeGuestTempDir(guestTmp, sizeof(guestTmp))) {
+		beeError("无法准备兼容层临时目录（guest-tmp）。");
+		return false;
+	}
+	snprintf(bindTmp, sizeof(bindTmp), "%s:/tmp", guestTmp);
+	next[count++] = "-b";
+	next[count++] = bindTmp;
 	beeBindResolvIfPresent(next, &count, prefix);
 	// proot 5.1 不支持 `--` 分隔符：选项之后直接跟目标程序（绝对路径，不会被当成选项）。
 	next[count++] = (char *)path;
@@ -928,7 +949,7 @@ static bool beeRunProot(BeeKind kind, const char *path, char *const argv[], char
 	}
 	const char *home = beeEnv("BEE_TERMUX_HOME");
 	const char *homeFallback = (home != NULL && beeDirectoryExists(home)) ? home : tmpDir;
-	beeGuestEnvNormalizeDir(nextEnv, &envCount, 96, "TMPDIR", tmpDir);
+	beeGuestEnvSet(nextEnv, &envCount, 96, "TMPDIR", "/tmp");
 	beeGuestEnvNormalizeDir(nextEnv, &envCount, 96, "HOME", homeFallback);
 	beeGuestEnvPrependPath(nextEnv, &envCount, 96, "/usr/bin");
 	snprintf(loaderEnv, sizeof(loaderEnv), "%s", loader);
@@ -1029,6 +1050,14 @@ static bool beeRunProotUser(BeeKind kind, const char *path, char *const argv[], 
 		next[count++] = "-b";
 		next[count++] = homeBind;
 	}
+	char bindTmp[PATH_MAX * 2 + 16], guestTmp[PATH_MAX];
+	if (!beeGuestTempDir(guestTmp, sizeof(guestTmp))) {
+		beeError("无法准备兼容层临时目录（guest-tmp）。");
+		return false;
+	}
+	snprintf(bindTmp, sizeof(bindTmp), "%s:/tmp", guestTmp);
+	next[count++] = "-b";
+	next[count++] = bindTmp;
 	/* rootfs 里的路径：proot 起来后看到的就是 /data/data/...。 */
 	next[count++] = (char *)(path + strlen(rootfs));
 	for (size_t index = 1; index < argc; index++) next[count++] = argv[index];
@@ -1053,7 +1082,7 @@ static bool beeRunProotUser(BeeKind kind, const char *path, char *const argv[], 
 	nextEnv[envCount++] = (char *)"PATH=/data/data/com.termux/files/usr/bin:/system/bin";
 	nextEnv[envCount++] = (char *)"PREFIX=/data/data/com.termux/files/usr";
 	nextEnv[envCount++] = (char *)"HOME=/data/data/com.termux/files/home";
-	nextEnv[envCount++] = (char *)"TMPDIR=/data/data/com.termux/files/usr/tmp";
+	nextEnv[envCount++] = (char *)"TMPDIR=/tmp";
 	nextEnv[envCount++] = (char *)"TERMUX__PREFIX=/data/data/com.termux/files/usr";
 	const char *lang = beeEnv("LANG");
 	if (lang != NULL) {
@@ -1094,8 +1123,8 @@ static void beeBindResolvIfPresent(char **next, size_t *count, const char *prefi
 /*
  * 用户前缀的 remap 层（C3）：不 -r，把真实用户前缀绑到 Termux 假前缀。
  *
- * 只给 RUNPATH 写死假前缀的 bionic 程序用（例如 Termux 装的 openjdk）：宿主工程目录、
- * JAVA_HOME、真实 cacerts 路径都还在，假前缀路径也能解析，两头都成立。
+ * 用户前缀的 bionic 程序（例如 core bash）会从这一层里再起 glibc 子进程（java/rustc），
+ * 所以除了假前缀与宿主路径，还要绑 sysroot 的 loader/libc/NSS 与 guest 的 /tmp。
  */
 static bool beeRunProotRemap(BeeKind kind, const char *path, char *const argv[], char *const envp[]) {
 	static const char *fakeHome = "/data/data/com.termux/files/home";
@@ -1152,6 +1181,27 @@ static bool beeRunProotRemap(BeeKind kind, const char *path, char *const argv[],
 		next[count++] = "-b";
 		next[count++] = (char *)"/linkerconfig/ld.config.txt:/linkerconfig/ld.config.txt";
 	}
+	char sysroot[PATH_MAX], guestTmp[PATH_MAX];
+	char bindUsr[PATH_MAX + 16], bindLib[PATH_MAX + 16], bindEtc[PATH_MAX + 16];
+	char bindEnv[PATH_MAX + 32], bindTmp[PATH_MAX * 2 + 16];
+	snprintf(sysroot, sizeof(sysroot), "%s/%s", core, BEE_SYSROOT_NAME);
+	if (!beeGuestTempDir(guestTmp, sizeof(guestTmp))) {
+		beeError("无法准备兼容层临时目录（guest-tmp）。");
+		return false;
+	}
+	/*
+	 * 这一层也会跑 glibc 子进程（core bash -> java/rustc）与 #!/usr/bin/env 脚本：
+	 * 绑 loader/libc、NSS/CA 和用户前缀的 env，再给 guest 一个可写的 /tmp。
+	 */
+	snprintf(bindUsr, sizeof(bindUsr), "%s/usr:/usr", sysroot);
+	snprintf(bindLib, sizeof(bindLib), "%s/usr/lib:/lib", sysroot);
+	snprintf(bindEtc, sizeof(bindEtc), "%s/etc:/etc", sysroot);
+	next[count++] = "-b";
+	next[count++] = bindUsr;
+	next[count++] = "-b";
+	next[count++] = bindLib;
+	next[count++] = "-b";
+	next[count++] = bindEtc;
 	/* 读 /etc/resolv.conf 的程序也覆盖一份（宿主 /etc 本来没有这个文件）。 */
 	beeBindResolvIfPresent(next, &count, core);
 	char bindUser[PATH_MAX * 2 + 64], bindHome[PATH_MAX * 2 + 64];
@@ -1163,9 +1213,18 @@ static bool beeRunProotRemap(BeeKind kind, const char *path, char *const argv[],
 		next[count++] = "-b";
 		next[count++] = bindHome;
 	}
-	char userTmp[PATH_MAX];
-	snprintf(userTmp, sizeof(userTmp), "%s/tmp", user);
-	mkdir(userTmp, 0700);
+	/* env 必须取用户前缀的 coreutils：它的 RUNPATH 是假前缀绝对值，在这一层解析到用户 lib；
+	 * 核心前缀的 coreutils 用 $ORIGIN，在 proot 里拿不到核心 lib。 */
+	snprintf(bindEnv, sizeof(bindEnv), "%s/bin/env:/usr/bin/env", user);
+	char envHost[PATH_MAX];
+	snprintf(envHost, sizeof(envHost), "%s/bin/env", user);
+	if (beeFileExists(envHost)) {
+		next[count++] = "-b";
+		next[count++] = bindEnv;
+	}
+	snprintf(bindTmp, sizeof(bindTmp), "%s:/tmp", guestTmp);
+	next[count++] = "-b";
+	next[count++] = bindTmp;
 	/* guest 里按假前缀路径执行；宿主路径仍然可见，cwd 不变。 */
 	char guestPath[PATH_MAX];
 	snprintf(guestPath, sizeof(guestPath), "%s%s", BEE_TERMUX_FAKE_PREFIX, path + strlen(user));
@@ -1173,41 +1232,32 @@ static bool beeRunProotRemap(BeeKind kind, const char *path, char *const argv[],
 	for (size_t index = 1; index < argc; index++) next[count++] = argv[index];
 	next[count] = NULL;
 
-	char **nextEnv = (char **)calloc(16, sizeof(char *));
+	/*
+	 * 从调用方环境复制，再覆盖层内必须变的键（PREFIX/TERMUX__PREFIX/HOME/TMPDIR/PATH/PROOT_*）。
+	 * 不能从零拼白名单：App 注入的 GIT_EXEC_PATH/GIT_SSL_CAINFO/SSL_CERT_FILE/TZDIR/OPENSSL_CONF/
+	 * 镜像变量会在层里整体丢失，git 只是第一个撞上的程序。beeGuestEnv 会去掉 LD_PRELOAD/LD_LIBRARY_PATH。
+	 */
+	size_t envCount = 0;
+	char **nextEnv = beeGuestEnv(envp, 96, &envCount);
 	if (nextEnv == NULL) {
 		beeError("内存不足，无法启动兼容层。");
 		return false;
 	}
-	size_t envCount = 0;
-	char pathEnv[PATH_MAX * 2 + 32], homeEnv[PATH_MAX + 8], tmpEnv[PATH_MAX + 8], libEnv[PATH_MAX + 32];
-	snprintf(pathEnv, sizeof(pathEnv), "PATH=%s/bin:%s/bin:/system/bin", user, core);
-	snprintf(homeEnv, sizeof(homeEnv), "HOME=%s", fakeHome);
-	snprintf(tmpEnv, sizeof(tmpEnv), "TMPDIR=%s/tmp", BEE_TERMUX_FAKE_PREFIX);
-	snprintf(libEnv, sizeof(libEnv), "LD_LIBRARY_PATH=%s/lib", user);
-	nextEnv[envCount++] = pathEnv;
-	nextEnv[envCount++] = (char *)"PREFIX=/data/data/com.termux/files/usr";
-	nextEnv[envCount++] = (char *)"TERMUX__PREFIX=/data/data/com.termux/files/usr";
-	nextEnv[envCount++] = homeEnv;
-	nextEnv[envCount++] = tmpEnv;
-	nextEnv[envCount++] = libEnv;
-	char loaderEnv[PATH_MAX + 16], prootTmp[PATH_MAX + 16];
-	snprintf(loaderEnv, sizeof(loaderEnv), "PROOT_LOADER=%s", loader);
+	char pathValue[PATH_MAX * 2 + 32], loaderEnv[PATH_MAX + 16], prootTmp[PATH_MAX + 16];
+	snprintf(pathValue, sizeof(pathValue), "%s/bin:%s/bin:/system/bin", user, core);
+	snprintf(loaderEnv, sizeof(loaderEnv), "%s", loader);
 	char prootTmpDir[PATH_MAX];
 	if (!beeProotTempDir(prootTmpDir, sizeof(prootTmpDir))) {
 		beeError("无法准备兼容层临时目录（PROOT_TMP_DIR）。");
 		return false;
 	}
-	snprintf(prootTmp, sizeof(prootTmp), "PROOT_TMP_DIR=%s", prootTmpDir);
-	nextEnv[envCount++] = loaderEnv;
-	nextEnv[envCount++] = prootTmp;
-	const char *lang = beeEnv("LANG");
-	if (lang != NULL) {
-		char *entry = (char *)malloc(strlen(lang) + 8);
-		if (entry != NULL) {
-			snprintf(entry, strlen(lang) + 8, "LANG=%s", lang);
-			nextEnv[envCount++] = entry;
-		}
-	}
+	beeGuestEnvSet(nextEnv, &envCount, 96, "PREFIX", BEE_TERMUX_FAKE_PREFIX);
+	beeGuestEnvSet(nextEnv, &envCount, 96, "TERMUX__PREFIX", BEE_TERMUX_FAKE_PREFIX);
+	beeGuestEnvSet(nextEnv, &envCount, 96, "HOME", fakeHome);
+	beeGuestEnvSet(nextEnv, &envCount, 96, "TMPDIR", "/tmp");
+	beeGuestEnvSet(nextEnv, &envCount, 96, "PATH", pathValue);
+	beeGuestEnvSet(nextEnv, &envCount, 96, "PROOT_LOADER", loaderEnv);
+	beeGuestEnvSet(nextEnv, &envCount, 96, "PROOT_TMP_DIR", prootTmpDir);
 	nextEnv[envCount] = NULL;
 
 	beeDebug("exec proot(remap): target=%s kind=%d", guestPath, (int)kind);
