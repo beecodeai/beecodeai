@@ -835,11 +835,10 @@ static bool beeRunProot(BeeKind kind, const char *path, char *const argv[], char
 		return false;
 	}
 
-	char proot[PATH_MAX], loader[PATH_MAX], sysroot[PATH_MAX], resolv[PATH_MAX];
+	char proot[PATH_MAX], loader[PATH_MAX], sysroot[PATH_MAX];
 	snprintf(proot, sizeof(proot), "%s/%s", prefix, BEE_PROOT_NAME);
 	snprintf(loader, sizeof(loader), "%s/%s", prefix, BEE_LOADER_NAME);
 	snprintf(sysroot, sizeof(sysroot), "%s/%s", prefix, BEE_SYSROOT_NAME);
-	snprintf(resolv, sizeof(resolv), "%s/etc/resolv.conf", prefix);
 	if (!beeFileExists(proot)) {
 		beeError("运行时缺少兼容层程序（%s），请升级 App。", proot);
 		return false;

@@ -65,7 +65,8 @@ final class RuntimeDns {
     private LocalServerSocket server;
     private Thread acceptThread;
     private String socketName;
-    private State state = State.NEW;
+    /** accept 线程与串行执行器都在锁外读它，必须 volatile：stop() 的 STOPPED 要立即可见。 */
+    private volatile State state = State.NEW;
     private String lastContent = "";
     private volatile String snapshot = null;
 
@@ -96,8 +97,9 @@ final class RuntimeDns {
                 logger.log("dns: ConnectivityManager 不可用，状态不可用（对象已丢弃，下次启动重建）");
                 return false;
             }
-            // userId 由 uid 推导（Android 多用户编码：uid = userId * 100000 + appId）；
-            // UserHandle.myUserId 是隐藏 API，公开 SDK 里没有。
+            // userId 由 uid 推导（Android 多用户编码：uid = userId * 100000 + appId）。
+            // 不用 UserHandle.myUserId：公开 SDK 的 android.jar 里没有这个方法（只有 getUserHandleForUid），
+            // 依赖它会让编译在标准 SDK 上失败。
             int userId = android.os.Process.myUid() / 100000;
             socketName = socketName(context.getPackageName(), userId);
             server = new LocalServerSocket(socketName);
@@ -130,10 +132,13 @@ final class RuntimeDns {
                 }
             };
             connectivity.registerDefaultNetworkCallback(callback);
+            // 先把状态置为 RUNNING 再起 accept 线程：accept 循环的条件是 state == RUNNING，
+            // 顺序反了会让线程看到 NEW 直接退出，socket 在 listen 却没有 accept，
+            // exec 前的 snap 会一直等到超时（命令仍能跑，但刷新没发生）。
+            state = State.RUNNING;
             acceptThread = new Thread(this::acceptLoop, "bee-runtime-dns-socket");
             acceptThread.setDaemon(true);
             acceptThread.start();
-            state = State.RUNNING;
             requestRefresh();
             logger.log("dns: 已启动（resolv.conf 单一写者）");
             return true;
@@ -147,6 +152,7 @@ final class RuntimeDns {
     /** 停止：关 socket、注销回调、停执行器、只删自己写的指针；幂等。 */
     synchronized void stop() {
         if (state == State.STOPPED) return;
+        boolean started = state == State.RUNNING;
         state = State.STOPPED;
         if (callback != null && connectivity != null) {
             try {
@@ -158,7 +164,8 @@ final class RuntimeDns {
         closeServer();
         serial.shutdownNow();
         deleteOwnSocketName();
-        logger.log("dns: 已停止");
+        // 启动失败的收口不冒充「已停止」：从一开始就没跑起来。
+        logger.log(started ? "dns: 已停止" : "dns: 启动未完成，已收口");
     }
 
     private void closeServer() {
