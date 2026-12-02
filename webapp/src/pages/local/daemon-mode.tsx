@@ -320,10 +320,8 @@ export function DaemonModePage({ status, refresh }: DaemonModePageProps) {
 
   useEffect(() => {
     let delay: number | null = null
-    // 只有「已接入」是稳态、可以放慢；接入中、未接入和结论未知都要快复查。
-    // 启动后链接结论可能还是上一次的，按 30 秒复查会让页面在「未连上服务器」停很久。
     if (daemon.state === 'starting') delay = 1_000
-    else if (daemon.state === 'running') delay = daemon.link === 'online' ? 30_000 : 2_000
+    else if (daemon.state === 'running') delay = daemon.link === 'connecting' ? 2_000 : 30_000
     if (delay === null) return
     const timer = setInterval(() => {
       if (!document.hidden) void refreshInfo()
