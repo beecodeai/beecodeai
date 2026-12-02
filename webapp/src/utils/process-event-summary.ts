@@ -47,8 +47,8 @@ export function compactSummary(content: string): string {
     .replace(/^\s*\d+\.\s+/gm, '')
     // 引用符号
     .replace(/^\s*>\s?/gm, '')
-    // 表格分隔行
-    .replace(/^\s*\|?[-:\s|]+\|\s*$/gm, '')
+    // 表格分隔行（字符拆开拼成 RegExp，避免 Tailwind 把这段正则当成任意值类名扫描进 CSS）
+    .replace(new RegExp(['^\\s*\\|?', '[', '-', ':', '\\s', '|', ']+\\|\\s*$'].join(''), 'gm'), '')
     // 表格内容行留单元格文字
     .replace(/^\s*\|(.+)\|\s*$/gm, (_match, row: string) =>
       row
