@@ -100,8 +100,10 @@ export default function (pi) {
           ' limit.'
       } else if (killed) {
         status = 'Background bash job killed: exit ' + exit + '.'
+      } else if (job.exitCode === 0) {
+        status = 'Background bash job finished: exit 0.'
       } else {
-        status = 'Background bash job finished: exit ' + exit + '.'
+        status = 'Background bash job exited: exit ' + exit + '.'
       }
       const command = job.command.length > 200 ? job.command.slice(0, 200) + '...' : job.command
       try {

@@ -39,7 +39,8 @@ describe('pi bash background extension source', () => {
     expect(source).toContain('Long-running commands continue in the background.')
     expect(source).toContain('A notification will be posted when it ends.')
     expect(source).toContain('Background bash job killed: reached the ')
-    expect(source).toContain('Background bash job finished: exit ')
+    expect(source).toContain('Background bash job finished: exit 0.')
+    expect(source).toContain('Background bash job exited: exit ')
     expect(source).toContain("typeof createBashToolDefinition !== 'function'")
   })
 
