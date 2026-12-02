@@ -241,6 +241,52 @@ describe('child_event on parent task', () => {
     ).toBe('acceptance')
   })
 
+  it('does not pause the parent auto-follow-up while it still has unfinished children', async () => {
+    // 父任务在实施阶段、子任务还在讨论阶段（未收完）：验收被接受也不暂停。
+    await target.client.query(
+      `UPDATE "tasks" SET "workflowStage"='developing', "autoFollowUpEnabled"=true, "autoFollowUpLastActivityAt"=5 WHERE "id"=1`,
+    )
+    const firstCard = await insertCard(1, 'acceptance', '验收正文')
+    await agentRpc(
+      'comment/create',
+      { taskId: 1, content: '', workflowAction: 'accept', reactionToEventId: firstCard },
+      1,
+    )
+    expect(
+      await target.one(
+        'SELECT "autoFollowUpLastActivityAt"::float8 AS v FROM "tasks" WHERE "id"=1',
+      ),
+    ).not.toEqual({ v: null })
+
+    // 任务停在验收、执行者还有未收完的子任务；再次接受（阶段不变、短正文 reaction）也要写回。
+    await target.client.query(`UPDATE "tasks" SET "autoFollowUpLastActivityAt"=null WHERE "id"=1`)
+    const secondCard = await insertCard(1, 'acceptance', '验收正文')
+    await agentRpc(
+      'comment/create',
+      { taskId: 1, content: '', workflowAction: 'accept', reactionToEventId: secondCard },
+      1,
+    )
+    expect(
+      await target.one(
+        'SELECT "autoFollowUpLastActivityAt"::float8 AS v FROM "tasks" WHERE "id"=1',
+      ),
+    ).not.toEqual({ v: null })
+
+    // 子任务收完后，同样的验收被接受才暂停。
+    await target.client.query(`UPDATE "tasks" SET "workflowStage"='done' WHERE "id"=2`)
+    const thirdCard = await insertCard(1, 'acceptance', '验收正文')
+    await agentRpc(
+      'comment/create',
+      { taskId: 1, content: '', workflowAction: 'accept', reactionToEventId: thirdCard },
+      1,
+    )
+    expect(
+      await target.one(
+        'SELECT "autoFollowUpEnabled","autoFollowUpLastActivityAt"::float8 AS "autoFollowUpLastActivityAt" FROM "tasks" WHERE "id"=1',
+      ),
+    ).toEqual({ autoFollowUpEnabled: true, autoFollowUpLastActivityAt: null })
+  })
+
   it('rejects accepting a plain comment without writing a decision child_event', async () => {
     const before = await countChildEvents(1)
     const card = await insertCard(2, null, '普通评论')
