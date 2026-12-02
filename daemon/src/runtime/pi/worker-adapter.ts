@@ -10,7 +10,12 @@ import {
   RuntimeWorkerResumeInvalidError,
   type RuntimeWorkerResumeInvalidReason,
 } from '../worker/worker-protocol'
-import { supportsPiCodemode } from './compatibility'
+import { materializePiBashBackgroundExtension } from './bash-background-extension'
+import {
+  PI_BASH_BACKGROUND_MIN_VERSION,
+  supportsPiBashBackground,
+  supportsPiCodemode,
+} from './compatibility'
 import type { PiEvent } from './converter'
 import { PiRuntimeSession } from './PiRuntimeSession'
 import { PiRpcClient } from './rpc-client'
@@ -20,6 +25,9 @@ export { RuntimeWorkerResumeInvalidError as PiResumeInvalidError }
 
 /** pi 进程握手与 RPC 请求的超时；小于 daemon→Worker HTTP 10s 上限的调用面。 */
 const PI_RPC_HANDSHAKE_TIMEOUT_MS = 8_000
+
+/** 低版本告警只打一次，避免每个会话刷一行。 */
+let warnedBashBackgroundVersion = false
 
 interface PiProviderMaterial {
   apiKey: string
@@ -73,6 +81,10 @@ export async function createPiWorkerSession(
     // codemode 是内置扩展：--no-extensions 会一并关掉它，必须显式加载；
     // 只加 --tools +codemode 而不加载扩展会静默无效。
     if (codemode) args.push('--tools', '+codemode', '--extension', 'builtin:codemode')
+    // bash 后台扩展只接管执行层：前台到点转后台、总时限兜底；低版本或物化失败时
+    // 不传 --extension，保持 pi 内置 bash（没有默认超时，但与今天一致）。
+    const bashBackgroundExtension = prepareBashBackgroundExtension(product.version)
+    if (bashBackgroundExtension) args.push('--extension', bashBackgroundExtension)
     if (provider && modelId) {
       const material = resolveProviderMaterial(provider, config.providerEnv ?? {})
       writePiModelsJson(
@@ -324,6 +336,25 @@ function resolveProviderMaterial(
     throw new Error(`Pi provider material is incomplete: ${provider}`)
   }
   return { apiKey, baseUrl }
+}
+
+/**
+ * pi 版本满足才物化并加载 bash 后台扩展；低版本或物化失败都保持内置 bash。
+ *
+ * 扩展加载失败会让 pi 直接退出，所以物化失败时必须不传 --extension；坏文件由
+ * daemon 单测（真实 pi 加载一次）拦住，运行期不做校验或探针。
+ */
+export function prepareBashBackgroundExtension(version: string | undefined): string | undefined {
+  if (!supportsPiBashBackground(version)) {
+    if (!warnedBashBackgroundVersion) {
+      warnedBashBackgroundVersion = true
+      console.warn(
+        `[pi] bash background extension needs Pi ${PI_BASH_BACKGROUND_MIN_VERSION} or newer; keeping the built-in bash tool`,
+      )
+    }
+    return undefined
+  }
+  return materializePiBashBackgroundExtension()
 }
 
 export function classifyPiResumeFailure(error: unknown): PiResumeInvalidReason | undefined {
