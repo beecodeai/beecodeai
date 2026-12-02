@@ -12,6 +12,7 @@ import {
 } from './business-shared.js'
 import { type CommittedChangeSet, recordTaskChange } from './committed-changes.js'
 import { repos, sessions, taskEvents, tasks } from './db/schema.js'
+import { assertMarkdownOrThrow } from './markdown-gate.js'
 import { extractMentions } from './markdown-mentions.js'
 import { recurringCursor } from './recurrence.js'
 import { closeTaskAndChainRecurring, triggerRecurringOccurrence } from './recurring-task.js'
@@ -394,6 +395,19 @@ const taskUpdate: RpcHandler = async (ctx, raw) => {
     )
   const actor = await requireResourceActor(ctx)
   await assertTaskAccess(ctx.deps.db.orm, actor, input.id)
+  // 发布口：只校验 Agent 本次新增的描述；与当前描述相同则不重检。
+  if (input.description !== undefined) {
+    const author = await resolveRequestAuthor(ctx)
+    if (author.type === 'agent') {
+      const [existing] = await ctx.deps.db.orm
+        .select({ description: tasks.description })
+        .from(tasks)
+        .where(eq(tasks.id, input.id))
+        .limit(1)
+      if (existing && existing.description !== input.description)
+        await assertMarkdownOrThrow(input.description, '任务描述', ctx.requestId)
+    }
+  }
   const auditActor = await requireAuditActor(ctx)
   const updated = await ctx.deps.committedChanges.transaction(
     ctx.deps.db.orm,

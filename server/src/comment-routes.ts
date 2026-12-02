@@ -8,6 +8,7 @@ import { assertCanBriefUser } from './briefing-authorization.js'
 import { numberArray, objectNotFound, parse, type Register } from './business-shared.js'
 import { agents, attachments, computers, repos, taskEvents, tasks } from './db/schema.js'
 import { extractAttachmentRefs } from './markdown-attachments.js'
+import { assertMarkdownOrThrow } from './markdown-gate.js'
 import { extractMentions } from './markdown-mentions.js'
 import { enrichPullRequestLinks } from './pull-request-links.js'
 import { canReadTeam, isTaskOwnerCandidate, resolveRepoReadActor } from './repo-visibility.js'
@@ -144,6 +145,9 @@ const commentCreate: RpcHandler = async (ctx, raw) => {
   // 带附件的正文必然含 mention://attachment 引用（远超 8 字节），本来就不会落成轻回复。
   const isPlainReaction =
     hasReactionTarget && Buffer.byteLength(input.content, 'utf8') <= LIGHT_REPLY_MAX_BYTES
+  // 发布口：只校验 Agent 写的评论正文；附件正文在上传口校验（见 markdown-gate）。轻回复不校验。
+  if (author.type === 'agent' && !isPlainReaction)
+    await assertMarkdownOrThrow(input.content, '评论正文', ctx.requestId)
   if (isAccept) {
     // accept 正文按轻回复上限分类：≤8 字节落 reaction，较长落 comment；正文正常展示。
     if (hasAgentChanges) throw new RpcError('InvalidParams', '审查通过不能与智能体变更同时提交')

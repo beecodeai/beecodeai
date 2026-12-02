@@ -459,6 +459,8 @@ describe('attachment upload limit', () => {
         tempPath,
         sizeBytes: 1,
         actor: { userId: 1, isSuperAdmin: false },
+        isAgentUpload: false,
+        requestId: 'test',
       }),
     ).rejects.toMatchObject({ code: 'InternalError', message: '附件大小不一致' })
   })
@@ -473,6 +475,8 @@ describe('attachment upload limit', () => {
         tempPath,
         sizeBytes: ATTACHMENT_UPLOAD_MAX_BYTES,
         actor: { userId: 1, isSuperAdmin: false },
+        isAgentUpload: false,
+        requestId: 'test',
       }),
     ).rejects.toMatchObject({ code: 'PayloadTooLarge', message: '长期附件最大 10 MiB' })
   })

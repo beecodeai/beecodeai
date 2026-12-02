@@ -3,7 +3,9 @@
     "src/index.ts!",
     "src/container-healthcheck.ts!",
     "src/auth-recovery.ts!",
-    "src/gitea-runner-token.ts!"
+    "src/gitea-runner-token.ts!",
+    "src/markdown-mermaid-worker.ts!",
+    "src/markdown-mermaid-runner.ts!"
   ],
   "project": ["src/**/*.{ts,js}!"],
   "ignore": ["dist/**", "tmp/**"],

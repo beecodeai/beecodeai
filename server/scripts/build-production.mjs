@@ -1,6 +1,15 @@
 import { execFileSync } from 'node:child_process'
-import { copyFileSync, existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import {
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs'
 import { join, resolve } from 'node:path'
+import { brotliCompressSync, constants as zlibConstants } from 'node:zlib'
 import { readBunVersion } from '../../deploy/tool-versions.mjs'
 
 const buildId = process.env.BEECODEAI_BUILD_ID
@@ -32,6 +41,7 @@ const result = await Bun.build({
     'src/container-healthcheck.ts',
     'src/auth-recovery.ts',
     'src/gitea-runner-token.ts',
+    'src/markdown-mermaid-worker.ts',
   ],
   outdir: binDir,
   target: 'bun',
@@ -44,6 +54,28 @@ if (!result.success) {
   for (const log of result.logs) console.error(log)
   process.exit(1)
 }
+
+// Mermaid 校验模块单独压缩交付：Worker 运行时解压并以 blob: 加载，主产物里不带这块。
+const runnerDir = join(outputPath, '.markdown-runner')
+rmSync(runnerDir, { recursive: true, force: true })
+const runner = await Bun.build({
+  entrypoints: ['src/markdown-mermaid-runner.ts'],
+  outdir: runnerDir,
+  target: 'bun',
+  minify: true,
+})
+if (!runner.success) {
+  for (const log of runner.logs) console.error(log)
+  process.exit(1)
+}
+const runnerFile = runner.outputs.find((item) => item.kind === 'entry-point')
+if (!runnerFile) throw new Error('markdown runner entry-point missing')
+const compressed = brotliCompressSync(readFileSync(runnerFile.path), {
+  params: { [zlibConstants.BROTLI_PARAM_QUALITY]: 11 },
+})
+writeFileSync(join(binDir, 'markdown-mermaid-runner.js.br'), compressed)
+rmSync(runnerDir, { recursive: true, force: true })
+console.log('markdown runner', String(compressed.byteLength) + ' bytes')
 
 const grouped = JSON.parse(
   execFileSync('bun', ['pm', 'licenses', '--json', '--prod'], {
