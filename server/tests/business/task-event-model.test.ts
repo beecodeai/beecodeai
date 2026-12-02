@@ -395,32 +395,38 @@ describe('transactional event projection', () => {
     expect(await snapshot()).toEqual({ autoFollowUpEnabled: true, autoFollowUpLastActivityAt: 22 })
   })
 
-  it('writes back activity on a reaction accept when the executor still has unfinished children', async () => {
+  it('pauses on a reaction accept in the acceptance stage even when the executor has open children', async () => {
     const target = await database()
     const snapshot = () =>
       target.one(
         'SELECT "autoFollowUpEnabled","autoFollowUpLastActivityAt"::float8 AS "autoFollowUpLastActivityAt" FROM "tasks" WHERE "id"=1',
       )
+    // 父任务与子任务互不影响：即使还有 open 的子任务，验收被接受也一律暂停。
     await target.client.query(
-      `UPDATE "tasks" SET "autoFollowUpEnabled"=true, "autoFollowUpLastActivityAt"=null, "executorAgentId"=7 WHERE "id"=1`,
+      `INSERT INTO "tasks" ("id","repoId","teamId","title","status","parentTaskId","createdAt","updatedAt") VALUES (91,1,1,'子任务','open',1,1,1)`,
+    )
+    await target.client.query(
+      `UPDATE "tasks" SET "autoFollowUpEnabled"=true, "autoFollowUpLastActivityAt"=30, "executorAgentId"=7, "workflowStage"='acceptance' WHERE "id"=1`,
     )
 
-    // 验收被接受，但执行者还有未收完的子任务（awaitsOwnerConfirm=false）：不暂停，无条件写回。
-    // 短正文 accept 是 reaction，作者又是执行者本人，不能落到 recordsActivity 的判断里。
+    // 短正文 accept 是 reaction，作者又是执行者本人，仍要按 awaitsOwnerConfirm 暂停。
     await target.database.orm.transaction((tx) =>
       recordTaskEvent(tx, {
         taskId: 1,
         type: 'reaction',
         workflowAction: 'accept',
-        oldStage: 'acceptance',
+        oldStage: 'developing',
         newStage: 'acceptance',
         content: '👍',
         reactionToEventId: 555,
         author: { type: 'agent', id: 7, taskId: 1 },
-        awaitsOwnerConfirm: false,
+        awaitsOwnerConfirm: true,
         at: 20,
       }),
     )
-    expect(await snapshot()).toEqual({ autoFollowUpEnabled: true, autoFollowUpLastActivityAt: 20 })
+    expect(await snapshot()).toEqual({
+      autoFollowUpEnabled: true,
+      autoFollowUpLastActivityAt: null,
+    })
   })
 })

@@ -394,7 +394,7 @@ it('emits durable auto-follow-ups and uses their activity projection for the int
     {
       type: 'auto_follow_up',
       content:
-        '请执行者按系统提示词的要求和标准向用户完整呈报进展或阻塞（实施完成就提交验收），并继续推进任务；若你判断已无任何 Agent 可执行的事项，请先自查核实一遍：确认 Agent 侧交付合格、呈报内容合格、确实没有 Agent 还能做的事，只剩负责人处理；把「只剩负责人处理：X」写进呈报。',
+        '请执行者按系统提示词的要求和标准向用户完整呈报进展或阻塞，并继续推进任务。实施完成就提交验收，无法实施就提案回讨论；若你判断已无任何 Agent 可执行的事项，请先自查核实一遍：确认 Agent 侧交付合格、呈报内容合格、确实没有 Agent 还能做的事，只剩负责人处理；把「只剩负责人处理：X」写进呈报。',
     },
   ])
   expect(rows[0]?.content).toContain('请执行者按系统提示词的要求和标准向用户完整呈报进展或阻塞')

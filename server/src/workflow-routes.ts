@@ -1,4 +1,4 @@
-import { and, eq, ne } from 'drizzle-orm'
+import { and, eq } from 'drizzle-orm'
 import { z } from 'zod'
 import { assertActiveAgentIds } from './active-agents.js'
 import { recordAudit, requireAuditActor } from './audit.js'
@@ -275,26 +275,8 @@ export async function applyWorkflow(
     action === 'accept' &&
     ((targetAction === 'proposal' && toStage === 'discussing') ||
       (targetAction === 'acceptance' && toStage === 'acceptance'))
-  // 父任务验收被接受时，执行者还要收子任务，不是「只剩负责人」；有未收完的子任务就不暂停，
-  // 让自动跟进覆盖这段工作。叶任务没有子任务，正常暂停。
-  const hasUnfinishedChildren =
-    decisionAccepted && toStage === 'acceptance'
-      ? (
-          await tx
-            .select({ id: tasks.id })
-            .from(tasks)
-            .where(
-              and(
-                eq(tasks.parentTaskId, task.id),
-                eq(tasks.status, 'open'),
-                ne(tasks.workflowStage, 'done'),
-              ),
-            )
-            .limit(1)
-        ).length > 0
-      : false
-  // true = 暂停；false = 验收被接受但还有收尾工作，写回活动时间。
-  const awaitsOwnerConfirm = decisionAccepted && !hasUnfinishedChildren
+  // 提案/验收被接受后只剩负责人：暂停自动跟进（只清活动时间，保留开启状态）。
+  // 父任务与子任务互不影响，这里不看子任务。
   // eventType 是运行时选的联合，逐字段构造后按 TaskEventInput 收窄（形态与列写入都由 recordTaskEvent 保证）。
   const eventInput = {
     taskId: input.taskId,
@@ -315,7 +297,7 @@ export async function applyWorkflow(
       ? { reactionToEventId: input.reactionToEventId }
       : {}),
     ...(input.agentUpdate ? { agentUpdate: input.agentUpdate } : {}),
-    ...(decisionAccepted ? { awaitsOwnerConfirm } : {}),
+    ...(decisionAccepted ? { awaitsOwnerConfirm: true } : {}),
   } as TaskEventInput
   const eventId = await recordTaskEvent(tx, eventInput, changes)
 
