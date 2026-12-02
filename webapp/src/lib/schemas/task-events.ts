@@ -28,6 +28,8 @@ interface BaseEvent {
   taskId: number
   authorId: number | null
   authorType: 'user' | 'agent' | 'system' | 'programToken'
+  /** 呈报判定：Agent 发的、正文直接 @ 用户的评论。服务端读投影算，展示层只读。 */
+  briefing?: boolean
   authorDisplayName?: string | null
   /** 程序令牌作者：令牌 owner 的 userId（只有 owner 把名字做成链接）。 */
   programTokenOwnerUserId?: number

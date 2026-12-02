@@ -15,6 +15,7 @@ import { enqueueSearchRefresh, isEventWithinSearchLimit } from './search/search-
 import { recordMemoryRecallIds } from './services/memory-recall.js'
 import { planSessionTargetInTransaction } from './session-planner.js'
 import type { AppliedTaskAgentChange, TaskAgentSnapshot } from './task-agent-changes.js'
+import { isBriefingComment } from './task-briefing.js'
 import { mergeCredentialIds, resolveAuthorizableCredentialIds } from './task-credentials.js'
 import { readWorkflowAction } from './workflow-labels.js'
 
@@ -540,17 +541,21 @@ export function taskEventRow(row: Record<string, unknown>): Record<string, unkno
     row.programTokenId === null || row.programTokenId === undefined
       ? null
       : Number(row.programTokenId)
+  const authorType = programTokenId === null ? author.type : 'programToken'
+  const content = row.content === null ? null : String(row.content)
   return {
     id: Number(row.id),
     taskId: Number(row.taskId),
     type,
     // 署名：库里作者始终是用户（授权身份）；读投影按 programTokenId 变成"程序令牌"。
     authorId: programTokenId ?? author.id,
-    authorType: programTokenId === null ? author.type : 'programToken',
+    authorType,
     authorTaskId: programTokenId === null ? author.taskId : null,
     ...(programTokenId === null ? {} : { programTokenId }),
     createdAt: Number(row.createdAt),
-    ...(row.content === null ? {} : { content: String(row.content) }),
+    ...(content === null ? {} : { content }),
+    // 呈报判定只有一个来源：Agent 发的、正文直接 @ 用户的评论。
+    ...(isBriefingComment({ type, authorType, content }) ? { briefing: true } : {}),
     ...(agentChanges === null
       ? {}
       : type === 'comment' || type === 'workflow_action' || type === 'task_triggered'

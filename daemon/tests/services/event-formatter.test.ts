@@ -1006,6 +1006,7 @@ describe('formatTaskEvent — XML 格式化', () => {
         authorType: 'agent',
         authorId: 346360,
         content: '[@boss](mention://user/1) 提案正文',
+        briefing: true,
         workflowAction: 'proposal',
         oldStage: 'discussing',
         newStage: 'discussing',
@@ -1021,6 +1022,7 @@ describe('formatTaskEvent — XML 格式化', () => {
         authorType: 'agent',
         authorId: 346360,
         content: '[@boss](mention://user/1) 验收正文',
+        briefing: true,
         workflowAction: 'acceptance',
         oldStage: 'developing',
         newStage: 'developing',
@@ -1036,6 +1038,7 @@ describe('formatTaskEvent — XML 格式化', () => {
         authorType: 'agent',
         authorId: 346360,
         content: '[@boss](mention://user/1) 进展同步',
+        briefing: true,
       })
       expect(formatTaskEvent(event, 529838)).toBe(
         `<agent-comment id="1" author="[未知 Agent](mention://agent/346360)" time="${BASE_TIME_STR}"><content><![CDATA[[@boss](mention://user/1) 进展同步]]></content></agent-comment>\n<mention-targets>这是一条呈报，由审查者审查，结果用 accept/reject 流程动作回复，不要另发评论。</mention-targets>`,
@@ -1048,6 +1051,7 @@ describe('formatTaskEvent — XML 格式化', () => {
         authorType: 'agent',
         authorId: 346360,
         content: '[@boss](mention://user/1) [@529838](mention://agent/529838) 需要你确认',
+        briefing: true,
       })
       expect(formatTaskEvent(event, 529838)).toContain(
         '<mention-targets>[@未知 Agent](mention://agent/529838)(你)；这是一条呈报，由审查者审查，结果用 accept/reject 流程动作回复，不要另发评论。</mention-targets>',
@@ -1078,6 +1082,18 @@ describe('formatTaskEvent — XML 格式化', () => {
       const rejectOut = formatTaskEvent(reject, 529838)
       expect(rejectOut).not.toContain('这是一条呈报')
       expect(rejectOut).toContain('未 @ 任何人')
+    })
+
+    it('只看 briefing 字段：字段缺席时即使正文 @ 用户也不加审查提示', () => {
+      // 判定在 Server 读投影里算一次；旧的 content 正则已删除。
+      const event = makeEvent({
+        type: 'comment',
+        authorType: 'agent',
+        authorId: 346360,
+        content: '[@boss](mention://user/1) 进展同步',
+      })
+      const out = formatTaskEvent(event, 529838)
+      expect(out).not.toContain('这是一条呈报')
     })
 
     it('reviewer 退回评论渲染 action 与阶段迁移', () => {

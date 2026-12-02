@@ -175,7 +175,7 @@ describe('child_event on parent task', () => {
 
   it('writes a decision child_event when a discussing proposal is accepted without a stage change', async () => {
     const wakeSpy = vi.spyOn(deps.coordinator, 'wakeTask')
-    const card = await insertCard(2, 'proposal', '提案正文')
+    const card = await insertCard(2, 'proposal', '[@boss](mention://user/1) 提案正文')
     const accepted = await agentRpc(
       'comment/create',
       { taskId: 2, content: '', workflowAction: 'accept', reactionToEventId: card },
@@ -202,7 +202,7 @@ describe('child_event on parent task', () => {
 
   it('writes a decision child_event when acceptance is accepted in the acceptance stage', async () => {
     await target.client.query(`UPDATE "tasks" SET "workflowStage"='acceptance' WHERE "id"=2`)
-    const card = await insertCard(2, 'acceptance', '验收正文')
+    const card = await insertCard(2, 'acceptance', '[@boss](mention://user/1) 验收正文')
     const accepted = await agentRpc(
       'comment/create',
       { taskId: 2, content: '', workflowAction: 'accept', reactionToEventId: card },
@@ -221,7 +221,7 @@ describe('child_event on parent task', () => {
 
   it('keeps the existing stage-change child_event when acceptance is accepted in developing', async () => {
     await target.client.query(`UPDATE "tasks" SET "workflowStage"='developing' WHERE "id"=2`)
-    const card = await insertCard(2, 'acceptance', '验收正文')
+    const card = await insertCard(2, 'acceptance', '[@boss](mention://user/1) 验收正文')
     const accepted = await agentRpc(
       'comment/create',
       { taskId: 2, content: '', workflowAction: 'accept', reactionToEventId: card },
@@ -255,7 +255,7 @@ describe('child_event on parent task', () => {
   })
 
   it('rejects reviewing an old acceptance card in discussing without side effects', async () => {
-    const card = await insertCard(2, 'acceptance', '旧验收卡')
+    const card = await insertCard(2, 'acceptance', '[@boss](mention://user/1) 旧验收卡')
     const accepted = await agentRpc(
       'comment/create',
       { taskId: 2, content: '', workflowAction: 'accept', reactionToEventId: card },

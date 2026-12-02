@@ -34,6 +34,7 @@ import {
   taskContentSearchSources,
 } from './search/search-outbox.js'
 import type { AppliedTaskAgentChange, TaskAgentSnapshot } from './task-agent-changes.js'
+import { isBriefingComment } from './task-briefing.js'
 import {
   assertAllowedTaskAgentIds,
   taskStatePrincipal,
@@ -176,6 +177,7 @@ export async function applyWorkflow(
     | {
         id: number
         type: string
+        authorType: string
         workflowAction: string | null
         content: string | null
       }
@@ -185,6 +187,7 @@ export async function applyWorkflow(
       .select({
         id: taskEvents.id,
         type: taskEvents.type,
+        authorType: taskEvents.authorType,
         workflowAction: taskEvents.workflowAction,
         content: taskEvents.content,
       })
@@ -194,11 +197,13 @@ export async function applyWorkflow(
     if (!target) throw new RpcError('InvalidParams', '目标事件不存在或不属于本任务')
     // 审查对象必须是呈报（proposal / acceptance / 汇报）；其余事件不能作为审查目标。
     if (target.type !== 'comment') throw new RpcError('InvalidParams', '审查对象必须是一条评论')
-    // 普通评论不是呈报：审查只针对提案、验收或 @ 用户的汇报，避免在评论上完成审批。
-    const targetIsUserReport =
-      target.workflowAction === 'proposal' ||
-      target.workflowAction === 'acceptance' ||
-      extractMentions(target.content ?? '').userIds.length > 0
+    // 呈报判定和读投影、daemon 同一个来源：Agent 发的、正文直接 @ 用户的评论。
+    // 普通评论不能被当成呈报，避免在评论上完成审批。
+    const targetIsUserReport = isBriefingComment({
+      type: target.type,
+      authorType: target.authorType,
+      content: target.content,
+    })
     if (!targetIsUserReport)
       throw new RpcError('InvalidParams', '审查对象必须是呈报：提案、验收或 @ 用户的汇报')
   }

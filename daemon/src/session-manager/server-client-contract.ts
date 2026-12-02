@@ -202,6 +202,8 @@ const taskEventBaseSchema = z.object({
   authorType: z.enum(['user', 'agent', 'programToken', 'system']),
   authorTaskId: taskId.nullable(),
   createdAt: timestamp,
+  // 呈报判定：Server 读投影算，daemon 只读字段，不再自己写正则。
+  briefing: z.boolean().optional(),
 })
 const identitySchema = z.object({ id, name: z.string().min(1).max(10_000) })
 // title 是展示文本：Server 侧只保证非空，这里不设长度上限，避免超长标题让整页 catch-up 解析失败；

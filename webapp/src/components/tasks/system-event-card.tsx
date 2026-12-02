@@ -48,6 +48,10 @@ interface SystemEventCardProps {
   reactions?: (align: ReactionAlign) => ReactNode
   /** 定位后短暂高亮：给事件文本加 1.5px 黄边。 */
   highlighted?: boolean
+  /** 这条是从两行过程记录展开的：展开就是全文，气泡内无条件有「收起」。 */
+  processExpanded?: boolean
+  /** 收起回两行过程记录。 */
+  onCollapseProcess?: () => void
 }
 
 /**
@@ -132,6 +136,8 @@ export const SystemEventCard = memo(function SystemEventCard({
   imagePreviewKeyPrefix,
   reactions,
   highlighted = false,
+  processExpanded = false,
+  onCollapseProcess,
 }: SystemEventCardProps) {
   const defaultGetStageName = (id: string) => id
   const getStageName = getStageNameProp ?? defaultGetStageName
@@ -145,8 +151,12 @@ export const SystemEventCard = memo(function SystemEventCard({
     return formatTaskReferenceFor(task, repoName)
   }
 
-  const text = formatEventText(event, getAgentName, getStageName, getTaskReference)
   const content = hasTaskEventContent(event) ? event.content : null
+  // 变更合并的正文已经以「变更已合并：」开头，再叠一行居中标签就是重复。
+  const text =
+    event.type === 'pull_request_merged' && content
+      ? null
+      : formatEventText(event, getAgentName, getStageName, getTaskReference)
 
   // 构造 CommentEvent 对象用于 CommentCard 展示。
   // task_triggered 的 content 是触发时带给 Agent 的系统提示：作者按 system 展示，
@@ -181,9 +191,11 @@ export const SystemEventCard = memo(function SystemEventCard({
         }
       : null
 
-  // 旧 workflow_action 动作置空但有正文：按汇报卡展示；其余无文本事件一律折叠（避免重复渲染）。
-  const legacyReport = event.type === 'workflow_action' && !event.workflowAction
-  if (!text && !(legacyReport && content)) return null
+  // comment / auto_follow_up / child_event 由对话页按评论卡渲染，这里不重复；
+  // 其余事件没有文本也没有正文时不渲染。
+  const renderedByCommentCard =
+    event.type === 'comment' || event.type === 'auto_follow_up' || event.type === 'child_event'
+  if (!text && (renderedByCommentCard || !contentAsComment)) return null
 
   return (
     <div className="flex flex-col items-center gap-1 py-2">
@@ -213,6 +225,8 @@ export const SystemEventCard = memo(function SystemEventCard({
             onPreviewRequest={onPreviewRequest}
             imagePreviewKeyPrefix={imagePreviewKeyPrefix}
             reactions={reactions}
+            processExpanded={processExpanded}
+            onCollapseProcess={onCollapseProcess}
             onRetry={(comment) =>
               onRetry?.(
                 comment,

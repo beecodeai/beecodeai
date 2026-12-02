@@ -10,6 +10,8 @@ interface BaseEvent {
   authorType: 'user' | 'agent' | 'programToken' | 'system'
   authorTaskId: number | null
   createdAt: number
+  /** 呈报判定：Server 读投影算一次，daemon 只读字段。 */
+  briefing?: boolean
 }
 export type TaskEvent =
   | (BaseEvent & { type: 'task_created'; content?: string })

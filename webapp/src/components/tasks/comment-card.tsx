@@ -71,6 +71,10 @@ interface CommentCardProps {
   reactions?: (align: ReactionAlign) => ReactNode
   /** 定位后短暂高亮：已审评论换边框颜色，未审评论用 1.5px inset 黄边。 */
   highlighted?: boolean
+  /** 这条是从两行过程记录展开的：展开就是全文，不套 160vh；气泡内无条件有「收起」。 */
+  processExpanded?: boolean
+  /** 收起回两行过程记录。 */
+  onCollapseProcess?: () => void
 }
 
 export const CommentCard = memo(function CommentCard({
@@ -86,6 +90,8 @@ export const CommentCard = memo(function CommentCard({
   imagePreviewKeyPrefix,
   reactions,
   highlighted = false,
+  processExpanded = false,
+  onCollapseProcess,
 }: CommentCardProps) {
   const navigate = useNavigate()
   const currentUserId = useOptionalAppRuntime()?.user?.id
@@ -157,7 +163,8 @@ export const CommentCard = memo(function CommentCard({
     return () => observer.disconnect()
   }, [isCollapsible])
 
-  const isCollapsed = isLong && !expanded
+  // 过程项展开就是全文，不再套 160vh；完整项仍是 160vh ↔ 全文。
+  const isCollapsed = isLong && !expanded && !processExpanded
 
   const handleExpandToggle = useCallback(() => {
     onToggleExpand?.()
@@ -310,25 +317,30 @@ export const CommentCard = memo(function CommentCard({
                 )}
               </div>
 
-              {/* 展开/收起按钮（仅 Agent 长评论） */}
-              {isLong && isCollapsible && (
-                <button
-                  type="button"
-                  onClick={handleExpandToggle}
-                  className="w-full flex items-center justify-center gap-1 px-4 py-2 text-[13px] text-blue-500 hover:text-blue-600 active:text-blue-700 transition-colors border-t border-slate-100"
-                >
-                  {expanded ? (
-                    <>
+              {/* 展开/收起：完整项沿用 160vh 的「展开全文 / 收起」；
+                  过程项展开就是全文，只有「收起」回两行；系统消息也一样。 */}
+              {(processExpanded || isLong) && (
+                <div className="flex w-full items-center justify-center gap-1 border-t border-slate-100 px-4 py-2">
+                  {processExpanded ? (
+                    <button
+                      type="button"
+                      onClick={onCollapseProcess}
+                      className="flex items-center gap-1 text-[13px] text-blue-500 transition-colors hover:text-blue-600 active:text-blue-700"
+                    >
                       <ChevronUp size={14} />
                       <span>收起</span>
-                    </>
+                    </button>
                   ) : (
-                    <>
-                      <ChevronDown size={14} />
-                      <span>展开全文</span>
-                    </>
+                    <button
+                      type="button"
+                      onClick={handleExpandToggle}
+                      className="flex items-center gap-1 text-[13px] text-blue-500 transition-colors hover:text-blue-600 active:text-blue-700"
+                    >
+                      {expanded ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
+                      <span>{expanded ? '收起' : '展开全文'}</span>
+                    </button>
                   )}
-                </button>
+                </div>
               )}
             </div>
 
