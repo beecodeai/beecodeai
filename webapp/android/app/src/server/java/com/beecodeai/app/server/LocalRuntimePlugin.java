@@ -322,6 +322,8 @@ public class LocalRuntimePlugin extends Plugin {
     /** 启动已配置的接入器；服务器可以没在跑。 */
     @PluginMethod
     public void startDaemon(PluginCall call) {
+        // 先置状态再递启动意图：界面在这之后会立刻重读一次状态，读到旧值就不会再自动复查。
+        ServerRuntimeService.markDaemonStarting();
         ServerRuntimeService.startDaemonOnly(getContext());
         call.resolve();
     }
