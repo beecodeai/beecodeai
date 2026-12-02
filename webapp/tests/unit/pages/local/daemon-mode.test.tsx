@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { useCallback, useRef, useState } from 'react'
 import { MemoryRouter } from 'react-router'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -140,6 +140,63 @@ describe('接入模式的本机页', () => {
     renderPage(status({ link: 'offline' }))
     expect(await screen.findByText('未连上服务器')).toBeInTheDocument()
     expect(screen.getByText(/检查网络后会自动重连/)).toBeInTheDocument()
+  })
+
+  it('未接入时按 2 秒复查，不等 30 秒', async () => {
+    vi.useFakeTimers()
+    try {
+      mocks.refreshComputerInfo.mockResolvedValue({
+        computerId: 12,
+        name: 'Redmi K80',
+        link: 'offline',
+        checked: true,
+      })
+      const refresh = vi.fn(async () => true)
+      render(
+        <MemoryRouter initialEntries={['/local']}>
+          <DaemonModePage
+            status={status({ state: 'running', link: 'offline' })}
+            refresh={refresh}
+          />
+        </MemoryRouter>,
+      )
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(0)
+      })
+      const afterMount = refresh.mock.calls.length
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(2_500)
+      })
+      expect(refresh.mock.calls.length).toBeGreaterThan(afterMount)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('已接入时放慢到 30 秒复查，2 秒内不再查', async () => {
+    vi.useFakeTimers()
+    try {
+      const refresh = vi.fn(async () => true)
+      render(
+        <MemoryRouter initialEntries={['/local']}>
+          <DaemonModePage status={status({ state: 'running', link: 'online' })} refresh={refresh} />
+        </MemoryRouter>,
+      )
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(0)
+      })
+      const afterMount = refresh.mock.calls.length
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(5_000)
+      })
+      expect(refresh.mock.calls.length).toBe(afterMount)
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(26_000)
+      })
+      expect(refresh.mock.calls.length).toBeGreaterThan(afterMount)
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('接入器自己退出时显示原生给的原因，不用通用句子盖掉', async () => {
