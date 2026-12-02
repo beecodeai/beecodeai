@@ -4,6 +4,8 @@ import android.content.Context;
 import android.content.res.AssetManager;
 import android.util.Log;
 
+import com.github.luben.zstd.ZstdInputStream;
+
 import java.io.BufferedReader;
 import java.io.File;
 import java.io.FileOutputStream;
@@ -14,7 +16,12 @@ import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.LinkedHashMap;
+import java.util.Map;
+import java.util.Set;
 import java.util.stream.Stream;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipInputStream;
 
 /**
  * Copies the bundled server runtime from APK assets to the app private directory.
@@ -25,7 +32,7 @@ import java.util.stream.Stream;
  */
 public final class RuntimeInstaller {
     private static final String TAG = "BeeServerRuntime";
-    private static final String ASSET_ROOT = "runtime";
+    private static final String ARCHIVE_ASSET = "runtime-extra.zip.zst";
     /** WebView 用的 Web 产物；Server 的静态目录也从这里复制（不再随 runtime 重复打包）。 */
     private static final String WEB_ASSET_ROOT = "public";
     /** Termux 包的脚本头行写死这个前缀，装进 App 私有目录后必须改写（44613）。 */
@@ -130,78 +137,65 @@ public final class RuntimeInstaller {
         if (!tmp.mkdirs() && !tmp.isDirectory()) throw new IOException("cannot create " + tmp);
 
         AssetManager assets = context.getAssets();
-        // 先读清单再逐条安装：需要 total 才能在失败时打出"装到第几个"，这是定位装包问题的主要证据。
-        java.util.List<String> manifestLines = new java.util.ArrayList<>();
-        try (BufferedReader reader = new BufferedReader(
-                new InputStreamReader(assets.open(ASSET_ROOT + "/manifest.txt"), StandardCharsets.UTF_8))) {
-            String raw;
-            while ((raw = reader.readLine()) != null) {
+        Map<String, Boolean> files = new LinkedHashMap<>();
+        Map<String, String> links = new LinkedHashMap<>();
+        try (BufferedReader reader = new BufferedReader(new InputStreamReader(
+                assets.open("runtime/manifest.txt"), StandardCharsets.UTF_8))) {
+            for (String raw; (raw = reader.readLine()) != null; ) {
                 String line = raw.trim();
-                if (!line.isEmpty() && !line.startsWith("#")) manifestLines.add(line);
+                if (line.isEmpty() || line.startsWith("#")) continue;
+                String[] parts = line.split("\t");
+                String path = parts[0];
+                String option = parts.length > 1 ? parts[1] : "";
+                if (path.startsWith("LINK:")) links.put(path.substring(5), option);
+                else files.put(path, "1".equals(option));
             }
         }
-        // runtime/web 不再随 APK 打一份：首装时把 WebView 用的 assets/public 复制成 runtime/web。
-        // 同一份产物只占一份 APK 体积；解包后的磁盘占用与改造前一致（仍是 25MB 左右的 web 目录）。
-        int total = countAssetFiles(assets, WEB_ASSET_ROOT);
-        for (String line : manifestLines) {
-            if (!line.startsWith("LINK:")) total++;
-        }
+        // Web 只打包一份；安装时从 WebView 的 assets/public 复制给 Server。
+        int total = files.size() + countAssetFiles(assets, WEB_ASSET_ROOT);
         int count = 0;
         if (progress != null) progress.onProgress(0, total);
-        for (String line : manifestLines) {
-            if (cancelled != null && cancelled.isCancelled()) {
-                deleteTree(tmp);
-                throw new CancelledException();
+        Set<String> repairPaths = RuntimeIntegrity.readRepairPaths(context);
+        byte[] buffer = new byte[128 * 1024];
+        try {
+            for (String path : repairPaths) {
+                checkCancelled(cancelled);
+                Boolean executable = files.remove(path);
+                if (executable == null) throw new IOException("修复源未登记在安装清单：" + path);
+                try (InputStream in = RuntimeIntegrity.openRepairAsset(assets, path)) {
+                    installFile(tmp, path, executable, in, buffer);
+                }
+                count++;
+                if (progress != null) progress.onProgress(count, total);
             }
-            String[] parts = line.split("\t");
-            String path = parts[0];
-            if (path.startsWith("LINK:")) {
-                File link = new File(tmp, path.substring(5));
-                File linkParent = link.getParentFile();
-                if (linkParent != null) linkParent.mkdirs();
-                String target = parts.length > 1 ? parts[1] : "";
+            // 归档顺序驱动安装；清单只用于核对成员和恢复执行权限，不需要回头取件。
+            try (InputStream raw = assets.open(ARCHIVE_ASSET);
+                 ZipInputStream zip = new ZipInputStream(new ZstdInputStream(raw))) {
+                for (ZipEntry entry; (entry = zip.getNextEntry()) != null; ) {
+                    checkCancelled(cancelled);
+                    String path = entry.getName();
+                    Boolean executable = files.remove(path);
+                    if (executable == null) throw new IOException("运行时归档包含重复或未登记的文件：" + path);
+                    installFile(tmp, path, executable, zip, buffer);
+                    count++;
+                    if (progress != null) progress.onProgress(count, total);
+                }
+            }
+            if (!files.isEmpty()) throw new IOException("运行时归档缺少文件：" + files.keySet().iterator().next());
+            for (Map.Entry<String, String> entry : links.entrySet()) {
+                checkCancelled(cancelled);
+                File link = new File(tmp, entry.getKey());
+                File parent = link.getParentFile();
+                if (parent != null) parent.mkdirs();
                 try {
-                    android.system.Os.symlink(target, link.getAbsolutePath());
+                    android.system.Os.symlink(entry.getValue(), link.getAbsolutePath());
                 } catch (Exception error) {
-                    Log.w(TAG, "cannot create symlink " + link + " -> " + target, error);
+                    Log.w(TAG, "cannot create symlink " + link + " -> " + entry.getValue(), error);
                 }
-                continue;
             }
-            boolean executable = parts.length > 1 && "1".equals(parts[1]);
-            File out = new File(tmp, path);
-            File parent = out.getParentFile();
-            if (parent != null && !parent.mkdirs() && !parent.isDirectory()) {
-                throw new IOException("cannot create " + parent);
-            }
-            try (InputStream in = assets.open(ASSET_ROOT + "/" + path);
-                 OutputStream os = new FileOutputStream(out)) {
-                byte[] buffer = new byte[128 * 1024];
-                int n;
-                while ((n = in.read(buffer)) > 0) os.write(buffer, 0, n);
-            } catch (IOException error) {
-                // 装包失败时把"安装器实际看到的东西"打出来，一次定位是条目名不一致、
-                // 还是整块资产不在 APK 里（list 为 null），避免靠猜。
-                Log.e(TAG, "asset open failed: " + path + " index=" + count + "/" + total, error);
-                int slash = path.lastIndexOf('/');
-                String parentPath = slash > 0 ? path.substring(0, slash) : "";
-                String[] siblings = null;
-                try {
-                    siblings = assets.list(ASSET_ROOT + "/" + parentPath);
-                } catch (Exception listError) {
-                    Log.w(TAG, "asset list failed: " + parentPath, listError);
-                }
-                Log.e(TAG, "parent=" + parentPath + " entries=" + (siblings == null ? -1 : siblings.length));
-                for (int i = 0; siblings != null && i < Math.min(8, siblings.length); i++) {
-                    Log.e(TAG, "  sibling[" + i + "]=" + siblings[i]);
-                }
-                throw error;
-            }
-            if (executable) {
-                //noinspection ResultOfMethodCallIgnored
-                out.setExecutable(true, false);
-            }
-            count++;
-            if (progress != null) progress.onProgress(count, total);
+        } catch (CancelledException error) {
+            deleteTree(tmp);
+            throw error;
         }
         // 装完再改 shebang：Termux 包里的包装脚本（df/egrep/gunzip/ping…共 100+ 个）
         // 头行写死 /data/data/com.termux/files/usr/bin/sh，直接执行会报 "No such file or directory"。
@@ -218,7 +212,7 @@ public final class RuntimeInstaller {
         try {
             count = copyAssetFiles(assets, WEB_ASSET_ROOT, new File(tmp, "web"), count, total, progress, cancelled);
         } catch (CancelledException error) {
-            // 与 manifest 循环一致：取消就把半成品临时目录删掉，别留几百 MB 到下次安装。
+            // 与运行时解包一致：取消就删掉半成品目录。
             deleteTree(tmp);
             throw error;
         }
@@ -231,6 +225,26 @@ public final class RuntimeInstaller {
         }
         Log.i(TAG, "runtime installed: " + count + " files");
         return root;
+    }
+
+    private static void checkCancelled(Cancelled cancelled) throws CancelledException {
+        if (cancelled != null && cancelled.isCancelled()) throw new CancelledException();
+    }
+
+    private static void installFile(File root, String path, boolean executable, InputStream in, byte[] buffer)
+            throws IOException {
+        File out = new File(root, path);
+        File parent = out.getParentFile();
+        if (parent != null && !parent.mkdirs() && !parent.isDirectory()) {
+            throw new IOException("cannot create " + parent);
+        }
+        try (OutputStream os = new FileOutputStream(out)) {
+            int n;
+            while ((n = in.read(buffer)) > 0) os.write(buffer, 0, n);
+        } catch (IOException error) {
+            throw new IOException("cannot install runtime file: " + path, error);
+        }
+        if (executable) out.setExecutable(true, false);
     }
 
     /** 清掉上一代残留的临时目录（runtime.tmp / runtime.tmp-*），当前这一代不动。 */

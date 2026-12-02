@@ -1319,6 +1319,9 @@ export function assemble({
 	log('安装 browser 管理命令')
 	installBrowser({ runtimeRoot })
 
+	cpSync(join(dirname(fileURLToPath(import.meta.url)), 'zstd-jni-licenses'),
+		join(runtimeRoot, 'usr/share/licenses/zstd-jni'), { recursive: true })
+
 	log('生成安装清单')
 	const manifestOutput = runCapture(process.execPath, [
 		join(REPO_ROOT, 'webapp/scripts/build-runtime-manifest.mjs'),
@@ -1361,6 +1364,41 @@ export function assemble({
 	return { runtimeRoot }
 }
 
+/** 清单仍描述解包后的文件；只有安装和修复要读取的内容进入 APK。 */
+export function packRuntimeAssets(runtimeRoot) {
+	const assetsRoot = dirname(runtimeRoot)
+	const archiveName = 'runtime-extra.zip.zst'
+	const repairs = new Set(JSON.parse(readFileSync(join(runtimeRoot, 'integrity.json'), 'utf8')).files.map(({ path }) => path))
+	const bundled = readManifest(runtimeRoot)
+		.map((line) => line.trim())
+		.filter((line) => line && !line.startsWith('#') && !line.startsWith('LINK:'))
+		.map((line) => line.split('\t')[0])
+		.filter((path) => !repairs.has(path))
+		.sort()
+	const stage = mkdtempSync(join(assetsRoot, '.runtime-pack-'))
+	try {
+		const packed = join(stage, 'runtime')
+		mkdirSync(packed)
+		for (const name of ['manifest.txt', 'integrity.json']) {
+			copyFileSync(join(runtimeRoot, name), join(packed, name))
+		}
+		const zip = join(stage, 'runtime-extra.zip')
+		run('zip', ['-q0D', zip, '-@'], { cwd: runtimeRoot, input: `${bundled.join('\n')}\n`, stdio: ['pipe', 'inherit', 'inherit'] })
+		run('zstd', ['-q', '-T4', '-19', zip, '-o', join(stage, archiveName)])
+		for (const path of repairs) {
+			const output = join(packed, `${path}.zst`)
+			mkdirSync(dirname(output), { recursive: true })
+			run('zstd', ['-q', '-19', join(runtimeRoot, path), '-o', output])
+		}
+		rmSync(runtimeRoot, { recursive: true })
+		renameSync(packed, runtimeRoot)
+		renameSync(join(stage, archiveName), join(assetsRoot, archiveName))
+		log(`运行时 zstd 封包：${bundled.length} 个归档文件，${repairs.size} 个独立修复源`)
+	} finally {
+		rmSync(stage, { recursive: true, force: true })
+	}
+}
+
 function arg(argv, name, fallback) {
 	const index = argv.indexOf(name)
 	if (index < 0) return fallback
@@ -1377,6 +1415,7 @@ function main() {
 	const buildId = arg(argv, '--build-id', process.env.BEECODEAI_BUILD_ID)
 	const deployment = arg(argv, '--deployment', process.env.BEECODEAI_APP_ENV || 'prod')
 	assemble({ runtimeRoot, webDir, assetsDir, buildId, deployment })
+	packRuntimeAssets(runtimeRoot)
 	log('完成')
 }
 
