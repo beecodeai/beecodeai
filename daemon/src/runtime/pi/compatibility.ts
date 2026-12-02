@@ -14,6 +14,19 @@ export function supportsPiCodemode(version: string | undefined | null): boolean 
   return compareSemver(parsed, PI_CODEMODE_MIN_VERSION) >= 0
 }
 
+/**
+ * bash 后台扩展的最低 pi 版本：公开的 operations 执行钩子、getShellConfig 与
+ * sendMessage(followUp) 在 1.5.1 上实测通过（Linux / macOS / Android / Windows）；
+ * 低于它不传 --extension，保持内置 bash（等于今天的行为）。
+ */
+export const PI_BASH_BACKGROUND_MIN_VERSION = '1.5.1'
+
+export function supportsPiBashBackground(version: string | undefined | null): boolean {
+  const parsed = extractSemver(version)
+  if (!parsed) return false
+  return compareSemver(parsed, PI_BASH_BACKGROUND_MIN_VERSION) >= 0
+}
+
 export function isPiNodeVersionSupported(value: string): boolean {
   const match = /(?:^|\s)v?(\d+)\.(\d+)\.(\d+)/u.exec(value)
   if (!match) return false

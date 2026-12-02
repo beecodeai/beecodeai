@@ -62,6 +62,7 @@ import {
 } from '../../../src/runtime/pi/worker-adapter'
 
 let tempRoot: string
+let previousDataDir: string | undefined
 
 function config(overrides: Partial<ResolvedWorkerConfig> = {}): ResolvedWorkerConfig {
   const merged = {
@@ -97,6 +98,8 @@ function writePiSessionFile(piSessionsRoot: string, runtimeSessionId: string): s
 
 beforeEach(() => {
   tempRoot = mkdtempSync(join(tmpdir(), 'pi-adapter-test-'))
+  previousDataDir = process.env.BEECODEAI_DIR
+  process.env.BEECODEAI_DIR = tempRoot
   vi.clearAllMocks()
   mocks.rpcInstances.length = 0
   mocks.rpcOptions = undefined
@@ -111,6 +114,8 @@ beforeEach(() => {
 })
 
 afterEach(() => {
+  if (previousDataDir === undefined) delete process.env.BEECODEAI_DIR
+  else process.env.BEECODEAI_DIR = previousDataDir
   rmSync(tempRoot, { recursive: true, force: true })
 })
 
@@ -214,6 +219,40 @@ describe('Pi Worker adapter', () => {
         '当前版本 dev-build',
       )
       expect(mocks.rpcInstances).toHaveLength(0)
+    })
+  })
+
+  describe('bash background extension', () => {
+    function usePiVersion(version: string) {
+      mocks.resolveExternalProduct.mockImplementation(async (command: string) => {
+        if (command === 'node') return { executable: '/usr/local/bin/node', version: '24.21.0' }
+        return { executable: '/usr/local/bin/pi', version }
+      })
+    }
+
+    it('materializes and loads the extension when pi supports it', async () => {
+      usePiVersion('1.5.1')
+      const session = await createPiWorkerSession(config())
+
+      const args = mocks.rpcOptions?.args as string[]
+      const extensions = args.flatMap((arg, index) =>
+        arg === '--extension' ? [args[index + 1]] : [],
+      )
+      expect(extensions).toEqual([
+        join(tempRoot, 'runtime', 'pi', 'bash-background', 'pi-bash-background.mjs'),
+      ])
+      expect(statSync(extensions[0]).isFile()).toBe(true)
+      await session.close()
+    })
+
+    it('keeps the built-in bash when pi predates the extension', async () => {
+      usePiVersion('1.5.0')
+      const session = await createPiWorkerSession(config())
+
+      const args = mocks.rpcOptions?.args as string[]
+      expect(args).not.toContain('--extension')
+      expect(existsSync(join(tempRoot, 'runtime', 'pi', 'bash-background'))).toBe(false)
+      await session.close()
     })
   })
 
