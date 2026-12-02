@@ -1,6 +1,7 @@
 package com.beecodeai.app.server;
 
 import android.content.Context;
+import android.content.res.AssetFileDescriptor;
 import android.content.res.AssetManager;
 import android.util.Log;
 
@@ -169,8 +170,7 @@ public final class RuntimeInstaller {
                 if (progress != null) progress.onProgress(count, total);
             }
             // 归档顺序驱动安装；清单只用于核对成员和恢复执行权限，不需要回头取件。
-            try (InputStream raw = assets.open(ARCHIVE_ASSET);
-                 ZipInputStream zip = new ZipInputStream(new ZstdInputStream(raw))) {
+            try (ZipInputStream zip = new ZipInputStream(openZstdAsset(assets, ARCHIVE_ASSET))) {
                 for (ZipEntry entry; (entry = zip.getNextEntry()) != null; ) {
                     checkCancelled(cancelled);
                     String path = entry.getName();
@@ -225,6 +225,17 @@ public final class RuntimeInstaller {
         }
         Log.i(TAG, "runtime installed: " + count + " files");
         return root;
+    }
+
+    static InputStream openZstdAsset(AssetManager assets, String path) throws IOException {
+        // zstd 资产是 Stored；从 APK 的文件描述符顺序读取，避免大归档映射进 App 内存。
+        AssetFileDescriptor asset = assets.openFd(path);
+        try {
+            return new ZstdInputStream(asset.createInputStream());
+        } catch (IOException error) {
+            asset.close();
+            throw error;
+        }
     }
 
     private static void checkCancelled(Cancelled cancelled) throws CancelledException {

@@ -4,8 +4,6 @@ import android.content.Context;
 import android.content.res.AssetManager;
 import android.util.Log;
 
-import com.github.luben.zstd.ZstdInputStream;
-
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
@@ -148,13 +146,7 @@ final class RuntimeIntegrity {
 
     // 新装和修复使用同一个独立文件来源；修复不用打开完整运行时归档。
     static InputStream openRepairAsset(AssetManager assets, String path) throws IOException {
-        InputStream raw = assets.open("runtime/" + path + ".zst");
-        try {
-            return new ZstdInputStream(raw);
-        } catch (IOException error) {
-            raw.close();
-            throw error;
-        }
+        return RuntimeInstaller.openZstdAsset(assets, "runtime/" + path + ".zst");
     }
 
     private static void restoreFile(Context context, File root, JSONObject entry)
