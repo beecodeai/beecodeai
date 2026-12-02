@@ -30,6 +30,10 @@ describe('compactSummary', () => {
 
   it('keeps word-internal underscores and paired inline markers only', () => {
     expect(compactSummary('改 task_briefing 里的字段')).toBe('改 task_briefing 里的字段')
+    // Python dunder 不是粗体标记
+    expect(compactSummary('Task__init__ 里的字段')).toBe('Task__init__ 里的字段')
+    // 真正的粗体仍然去掉标记
+    expect(compactSummary('改 __加粗__ 文本')).toBe('改 加粗 文本')
     expect(compactSummary('路径 ~/foo/bar 不要动')).toBe('路径 ~/foo/bar 不要动')
     expect(compactSummary('a * b 是乘法')).toBe('a * b 是乘法')
     expect(compactSummary('改 **加粗** 和 *斜体* 和 `代码`')).toBe('改 加粗 和 斜体 和 代码')

@@ -24,7 +24,8 @@ function stripInlineMarkup(text: string): string {
     text
       .replace(/`([^`]+)`/g, '$1')
       .replace(/\*\*([^*]+)\*\*/g, '$1')
-      .replace(/__([^_]+)__/g, '$1')
+      // 双下划线在词内（Task__init__）不是粗体，只有两侧都有边界才算配对标记
+      .replace(/(?<![\w])__([^_]+)__(?![\w])/g, '$1')
       .replace(/~~([^~]+)~~/g, '$1')
       .replace(/\*([^*\s][^*]*)\*/g, '$1')
       // 词内下划线（task_briefing）不算强调，只去两侧都有边界的配对下划线
