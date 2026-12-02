@@ -903,6 +903,31 @@ describe('ImagePreviewContent fallback state', () => {
     })
   })
 
+  it('uses 图片 as the annotation name when the file has no name', async () => {
+    const onAnnotateImage = vi.fn()
+    render(
+      <ImagePreviewContent
+        url="mention://attachment/2.png"
+        attachmentSrc="mention://attachment/2.png"
+        onClose={vi.fn()}
+        onAnnotateImage={onAnnotateImage}
+      />,
+    )
+
+    await waitFor(() =>
+      expect(screen.getByAltText('预览').getAttribute('src')).toContain(
+        'https://server.test/api/attachment/2.png',
+      ),
+    )
+    fireEvent.load(screen.getByAltText('预览'))
+    fireEvent.click(screen.getByLabelText('更多操作'))
+    fireEvent.click(screen.getByText('图片标注'))
+    expect(onAnnotateImage).toHaveBeenCalledWith({
+      src: expect.stringContaining('https://server.test/api/attachment/2.png'),
+      name: '图片',
+    })
+  })
+
   it('does not offer annotation for an external HTTP image', async () => {
     render(
       <ImagePreviewContent

@@ -396,12 +396,9 @@ describe('TaskInputBar — 粘贴/拖拽上传', () => {
     )
   })
 
-  it('预览图标注完成 → 上传新图并在光标处插入，回调关闭预览', async () => {
+  it('预览图标注完成 → 上传带 -标注 的新图并插入，回调关闭预览', async () => {
     const ref = createRef<TaskInputBarHandle>()
     const onInserted = vi.fn()
-    mockUpload.mockResolvedValue(
-      uploaded(new File(['x'], '图.jpg', { type: 'image/jpeg' }), 'att-x'),
-    )
     render(<TaskInputBar ref={ref} {...PROPS} />)
 
     act(() => {
@@ -416,11 +413,36 @@ describe('TaskInputBar — 粘贴/拖拽上传', () => {
     fireEvent.click(screen.getByText('完成'))
 
     await waitFor(() => expect(mockUpload).toHaveBeenCalledOnce())
+    // beforeEach 的 mock 会把上传的 File 原样回传，模拟 Server 原样保存文件名
+    const uploadedFile = mockUpload.mock.calls[0][0].file as File
+    expect(uploadedFile.name).toBe('图-标注.jpg')
     expect(editorMethods.insertAttachmentPlaceholders).toHaveBeenCalledWith(
-      [expect.objectContaining({ name: '图.jpg', type: 'image' })],
+      [expect.objectContaining({ name: '图-标注.jpg', type: 'image' })],
       { focus: false },
     )
     await waitFor(() => expect(onInserted).toHaveBeenCalledOnce())
+  })
+
+  it('已标注图再标注 → 文件名递增为 -标注2', async () => {
+    const ref = createRef<TaskInputBarHandle>()
+    render(<TaskInputBar ref={ref} {...PROPS} />)
+
+    act(() => {
+      ref.current?.annotatePreviewImage({
+        src: 'https://server.test/api/attachment/2.jpg',
+        name: '图-标注.jpg',
+      })
+    })
+
+    expect(await screen.findByTestId('image-annotation-mock')).toBeInTheDocument()
+    fireEvent.click(screen.getByText('完成'))
+
+    await waitFor(() => expect(mockUpload).toHaveBeenCalledOnce())
+    expect((mockUpload.mock.calls[0][0].file as File).name).toBe('图-标注2.jpg')
+    expect(editorMethods.insertAttachmentPlaceholders).toHaveBeenCalledWith(
+      [expect.objectContaining({ name: '图-标注2.jpg', type: 'image' })],
+      { focus: false },
+    )
   })
 
   // ═══ 粘贴 ═══

@@ -33,7 +33,7 @@ import { toast } from 'sonner'
 import { useStore } from 'zustand'
 import { useOptionalAppRuntime } from '@/app/app-controller'
 import type { AttachmentPreviewRequestHandler } from '@/components/attachment-preview/types.js'
-import { getCredentialMarkdown } from '@/components/tasks/attachment-utils.js'
+import { annotatedFileName, getCredentialMarkdown } from '@/components/tasks/attachment-utils.js'
 import { ImageAnnotation, type ImageAnnotationHandle } from '@/components/tasks/image-annotation.js'
 import {
   captureContentRegion,
@@ -323,10 +323,9 @@ export const TaskInputBar = forwardRef<TaskInputBarHandle, TaskInputBarProps>(fu
         toast.error('标注图生成失败')
         return
       }
-      // 名字沿用原图（截图名是「图片标注-<时间戳>.jpg」）：同一张图，只是被标注过，
-      // 改名会让草稿里的名字在保存前后跳变，也和直接截图的命名格式对不上。
-      const baseName = (annotation.name || '图片标注').replace(/\.[^.]+$/, '') || '图片标注'
-      const file = new File([blob], `${baseName}.jpg`, { type: 'image/jpeg' })
+      // 标注图是新附件：名字带 -标注，再标注递增（-标注2 / -标注3）。
+      // 沿用原名会让新旧两个附件同名，Agent 会当成同一张图。
+      const file = new File([blob], annotatedFileName(annotation.name), { type: 'image/jpeg' })
       if (annotation.key) {
         // 草稿图：替换原节点；失败提示由 replaceInlineImage 统一给
         const ok = await editorRef.current?.replaceInlineImage(annotation.key, file)
@@ -921,7 +920,7 @@ export const TaskInputBar = forwardRef<TaskInputBarHandle, TaskInputBarProps>(fu
           <ImageAnnotation
             ref={annotationRef}
             src={annotation.src}
-            title={annotation.name || '图片标注'}
+            title={annotation.name || '图片'}
             onClose={closeAnnotation}
             onStrokeCountChange={setAnnotationStrokes}
           />
