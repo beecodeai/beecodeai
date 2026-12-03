@@ -21,6 +21,7 @@ import { useStore } from 'zustand'
 import { useOptionalAppRuntime } from '@/app/app-controller'
 import { RepoPicker } from '@/components/repo-picker'
 import { RepoTypeIcon } from '@/components/repo-type-icon'
+import { getAttachmentMarkdown } from '@/components/tasks/attachment-utils.js'
 import {
   DEFAULT_RECURRING_STATE,
   type RecurringFormState,
@@ -270,11 +271,23 @@ export function CreateTaskDialog() {
       toast.error('重复任务需要选择默认智能体')
       return
     }
+    // 附件是上传后的引用，进正文才算真的交付：和任务详情编辑页同一套拼接。
+    const attachmentMd = getAttachmentMarkdown(
+      attachments
+        .filter((att) => att.status === 'ready')
+        .map((att) => ({
+          contentRef: att.contentRef,
+          name: att.name,
+          previewUrl: att.previewData,
+          type: att.type,
+        })),
+    )
+    const description = [text.trim(), attachmentMd].filter(Boolean).join('\n\n')
     const base = {
       teamId: teamId ?? undefined,
       repoId,
       title: title as string,
-      description: text.trim(),
+      description,
       agentChanges: merged.length > 0 ? merged : undefined,
     }
     let params: Parameters<typeof client.task.create>[0]
