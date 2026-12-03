@@ -20,7 +20,7 @@
 
 import { readFileSync } from 'node:fs'
 import type { TaskEvent } from '../schemas/task-events'
-import { extractMentionedAgentIds, extractMentionedUserIds } from '../utils/markdown-mentions'
+import { extractMentionedAgentIds } from '../utils/markdown-mentions'
 import { type EventDeliveryContext, formatMentionedDeliveryContext } from './event-delivery-context'
 import type { OpeningHistoryOmission } from './opening-history-selector'
 import { requiresCommentReply } from './reply-reminder'
@@ -222,15 +222,8 @@ const BRIEFING_HINT =
 
 /** 和 Server 判断呈报的口径一致：没有 workflowAction，或 proposal/acceptance。 */
 function isBriefingComment(event: TaskEvent): boolean {
-  if (event.type !== 'comment' || event.authorType !== 'agent') return false
-  if (
-    event.workflowAction !== undefined &&
-    event.workflowAction !== 'proposal' &&
-    event.workflowAction !== 'acceptance'
-  ) {
-    return false
-  }
-  return extractMentionedUserIds(event.content ?? '').length > 0
+  // 判定在 Server 读投影里算一次（Agent 发的、正文直接 @ 用户的评论），daemon 只读字段。
+  return event.briefing === true
 }
 
 /**

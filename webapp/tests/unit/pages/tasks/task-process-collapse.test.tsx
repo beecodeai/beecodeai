@@ -1,0 +1,292 @@
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { MemoryRouter, Route, Routes, useNavigate } from 'react-router'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { TaskConfig, TaskEvent } from '@/lib/schemas/task-events'
+
+const virtuoso = vi.hoisted(() => ({ scrollToIndex: vi.fn() }))
+
+vi.mock('react-virtuoso', async () => {
+  const { forwardRef, useImperativeHandle } = await import('react')
+  const MockVirtuoso = forwardRef<
+    unknown,
+    { data?: unknown[]; itemContent?: (index: number, item: unknown) => React.ReactNode }
+  >(({ data = [], itemContent }, ref) => {
+    useImperativeHandle(ref, () => ({ scrollToIndex: virtuoso.scrollToIndex }))
+    return (
+      <div data-testid="virtuoso">
+        {data.map((item, index) => (
+          <div key={(item as { id: number }).id}>{itemContent?.(index, item)}</div>
+        ))}
+      </div>
+    )
+  })
+  return { Virtuoso: MockVirtuoso }
+})
+vi.mock('@/components/page-layout', () => ({
+  PageLayout: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
+}))
+vi.mock('@/components/tasks/agent-button-row', () => ({ AgentButtonRow: () => null }))
+vi.mock('@/components/tasks/task-detail-header', () => ({ TaskDetailHeader: () => null }))
+vi.mock('@/components/tasks/task-input-bar', () => ({
+  TaskInputBar: () => <input aria-label="评论输入" />,
+}))
+vi.mock('@/lib/performance-profiler', () => ({
+  PerformanceProfiler: ({ children }: { children: React.ReactNode }) => <>{children}</>,
+}))
+vi.mock('@/pages/tasks/use-task-detail-actions', () => ({
+  useTaskDetailActions: () => ({
+    handleSend: vi.fn(),
+    handleRetry: vi.fn(),
+    handleClose: vi.fn(),
+    handleReopen: vi.fn(),
+    handleAgentClick: vi.fn(),
+    handleMentionClick: vi.fn(),
+    handleTrigger: vi.fn(),
+    handleAutoFollowUpChange: vi.fn(),
+    memorySheetId: null,
+    closeMemorySheet: vi.fn(),
+    autoFollowUpPending: false,
+    triggering: false,
+    closing: false,
+    reopening: false,
+  }),
+}))
+
+const taskStore = {
+  taskById: {} as Record<string, TaskConfig>,
+  eventLogs: {} as Record<string, TaskEvent[]>,
+  pullRequestStates: {},
+  sending: false,
+  loadTask: vi.fn(),
+  markAsRead: vi.fn(),
+  setOpenDetailTaskId: vi.fn(),
+}
+vi.mock('@/services/task-store', () => ({
+  useTaskStore: (selector?: (state: typeof taskStore) => unknown) =>
+    selector ? selector(taskStore) : taskStore,
+}))
+vi.mock('@/services/session-store', () => ({
+  useSessionStore: (selector: (state: unknown) => unknown) =>
+    selector({ fetchSessions: vi.fn(), sessionIdsByTask: {}, loadedTaskIds: {} }),
+}))
+vi.mock('@/services/agent-store', () => ({
+  useAgentStore: () => ({
+    agents: [
+      { id: 7, name: '产品架构师' },
+      { id: 8, name: 'CEO百万' },
+    ],
+    fetchAgents: vi.fn(),
+  }),
+}))
+vi.mock('@/services/agent-client', () => ({ getClient: () => null }))
+
+import { TaskDetail } from '@/pages/tasks/detail'
+
+function createTask(id: number): TaskConfig {
+  return {
+    id,
+    repoId: 'repo-1',
+    title: String(id),
+    description: '',
+    status: 'open',
+    agentIds: [7, 8],
+    pausedAgentIds: [],
+    executorAgentId: 8,
+    reviewerAgentId: 7,
+    workflowStage: 'discussing',
+    privilegedMode: false,
+    lastEventId: null,
+    parentTaskId: null,
+    parentTitle: null,
+    relatedIds: [],
+    createdAt: 1,
+    updatedAt: 1,
+    closedAt: null,
+    isRecurring: false,
+    recurrenceRule: null,
+    dtstart: null,
+    nextRunAt: null,
+    lastTriggeredAt: null,
+    recurringAgentIds: [],
+  }
+}
+
+let nextId = 0
+/** 把卡片内容高度顶到 160vh 以上：jsdom 不排版，量不出真实高度。 */
+function mockTallScrollHeight() {
+  return vi
+    .spyOn(HTMLElement.prototype, 'scrollHeight', 'get')
+    .mockReturnValue(window.innerHeight * 3)
+}
+
+function processComment(taskId: number, content: string): TaskEvent {
+  nextId += 1
+  return {
+    id: nextId,
+    taskId,
+    type: 'comment',
+    authorId: 7,
+    authorType: 'agent',
+    authorTaskId: 1,
+    createdAt: nextId,
+    content,
+  }
+}
+
+function renderTask(entry: string, focusTargetId?: number) {
+  return render(
+    <MemoryRouter initialEntries={[entry]}>
+      {focusTargetId === undefined ? null : <FocusLink eventId={focusTargetId} />}
+      <Routes>
+        <Route path="/home/tasks/:id" element={<TaskDetail />} />
+      </Routes>
+    </MemoryRouter>,
+  )
+}
+
+/** 同任务内跳转：模拟从搜索/附件链接点「定位到这条事件」。 */
+function FocusLink({ eventId }: { eventId: number }) {
+  const navigate = useNavigate()
+  return (
+    <button type="button" onClick={() => navigate(`/home/tasks/101?focus=event:${eventId}`)}>
+      定位到这条
+    </button>
+  )
+}
+
+describe('过程行与最后一条', () => {
+  beforeEach(() => {
+    nextId = 0
+    virtuoso.scrollToIndex.mockReset()
+  })
+  afterEach(() => {
+    cleanup()
+    vi.restoreAllMocks()
+  })
+
+  it('最后一条过程消息按完整卡片渲染：短消息没有收起、也没有展开全文', async () => {
+    const first = processComment(101, '第一条过程消息')
+    const last = processComment(101, '就一句话')
+    taskStore.taskById = { 101: createTask(101) }
+    taskStore.eventLogs = { 101: [first, last] }
+
+    renderTask('/home/tasks/101')
+    // 前面的过程项是两行。
+    const rows = await screen.findAllByRole('button', { name: '展开 产品架构师 的消息' })
+    expect(rows).toHaveLength(1)
+    // 最后一条是卡片，正文直接可见。
+    expect(screen.getByText('就一句话')).toBeInTheDocument()
+    // 没超过 160vh：不出现任何收起 / 展开按钮。
+    expect(screen.queryByRole('button', { name: '收起' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '展开全文' })).not.toBeInTheDocument()
+  })
+
+  it('中间过程项：两行 → 点开全文（有收起）→ 收起回两行', async () => {
+    const first = processComment(101, '第一条过程消息')
+    const last = processComment(101, '最后一条')
+    taskStore.taskById = { 101: createTask(101) }
+    taskStore.eventLogs = { 101: [first, last] }
+
+    renderTask('/home/tasks/101')
+    fireEvent.click(await screen.findByRole('button', { name: '展开 产品架构师 的消息' }))
+    const collapse = await screen.findByRole('button', { name: '收起' })
+    expect(collapse).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '展开全文' })).not.toBeInTheDocument()
+    fireEvent.click(collapse)
+    // 回两行：行按钮重新出现，收起消失。
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: '展开 产品架构师 的消息' })).toBeInTheDocument(),
+    )
+    expect(screen.queryByRole('button', { name: '收起' })).not.toBeInTheDocument()
+  })
+
+  it('最后一条超过 160vh：停 160vh + 展开全文，展开后收起回 160vh', async () => {
+    const first = processComment(101, '第一条过程消息')
+    const last = processComment(101, '很长的一条')
+    taskStore.taskById = { 101: createTask(101) }
+    taskStore.eventLogs = { 101: [first, last] }
+    mockTallScrollHeight()
+
+    renderTask('/home/tasks/101')
+    // 最后一条默认停在 160vh：出现「展开全文」，没有「收起」。
+    const expand = await screen.findByRole('button', { name: '展开全文' })
+    expect(screen.queryByRole('button', { name: '收起' })).not.toBeInTheDocument()
+    fireEvent.click(expand)
+    // 展开后是全文：按钮变成「收起」。
+    const collapse = await screen.findByRole('button', { name: '收起' })
+    expect(screen.queryByRole('button', { name: '展开全文' })).not.toBeInTheDocument()
+    fireEvent.click(collapse)
+    // 收起回 160vh：按钮变回「展开全文」。
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: '展开全文' })).toBeInTheDocument(),
+    )
+    expect(screen.queryByRole('button', { name: '收起' })).not.toBeInTheDocument()
+  })
+
+  it('最后一条是我的长评论：和主分支一致，完整显示、没有展开全文', async () => {
+    const first = processComment(101, '第一条过程消息')
+    nextId += 1
+    const last: TaskEvent = {
+      id: nextId,
+      taskId: 101,
+      type: 'comment',
+      authorId: 1,
+      authorType: 'user',
+      authorTaskId: null,
+      createdAt: nextId,
+      content: '我自己的长评论',
+    }
+    taskStore.taskById = { 101: createTask(101) }
+    taskStore.eventLogs = { 101: [first, last] }
+    mockTallScrollHeight()
+
+    renderTask('/home/tasks/101')
+    expect(await screen.findByText('我自己的长评论')).toBeInTheDocument()
+    // 用户评论在主分支上不折叠，最后一条也一样。
+    expect(screen.queryByRole('button', { name: '展开全文' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '收起' })).not.toBeInTheDocument()
+  })
+
+  it('最后一条是带正文的系统事件：同样和主分支一致，不折叠', async () => {
+    const first = processComment(101, '第一条过程消息')
+    nextId += 1
+    const last: TaskEvent = {
+      id: nextId,
+      taskId: 101,
+      type: 'pull_request_merged',
+      authorId: null,
+      authorType: 'system',
+      authorTaskId: null,
+      createdAt: nextId,
+      content: '变更已合并：#364',
+    }
+    taskStore.taskById = { 101: createTask(101) }
+    taskStore.eventLogs = { 101: [first, last] }
+    mockTallScrollHeight()
+
+    renderTask('/home/tasks/101')
+    // 等渲染完成（前一条过程项已经是两行），再断言没有折叠按钮。
+    expect(
+      await screen.findByRole('button', { name: '展开 产品架构师 的消息' }),
+    ).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '展开全文' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '收起' })).not.toBeInTheDocument()
+  })
+
+  it('同任务内定位到折叠的过程消息：先展开', async () => {
+    const first = processComment(101, '第一条过程消息')
+    const last = processComment(101, '最后一条')
+    taskStore.taskById = { 101: createTask(101) }
+    taskStore.eventLogs = { 101: [first, last] }
+
+    renderTask('/home/tasks/101', first.id)
+    await screen.findByRole('button', { name: '展开 产品架构师 的消息' })
+    fireEvent.click(screen.getByRole('button', { name: '定位到这条' }))
+    await waitFor(() =>
+      expect(
+        screen.queryByRole('button', { name: '展开 产品架构师 的消息' }),
+      ).not.toBeInTheDocument(),
+    )
+    expect(screen.getByRole('button', { name: '收起' })).toBeInTheDocument()
+  })
+})

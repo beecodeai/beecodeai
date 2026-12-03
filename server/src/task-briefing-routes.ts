@@ -1,4 +1,4 @@
-import { and, count, desc, eq, gt, inArray, isNull, like, lt, ne, or } from 'drizzle-orm'
+import { and, count, desc, eq, gt, inArray, like, lt, ne } from 'drizzle-orm'
 import { z } from 'zod'
 import { IdSchema, parse, type Register, sql } from './business-shared.js'
 import { assertSessionComputer } from './computer-principal.js'
@@ -6,6 +6,7 @@ import { deriveComputerReachability } from './computer-reachability.js'
 import { computers, sessions, taskEvents, tasks, teams } from './db/schema.js'
 import { extractMentions } from './markdown-mentions.js'
 import { RpcError, type RpcHandler } from './rpc.js'
+import { isBriefingComment } from './task-briefing.js'
 import { activeUserIdsInOrder } from './task-collaboration.js'
 
 const requestSchema = z.object({ sessionId: IdSchema })
@@ -22,10 +23,10 @@ const BRIEFING_REMINDERS = ['report', 'review', 'ask-executor', 'ask-reviewer'] 
 type BriefingReminder = (typeof BRIEFING_REMINDERS)[number] | null
 
 /**
- * afterEventId 之后最新一份呈报：Agent 评论 + 至少一个直接 @ 的 active 用户。
+ * afterEventId 之后最新一份呈报：Agent 发的、正文直接 @ 用户的评论，且被 @ 的用户里至少一个在岗。
  *
- * - 带正文的 accept / reject 也是 comment，用 workflowAction 排除：它们不是新呈报。
- * - 只 @ 到停用用户的评论不算呈报：accept 时不会通知任何人。
+ * 判定本身只有 isBriefingComment 一个来源（和读投影、daemon 共用）；
+ * 「在岗」是通知是否真的有人收到的附加条件，不是第二套判据。
  */
 async function latestBriefingAfter(
   db: ReturnType<typeof sql>,
@@ -42,10 +43,6 @@ async function latestBriefingAfter(
           eq(taskEvents.taskId, taskId),
           eq(taskEvents.type, 'comment'),
           eq(taskEvents.authorType, 'agent'),
-          or(
-            isNull(taskEvents.workflowAction),
-            inArray(taskEvents.workflowAction, ['proposal', 'acceptance']),
-          ),
           gt(taskEvents.id, afterEventId),
           ...(cursor === undefined ? [] : [lt(taskEvents.id, cursor)]),
           like(taskEvents.content, '%mention://user/%'),
@@ -55,8 +52,9 @@ async function latestBriefingAfter(
       .limit(BRIEFING_PAGE_SIZE)
 
     const parsed = rows.flatMap((row) => {
-      const userIds = row.content ? extractMentions(row.content).userIds : []
-      return userIds.length > 0 ? [{ id: row.id, userIds }] : []
+      if (!isBriefingComment({ type: 'comment', authorType: 'agent', content: row.content }))
+        return []
+      return [{ id: row.id, userIds: extractMentions(row.content ?? '').userIds }]
     })
     if (parsed.length > 0) {
       const active = new Set(

@@ -34,6 +34,7 @@ import { parseTaskIdParam } from '@/utils/task-id'
 import {
   buildTaskDisplayItems,
   estimateTaskDisplayItems,
+  isProcessItem,
   taskDisplayItemKey,
 } from './task-display-items'
 import { TaskEventList } from './task-event-list'
@@ -84,6 +85,8 @@ export function TaskDetail() {
   const [taskLoadError, setTaskLoadError] = useState<string | null>(null)
   const [reloadKey, setReloadKey] = useState(0)
   const [expandedComments, setExpandedComments] = useState<Set<number>>(new Set())
+  // 手动展开的过程消息（默认两行）。最后一条不参与：它按完整卡片渲染。
+  const [expandedProcess, setExpandedProcess] = useState<Set<number>>(new Set())
   const [preview, setPreview] = useState<{
     taskId: number
     entries: PreviewEntry[]
@@ -229,9 +232,19 @@ export function TaskDetail() {
     (agentId: number) => agents.find((agent) => agent.id === agentId)?.name ?? '已删除智能体',
     [agents],
   )
+  const lastItemId = displayItems.at(-1)?.id ?? null
+  // 过程项默认两行；只有显式展开时才显示全文。最后一条按卡片高度估算。
+  const isProcessRowNow = useCallback(
+    (item: (typeof displayItems)[number]) => {
+      if (!isProcessItem(item)) return false
+      if (item.id === lastItemId) return false
+      return !expandedProcess.has(item.id)
+    },
+    [expandedProcess, lastItemId],
+  )
   const heightEstimates = useMemo(
-    () => estimateTaskDisplayItems(displayItems, getAgentName),
-    [displayItems, getAgentName],
+    () => estimateTaskDisplayItems(displayItems, getAgentName, isProcessRowNow),
+    [displayItems, getAgentName, isProcessRowNow],
   )
   const imageGallery = useMemo(() => buildTaskImageGallery(displayItems), [displayItems])
   // 预览层自带的图库（如 Markdown 附件正文内图片）优先于任务级图库。
@@ -313,6 +326,8 @@ export function TaskDetail() {
     hasInitiallyScrolledRef.current = true
     // 从附件预览里点事件链接属于同任务内跳转，预览层不会自己关。
     setPreview(null)
+    if (isProcessItem(item) && item.id !== lastItemId)
+      setExpandedProcess((prev) => new Set(prev).add(item.id))
     virtuosoRef.current?.scrollToIndex({ index: focusIndex, align: 'start', offset: -8 })
     setFocusedKey(taskDisplayItemKey(item))
     window.clearTimeout(focusTimerRef.current)
@@ -360,6 +375,22 @@ export function TaskDetail() {
     () => sessionsLoaded && sessionIds.length > 0,
     [sessionsLoaded, sessionIds.length],
   )
+
+  const handleExpandProcess = useCallback((itemId: number) => {
+    setExpandedProcess((prev) => new Set(prev).add(itemId))
+  }, [])
+  const handleCollapseProcess = useCallback((itemId: number) => {
+    setExpandedProcess((prev) => {
+      const next = new Set(prev)
+      next.delete(itemId)
+      return next
+    })
+    setExpandedComments((prev) => {
+      const next = new Set(prev)
+      next.delete(itemId)
+      return next
+    })
+  }, [])
 
   // Agent 评论折叠/展开切换（页面级状态保持）
   const handleToggleCommentExpand = useCallback((commentId: number) => {
@@ -439,6 +470,10 @@ export function TaskDetail() {
               onRetry={handleRetry}
               expandedComments={expandedComments}
               onToggleCommentExpand={handleToggleCommentExpand}
+              expandedProcess={expandedProcess}
+              onExpandProcess={handleExpandProcess}
+              onCollapseProcess={handleCollapseProcess}
+              lastItemId={lastItemId}
               onPullRequestClick={setPullRequestLink}
               onPreviewRequest={handlePreviewRequest}
             />

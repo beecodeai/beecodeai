@@ -31,6 +31,12 @@ describe('catchUpPageSchema child_event', () => {
     expect(catchUpPageSchema.safeParse(page({ ...baseEvent, authorId: 3 })).success).toBe(false)
   })
 
+  it('briefing 字段透传到 formatter（未知字段不会丢）', () => {
+    const parsed = catchUpPageSchema.safeParse(page({ ...baseEvent, briefing: true }))
+    expect(parsed.success).toBe(true)
+    if (parsed.success) expect(parsed.data.items[0]).toMatchObject({ briefing: true })
+  })
+
   it('未知 workflow action 落到兜底，不整页拒绝', () => {
     // 宽进：Server 先加新动作时，旧 daemon 不能因为枚举不认识就丢掉整页事件。
     const parsed = catchUpPageSchema.safeParse(page({ ...baseEvent, workflowAction: 'nope' }))

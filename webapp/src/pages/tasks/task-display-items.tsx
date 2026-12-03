@@ -1,5 +1,6 @@
 import type { ComponentProps } from 'react'
 import { CommentCard } from '@/components/tasks/comment-card'
+import { PROCESS_ROW_HEIGHT, ProcessEventRow } from '@/components/tasks/process-event-row'
 import {
   type ReactionAlign,
   type ReactionChip,
@@ -14,11 +15,92 @@ import type {
   TaskCreatedEvent,
   TaskEvent,
 } from '@/lib/schemas/task-events'
+import { workflowActionLabel } from '@/lib/task-workflow'
 import { estimateEventHeights } from '@/utils/comment-height-estimate'
 import { hasTaskEventContent } from '@/utils/task-event-content'
 
 /** 展示项：任务事件，可附带挂在它下面的轻回复 chip。 */
 export type TaskDisplayItem = TaskEvent & { reactions?: ReactionChip[] }
+
+/**
+ * 呈报：Agent 发的、正文直接 @ 用户的评论。
+ *
+ * 判定在服务端读投影里算一次（task-briefing.ts），展示层只读 briefing 字段：
+ * webapp、daemon、briefingDue 三处共用同一口径，不再各写一份正则。
+ */
+export function isBriefingEvent(item: TaskDisplayItem): boolean {
+  return item.type === 'comment' && item.authorType === 'agent' && item.briefing === true
+}
+
+/**
+ * 过程消息的类型标签（固定表，与正文无关）。
+ *
+ * 头部回答「谁在说」，标签回答「这是哪类消息」。只有两类不带标签：
+ * Agent 普通评论（作者名 + 内容就够）、系统评论（头部已经是「系统」）。
+ */
+export function processEventTag(item: TaskDisplayItem): string | undefined {
+  switch (item.type) {
+    case 'auto_follow_up':
+      return '自动跟进'
+    case 'child_event':
+      return '子任务'
+    case 'pull_request_merged':
+      return '变更合并'
+    case 'task_triggered':
+      return '任务触发'
+    case 'workflow_action':
+      return item.workflowAction
+        ? workflowActionLabel(item.workflowAction, item.oldStage)
+        : undefined
+    case 'comment':
+      if (item.authorType === 'programToken') return '程序'
+      // 流程结论就是这条消息的类型；正文开头的同义前缀会被去掉。
+      if (item.workflowAction === 'proposal') return '提案'
+      if (item.workflowAction === 'acceptance') return '验收'
+      if (item.workflowAction === 'accept') return '审查通过'
+      if (item.workflowAction === 'reject') return '审查不通过'
+      return undefined
+    default:
+      return undefined
+  }
+}
+
+/** 过程消息的「谁 / 哪类」头。 */
+export function processEventHeader(
+  item: TaskDisplayItem,
+  getAgentName: (agentId: number) => string,
+): string {
+  switch (item.type) {
+    case 'comment':
+      if (item.authorType === 'agent')
+        return item.authorId === null ? '智能体' : getAgentName(item.authorId)
+      if (item.authorType === 'programToken') return item.authorDisplayName ?? '程序令牌'
+      if (item.authorType === 'user') return '我'
+      return '系统'
+    case 'workflow_action':
+      // 动作发起人；动作名放到类型标签里。
+      if (item.authorType === 'agent' && item.authorId !== null) return getAgentName(item.authorId)
+      return '系统'
+    default:
+      return '系统'
+  }
+}
+
+/**
+ * 是否按两行过程消息展示。
+ *
+ * 任务描述、用户自己的评论（含用户提交的流程动作正文）、呈报保持完整；
+ * 其余带正文的事件折成两行；没有正文的系统状态（成员变更、关闭/重开、关联任务）保持现有单行。
+ */
+export function isProcessItem(item: TaskDisplayItem): boolean {
+  if (item.type === 'task_created' || item.type === 'reaction') return false
+  // 完整层只包含：用户评论、用户自己的 workflow_action 正文。用户触发的 task_triggered
+  // 仍然是过程消息（系统提示），不因为作者是用户就整条展开。
+  if (item.authorType === 'user' && (item.type === 'comment' || item.type === 'workflow_action'))
+    return false
+  if (item.type === 'comment' && isBriefingEvent(item)) return false
+  return hasTaskEventContent(item)
+}
 
 export function taskDisplayItemKey(item: TaskDisplayItem): string {
   if (item.type === 'comment') return item.optimisticKey ?? String(item.id)
@@ -156,10 +238,14 @@ export function buildTaskDisplayItems(events: TaskEvent[]): TaskDisplayItem[] {
 export function estimateTaskDisplayItems(
   items: TaskDisplayItem[],
   getAgentName?: (agentId: number) => string,
+  isProcess?: (item: TaskDisplayItem) => boolean,
 ): number[] {
-  return items.map(
-    (item) => estimateEventHeights([item])[0] + estimateReactionExtra(item.reactions, getAgentName),
-  )
+  return items.map((item) => {
+    const reactions = estimateReactionExtra(item.reactions, getAgentName)
+    // 过程项按固定两行高度预估；展开后由 ResizeObserver 用真实高度修正。
+    if (isProcess?.(item)) return PROCESS_ROW_HEIGHT + 8 + reactions
+    return estimateEventHeights([item])[0] + reactions
+  })
 }
 
 interface TaskDisplayItemContentProps {
@@ -170,6 +256,12 @@ interface TaskDisplayItemContentProps {
   onRetry: ComponentProps<typeof CommentCard>['onRetry']
   expanded: boolean
   onToggleExpand: () => void
+  /** 过程项已展开：展开就是全文，不设 160vh；气泡内无条件有「收起」。 */
+  processExpanded?: boolean
+  onCollapseProcess?: () => void
+  /** 折叠成两行过程记录（由列表按「是否过程项 / 是否最后一条」决定）。 */
+  processRow?: boolean
+  onExpandProcess?: () => void
   onPullRequestClick: (link: PullRequestLink) => void
   onPreviewRequest: ComponentProps<typeof CommentCard>['onPreviewRequest']
   /** 定位后短暂高亮：只作用于气泡 / 事件文本。 */
@@ -195,6 +287,10 @@ export function TaskDisplayItemContent({
   onRetry,
   expanded,
   onToggleExpand,
+  processExpanded = false,
+  onCollapseProcess,
+  processRow = false,
+  onExpandProcess,
   onPullRequestClick,
   onPreviewRequest,
   focused = false,
@@ -207,6 +303,22 @@ export function TaskDisplayItemContent({
           <ReactionChips chips={reactionChips} getAgentName={getAgentName} align={align} />
         )
       : undefined
+
+  if (processRow) {
+    return (
+      <div className="px-3 py-1 lg:px-4">
+        <ProcessEventRow
+          header={processEventHeader(item, getAgentName)}
+          tag={processEventTag(item)}
+          createdAt={item.createdAt}
+          content={'content' in item ? (item.content ?? '') : ''}
+          onExpand={() => onExpandProcess?.()}
+          isProgram={item.type === 'comment' && item.authorType === 'programToken'}
+          focused={focused}
+        />
+      </div>
+    )
+  }
 
   if (
     item.type === 'comment' ||
@@ -230,6 +342,8 @@ export function TaskDisplayItemContent({
           imagePreviewKeyPrefix={imagePreviewKeyPrefix}
           reactions={renderReactions}
           highlighted={focused}
+          processExpanded={processExpanded}
+          onCollapseProcess={onCollapseProcess}
         />
       </div>
     )
@@ -248,6 +362,8 @@ export function TaskDisplayItemContent({
         imagePreviewKeyPrefix={imagePreviewKeyPrefix}
         reactions={renderReactions}
         highlighted={focused}
+        processExpanded={processExpanded}
+        onCollapseProcess={onCollapseProcess}
       />
     </div>
   )

@@ -80,9 +80,6 @@ export function extractMentionLinks(content: string): MentionLink[] {
 export function extractMentionedAgentIds(content: string): number[] {
   return extractMentions(content).agentIds
 }
-export function extractMentionedUserIds(content: string): number[] {
-  return extractMentions(content).userIds
-}
 export function extractMentionedTaskIds(content: string): number[] {
   return extractMentions(content).task_ids
 }

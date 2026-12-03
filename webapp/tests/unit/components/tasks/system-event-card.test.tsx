@@ -180,7 +180,9 @@ describe('SystemEventCard', () => {
       content: '[PR #42](https://github.com/acme/app/pull/42) 已合并',
     })
 
-    expect(screen.getByText('变更已合并')).toBeInTheDocument()
+    // 正文已以「已合并」开头，不再叠一行居中的「变更已合并」，避免同一句话出现两次。
+    expect(screen.queryByText('变更已合并')).not.toBeInTheDocument()
+    expect(screen.getByText('已合并')).toBeInTheDocument()
     expect(screen.getByRole('link', { name: 'PR #42' })).toHaveAttribute(
       'href',
       'https://github.com/acme/app/pull/42',
