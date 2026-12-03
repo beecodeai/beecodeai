@@ -285,6 +285,43 @@ describe('task collaboration (S1)', () => {
     expect(view.body.agentIds).toEqual([1, 2])
   })
 
+  it('人类评论正文 @ Agent 但不带 agentChanges 时只当引用，不分配成员', async () => {
+    const repoId = await createRepoAs(userA.token, 'collab-human-mention-noop')
+    const task = await createTaskAs(userA.token, repoId, 'Human mention only')
+    const res = await rpcAs(userA.token, 'comment/create', {
+      taskId: task.id,
+      content: mentionAgent(1, 'Agent A'),
+    })
+    expect(res.response.status).toBe(200)
+    const view = await rpcAs(userA.token, 'task/get', { id: task.id })
+    expect(view.body.agentIds).toEqual([])
+    expect(view.body.executorAgentId).toBeNull()
+  })
+
+  it('task/create 忽略 credentialIds 与 task/update 忽略 agentChanges', async () => {
+    const repoId = await createRepoAs(userA.token, 'collab-unknown-fields')
+    const created = await rpcAs(userA.token, 'task/create', {
+      repoId,
+      title: 'Unknown fields',
+      credentialIds: [999],
+    })
+    expect(created.response.status).toBe(200)
+    const taskId = Number(created.body.id)
+    const [row] = await target.query<{ credentialIds: number[]; agentIds: number[] }>(
+      'SELECT "credentialIds","agentIds" FROM "tasks" WHERE "id"=$1',
+      [taskId],
+    )
+    expect(row?.credentialIds).toEqual([])
+    expect(row?.agentIds).toEqual([])
+
+    const updated = await rpcAs(userA.token, 'task/update', {
+      id: taskId,
+      agentChanges: [{ action: 'assign_agent', agentId: 1 }],
+    })
+    expect(updated.response.status).toBe(200)
+    expect(updated.body.agentIds ?? []).toEqual([])
+  })
+
   it('Agent 在评论里 @ 非成员不分配成员', async () => {
     const repoId = await createRepoAs(userA.token, 'collab-agent-mention')
     await shareRepoWithB(repoId)

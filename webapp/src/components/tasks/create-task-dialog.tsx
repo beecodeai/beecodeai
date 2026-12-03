@@ -29,6 +29,7 @@ import { RepeatSheet } from '@/components/tasks/repeat-sheet'
 import { RepoButtonGroup } from '@/components/tasks/repo-button-group'
 import { TaskAgentSheet } from '@/components/tasks/task-agent-sheet'
 import {
+  clearUploadCache,
   TaskMessageEditor,
   type TaskMessageEditorRef,
 } from '@/components/tasks/task-message-editor'
@@ -205,6 +206,7 @@ export function CreateTaskDialog() {
     setCloseConfirmOpen(false)
     if (!keep) {
       clearCreateTaskDraft(draftStore)
+      clearUploadCache(`create:${currentUserId ?? 'anon'}`)
       setText('')
       setAttachments([])
       setAgentChanges([])
@@ -281,6 +283,7 @@ export function CreateTaskDialog() {
     try {
       const task = await client.task.create(params)
       clearCreateTaskDraft(draftStore)
+      clearUploadCache(`create:${currentUserId ?? 'anon'}`)
       closeCreateTask()
       void useTaskStore.getState().refreshTaskLists()
       // 背景是任务详情就留在原任务；背景是列表 / 其它页面就打开新任务。
@@ -441,6 +444,7 @@ export function CreateTaskDialog() {
           blockOnFailedUpload
           fillHeight={isDesktop}
           persistUploads
+          uploadCacheKey={`create:${currentUserId ?? 'anon'}`}
           onUploaded={(attachment) => {
             if (attachment.status !== 'ready') return
             const snapshot = draftStore.getState()
