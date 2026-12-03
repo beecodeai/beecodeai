@@ -18,10 +18,10 @@
 
 「本机」页的「后台运行」卡有「开机自启」开关（默认关）。开启后，系统在手机重启（解锁后）或应用更新时把本机服务/接入器拉起来，不用再打开 App 点启动。
 
-- 系统可能拦自启动：MIUI 等需要在系统「应用信息」里允许「自启动」；开关打开时界面会引导过去。
+- 系统可能拦自启动：MIUI 等机型的开关在系统「应用信息」里；华为在「手机管家 → 应用启动管理」里（关闭自动管理后允许「自启动」和「后台活动」）。开关打开时，界面按平台把用户带到对应入口：华为打开手机管家，其余打开应用信息；只在 EMUI 13 实测，其他版本可能不同。
 - 用户点「停止」或「退出当前服务器」会同时关闭开关；失败页的「重启服务」和备份导出不会。
 - 边界：非 direct-boot 应用在解锁后才收到开机广播；强行停止（应用信息 → 结束运行）后系统不再投递，直到再次打开 App。
-- 代码：`BootReceiver`（开机/更新广播）、`AutoStart`（开关存储）、`ServerRuntimeService.hasUsableDaemonConfig`（接入配置判据）、`LocalRuntimePlugin`（`autoStart` / `setAutoStart`）。
+- 代码：`BootReceiver`（开机/更新广播）、`AutoStart`（开关存储）、`ServerRuntimeService.hasUsableDaemonConfig`（接入配置判据）、`LocalRuntimePlugin`（`autoStart` / `setAutoStart` / `autoStartPlatform` / `openAutoStartSettings`）。
 
 ## 主机版：数据存在哪、怎么备份
 

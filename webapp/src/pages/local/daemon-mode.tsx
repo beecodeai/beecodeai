@@ -277,7 +277,7 @@ export function DaemonModePage({ status, refresh }: DaemonModePageProps) {
 
   const openAutoStartSettings = useCallback(() => {
     setAutoStartGuideOpen(false)
-    void localRuntime.openAppSettings().catch((cause) => {
+    void localRuntime.openAutoStartSettings().catch((cause) => {
       setActionError(errorText(cause))
     })
   }, [])
@@ -563,6 +563,7 @@ export function DaemonModePage({ status, refresh }: DaemonModePageProps) {
       <AutoStartGuide
         open={autoStartGuideOpen}
         onOpenChange={setAutoStartGuideOpen}
+        platform={status.autoStartPlatform}
         onOpenSettings={openAutoStartSettings}
       />
       <DeviceControlSheet

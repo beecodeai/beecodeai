@@ -27,6 +27,8 @@ export type LocalDaemonLink =
   | 'credential'
   | 'unknown'
 export type LocalDaemonState = 'unconfigured' | 'starting' | 'running' | 'stopped'
+/** 系统「自启动」引导的平台：huawei = 手机管家入口可用；default = 应用信息页。 */
+export type LocalAutoStartPlatform = 'huawei' | 'default'
 export type LocalAdbState =
   | 'not_ready'
   | 'off'
@@ -90,6 +92,8 @@ export interface LocalRuntimeStatus {
    * 不代表系统「自启动」权限已允许（系统状态读不到）。
    */
   autoStart: boolean
+  /** 系统「自启动」引导的平台；由原生按厂商和手机管家入口可用性归一化。 */
+  autoStartPlatform: LocalAutoStartPlatform
   /** 共享存储的权限状态；文件访问卡只分「未开启 / 已开启」，这里决定按钮走申请还是去设置。 */
   storage: { state: LocalStoragePermissionState }
   /** 内置运行环境构建号。 */
@@ -140,6 +144,8 @@ export interface LocalRuntimePlugin {
   openBatterySettings(): Promise<void>
   /** 写开机自启开关；只写偏好，不启停服务。 */
   setAutoStart(options: { enabled: boolean }): Promise<void>
+  /** 打开系统「自启动」设置；平台由原生判断，不传参。 */
+  openAutoStartSettings(): Promise<void>
   /** 申请文件访问权限；返回时系统弹窗已关闭，结果用 getStatus 重读。 */
   requestFileAccess(): Promise<void>
   pairAdb(options: { code: string }): Promise<void>
@@ -238,6 +244,10 @@ export const localRuntime = {
   setAutoStart: async (enabled: boolean): Promise<void> => {
     ensureAvailable()
     await LocalRuntime.setAutoStart({ enabled })
+  },
+  openAutoStartSettings: async (): Promise<void> => {
+    ensureAvailable()
+    await LocalRuntime.openAutoStartSettings()
   },
   requestFileAccess: async (): Promise<void> => {
     ensureAvailable()
