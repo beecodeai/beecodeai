@@ -540,7 +540,7 @@ public class LocalRuntimePlugin extends Plugin {
             call.resolve();
         } catch (Exception error) {
             Log.w(TAG, "open app info failed", error);
-            call.reject("打不开系统设置，请手动到手机的管家应用里允许本应用自启动。", "OpenSettingsFailed");
+            call.reject("打不开系统设置，请手动到系统设置里允许本应用自启动。", "OpenSettingsFailed");
         }
     }
 
