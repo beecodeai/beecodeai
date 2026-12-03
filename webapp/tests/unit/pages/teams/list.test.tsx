@@ -51,6 +51,18 @@ describe('TeamsList 搜索', () => {
     expect(screen.getByText('验收第二团队')).toBeInTheDocument()
   })
 
+  it('清空按钮恢复全部团队', () => {
+    renderList()
+
+    fireEvent.change(screen.getByPlaceholderText('搜索团队'), { target: { value: '第二' } })
+    expect(screen.queryByText('验收团队')).not.toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: '清空搜索' }))
+    expect((screen.getByPlaceholderText('搜索团队') as HTMLInputElement).value).toBe('')
+    expect(screen.getByText('验收团队')).toBeInTheDocument()
+    expect(screen.getByText('验收第二团队')).toBeInTheDocument()
+  })
+
   it('无匹配时显示空态', () => {
     renderList()
 

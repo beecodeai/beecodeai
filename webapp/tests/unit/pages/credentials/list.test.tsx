@@ -1,8 +1,8 @@
 /**
  * CredentialsList 测试
  *
- * 覆盖：个人 / 团队两个 tab、当前 tab 内搜索、团队名 + N 个任务在用 + 自动标签 + 冻结 badge；
- * 超管三段展示（不再有已删除行/徽标）；删除后列表立即移除。
+ * 覆盖：个人 / 临时凭证 / 团队三组展示、临时凭证在末尾且默认折叠、搜索跨组过滤、
+ * 搜索命中折叠中的临时凭证时展开、冻结 badge；超管同样三段（不再有已删除行/徽标）；删除后列表立即移除。
  */
 import { act, fireEvent, render, screen } from '@testing-library/react'
 import { MemoryRouter } from 'react-router'
@@ -125,11 +125,41 @@ describe('CredentialsList', () => {
     renderPage()
     expect(await screen.findByText('个人')).toBeInTheDocument()
     expect(screen.getByText('beecodeai')).toBeInTheDocument()
-    expect(screen.getByText('临时凭证')).toBeInTheDocument()
     expect(screen.getByText('个人A')).toBeInTheDocument()
     expect(screen.queryByText('已删除')).toBeNull()
-    expect(screen.getByText('修复')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '个人' })).toBeNull()
+
+    // 临时凭证排在所有团队之后，默认折叠
+    const headers = screen
+      .getAllByRole('button')
+      .filter((element) => element.hasAttribute('aria-expanded'))
+    expect(headers[0]).toHaveTextContent('个人')
+    expect(headers[1]).toHaveTextContent('beecodeai')
+    const temp = headers.at(-1) as HTMLElement
+    expect(temp).toHaveTextContent('临时凭证')
+    expect(temp).toHaveAttribute('aria-expanded', 'false')
+    expect(screen.queryByText('任务C')).toBeNull()
+
+    fireEvent.click(temp)
+    expect(temp).toHaveAttribute('aria-expanded', 'true')
+    expect(screen.getByText('任务C')).toBeInTheDocument()
+    expect(screen.getByText('修复')).toBeInTheDocument()
+  })
+
+  it('搜索命中折叠中的临时凭证时强制展开，清空后恢复折叠', async () => {
+    mocks.list.mockResolvedValue([
+      cred({ id: 1, name: '个人A' }),
+      cred({ id: 4, name: '任务C', scope: 'task', taskId: 9, taskTitle: '修复' }),
+    ])
+    renderPage()
+    expect(await screen.findByText('个人A')).toBeInTheDocument()
+    expect(screen.queryByText('任务C')).toBeNull()
+
+    fireEvent.change(screen.getByPlaceholderText('搜索凭证'), { target: { value: '任务C' } })
+    expect(screen.getByText('任务C')).toBeInTheDocument()
+
+    fireEvent.change(screen.getByPlaceholderText('搜索凭证'), { target: { value: '' } })
+    expect(screen.queryByText('任务C')).toBeNull()
   })
 
   it('删除后列表立即移除该行', async () => {
