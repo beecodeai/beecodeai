@@ -87,6 +87,13 @@ interface ModalProps {
    */
   fitContent?: boolean
   /**
+   * 手机上也用居中对话框，而不是底部抽屉。
+   *
+   * 只给「叠在底部抽屉之上」的确认用：再叠一层抽屉会切掉下层标题，
+   * 用户看到的像是界面被裁掉了。普通确认仍走手机抽屉。
+   */
+  forceDialog?: boolean
+  /**
    * 不渲染可见标题：标题与说明只留给屏幕阅读器，弹层仍有可访问名称。
    *
    * 只给「tabs / 首行控件本身就是头部」的弹层用（如 @ 成员选择器），让内容从顶部开始：
@@ -115,6 +122,7 @@ export function Modal({
   className,
   bodyClassName,
   fitContent = false,
+  forceDialog = false,
   titleHidden = false,
   onCloseAutoFocus,
 }: ModalProps) {
@@ -131,7 +139,7 @@ export function Modal({
 
   // 桌面对话框与手机整页都不在 vaul 里，Android 返回键要在这里补：
   // 关闭路径与「取消」完全一致，busy 时忽略。
-  const dialogShell = desktop || variant === 'edit'
+  const dialogShell = desktop || variant === 'edit' || forceDialog
   React.useEffect(() => {
     if (!open || !dialogShell) return
     return pushOverlayBackHandler(() => {

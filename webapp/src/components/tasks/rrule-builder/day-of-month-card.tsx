@@ -58,10 +58,10 @@ export function DayOfMonthCard({ daysOfMonth, onChange }: DayOfMonthCardProps) {
               type="button"
               onClick={() => toggle(day)}
               className={cn(
-                'aspect-square rounded-full flex items-center justify-center text-[12px] font-medium transition-all active:scale-95',
+                'aspect-square w-full max-w-[44px] justify-self-center rounded-full flex items-center justify-center text-[12px] font-medium transition-all active:scale-95',
                 active
-                  ? 'bg-primary text-primary-foreground shadow-sm'
-                  : 'bg-muted/40 text-muted-foreground border border-border',
+                  ? 'border border-[#1976D2] bg-[#EAF3FE] text-[#1976D2]'
+                  : 'border border-border bg-muted/40 text-muted-foreground',
               )}
             >
               {day}
@@ -89,8 +89,8 @@ function SpecialDayChip({
       className={cn(
         'h-9 px-3 rounded-full text-[12px] font-medium transition-all active:scale-95',
         active
-          ? 'bg-primary text-primary-foreground shadow-sm'
-          : 'bg-muted/40 text-muted-foreground border border-border',
+          ? 'border border-[#1976D2] bg-[#EAF3FE] text-[#1976D2]'
+          : 'border border-border bg-muted/40 text-muted-foreground',
       )}
     >
       {label}

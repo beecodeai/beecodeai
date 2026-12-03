@@ -48,32 +48,62 @@ export async function softDeleteAgents(
   const sessionIds: number[] = []
 
   for (const task of currentTasks) {
-    const nextActive = task.agentIds.filter((id) => !deletedIds.has(id))
-    const nextPaused = task.pausedAgentIds.filter((id) => !deletedIds.has(id))
+    const recurring = task.isRecurring && task.recurringAgentIds.length > 0
+    const seriesExecutor = task.recurringAgentIds[0] ?? null
+    const seriesReviewer = task.recurringAgentIds[1] ?? null
+    const executorDeleted = seriesExecutor !== null && deletedIds.has(seriesExecutor)
+    const reviewerDeleted = seriesReviewer !== null && deletedIds.has(seriesReviewer)
+    // 删执行者：这一轮停止、成员清空、系列清空并暂停；删审查者：系列只留执行者，执行者兼任。
+    const stopThisRound = executorDeleted && recurring
+    const nextActive = stopThisRound
+      ? []
+      : task.agentIds.filter((id) => !deletedIds.has(id))
+    const nextPaused = stopThisRound
+      ? []
+      : task.pausedAgentIds.filter((id) => !deletedIds.has(id))
     const nextExecutor =
-      task.executorAgentId !== null && deletedIds.has(task.executorAgentId)
+      stopThisRound || (task.executorAgentId !== null && deletedIds.has(task.executorAgentId))
         ? null
         : task.executorAgentId
-    const nextReviewer =
-      task.reviewerAgentId !== null && deletedIds.has(task.reviewerAgentId)
+    let nextReviewer =
+      stopThisRound || (task.reviewerAgentId !== null && deletedIds.has(task.reviewerAgentId))
         ? null
         : task.reviewerAgentId
-    const nextRecurring = task.recurringAgentIds.filter((id) => !deletedIds.has(id))
-    const applied: AppliedTaskAgentChange[] = []
+    let nextRecurring = task.recurringAgentIds.filter((id) => !deletedIds.has(id))
+    let nextRunAt = task.nextRunAt
+    let content: string | undefined
 
+    if (recurring) {
+      if (executorDeleted) {
+        nextRecurring = []
+        nextRunAt = null
+        nextReviewer = null
+        content = '执行者已删除，重复已暂停'
+      } else if (reviewerDeleted) {
+        nextRecurring = nextRecurring.filter((id) => id !== seriesReviewer)
+        if (nextActive.length > 0) nextReviewer = nextExecutor
+        content = '审查者已删除，执行者兼任审查'
+      } else if (nextRecurring.length === 0) {
+        // 历史数据 / 异常：系列为空时暂停，交给用户重新选，不再每个周期报错。
+        nextRunAt = null
+        content = '执行者已删除，重复已暂停'
+      }
+    }
+
+    const applied: AppliedTaskAgentChange[] = []
     if (nextExecutor !== task.executorAgentId)
       applied.push({
         action: 'assign_role',
         role: 'executor',
         fromAgentId: task.executorAgentId,
-        toAgentId: null,
+        toAgentId: nextExecutor,
       })
     if (nextReviewer !== task.reviewerAgentId)
       applied.push({
         action: 'assign_role',
         role: 'reviewer',
         fromAgentId: task.reviewerAgentId,
-        toAgentId: null,
+        toAgentId: nextReviewer,
       })
     for (const agentId of task.agentIds)
       if (deletedIds.has(agentId))
@@ -82,14 +112,22 @@ export async function softDeleteAgents(
       if (deletedIds.has(agentId))
         applied.push({ action: 'remove_agent', agentId, fromStatus: 'paused' })
 
-    const recurringChanged = nextRecurring.length !== task.recurringAgentIds.length
-    if (recurringChanged) {
+    const recurringChanged =
+      nextRecurring.length !== task.recurringAgentIds.length || nextRunAt !== task.nextRunAt
+    if (recurringChanged || applied.length > 0) {
       const [updated] = await tx
         .update(tasks)
         .set({
-          recurringAgentIds: nextRecurring,
-          ...(task.isRecurring && nextRecurring.length === 0
-            ? { isRecurring: false, nextRunAt: null }
+          ...(recurringChanged
+            ? { recurringAgentIds: nextRecurring, nextRunAt, isRecurring: task.isRecurring }
+            : {}),
+          ...(applied.length > 0
+            ? {
+                agentIds: nextActive,
+                pausedAgentIds: nextPaused,
+                executorAgentId: nextExecutor,
+                reviewerAgentId: nextReviewer,
+              }
             : {}),
           updatedAt: at,
         })
@@ -98,18 +136,20 @@ export async function softDeleteAgents(
       if (!updated) throw new Error('TaskNotFound')
       if (applied.length === 0) recordTaskChange(changes, 'updated', updated)
     }
-    if (applied.length > 0) {
-      const activeSessions = await tx
-        .select({ id: sessions.id })
-        .from(sessions)
-        .where(
-          and(
-            eq(sessions.taskId, task.id),
-            inArray(sessions.agentId, [...deletedIds]),
-            eq(sessions.desiredState, 'active'),
-          ),
-        )
-      sessionIds.push(...activeSessions.map((session) => session.id))
+    if (applied.length > 0 || recurringChanged) {
+      if (applied.length > 0) {
+        const activeSessions = await tx
+          .select({ id: sessions.id })
+          .from(sessions)
+          .where(
+            and(
+              eq(sessions.taskId, task.id),
+              inArray(sessions.agentId, [...deletedIds]),
+              eq(sessions.desiredState, 'active'),
+            ),
+          )
+        sessionIds.push(...activeSessions.map((session) => session.id))
+      }
       await recordTaskEvent(
         tx,
         {
@@ -123,7 +163,8 @@ export async function softDeleteAgents(
             executorAgentId: nextExecutor,
             reviewerAgentId: nextReviewer,
           },
-          endReason,
+          ...(content === undefined ? {} : { content }),
+          ...(applied.length > 0 ? { endReason } : {}),
           at,
         },
         changes,

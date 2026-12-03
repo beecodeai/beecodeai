@@ -153,6 +153,8 @@ export function TaskCredentialCard({
   // 只读态（关闭 / 无权限）一律不给入口，别只依赖调用方传对 canAdd
   const showAdd = canAdd && !closed && canEdit && loaded && !failed
   const candidatesFailed = candidates.error !== null
+  // 空态没有信息可看：没有添加入口时整卡不渲染（已关闭 / 无权限）。
+  if (loaded && !failed && items.length === 0 && !showAdd) return null
 
   return (
     <FormCard className="mt-5">
@@ -167,14 +169,7 @@ export function TaskCredentialCard({
               重试
             </button>
           </div>
-        ) : items.length === 0 ? (
-          <div className="mt-2">
-            <div className="text-[15px] text-muted-foreground">暂无生效凭证</div>
-            {!showAdd && (
-              <div className="mt-1 text-[12px] text-muted-foreground">在对话中引用凭证即可授权</div>
-            )}
-          </div>
-        ) : (
+        ) : items.length === 0 ? null : (
           <div className="mt-1">
             {items.map((item) => {
               const reason = item.available ? null : item.availableReason
@@ -221,12 +216,6 @@ export function TaskCredentialCard({
           >
             + 添加凭证
           </button>
-        )}
-        {closed && (
-          <p className="mt-2 text-[12px] text-muted-foreground">任务已关闭，任务凭证只读。</p>
-        )}
-        {!closed && !canEdit && (
-          <p className="mt-2 text-[12px] text-muted-foreground">你没有管理任务凭证的权限。</p>
         )}
       </div>
       <PickerModal

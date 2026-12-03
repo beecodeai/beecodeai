@@ -49,6 +49,7 @@ import { isTeamVisibleHuman } from '@/components/tasks/task-owner-sheet.js'
 import { PASTE_CREDENTIAL_NAME } from '@/components/tasks/temporary-credential-form.js'
 import { WorkflowSheet } from '@/components/tasks/workflow-sheet.js'
 import { Button } from '@/components/ui'
+import { useIsDesktop } from '@/hooks/use-media-query'
 import type { TaskConfig } from '@/lib/schemas/task-events.js'
 import { errorText } from '@/lib/sdk'
 import { ATTACHMENT_UPLOAD_MAX_BYTES } from '@/lib/sdk/modules/attachment.js'
@@ -167,6 +168,20 @@ function extractMentionedAgentIds(content: string): number[] {
   return [...ids]
 }
 
+/** 正文 @ 的顺序就是分配顺序；显式角色指令保留，重复的 assign_agent 去掉。 */
+function mergeMentionedAgentChanges(
+  mentioned: number[],
+  explicit: TaskAgentChange[],
+): TaskAgentChange[] {
+  const mentionedIds = new Set(mentioned)
+  return [
+    ...mentioned.map((agentId) => ({ action: 'assign_agent' as const, agentId })),
+    ...explicit.filter(
+      (change) => change.action !== 'assign_agent' || !mentionedIds.has(change.agentId),
+    ),
+  ]
+}
+
 export const TaskInputBar = forwardRef<TaskInputBarHandle, TaskInputBarProps>(function TaskInputBar(
   {
     taskId,
@@ -198,6 +213,7 @@ export const TaskInputBar = forwardRef<TaskInputBarHandle, TaskInputBarProps>(fu
   ref,
 ) {
   const runtime = useOptionalAppRuntime()
+  const isDesktop = useIsDesktop()
   const editorRef = useRef<TaskMessageEditorRef>(null)
   const annotationRef = useRef<ImageAnnotationHandle>(null)
   const cardRef = useRef<HTMLDivElement>(null)
@@ -600,9 +616,13 @@ export const TaskInputBar = forwardRef<TaskInputBarHandle, TaskInputBarProps>(fu
     const credentialMd = getCredentialMarkdown(createdCredentials)
     const content = [text, credentialMd].filter(Boolean).join('\n\n')
 
+    const mergedChanges = mergeMentionedAgentChanges(
+      editorRef.current?.getMentionedAgentIds?.() ?? [],
+      agentChanges,
+    )
     const sent =
-      agentChanges.length > 0
-        ? await onSend(content, selectedWorkflowAction ?? undefined, agentChanges)
+      mergedChanges.length > 0
+        ? await onSend(content, selectedWorkflowAction ?? undefined, mergedChanges)
         : selectedWorkflowAction
           ? await onSend(content, selectedWorkflowAction)
           : await onSend(content)
@@ -779,6 +799,12 @@ export const TaskInputBar = forwardRef<TaskInputBarHandle, TaskInputBarProps>(fu
             sessionsLoaded={sessionsLoaded}
             hasSessions={hasSessions}
             isClosed={isClosed}
+            seriesPaused={
+              task !== undefined &&
+              task.isRecurring &&
+              task.agentIds.length === 0 &&
+              task.recurringAgentIds.length === 0
+            }
             triggering={triggering}
             sending={sending}
             closing={closing}
@@ -853,8 +879,10 @@ export const TaskInputBar = forwardRef<TaskInputBarHandle, TaskInputBarProps>(fu
           >
             <Button
               variant={canSend ? 'primary' : 'secondary'}
-              size="icon"
-              className="shrink-0 rounded-full h-10 w-10"
+              size={isDesktop ? 'lg' : 'icon'}
+              className={
+                isDesktop ? 'shrink-0 gap-1.5 rounded-full px-5' : 'shrink-0 rounded-full h-10 w-10'
+              }
               onClick={handleSend}
               disabled={
                 !canSend ||
@@ -872,6 +900,7 @@ export const TaskInputBar = forwardRef<TaskInputBarHandle, TaskInputBarProps>(fu
               ) : (
                 <Send size={16} />
               )}
+              {isDesktop && '发送'}
             </Button>
           </TaskMessageEditor>
         </div>

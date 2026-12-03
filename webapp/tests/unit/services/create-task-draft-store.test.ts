@@ -11,7 +11,6 @@ const key = `beecodeai:createTaskDraft:${scope}`
 
 function snapshot(overrides: Record<string, unknown> = {}) {
   return {
-    title: '标题',
     description: '描述',
     teamId: 2,
     repoId: 12,
@@ -25,6 +24,13 @@ function snapshot(overrides: Record<string, unknown> = {}) {
         status: 'ready' as const,
       },
     ],
+    recurring: {
+      isRecurring: false,
+      triggerMode: 'manual',
+      draft: { kind: 'manual' },
+      recurringAgentId: null,
+    },
+    agentChanges: [],
     ...overrides,
   }
 }
@@ -51,14 +57,15 @@ describe('create-task-draft-store', () => {
     store.getState().setDraft(snapshot())
     expect(setItem).toHaveBeenCalledTimes(1)
     expect(stored().version).toBe(DRAFT_VERSION)
-    expect(stored().state.title).toBe('标题')
+    expect(stored().state.description).toBe('描述')
 
-    store.getState().setDraft(snapshot({ title: '新标题' }))
+    store.getState().setDraft(snapshot({ description: '新描述' }))
     expect(setItem).toHaveBeenCalledTimes(2)
-    expect(stored().state.title).toBe('新标题')
+    expect(stored().state.description).toBe('新描述')
     expect(Object.keys(stored().state)).toEqual([
-      'title',
       'description',
+      'recurring',
+      'agentChanges',
       'teamId',
       'repoId',
       'attachments',
@@ -70,7 +77,6 @@ describe('create-task-draft-store', () => {
     resetCreateTaskDraftStoresForTest()
 
     const reloaded = getCreateTaskDraftStore(scope)
-    expect(reloaded.getState().title).toBe('标题')
     expect(reloaded.getState().description).toBe('描述')
     expect(reloaded.getState().teamId).toBe(2)
     expect(reloaded.getState().repoId).toBe(12)
@@ -131,7 +137,7 @@ describe('create-task-draft-store', () => {
     store.getState().setDraft(snapshot())
     clearCreateTaskDraft(store)
 
-    expect(store.getState().title).toBe('')
+    expect(store.getState().description).toBe('')
     expect(store.getState().attachments).toEqual([])
     expect(localStorage.getItem(key)).toBeNull()
   })
@@ -139,11 +145,11 @@ describe('create-task-draft-store', () => {
   it('不同 scope 互不串', () => {
     const a = getCreateTaskDraftStore('https://a.test:1')
     const b = getCreateTaskDraftStore('https://b.test:1')
-    a.getState().setDraft(snapshot({ title: 'A 的草稿' }))
-    b.getState().setDraft(snapshot({ title: 'B 的草稿' }))
+    a.getState().setDraft(snapshot({ description: 'A 的草稿' }))
+    b.getState().setDraft(snapshot({ description: 'B 的草稿' }))
 
-    expect(a.getState().title).toBe('A 的草稿')
-    expect(b.getState().title).toBe('B 的草稿')
+    expect(a.getState().description).toBe('A 的草稿')
+    expect(b.getState().description).toBe('B 的草稿')
     expect(localStorage.getItem('beecodeai:createTaskDraft:https://a.test:1')).not.toBeNull()
     expect(localStorage.getItem('beecodeai:createTaskDraft:https://b.test:1')).not.toBeNull()
   })
@@ -153,7 +159,7 @@ describe('create-task-draft-store', () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
 
     const store = getCreateTaskDraftStore(scope)
-    expect(store.getState().title).toBe('')
+    expect(store.getState().description).toBe('')
     expect(localStorage.getItem(key)).toBeNull()
     expect(warn).toHaveBeenCalled()
   })
@@ -163,7 +169,7 @@ describe('create-task-draft-store', () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
 
     const store = getCreateTaskDraftStore(scope)
-    expect(store.getState().title).toBe('')
+    expect(store.getState().description).toBe('')
     expect(localStorage.getItem(key)).toBeNull()
     expect(warn).toHaveBeenCalled()
   })
@@ -173,8 +179,7 @@ describe('create-task-draft-store', () => {
       key,
       JSON.stringify({
         state: {
-          title: 'ok',
-          description: 42,
+          description: 'ok',
           teamId: '2',
           repoId: null,
           attachments: [
@@ -194,8 +199,7 @@ describe('create-task-draft-store', () => {
 
     const store = getCreateTaskDraftStore(scope)
     expect(store.getState()).toMatchObject({
-      title: 'ok',
-      description: '',
+      description: 'ok',
       teamId: null,
       repoId: null,
     })
@@ -211,17 +215,17 @@ describe('create-task-draft-store', () => {
     })
 
     for (let i = 0; i < 100; i += 1) {
-      expect(() => store.getState().setDraft(snapshot({ title: `fail-${i}` }))).not.toThrow()
+      expect(() => store.getState().setDraft(snapshot({ description: `fail-${i}` }))).not.toThrow()
     }
-    expect(store.getState().title).toBe('fail-99')
+    expect(store.getState().description).toBe('fail-99')
     expect(warn).toHaveBeenCalledTimes(1)
     expect(info).not.toHaveBeenCalled()
 
     setItem.mockRestore()
-    store.getState().setDraft(snapshot({ title: 'ok' }))
+    store.getState().setDraft(snapshot({ description: 'ok' }))
     expect(info).toHaveBeenCalledTimes(1)
     expect(info.mock.calls[0]?.[0]).toContain('100')
-    expect(stored().state.title).toBe('ok')
+    expect(stored().state.description).toBe('ok')
 
     setItem.mockRestore()
   })

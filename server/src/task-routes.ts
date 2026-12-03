@@ -30,6 +30,7 @@ import {
   taskListRow,
 } from './business-shared.js'
 import { recordTaskChange } from './committed-changes.js'
+import { type PlannedAgentUpdate, planAgentChanges, taskAgentChangeSchema } from './task-agent-changes.js'
 import { judgeCredentialAccess } from './credential-access.js'
 import {
   attachments,
@@ -54,7 +55,7 @@ import {
 } from './page-cursor.js'
 import { isPrivilegedExecutorByTask, isPrivilegedExecutorTask } from './privileged-executor.js'
 import { enrichPullRequestLinks } from './pull-request-links.js'
-import { recurringCursor } from './recurrence.js'
+import { assertRecurringAgentSelection, recurringCursor } from './recurrence.js'
 import {
   canReadTeam,
   isTaskOwnerCandidate,
@@ -189,8 +190,8 @@ const taskCreate: RpcHandler = async (ctx, raw) => {
       // 用一个新任务替代这个未关闭的重复任务：新任务继承它的调度与协作配置。
       replaceTaskId: IdSchema.optional(),
       description: z.string().optional(),
-      // 仅重复任务创建时由客户端显式传入；普通任务不传，由服务端播种本库自动授权。
-      credentialIds: z.array(IdSchema).optional(),
+      // 人类客户端把正文 @ 成员译成 assign_agent / assign_role；Agent 作者显式传。
+      agentChanges: z.array(taskAgentChangeSchema).optional(),
       parentTaskId: z.number().int().positive().nullable().optional(),
       sourceEventId: IdSchema.optional(),
       isRecurring: z.boolean().optional(),
@@ -205,14 +206,6 @@ const taskCreate: RpcHandler = async (ctx, raw) => {
   // 外部来源键只用于"新建"：替代重复任务不是外部对象的新建，语义冲突直接拒绝。
   if (input.replaceTaskId !== undefined && input.externalSourceKey !== undefined)
     throw new RpcError('InvalidParams', '替代重复任务时不能传 externalSourceKey')
-  // 程序令牌：凭证授权是人的动作（团队 autoMaterialize 已覆盖"这类任务都带该凭证"）。
-  if (input.credentialIds !== undefined && ctx.humanPrincipal?.programTokenId !== undefined)
-    throw new RpcError(
-      'ProgramScopeDenied',
-      '程序令牌不能授权任务凭证',
-      { method: 'task/create' },
-      403,
-    )
   const programTokenId = ctx.humanPrincipal?.programTokenId
   const externalSourceKey = input.externalSourceKey ?? null
   const author = await resolveRequestAuthor(ctx)
@@ -309,14 +302,71 @@ const taskCreate: RpcHandler = async (ctx, raw) => {
           },
         )
     }
-    if (isRecurring && replaceTarget === null) {
-      await assertActiveAgentIds(tx, input.recurringAgentIds ?? [])
+    // 成员 / 角色：客户端结构化提交；创建只接受 assign_agent / assign_role。
+    // 普通任务落成员（wakeTask 后规划会话）；重复任务只落 1—2 个角色的系列，成员保持空。
+    const requestedChanges = [...(input.agentChanges ?? [])]
+    if (
+      requestedChanges.some(
+        (change) => change.action !== 'assign_agent' && change.action !== 'assign_role',
+      )
+    )
+      throw new RpcError('InvalidParams', '创建任务只支持 assign_agent / assign_role')
+    if (author.type === 'user') {
+      // 职责目标必须能成为成员：只传 assign_role 时补一条 assign_agent，和评论同一口径。
+      const membership = new Set(
+        requestedChanges.flatMap((change) =>
+          change.action === 'assign_role' ? [] : [change.agentId],
+        ),
+      )
+      for (const change of [...requestedChanges]) {
+        if (change.action !== 'assign_role') continue
+        if (membership.has(change.toAgentId)) continue
+        requestedChanges.push({ action: 'assign_agent', agentId: change.toAgentId })
+        membership.add(change.toAgentId)
+      }
+    }
+    let planned: PlannedAgentUpdate | null = null
+    if (requestedChanges.length > 0) {
+      planned = planAgentChanges(
+        { agentIds: [], pausedAgentIds: [], executorAgentId: null, reviewerAgentId: null },
+        requestedChanges,
+      )
+      await assertActiveAgentIds(tx, planned.task.agentIds)
       await assertAllowedTaskAgentIds(tx, {
         actor,
         teamId,
         memberIds: [],
-        agentIds: input.recurringAgentIds ?? [],
+        agentIds: planned.task.agentIds,
       })
+    }
+    let memberColumns: {
+      agentIds: number[]
+      pausedAgentIds: number[]
+      executorAgentId: number | null
+      reviewerAgentId: number | null
+    } | null = null
+    let seriesColumns: number[] | null = null
+    if (replaceTarget === null) {
+      if (isRecurring) {
+        const derived = planned
+          ? [planned.task.executorAgentId, planned.task.reviewerAgentId].filter(
+              (id): id is number => id !== null,
+            )
+          : (input.recurringAgentIds ?? [])
+        const series = [...new Set(derived)]
+        // Agent 作者可显式传系列；人类作者只来自这次描述 @ + 弹层角色。
+        assertRecurringAgentSelection(series)
+        await assertActiveAgentIds(tx, series)
+        await assertAllowedTaskAgentIds(tx, {
+          actor,
+          teamId,
+          memberIds: [],
+          agentIds: series,
+        })
+        seriesColumns = series
+      } else if (planned) {
+        memberColumns = planned.task
+      }
     }
     const claimed =
       attachmentIds.length === 0
@@ -349,36 +399,31 @@ const taskCreate: RpcHandler = async (ctx, raw) => {
         : null
     const ownerUserId = replaceTarget === null ? derivedOwnerUserId : replaceTarget.ownerUserId
     const createdByUserId = author.type === 'user' ? author.id : actorUserId
-    // 描述不声明凭证（Boss 218140/218141）：描述里出现的凭证 mention 一律忽略，当普通文本。
-    // 显式集合仅 user 可设（与「评论声明凭证」同规则）；未传 → 仅按团队 autoMaterialize 播种，不再看代码库。
-    if (input.credentialIds !== undefined && author.type !== 'user')
-      throw new RpcError('PermissionDenied', '只有用户可以设置任务凭证')
-    const explicitCredentialIds =
-      input.credentialIds === undefined
-        ? null
-        : await resolveAuthorizableCredentialIds(tx, {
+    // 创建时的凭证 = 团队 autoMaterialize ∪ 描述里 @ 的（仅人类作者；@ 即授权，增量）。
+    // 没有显式 credentialIds 入参；Agent 创建后走 task/authorizeCredential。
+    const autoCredentialIds = (
+      await tx
+        .select({ id: credentials.id })
+        .from(credentials)
+        .where(
+          and(
+            eq(credentials.teamId, teamId),
+            eq(credentials.autoMaterialize, true),
+            isNull(credentials.deletedAt),
+          ),
+        )
+    ).map((row) => Number(row.id))
+    const mentionedCredentialIds =
+      author.type === 'user' && mentions.credentialIds.length > 0
+        ? await resolveAuthorizableCredentialIds(tx, {
             taskId: null,
-            ids: input.credentialIds,
+            ids: mentions.credentialIds,
             actor,
           })
-    const autoCredentialIds =
-      explicitCredentialIds === null
-        ? (
-            await tx
-              .select({ id: credentials.id })
-              .from(credentials)
-              .where(
-                and(
-                  eq(credentials.teamId, teamId),
-                  eq(credentials.autoMaterialize, true),
-                  isNull(credentials.deletedAt),
-                ),
-              )
-          ).map((row) => Number(row.id))
         : []
     const credentialIds =
       replaceTarget === null
-        ? (explicitCredentialIds ?? autoCredentialIds)
+        ? [...new Set([...autoCredentialIds, ...mentionedCredentialIds])]
         : await liveCredentialIds(tx, replaceTarget.credentialIds)
     const title = input.title ?? replaceTarget?.title
     if (title === undefined) throw new RpcError('InvalidParams', '创建任务必须提供标题')
@@ -399,7 +444,7 @@ const taskCreate: RpcHandler = async (ctx, raw) => {
             isRecurring,
             recurrenceRule,
             dtstart,
-            recurringAgentIds: isRecurring ? [...new Set(input.recurringAgentIds ?? [])] : [],
+            recurringAgentIds: isRecurring ? (seriesColumns ?? []) : [],
             nextRunAt: recurringCursor({ enabled: isRecurring, recurrenceRule, dtstart }),
           }
         : {
@@ -424,6 +469,7 @@ const taskCreate: RpcHandler = async (ctx, raw) => {
         createdAt: at,
         updatedAt: at,
         ...schedule,
+        ...(memberColumns ?? {}),
         relatedIds: replaceTarget === null ? [] : [replaceTarget.id],
         // 替代是系列延续：新任务继承被替代实例的系列标识。
         recurringSeriesId:

@@ -142,7 +142,7 @@ export interface TaskActions {
     repoId: number
     title: string
     description?: string
-    credentialIds?: number[]
+    agentChanges?: import('../lib/sdk/modules/task.js').TaskAgentChange[]
     isRecurring?: boolean
     recurrenceRule?: string | null
     dtstart?: number | null

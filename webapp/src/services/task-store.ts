@@ -558,7 +558,7 @@ export const useTaskStore = create<TaskState & TaskActions>((set, get) => ({
       title: data.title,
       description: data.description,
     }
-    if (data.credentialIds !== undefined) params.credentialIds = data.credentialIds
+    if (data.agentChanges !== undefined) params.agentChanges = data.agentChanges
     if (data.isRecurring) {
       params.isRecurring = true
       params.recurrenceRule = data.recurrenceRule ?? null

@@ -43,7 +43,6 @@ import { SearchManagementPage } from './pages/search-management'
 import { SetupScreen } from './pages/setup'
 import { SupportPage } from './pages/support'
 import { TabsLayout } from './pages/tabs-layout'
-import { TaskCreate } from './pages/tasks/create'
 import { TaskDetail } from './pages/tasks/detail'
 import { TaskEdit } from './pages/tasks/edit'
 import { TaskSearch } from './pages/tasks/search'
@@ -66,7 +65,6 @@ export function ProductRoutes() {
       */}
       <Route element={<TabsLayout />}>
         <Route path="/home" element={null} />
-        <Route path="/home/tasks/create" element={<TaskCreate />} />
         <Route path="/home/search" element={<TaskSearch />} />
         <Route path="/home/tasks/:id" element={<TaskDetail />} />
         <Route path="/home/tasks/:id/edit" element={<TaskEdit />} />

@@ -15,7 +15,7 @@ import { type PickerItem, PickerModal } from '@/components/picker-modal.js'
 import { RRuleBuilder } from '@/components/tasks/rrule-builder'
 import {
   createDefaultDraft,
-  draftToPreview,
+  draftToSummary,
   type RRuleDraft,
   rruleToDraft,
 } from '@/lib/rrule-draft'
@@ -47,6 +47,8 @@ interface RecurringSettingsProps {
   teamAgentIds?: number[]
   /** 当前代码库，用于候选过滤（repos.agentIds） */
   repoId?: number | null
+  /** POC：隐藏「默认执行智能体」行（新创建层由正文 @ 分配） */
+  hideAgentPicker?: boolean
 }
 
 // ─── Helpers ───────────────────────────────────────────────────────
@@ -95,6 +97,7 @@ export function RecurringSettings({
   taskMemberAgentIds,
   teamAgentIds,
   repoId,
+  hideAgentPicker = false,
 }: RecurringSettingsProps) {
   const [agentSheetOpen, setAgentSheetOpen] = useState(false)
   const [builderOpen, setBuilderOpen] = useState(false)
@@ -144,7 +147,7 @@ export function RecurringSettings({
 
   const selectedAgent = executableAgents.find((a) => a.id === state.recurringAgentId)
   const draftForBuilder = state.triggerMode === 'scheduled' ? state.draft : null
-  const preview = draftToPreview(state.draft)
+  const preview = draftToSummary(state.draft, 'full')
 
   return (
     <div className="px-4 py-3.5">
@@ -217,7 +220,7 @@ export function RecurringSettings({
           )}
 
           {/* 默认执行 Agent */}
-          <div>
+          <div style={{ display: hideAgentPicker ? 'none' : undefined }}>
             <div className="text-[12px] text-muted-foreground mb-1.5">
               默认执行智能体 <span className="text-destructive">*</span>
             </div>
@@ -283,28 +286,38 @@ export function RecurringSettings({
 
 // ─── RadioPill — 胶囊单选按钮 ─────────────────────────────────────
 
-function RadioPill({
+export function RadioPill({
   label,
   selected,
   onClick,
   disabled,
   icon,
+  className,
+  variant = 'solid',
 }: {
   label: string
   selected: boolean
   onClick: () => void
   disabled?: boolean
   icon?: React.ReactNode
+  className?: string
+  /** solid：主色实心（默认）；soft：浅主色底 + 主色字，给弹层里的模式选择，避免和底部确认按钮抢焦点。 */
+  variant?: 'solid' | 'soft'
 }) {
+  const selectedStyle =
+    variant === 'soft'
+      ? 'bg-[#EAF3FE] text-[#1976D2] border border-[#1976D2]'
+      : 'bg-primary text-primary-foreground'
   return (
     <button
       type="button"
       disabled={disabled}
       onClick={onClick}
       className={cn(
-        'flex items-center gap-1 px-3.5 py-1.5 rounded-full text-[14px] transition-colors shrink-0',
-        selected ? 'bg-foreground text-background' : 'border border-border text-foreground',
+        'flex items-center justify-center gap-1 px-3.5 py-1.5 rounded-full text-[14px] transition-colors',
+        selected ? selectedStyle : 'border border-border text-foreground',
         disabled ? 'opacity-60 cursor-not-allowed' : !selected && 'active:bg-muted/50',
+        className,
       )}
     >
       {icon}

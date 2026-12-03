@@ -5,14 +5,17 @@
  * 大屏（>= lg）：左侧导航 + 中列列表 + 右列内容；/home 显示空态。
  */
 import { ListTodo, Loader2, User } from 'lucide-react'
-import type { ReactNode } from 'react'
+import { type ReactNode, useEffect } from 'react'
 import { Outlet, useLocation, useNavigate, useSearchParams } from 'react-router'
 import { useOptionalAppRuntime } from '@/app/app-controller'
 import { AppNav } from '@/components/app-nav'
 import { SettingsEmpty, TaskDetailEmpty } from '@/components/detail-empty'
+import { CreateTaskDialog } from '@/components/tasks/create-task-dialog'
+import { useIsDesktop } from '@/hooks/use-media-query'
 import { cn } from '@/lib/utils'
 import { confirmLeaveIfDirty } from '@/navigation/unsaved-guard'
 import { useAgentStore } from '@/services/agent-store'
+import { useCreateTaskStore } from '@/services/create-task-store'
 import { hasLocalRuntime } from '@/services/local-runtime'
 import { useProviderStore } from '@/services/provider-store'
 import { isTauri } from '@/utils/platform'
@@ -121,6 +124,27 @@ export function TabsLayout({ children }: { children?: ReactNode }) {
     firstRun,
     onboardingPending,
   })
+
+  // C 键唤起创建任务层：焦点在输入区、输入法组合、有修饰键、已有浮层时不触发。
+  const isDesktop = useIsDesktop()
+  const createOpen = useCreateTaskStore((state) => state.open)
+  const openCreateTask = useCreateTaskStore((state) => state.openCreateTask)
+  useEffect(() => {
+    if (!isDesktop) return
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return
+      if (event.key.toLowerCase() !== 'c') return
+      if (event.isComposing) return
+      const target = event.target as HTMLElement | null
+      if (target?.closest('input, textarea, select, [contenteditable="true"]')) return
+      if (createOpen) return
+      if (document.querySelector('[role="dialog"][data-state="open"]')) return
+      event.preventDefault()
+      openCreateTask()
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [isDesktop, createOpen, openCreateTask])
 
   const setActiveTab = async (tab: TabKey) => {
     if (!(await confirmLeaveIfDirty())) return
@@ -242,6 +266,7 @@ export function TabsLayout({ children }: { children?: ReactNode }) {
           )}
         </div>
       </div>
+      <CreateTaskDialog />
     </div>
   )
 }

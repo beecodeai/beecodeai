@@ -18,7 +18,7 @@ import { Button } from '@/components/ui/button'
 import { Modal } from '@/components/ui/modal'
 import {
   createDefaultDraft,
-  draftToPreview,
+  draftToSummary,
   type RRuleDraft,
   switchFreq,
   validateDraft,
@@ -47,14 +47,11 @@ export function RRuleBuilder({ open, initialValue, onClose, onConfirm }: RRuleBu
   }, [open, initialValue])
 
   const error = validateDraft(draft)
-  const preview = draftToPreview(draft)
 
   const handleConfirm = () => {
     if (error) return
     onConfirm(draft)
   }
-
-  const showTime = draft.kind === 'daily' || draft.kind === 'weekly' || draft.kind === 'monthly'
 
   // content 风格：桌面右上角 X 关闭、底部「保存」；手机底部抽屉、下滑/返回关闭。
   // 结果预览放在内容区最后一块，阅读顺序是「选项 → 结果 → 保存」。
@@ -73,50 +70,67 @@ export function RRuleBuilder({ open, initialValue, onClose, onConfirm }: RRuleBu
         </Button>
       }
     >
-      <div className="space-y-2.5">
-        <FreqCard
-          draft={draft}
-          onSwitchFreq={(fk) => setDraft(switchFreq(draft, fk))}
-          onIntervalChange={(interval) => setDraft({ ...draft, interval } as RRuleDraft)}
-        />
-
-        {draft.kind === 'weekly' && (
-          <WeekdayCard
-            weekdays={draft.weekdays}
-            onChange={(weekdays) => setDraft({ ...draft, weekdays } as RRuleDraft)}
-          />
-        )}
-
-        {draft.kind === 'monthly' && (
-          <DayOfMonthCard
-            daysOfMonth={draft.daysOfMonth}
-            onChange={(daysOfMonth) => setDraft({ ...draft, daysOfMonth } as RRuleDraft)}
-          />
-        )}
-
-        {showTime && (
-          <TimeCard
-            time={draft.time}
-            onChange={(time) => setDraft({ ...draft, time } as RRuleDraft)}
-          />
-        )}
-
-        <EndCard
-          end={draft.kind === 'manual' ? { kind: 'never' } : draft.end}
-          onChange={(end) => setDraft({ ...draft, end } as RRuleDraft)}
-        />
-
-        {/* 结果预览：选项改完立刻看到「每小时」「每周一 09:00」；错误也在这块显示。 */}
-        <div
-          className={cn(
-            'rounded-xl px-3 py-2.5 text-center text-[14px] font-medium',
-            error ? 'bg-destructive/10 text-destructive' : 'bg-primary/10 text-primary',
-          )}
-        >
-          {error ? `⚠️ ${error}` : `📝 ${preview}`}
-        </div>
-      </div>
+      <RRuleFields draft={draft} onChange={setDraft} />
     </Modal>
+  )
+}
+
+/** 规则字段（卡片 + 预览）。弹层与内嵌两种容器共用同一套字段与交互。 */
+export function RRuleFields({
+  draft,
+  onChange,
+}: {
+  draft: RRuleDraft
+  onChange: (draft: RRuleDraft) => void
+}) {
+  const error = validateDraft(draft)
+  const preview = draftToSummary(draft, 'full')
+  const showTime = draft.kind === 'daily' || draft.kind === 'weekly' || draft.kind === 'monthly'
+
+  return (
+    <div className="space-y-2.5">
+      <FreqCard
+        draft={draft}
+        onSwitchFreq={(fk) => onChange(switchFreq(draft, fk))}
+        onIntervalChange={(interval) => onChange({ ...draft, interval } as RRuleDraft)}
+      />
+
+      {draft.kind === 'weekly' && (
+        <WeekdayCard
+          weekdays={draft.weekdays}
+          onChange={(weekdays) => onChange({ ...draft, weekdays } as RRuleDraft)}
+        />
+      )}
+
+      {draft.kind === 'monthly' && (
+        <DayOfMonthCard
+          daysOfMonth={draft.daysOfMonth}
+          onChange={(daysOfMonth) => onChange({ ...draft, daysOfMonth } as RRuleDraft)}
+        />
+      )}
+
+      {showTime && (
+        <TimeCard
+          time={draft.time}
+          onChange={(time) => onChange({ ...draft, time } as RRuleDraft)}
+        />
+      )}
+
+      <EndCard
+        end={draft.kind === 'manual' ? { kind: 'never' } : draft.end}
+        onChange={(end) => onChange({ ...draft, end } as RRuleDraft)}
+      />
+
+      {/* 结果预览：选项改完立刻看到「每小时」「每周一 09:00」；错误也在这块显示。 */}
+      <div
+        className={cn(
+          'rounded-xl px-3 py-2.5 text-center text-[14px] font-medium',
+          error ? 'bg-destructive/10 text-destructive' : 'bg-primary/10 text-primary',
+        )}
+      >
+        {error ? `⚠️ ${error}` : `📝 ${preview}`}
+      </div>
+    </div>
   )
 }
 

@@ -39,6 +39,8 @@ export type TaskEventInput =
       author: Author
       changes: AppliedTaskAgentChange[]
       task: TaskAgentSnapshot
+      /** 用户可见的一句话（删除 / 暂停的固定文案）；存在时时间线只渲染这一行。 */
+      content?: string
       endReason?: 'agent_paused' | 'abandon' | 'computer_deleted'
     })
   | (Base & { type: 'task_closed' | 'task_reopened'; author: Author })

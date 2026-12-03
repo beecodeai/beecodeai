@@ -78,7 +78,7 @@ function formatEventText(
       return `${workflowActionLabel(action, event.oldStage)}：${oldLabel} → ${newLabel}`
     }
     case 'agents_updated':
-      return formatAgentChanges(event.changes, getAgentName)
+      return event.content ?? formatAgentChanges(event.changes, getAgentName)
     case 'task_closed':
       return '关闭了任务'
     case 'task_reopened':
@@ -151,7 +151,9 @@ export const SystemEventCard = memo(function SystemEventCard({
     return formatTaskReferenceFor(task, repoName)
   }
 
-  const content = hasTaskEventContent(event) ? event.content : null
+  // agents_updated 的 content 是整句系统说明，只作一行系统文本，不再渲染成评论气泡。
+  const content =
+    event.type !== 'agents_updated' && hasTaskEventContent(event) ? event.content : null
   // 变更合并的正文已经以「变更已合并：」开头，再叠一行居中标签就是重复。
   const text =
     event.type === 'pull_request_merged' && content

@@ -74,8 +74,8 @@ export interface CreateTaskParams {
   repoId: number
   title: string
   description?: string
-  /** 仅重复任务创建时显式传入；普通任务不传，由服务端播种本库自动授权。 */
-  credentialIds?: number[]
+  /** 人类客户端的正文 @ 成员由客户端译成 assign_agent / assign_role；Agent 作者显式传。 */
+  agentChanges?: import('../sdk/modules/task.js').TaskAgentChange[]
   isRecurring?: boolean
   recurrenceRule?: string | null
   dtstart?: number | null

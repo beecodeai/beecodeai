@@ -23,6 +23,7 @@ export async function postPrompt(context, state, prompt) {
   const event = await context.client.createComment({
     taskId: state.taskId,
     content: prompt,
+    agentChanges: [{ action: 'assign_agent', agentId: context.agentId }],
   })
   if (!Number.isSafeInteger(event.id)) throw new Error('comment/create returned no event id')
   state.lastEventId = Math.max(state.lastEventId, event.id)

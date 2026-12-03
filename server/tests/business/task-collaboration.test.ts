@@ -235,6 +235,7 @@ describe('task collaboration (S1)', () => {
     await rpcAs(userA.token, 'comment/create', {
       taskId: agentTask.id,
       content: mentionAgent(1, 'Agent A'),
+      agentChanges: [{ action: 'assign_agent', agentId: 1 }],
     })
     expect(
       Number((await rpcAs(userA.token, 'task/get', { id: agentTask.id })).body.ownerUserId),
@@ -254,17 +255,20 @@ describe('task collaboration (S1)', () => {
     const owned = await rpcAs(userA.token, 'comment/create', {
       taskId: task.id,
       content: mentionAgent(1, 'Agent A'),
+      agentChanges: [{ action: 'assign_agent', agentId: 1 }],
     })
     expect(owned.response.status).toBe(200)
     const repoAgent = await rpcAs(userA.token, 'comment/create', {
       taskId: task.id,
       content: mentionAgent(2, 'Agent B1'),
+      agentChanges: [{ action: 'assign_agent', agentId: 2 }],
     })
     expect(repoAgent.response.status).toBe(200)
 
     const denied = await rpcAs(userA.token, 'comment/create', {
       taskId: task.id,
       content: mentionAgent(3, 'Agent B2'),
+      agentChanges: [{ action: 'assign_agent', agentId: 3 }],
     })
     expect(denied.response.status).toBe(409)
     expect(denied.body.code).toBe('AgentNotAvailable')
@@ -273,8 +277,9 @@ describe('task collaboration (S1)', () => {
     const missing = await rpcAs(userA.token, 'comment/create', {
       taskId: task.id,
       content: mentionAgent(999, 'Ghost'),
+      agentChanges: [{ action: 'assign_agent', agentId: 999 }],
     })
-    expect(missing.response.status).toBe(200)
+    expect(missing.response.status).toBe(404)
 
     const view = await rpcAs(userA.token, 'task/get', { id: task.id })
     expect(view.body.agentIds).toEqual([1, 2])
@@ -1195,6 +1200,7 @@ describe('task collaboration (S1)', () => {
     const joined = await rpcAs(userA.token, 'comment/create', {
       taskId: task.id,
       content: mentionAgent(1, 'Agent A'),
+      agentChanges: [{ action: 'assign_agent', agentId: 1 }],
     })
     expect(joined.response.status).toBe(200)
 
@@ -1289,6 +1295,7 @@ describe('task collaboration (S1)', () => {
     const used = await rpcAs(userB.token, 'comment/create', {
       taskId: task.id,
       content: mentionAgent(1, 'Agent A'),
+      agentChanges: [{ action: 'assign_agent', agentId: 1 }],
     })
     expect(used.response.status).toBe(200)
     const view = await rpcAs(userB.token, 'task/get', { id: task.id })
@@ -1408,6 +1415,7 @@ describe('AUTH-04 owner repo visibility', () => {
     const res = await rpcAs(superToken, 'comment/create', {
       taskId: task.id,
       content: mentionAgent(2, 'Agent B1'),
+      agentChanges: [{ action: 'assign_agent', agentId: 2 }],
     })
     expect(res.response.status).toBe(200)
     const view = await rpcAs(userA.token, 'task/get', { id: task.id })
@@ -1422,6 +1430,7 @@ describe('AUTH-04 owner repo visibility', () => {
     await rpcAs(userA.token, 'comment/create', {
       taskId: task.id,
       content: mentionAgent(1, 'Agent A'),
+      agentChanges: [{ action: 'assign_agent', agentId: 1 }],
     })
     const view = await rpcAs(userA.token, 'task/get', { id: task.id })
     expect(Number(view.body.ownerUserId)).toBe(userA.id)
@@ -1809,7 +1818,7 @@ describe('D1 owner access revoked', () => {
       title: 'Recurring credentials',
       isRecurring: true,
       recurringAgentIds: [1],
-      credentialIds: [liveId, goneId],
+      description: `[${live.body.name}](mention://credential/${liveId}) [${gone.body.name}](mention://credential/${goneId})`,
     })
     expect(created.response.status).toBe(200)
     const taskId = Number(created.body.id)

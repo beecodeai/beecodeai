@@ -12,7 +12,7 @@
  * - children slot 用于右侧操作按钮（如 Send）
  */
 
-import { ImagePlus, KeyRound, Library, Loader2, Paperclip, RefreshCw, X } from 'lucide-react'
+import { ImagePlus, KeyRound, Library, Loader2, Paperclip, X } from 'lucide-react'
 import {
   forwardRef,
   useCallback,
@@ -50,11 +50,15 @@ import {
   PASTE_CREDENTIAL_NAME,
   TemporaryCredentialForm,
 } from '@/components/tasks/temporary-credential-form.js'
+import { Button } from '@/components/ui/button'
+import { Modal } from '@/components/ui/modal'
 import type { RepoListResponse } from '@/lib/schemas/repos-api.js'
+import { errorText } from '@/lib/sdk'
 import {
   ATTACHMENT_UPLOAD_MAX_BYTES,
   attachmentTooLargeMessage,
 } from '@/lib/sdk/modules/attachment.js'
+import { cn } from '@/lib/utils'
 import { getClient } from '@/services/agent-client.js'
 import {
   registerLargeFileDraftInserter,
@@ -95,6 +99,8 @@ export interface TaskMessageEditorRef {
   /** Insert a human member mention chip at the current cursor position */
   insertUserMention: (userId: number, label?: string) => void
   consumeMentionTrigger: () => void
+  /** 正文里出现的智能体 mention，按出现顺序、去重（提交时译成 assign_agent）。 */
+  getMentionedAgentIds: () => number[]
   focus: () => void
 }
 
@@ -110,6 +116,9 @@ interface UploadingAttachment {
 interface FailedUploadAttachment {
   id: number
   file: File
+  error?: string
+  /** 图片的本地预览；失败卡上直接显示缩略图，点开再给详情 */
+  preview?: string
 }
 
 const MAX_IMAGE_PREVIEW_BYTES = 8 * 1024 * 1024
@@ -170,6 +179,16 @@ export interface TaskMessageEditorProps {
   onAttachmentPreview?: AttachmentPreviewRequestHandler
   /** 大文件上传完成后没有挂载编辑器时，把引用写进这个任务的持久化草稿 */
   draftStore?: TaskDraftStore
+  /** 工具栏最左侧的自定义动作（创建层的 @ 成员） */
+  leadingActions?: React.ReactNode
+  /** 编辑器与工具栏之间的自定义行（创建层的成员摘要 / 状态提示） */
+  aboveToolbar?: React.ReactNode
+  /** 撑满父容器高度（桌面右栏整页的创建层用）；默认随内容高度 */
+  fillHeight?: boolean
+  /** 卸载时不让上传中止：创建层 / 任务评论离开页面后仍在后台传 */
+  persistUploads?: boolean
+  /** 后台上传完成时回调（用于写进持久化草稿，回来时恢复成已完成附件） */
+  onUploaded?: (attachment: TaskDraftAttachment) => void
 }
 
 export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEditorProps>(
@@ -198,6 +217,11 @@ export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEdi
       inlineAttachments = false,
       onAttachmentPreview,
       draftStore,
+      leadingActions,
+      aboveToolbar,
+      fillHeight = false,
+      persistUploads = false,
+      onUploaded,
     },
     ref,
   ) {
@@ -223,6 +247,8 @@ export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEdi
     /** 同一次选择里小图先弹压缩确认时，大文件等这个抽屉关掉再确认，避免两层抽屉叠着 */
     const deferredLargeFilesRef = useRef<File[]>([])
     const [largeSheetJobId, setLargeSheetJobId] = useState<string | null>(null)
+    // 失败附件点开后的详情层：重试 / 移除都在层里，卡片上不放操作
+    const [failedSheetId, setFailedSheetId] = useState<number | null>(null)
     // 分类 / 解码探测是 async 的：占位还没插进去前也要算「上传中」，否则发送快捷键会抢跑。
     const [inlinePreparing, setInlinePreparing] = useState(0)
 
@@ -258,6 +284,7 @@ export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEdi
       [inlineAttachments, largeFileJobs, taskId],
     )
     const largeSheetJob = largeSheetJobId ? largeFileJobs[largeSheetJobId] : undefined
+    const failedSheetJob = failedUploads.find((item) => item.id === failedSheetId) ?? null
 
     // 挂载期间登记「完成后追加到编辑器末尾」；卸载后回落到持久化草稿。
     useEffect(() => {
@@ -378,7 +405,6 @@ export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEdi
           size: file.size,
           loaded: 0,
         }))
-        const failedNames: string[] = []
 
         setUploadingAttachments((current) => [...current, ...pendingAttachments])
 
@@ -430,6 +456,7 @@ export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEdi
               const nextAttachments = [...attachmentsRef.current, completedAttachment]
               attachmentsRef.current = nextAttachments
               onAttachmentsChange(nextAttachments)
+              onUploaded?.(completedAttachment)
               setUploadingAttachments((current) =>
                 current.filter((attachment) => attachment.id !== pendingAttachment.id),
               )
@@ -440,8 +467,16 @@ export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEdi
                 !controller.signal.aborted
               ) {
                 console.error('[TaskMessageEditor] Upload failed:', err)
-                failedNames.push(file.name)
-                setFailedUploads((current) => [...current, { id: pendingAttachment.id, file }])
+                const preview = isImageFile(file) ? await readImagePreview(file) : undefined
+                setFailedUploads((current) => [
+                  ...current,
+                  {
+                    id: pendingAttachment.id,
+                    file,
+                    error: errorText(err),
+                    ...(preview ? { preview } : {}),
+                  },
+                ])
               }
               setUploadingAttachments((current) =>
                 current.filter((attachment) => attachment.id !== pendingAttachment.id),
@@ -451,14 +486,6 @@ export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEdi
             }
           }),
         )
-
-        if (failedNames.length > 0) {
-          toast.error(
-            failedNames.length === 1
-              ? `${failedNames[0]} 上传失败`
-              : `${failedNames.length} 个文件上传失败`,
-          )
-        }
       },
       [onAttachmentsChange, taskId],
     )
@@ -630,14 +657,16 @@ export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEdi
 
     useEffect(
       () => () => {
-        for (const controller of uploadControllersRef.current.values()) controller.abort()
-        uploadControllersRef.current.clear()
-        // 内联上传同理：离开页面就中止，别让请求挂着、File 一直留在内存里
-        for (const controller of inlineControllersRef.current.values()) controller.abort()
-        inlineControllersRef.current.clear()
-        inlineActiveRef.current.clear()
+        if (!persistUploads) {
+          for (const controller of uploadControllersRef.current.values()) controller.abort()
+          uploadControllersRef.current.clear()
+          // 内联上传同理：离开页面就中止，别让请求挂着、File 一直留在内存里
+          for (const controller of inlineControllersRef.current.values()) controller.abort()
+          inlineControllersRef.current.clear()
+          inlineActiveRef.current.clear()
+        }
       },
-      [],
+      [persistUploads],
     )
 
     /** 插入一张图片占位并后台上传；返回 key，失败返回 null */
@@ -1163,6 +1192,7 @@ export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEdi
       consumeMentionTrigger: () => {
         editorRef.current?.consumeMentionTrigger?.()
       },
+      getMentionedAgentIds: () => editorRef.current?.getMentionedAgentIds?.() ?? [],
       focus: () => {
         editorRef.current?.focus()
       },
@@ -1183,7 +1213,7 @@ export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEdi
 
     return (
       <div
-        className="relative"
+        className={cn('relative', fillHeight && 'flex h-full min-h-0 flex-col')}
         data-testid="task-message-editor-container"
         onPaste={handlePaste}
         onDragOver={handleDragOver}
@@ -1343,19 +1373,33 @@ export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEdi
                 </div>
               ),
             )}
-            {failedUploads.map((failed) => (
-              <button
-                key={failed.id}
-                type="button"
-                onClick={() => void retryUpload(failed)}
-                disabled={disabled}
-                className="relative shrink-0 w-16 h-16 rounded-xl border border-red-300 bg-red-50 text-[10px] text-red-700 flex flex-col items-center justify-center gap-1"
-                title={`重试 ${failed.file.name}`}
-              >
-                <RefreshCw size={16} />
-                <span className="truncate w-full px-1">重试</span>
-              </button>
-            ))}
+            {failedUploads.map((failed) => {
+              // 和大文件上传卡同一模式：只报状态，操作都在点开后的详情层里。
+              const Icon = getFileIcon(failed.file.name)
+              return (
+                <button
+                  key={failed.id}
+                  type="button"
+                  onClick={() => setFailedSheetId(failed.id)}
+                  disabled={disabled}
+                  aria-label={`查看上传：${failed.file.name}`}
+                  className="relative flex h-16 w-16 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-red-200 bg-red-50"
+                >
+                  {failed.preview ? (
+                    <img
+                      src={failed.preview}
+                      alt=""
+                      className="absolute inset-0 h-full w-full object-cover"
+                    />
+                  ) : (
+                    <Icon size={22} className="text-red-400" aria-hidden />
+                  )}
+                  <span className="absolute inset-x-0 bottom-0 bg-white/90 py-0.5 text-center text-[9px] leading-[11px] text-[#9f2d24]">
+                    失败
+                  </span>
+                </button>
+              )
+            })}
             {taskLargeFiles.map((job) => (
               <LargeFileUploadCard
                 key={job.id}
@@ -1368,7 +1412,13 @@ export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEdi
         {belowAttachments}
 
         {/* Editor */}
-        <div className="pt-1 pb-1">
+        <div
+          className={cn(
+            'pt-1 pb-1',
+            fillHeight &&
+              'min-h-0 flex-1 overflow-hidden [&_.mention-editor-wrapper]:h-full [&_.mention-editor-wrapper>div]:h-full [&_.mention-editor-content]:h-full [&_.mention-editor-content]:max-h-none',
+          )}
+        >
           <MentionEditor
             ref={editorRef}
             content={text}
@@ -1382,9 +1432,12 @@ export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEdi
           />
         </div>
 
+        {aboveToolbar}
+
         {/* Action bar */}
         <div className="flex items-center justify-between pt-1 pb-1">
           <div className="flex items-center gap-3">
+            {leadingActions}
             <button
               type="button"
               onClick={handlePickImage}
@@ -1506,6 +1559,62 @@ export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEdi
             onResume={() => resumeLargeFile(largeSheetJob.id)}
             onRetry={() => retryLargeFile(largeSheetJob.id)}
           />
+        )}
+
+        {failedSheetJob && (
+          <Modal
+            open
+            onOpenChange={(next) => {
+              if (!next) setFailedSheetId(null)
+            }}
+            variant="content"
+            title="上传附件"
+            bodyClassName="px-6 pt-4 pb-6"
+            footer={
+              <>
+                <Button
+                  size="lg"
+                  onClick={() => {
+                    void retryUpload(failedSheetJob)
+                    setFailedSheetId(null)
+                  }}
+                >
+                  重新上传
+                </Button>
+                <Button
+                  variant="secondary"
+                  size="lg"
+                  onClick={() => {
+                    setFailedUploads((current) =>
+                      current.filter((item) => item.id !== failedSheetJob.id),
+                    )
+                    setFailedSheetId(null)
+                  }}
+                >
+                  移除
+                </Button>
+              </>
+            }
+          >
+            <div className="rounded-lg bg-[#F8F8F8] px-3 py-2.5">
+              <div className="break-all text-[13px] leading-5 text-[#1f2937]">
+                {failedSheetJob.file.name}
+              </div>
+              <div className="mt-0.5 text-[12px] leading-5 text-[#667085]">
+                {formatBytes(failedSheetJob.file.size)}
+              </div>
+              <div className="mt-1 break-all text-[12px] leading-5 text-[#9f2d24]">
+                上传失败：{failedSheetJob.error ?? '未知错误'}
+              </div>
+            </div>
+            {failedSheetJob.preview && (
+              <img
+                src={failedSheetJob.preview}
+                alt=""
+                className="mt-3 max-h-40 rounded-lg object-contain"
+              />
+            )}
+          </Modal>
         )}
 
         {/* Repo Picker */}

@@ -7,19 +7,20 @@
  * - 已关闭：全部只读（重新打开在任务对话输入栏）。
  * 操作区（负责人 / 关注 / 置顶 / 父任务）与危险区在定义卡之外；任务记录在页脚。
  */
-import { Check, ChevronRight, Copy, Info, Pencil } from 'lucide-react'
+import { Check, ChevronRight, Copy, Info, Pencil, X } from 'lucide-react'
 import { type ReactNode, useState } from 'react'
 import { toast } from 'sonner'
 import { useOptionalAppRuntime } from '@/app/app-controller'
+import { MarkdownRenderer } from '@/components/markdown/markdown-renderer.js'
 import { RepoPicker } from '@/components/repo-picker.js'
 import { getAttachmentMarkdown } from '@/components/tasks/attachment-utils.js'
 import {
   type RecurringFormState,
-  RecurringSettings,
   recurringStateFromData,
-  validateRecurringState,
 } from '@/components/tasks/recurring-settings.js'
+import { RepeatSheet } from '@/components/tasks/repeat-sheet'
 import { SetParentPicker } from '@/components/tasks/set-parent-picker.js'
+import { TaskAgentSheet } from '@/components/tasks/task-agent-sheet.js'
 import { TaskCredentialCard } from '@/components/tasks/task-credential-card.js'
 import { TaskIdentifierLine } from '@/components/tasks/task-identifier-line.js'
 import { TaskMessageEditor } from '@/components/tasks/task-message-editor.js'
@@ -32,10 +33,10 @@ import { Modal } from '@/components/ui/modal'
 import { useClipboard } from '@/hooks/use-clipboard'
 import { formatTaskReferenceFor } from '@/lib/display-labels'
 import { isRepoArchived, isRepoSelectable } from '@/lib/repo-source.js'
-import { draftToRrule } from '@/lib/rrule-draft'
-import { describeRrule } from '@/lib/rrule-utils'
+import { draftToRrule, draftToSummary } from '@/lib/rrule-draft'
 import type { TaskConfig } from '@/lib/schemas/task-events'
 import { errorText } from '@/lib/sdk'
+import type { TaskAgentChange } from '@/lib/sdk/modules/task.js'
 import { type TaskActivityCounts, taskLifecycle } from '@/lib/task-state'
 import { cn } from '@/lib/utils'
 import type { AgentConfig } from '@/services/agent-store'
@@ -93,8 +94,32 @@ export function TaskDetailSettings({
   const [recurringState, setRecurringState] = useState<RecurringFormState>(() =>
     recurringStateFromData(task),
   )
+  const [repeatOpen, setRepeatOpen] = useState(false)
+  const [seriesOpen, setSeriesOpen] = useState(false)
+  // 显式角色，不用数组下标：执行者 / 审查者各一个槽位；只存被设了角色的人。
+  const [seriesDraft, setSeriesDraft] = useState<{
+    executor: number | null
+    reviewer: number | null
+  }>(() => {
+    const [executor = null, reviewer = null] = task.recurringAgentIds ?? []
+    // 只有一个默认智能体时他兼审查者，两个角色都要显示出来。
+    return { executor, reviewer: reviewer ?? executor }
+  })
+  const repeatSummary = !recurringState.isRecurring
+    ? '不重复'
+    : recurringState.triggerMode === 'manual'
+      ? '手动触发'
+      : draftToSummary(recurringState.draft)
   const [isUploading, setIsUploading] = useState(false)
   const [submitting, setSubmitting] = useState(false)
+  const [agentChanges, setAgentChanges] = useState<TaskAgentChange[]>([])
+  const [memberOpen, setMemberOpen] = useState(false)
+  const mentionedAgentIds = (() => {
+    const ids = new Set<number>()
+    for (const match of description.matchAll(/\]\(mention:\/\/agent\/(\d+)\)/g))
+      ids.add(Number(match[1]))
+    return [...ids]
+  })()
 
   const [titleDialogOpen, setTitleDialogOpen] = useState(false)
 
@@ -248,9 +273,12 @@ export function TaskDetailSettings({
       toast.error('请选择代码库')
       return
     }
-    const recurringError = validateRecurringState(recurringState)
-    if (!title.trim() || recurringError) {
-      toast.error(recurringError ?? '请填写任务标题')
+    if (!title.trim()) {
+      toast.error('请填写任务标题')
+      return
+    }
+    if (recurringState.isRecurring && seriesDraft.executor === null) {
+      toast.error('请选择默认智能体')
       return
     }
     setSubmitting(true)
@@ -271,9 +299,9 @@ export function TaskDetailSettings({
       const repoPatch = repoId !== task.repoId ? { repoId } : {}
       // 任务凭证卡即时生效，不再随定义卡保存；task/update 也不再接收 credentialIds。
       const base = { title: title.trim(), description: fullDescription }
-      const recurringAgentIds = recurringState.recurringAgentId
-        ? [recurringState.recurringAgentId]
-        : []
+      const recurringAgentIds = [seriesDraft.executor, seriesDraft.reviewer].filter(
+        (id, index, all): id is number => id !== null && all.indexOf(id) === index,
+      )
       if (!recurringState.isRecurring) {
         await updateTask(task.id, {
           ...base,
@@ -324,6 +352,115 @@ export function TaskDetailSettings({
     }
   }
 
+  // 待办：和 团队 / 代码库 同一套行（执行 ActionRow），可点开重复设置弹层；
+  // 进行中 / 已关闭：同样的字号与颜色，去掉箭头，只读。
+
+  // POC（负责人 303088 / 303112）：重复任务的系列分配。
+  // 待办显示「系列分配」（下一轮派给谁），可点开 TaskAgentSheet 改；进行中 / 已关闭显示「本轮成员」，只读。
+  const openSeries = () => {
+    if (!isPending) return
+    setSeriesDraft((prev) => {
+      if (prev.executor !== null) return prev
+      const [executor = null, reviewer = null] = task.recurringAgentIds ?? []
+      return { executor, reviewer: reviewer ?? executor }
+    })
+    setSeriesOpen(true)
+  }
+  const applySeriesChange = (change: TaskAgentChange) => {
+    setSeriesDraft((prev) => {
+      if (change.action === 'assign_agent') {
+        // 点名字：按顺序补空位（先执行者、再审查者），两个都有人时替换审查者。
+        if (prev.executor === null) return { ...prev, executor: change.agentId }
+        if (prev.executor === change.agentId || prev.reviewer === change.agentId) return prev
+        return { ...prev, reviewer: change.agentId }
+      }
+      if (change.action === 'remove_agent') {
+        return {
+          executor: prev.executor === change.agentId ? null : prev.executor,
+          reviewer: prev.reviewer === change.agentId ? null : prev.reviewer,
+        }
+      }
+      if (change.action === 'assign_role') {
+        const id = change.toAgentId
+        if (id === null) return prev
+        if (change.role === 'executor') {
+          // 再点一次取消；一个人同时兼任时，取消执行者就把两个角色一起清掉。
+          if (prev.executor === id)
+            return { executor: null, reviewer: prev.reviewer === id ? null : prev.reviewer }
+          return { executor: id, reviewer: prev.reviewer === id ? id : prev.reviewer }
+        }
+        // 一个人兼任时「审查者」就是他自己，不能再取消；两个人时取消即回到执行者兼任。
+        if (prev.reviewer === id) return prev.executor === id ? prev : { ...prev, reviewer: null }
+        return { ...prev, reviewer: id }
+      }
+      return prev
+    })
+  }
+  const commitSeries = () => {
+    if (!isPending) return
+    setSeriesOpen(false)
+  }
+  const seriesName = (id: number) => agents.find((a) => a.id === id)?.name ?? '智能体 ' + id
+  // 系列模式：所有候选都展示角色按钮；角色只来自这两个槽位，候选本身不算成员。
+  const seriesSnapshot = {
+    id: task.id,
+    status: 'open' as const,
+    agentIds: [] as number[],
+    pausedAgentIds: [] as number[],
+    executorAgentId: seriesDraft.executor,
+    reviewerAgentId: seriesDraft.reviewer,
+  }
+  // 待办：默认智能体跟「重复设置」同属表单，保存时一起生效；进行中 / 已关闭只读展示本轮成员。
+  // 值只占一行：位置即角色，第一个是执行者、第二个是审查者，不再重复写角色名。
+  const roleLine = (executor: number | null, reviewer: number | null): string => {
+    if (executor == null && reviewer == null) return '未选择'
+    const ids = [executor, reviewer].filter(
+      (id, index, all): id is number => id != null && all.indexOf(id) === index,
+    )
+    return ids.map(seriesName).join(' / ')
+  }
+  const defaultExecRow = (
+    <button
+      type="button"
+      onClick={openSeries}
+      className="w-full px-4 py-3 text-left cursor-pointer transition-colors active:bg-muted/40"
+    >
+      <div className="flex items-center gap-3">
+        <span className="shrink-0 text-[15px] leading-6 text-[#344054]">默认智能体</span>
+        <span className="min-w-0 flex-1 overflow-x-auto whitespace-nowrap text-right text-[15px] leading-6 text-[#344054]">
+          {roleLine(seriesDraft.executor, seriesDraft.reviewer)}
+        </span>
+        <ChevronRight size={16} className="mt-1 shrink-0 text-muted-foreground" />
+      </div>
+    </button>
+  )
+  const showMembers = task.isRecurring || (task.recurringAgentIds ?? []).length > 0
+  const membersRow = showMembers ? (
+    <div className="px-4 py-3">
+      <div className="flex items-center gap-3">
+        <span className="shrink-0 text-[15px] leading-6 text-[#344054]">本轮成员</span>
+        <span className="min-w-0 flex-1 overflow-x-auto whitespace-nowrap text-right text-[15px] leading-6 text-[#344054]">
+          {roleLine(task.executorAgentId ?? null, task.reviewerAgentId ?? null)}
+        </span>
+      </div>
+    </div>
+  ) : null
+
+  const repeatRow = isPending ? (
+    <ActionRow label="重复设置" value={repeatSummary} onClick={() => setRepeatOpen(true)} />
+  ) : task.isRecurring ? (
+    <div className="px-4 py-3">
+      <div className="flex min-h-[28px] items-center gap-3">
+        <span className="shrink-0 text-[15px] text-[#344054]">重复设置</span>
+        <span className="ml-auto min-w-0 truncate text-[15px] text-[#344054]">{repeatSummary}</span>
+      </div>
+      <div className="mt-1 space-y-0.5 text-[13px] leading-5 text-muted-foreground">
+        <div>上次触发：{task.lastTriggeredAt ? formatDateTime(task.lastTriggeredAt) : '-'}</div>
+        <div>下次触发：{task.nextRunAt ? formatDateTime(task.nextRunAt) : '-'}</div>
+      </div>
+    </div>
+  ) : null
+
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="flex-1 overflow-auto bg-muted/30 pb-6">
@@ -359,6 +496,40 @@ export function TaskDetailSettings({
                   teamId={teamId}
                   onUploadingChange={setIsUploading}
                   blockOnFailedUpload
+                  belowAttachments={
+                    agentChanges.length > 0 ? (
+                      <div className="flex items-center gap-2 overflow-x-auto pt-2">
+                        {agentChanges.map((change) => {
+                          if (change.action !== 'assign_role') return null
+                          const name =
+                            agents.find((item) => item.id === change.toAgentId)?.name ?? '智能体'
+                          const label = `${name} 设为${change.role === 'executor' ? '执行者' : '审查者'}`
+                          return (
+                            <div
+                              key={`${change.action}-${change.role}-${change.toAgentId}`}
+                              className="flex shrink-0 items-center gap-1.5 rounded-full bg-[#F5F5F5] py-1 pl-2.5 pr-1 text-[13px] font-medium text-[#333]"
+                            >
+                              <span className="whitespace-nowrap">{label}</span>
+                              <button
+                                type="button"
+                                aria-label={`移除待发送操作：${label}`}
+                                onClick={() =>
+                                  setAgentChanges((prev) =>
+                                    prev.filter(
+                                      (item) => JSON.stringify(item) !== JSON.stringify(change),
+                                    ),
+                                  )
+                                }
+                                className="flex h-5 w-5 items-center justify-center rounded-full bg-[#E5E5E5] text-[#666]"
+                              >
+                                <X size={10} />
+                              </button>
+                            </div>
+                          )
+                        })}
+                      </div>
+                    ) : undefined
+                  }
                 />
               </div>
               <Separator />
@@ -392,19 +563,19 @@ export function TaskDetailSettings({
                 />
               )}
               <Separator />
-              <RecurringSettings
-                state={recurringState}
-                onChange={setRecurringState}
-                agents={agents}
-                teamAgentIds={task.teamAgentIds}
-                taskMemberAgentIds={[
-                  ...task.agentIds,
-                  ...task.pausedAgentIds,
-                  ...task.recurringAgentIds,
-                ]}
-                repoId={repoId}
-              />
-              <div className="px-4 pb-3.5">
+              {repeatRow}
+              {recurringState.isRecurring && (
+                <>
+                  <Separator />
+                  {defaultExecRow}
+                  {task.isRecurring && seriesDraft.executor === null && (
+                    <div className="px-4 pb-3 text-[13px] leading-5 text-amber-700">
+                      执行者已删除，重复任务已暂停；请重新选择默认智能体
+                    </div>
+                  )}
+                </>
+              )}
+              <div className="px-4 pb-3.5 pt-4">
                 <Button
                   type="button"
                   variant="primary"
@@ -445,27 +616,38 @@ export function TaskDetailSettings({
               </div>
               <Separator />
               <div className="px-4 py-3.5">
-                <div className="max-h-[40vh] overflow-y-auto whitespace-pre-wrap break-words text-[15px] leading-relaxed text-[#101828]">
-                  {task.description || '—'}
+                <div className="max-h-[40vh] overflow-y-auto">
+                  {task.description ? (
+                    <MarkdownRenderer
+                      content={task.description}
+                      className="text-[15px] leading-relaxed"
+                      readonly
+                    />
+                  ) : (
+                    <span className="text-[15px] text-[#101828]">—</span>
+                  )}
                 </div>
               </div>
-              {task.isRecurring && (
+              <Separator />
+              {repeatRow}
+              {membersRow && (
                 <>
                   <Separator />
-                  <RecurringView task={task} agents={agents} />
+                  {membersRow}
                 </>
               )}
             </>
           )}
         </FormCard>
 
-        {/* 任务凭证：独立卡片，卡内动作即时生效，位于定义卡与操作卡之间 */}
+        {/* 任务凭证：独立卡片，卡内动作即时生效，位于定义卡与操作卡之间。
+            POC（v63 §5.3）：所有状态都显示，待办也可管理——卡里就是全部授权，不再隐藏。 */}
         <TaskCredentialCard
           taskId={task.id}
           teamId={task.teamId}
           closed={isClosed}
           canEdit={!isClosed}
-          canAdd={isPending && task.isRecurring}
+          canAdd={!isClosed}
         />
 
         {/* 操作卡：负责人 → 关注动态 → 置顶 → 父任务 */}
@@ -698,6 +880,50 @@ export function TaskDetailSettings({
               取消
             </Button>
           </>
+        }
+      />
+      <RepeatSheet
+        open={repeatOpen}
+        state={recurringState}
+        onClose={() => setRepeatOpen(false)}
+        onConfirm={(next) => setRecurringState(next)}
+      />
+      <TaskAgentSheet
+        open={seriesOpen}
+        task={seriesSnapshot}
+        agents={agents}
+        pendingChanges={[]}
+        mentionedAgentIds={[seriesDraft.executor, seriesDraft.reviewer].filter(
+          (id): id is number => id !== null,
+        )}
+        onClose={() => setSeriesOpen(false)}
+        mode="default-agents"
+        onConfirm={commitSeries}
+        onMention={(agentId) => applySeriesChange({ action: 'assign_agent', agentId })}
+        onToggleChange={applySeriesChange}
+        onToggleMentionedRole={(agentId, role) =>
+          applySeriesChange({ action: 'assign_role', role, toAgentId: agentId })
+        }
+      />
+
+      <TaskAgentSheet
+        open={memberOpen}
+        task={task}
+        agents={agents}
+        currentUserId={currentUserId}
+        pendingChanges={agentChanges}
+        mentionedAgentIds={mentionedAgentIds}
+        onClose={() => setMemberOpen(false)}
+        onMention={() => setMemberOpen(false)}
+        onToggleChange={(change) =>
+          setAgentChanges((prev) =>
+            prev.some((item) => JSON.stringify(item) === JSON.stringify(change))
+              ? prev.filter((item) => JSON.stringify(item) !== JSON.stringify(change))
+              : [...prev, change],
+          )
+        }
+        onToggleMentionedRole={(agentId, role) =>
+          setAgentChanges((prev) => [{ action: 'assign_role', role, toAgentId: agentId }, ...prev])
         }
       />
     </div>
@@ -933,37 +1159,5 @@ function PinButton({
     >
       {pinned ? '已置顶' : '置顶'}
     </button>
-  )
-}
-
-function RecurringView({ task, agents }: { task: TaskConfig; agents: AgentConfig[] }) {
-  const defaultExecutors = task.recurringAgentIds.map(
-    (agentId) => agents.find((agent) => agent.id === agentId)?.name ?? '已删除智能体',
-  )
-  return (
-    <div className="px-4 py-3.5">
-      <div className="mb-2 text-[13px] text-muted-foreground">重复任务配置</div>
-      <div className="space-y-1.5 text-[14px]">
-        <Kv label="触发方式" value={task.recurrenceRule ? '定时触发' : '手动触发'} />
-        <Kv label="规则" value={describeRrule(task.recurrenceRule, task.dtstart, 'full')} />
-        {task.recurringAgentIds.length > 0 && (
-          <Kv label="默认执行" value={defaultExecutors.join(', ')} />
-        )}
-        <Kv
-          label="上次触发"
-          value={task.lastTriggeredAt ? formatDateTime(task.lastTriggeredAt) : '-'}
-        />
-        <Kv label="下次触发" value={task.nextRunAt ? formatDateTime(task.nextRunAt) : '-'} />
-      </div>
-    </div>
-  )
-}
-
-function Kv({ label, value }: { label: string; value: string }) {
-  return (
-    <div className="flex justify-between gap-3">
-      <span className="shrink-0 text-muted-foreground">{label}</span>
-      <span className="min-w-0 text-scroll text-right text-[#344054]">{value}</span>
-    </div>
   )
 }

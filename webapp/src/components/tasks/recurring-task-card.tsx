@@ -116,7 +116,9 @@ export function RecurringTaskCard({
   const { agents: agentStates } = useTaskAgentPresentations(task)
   const hasAgentSession = agentStates.some((agent) => agent.presentation !== null)
   const isRunning = task.agentIds.length > 0
-  const showRunButton = task.status === 'open' && !isRunning && !triggering
+  // 系列为空（执行者被删）：不会再自动触发，也不该给「执行」按钮；点卡片进详情重新选择。
+  const isPaused = task.isRecurring && !isRunning && task.recurringAgentIds.length === 0
+  const showRunButton = task.status === 'open' && !isRunning && !isPaused && !triggering
   const showTriggering = task.status === 'open' && !isRunning && triggering
   const timeDisplay = formatTime(
     taskCardTime(task, timeBasis, { watermark: lastReadEventId, readAt: lastReadEventAt }),
@@ -225,7 +227,7 @@ export function RecurringTaskCard({
             <>
               <span className="inline-flex min-w-0 flex-1 items-center gap-1 text-slate-400">
                 <Circle size={11} strokeWidth={2} aria-hidden="true" />
-                {task.status === 'closed' ? '已关闭' : '待触发'}
+                {task.status === 'closed' ? '已关闭' : isPaused ? '已暂停' : '待触发'}
               </span>
               {showRunButton && (
                 <button

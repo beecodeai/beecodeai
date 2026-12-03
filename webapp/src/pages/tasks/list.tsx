@@ -53,6 +53,7 @@ import { onStatus } from '@/services/agent-client'
 import { useAgentStore } from '@/services/agent-store'
 import { refreshAppData } from '@/services/app-data'
 import { useComputerStore } from '@/services/computer-store'
+import { useCreateTaskStore } from '@/services/create-task-store'
 import { useRepoStore } from '@/services/repo-store'
 import { useSearchStore } from '@/services/search-store'
 import { useTaskStore } from '@/services/task-store'
@@ -146,6 +147,7 @@ export function SetupGuide({ myComputers, ready, hasTasks }: SetupGuideProps) {
 
 export function TaskList() {
   const navigate = useNavigate()
+  const openCreateTask = useCreateTaskStore((state) => state.openCreateTask)
   // 路由参数恒为 string，必须转 number 再与 TaskConfig.id 比较，否则高亮永不出现
   const rawTaskId = useMatch('/home/tasks/:id/*')?.params.id
   const activeTaskId = rawTaskId && /^\d+$/.test(rawTaskId) ? Number(rawTaskId) : undefined
@@ -458,9 +460,11 @@ ${errorDetail || '无详细信息'}`
               <Button
                 variant="primary"
                 size="icon"
-                aria-label="创建任务"
+                aria-label="新建任务 (C)"
+                aria-keyshortcuts="C"
+                title="新建任务 (C)"
                 className="rounded-full"
-                onClick={() => navigate('/home/tasks/create')}
+                onClick={openCreateTask}
               >
                 <Plus size={20} />
               </Button>
@@ -636,11 +640,7 @@ ${errorDetail || '无详细信息'}`
                             查看全部任务
                           </Button>
                         ) : (
-                          <Button
-                            variant="outline"
-                            size="sm"
-                            onClick={() => navigate('/home/tasks/create')}
-                          >
+                          <Button variant="outline" size="sm" onClick={openCreateTask}>
                             创建任务
                           </Button>
                         )}
