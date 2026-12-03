@@ -216,8 +216,7 @@ describe('S4 task & session control', () => {
           content: agentMention(2, 'B1'),
           agentChanges: [{ action: 'assign_agent', agentId: 2 }],
         })
-      ).response
-        .status,
+      ).response.status,
     ).toBe(409)
     expect((await rpc(tokenB, 'team/addAgent', { teamId: 1, agentId: 2 })).response.status).toBe(
       200,
@@ -229,8 +228,7 @@ describe('S4 task & session control', () => {
           content: agentMention(2, 'B1'),
           agentChanges: [{ action: 'assign_agent', agentId: 2 }],
         })
-      ).response
-        .status,
+      ).response.status,
     ).toBe(200)
     expect(
       (
@@ -239,8 +237,7 @@ describe('S4 task & session control', () => {
           content: agentMention(1, 'A1'),
           agentChanges: [{ action: 'assign_agent', agentId: 1 }],
         })
-      ).response
-        .status,
+      ).response.status,
     ).toBe(200)
   })
 

@@ -12,11 +12,7 @@ import { assertMarkdownOrThrow } from './markdown-gate.js'
 import { extractMentions } from './markdown-mentions.js'
 import { enrichPullRequestLinks } from './pull-request-links.js'
 import { canReadTeam, isTaskOwnerCandidate, resolveRepoReadActor } from './repo-visibility.js'
-import {
-  isParentExecutorOf,
-  isPrivilegedExecutor,
-  resolveRequestAuthor,
-} from './request-author-context.js'
+import { isParentExecutorOf, resolveRequestAuthor } from './request-author-context.js'
 import { assertTaskAccess } from './resource-access.js'
 import { RpcError, type RpcHandler } from './rpc.js'
 import { recordConfirmedProposalCitations } from './services/memory-entries.js'

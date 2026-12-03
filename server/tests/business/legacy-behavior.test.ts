@@ -324,9 +324,8 @@ describe('legacy center API behavior', () => {
       isRecurring: false,
     })
     const computerId = (await rpc('computer/create', { name: 'C' })).body.computerId as number
-    const agentId = (
-      await rpc('agent/create', { name: 'A', computerId, runtimeType: 'claude' })
-    ).body.id as number
+    const agentId = (await rpc('agent/create', { name: 'A', computerId, runtimeType: 'claude' }))
+      .body.id as number
     const recurring = await rpc('task/create', {
       repoId: repo.id,
       title: 'Recurring',
