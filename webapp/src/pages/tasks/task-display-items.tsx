@@ -89,8 +89,11 @@ export function processEventHeader(
 /**
  * 是否按两行过程消息展示。
  *
- * 任务描述、用户自己的评论（含用户提交的流程动作正文）、呈报保持完整；
- * 其余带正文的事件折成两行；没有正文的系统状态（成员变更、关闭/重开、关联任务）保持现有单行。
+ * 任务描述、用户自己的评论（含用户提交的流程动作正文）、**已审的呈报**保持完整；
+ * 其余带正文的事件（含未审呈报）折成两行；没有正文的系统状态保持现有单行。
+ *
+ * 未审呈报也折两行：汇报同样是呈报，同样要审过才算「给用户看的定稿」。
+ * 「最后一条默认完整」由列表层单独处理，优先级高于这条（未审呈报作为最后一条仍完整显示）。
  */
 export function isProcessItem(item: TaskDisplayItem): boolean {
   if (item.type === 'task_created' || item.type === 'reaction') return false
@@ -98,7 +101,7 @@ export function isProcessItem(item: TaskDisplayItem): boolean {
   // 仍然是过程消息（系统提示），不因为作者是用户就整条展开。
   if (item.authorType === 'user' && (item.type === 'comment' || item.type === 'workflow_action'))
     return false
-  if (item.type === 'comment' && isBriefingEvent(item)) return false
+  if (item.type === 'comment' && isBriefingEvent(item) && item.reviewed === true) return false
   return hasTaskEventContent(item)
 }
 

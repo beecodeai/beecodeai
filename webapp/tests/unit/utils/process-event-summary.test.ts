@@ -46,19 +46,21 @@ describe('compactSummary', () => {
 })
 
 describe('stripTagPrefix', () => {
-  it('drops the tag word and following punctuation', () => {
+  it('drops the tag word and following punctuation when it is identical', () => {
     expect(stripTagPrefix('审查通过。5 条都闭合', '审查通过')).toBe('5 条都闭合')
     expect(stripTagPrefix('批准实施：先做服务端判定', '批准实施')).toBe('先做服务端判定')
-    expect(stripTagPrefix('变更已合并：[#364](https://example.test/364)', '变更合并')).toBe(
-      '[#364](https://example.test/364)',
-    )
   })
 
-  it('drops synonyms of the tag', () => {
-    expect(stripTagPrefix('退回了提案：折叠态的文字颜色还是浅灰', '审查不通过')).toBe(
-      '折叠态的文字颜色还是浅灰',
+  it('keeps text that only looks like the tag (同义但不同字)', () => {
+    // 「变更已合并」≠「变更合并」：不同字面不去，否则整句只剩编号。
+    expect(stripTagPrefix('变更已合并：[#364](https://example.test/364)', '变更合并')).toBe(
+      '变更已合并：[#364](https://example.test/364)',
     )
-    expect(stripTagPrefix('不通过。先统一状态', '审查不通过')).toBe('先统一状态')
+    // 「退回了提案」≠「审查不通过」：不同字面不去。
+    expect(stripTagPrefix('退回了提案：折叠态的文字颜色还是浅灰', '审查不通过')).toBe(
+      '退回了提案：折叠态的文字颜色还是浅灰',
+    )
+    expect(stripTagPrefix('不通过。先统一状态', '审查不通过')).toBe('不通过。先统一状态')
   })
 
   it('keeps the child task title after the tag word', () => {

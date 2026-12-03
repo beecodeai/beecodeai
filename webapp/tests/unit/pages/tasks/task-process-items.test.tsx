@@ -66,6 +66,7 @@ describe('过程项分类', () => {
     expect(
       isProcessItem(item({ id: 2, type: 'comment', authorType: 'user', content: '我的话' })),
     ).toBe(false)
+    // 已审的呈报是完整卡片。
     expect(
       isProcessItem({
         ...item({
@@ -75,8 +76,21 @@ describe('过程项分类', () => {
           content: '[@boss](mention://user/1) 呈报',
         }),
         briefing: true,
+        reviewed: true,
       }),
     ).toBe(false)
+    // 未审的呈报折两行：汇报也是呈报，也要审过才算定稿。
+    expect(
+      isProcessItem({
+        ...item({
+          id: 31,
+          type: 'comment',
+          authorType: 'agent',
+          content: '[@boss](mention://user/1) 未审呈报',
+        }),
+        briefing: true,
+      }),
+    ).toBe(true)
     expect(isProcessItem(item({ id: 4, type: 'agents_updated', changes: [] }))).toBe(false)
     expect(isProcessItem(item({ id: 5, type: 'task_closed' }))).toBe(false)
   })
@@ -258,9 +272,9 @@ describe('过程项渲染', () => {
             type: 'comment',
             authorType: 'agent',
             authorId: 7,
-            workflowAction: 'reject',
+            workflowAction: 'accept',
             content:
-              '退回了提案：折叠态的文字颜色还是浅灰，和正文不一致；另外 160vh 与两行收起混在一起。',
+              '审查通过。折叠态的文字颜色还是浅灰，和正文不一致；另外 160vh 与两行收起混在一起。',
           })}
           taskId={42}
           getAgentName={() => '产品架构师'}
@@ -276,7 +290,7 @@ describe('过程项渲染', () => {
       </MemoryRouter>,
     )
     expect(screen.getByText('产品架构师')).toBeInTheDocument()
-    expect(screen.getByText('审查不通过')).toBeInTheDocument()
+    expect(screen.getByText('审查通过')).toBeInTheDocument()
     // 正文不再重复标签词。
     expect(
       screen.getByText('折叠态的文字颜色还是浅灰，和正文不一致；另外 160vh 与两行收起混在一起。'),
