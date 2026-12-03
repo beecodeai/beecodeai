@@ -533,6 +533,15 @@ export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEdi
             src: result.attachmentRef,
             name: result.filename,
           })
+          onUploaded?.({
+            id: result.id,
+            contentRef: result.attachmentRef,
+            name: result.filename,
+            size: result.sizeBytes,
+            type: file.type.startsWith('image/') ? 'image' : 'file',
+            previewData: '',
+            status: 'ready',
+          })
         } catch (err) {
           // 已被标注图替换：原图晚到的失败不能把标注图的 ready 覆盖成 failed
           if (replacedKeysRef.current.has(key)) return
@@ -554,7 +563,7 @@ export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEdi
           syncInlineCounts()
         }
       },
-      [syncInlineCounts, taskId],
+      [syncInlineCounts, taskId, onUploaded],
     )
 
     const uploadInline = useCallback(

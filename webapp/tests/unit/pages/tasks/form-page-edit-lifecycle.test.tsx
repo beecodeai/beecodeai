@@ -33,7 +33,7 @@ vi.mock('@/components/tasks/task-message-editor.js', () => ({
 }))
 vi.mock('@/components/tasks/recurring-settings.js', async (importOriginal) => {
   const original = await importOriginal<typeof import('@/components/tasks/recurring-settings.js')>()
-  return { ...original, RecurringSettings: () => <div data-testid="recurring" /> }
+  return original
 })
 vi.mock('@/components/tasks/task-credential-card.js', () => ({ TaskCredentialCard: () => null }))
 vi.mock('@/components/tasks/task-owner-sheet.js', () => ({

@@ -442,6 +442,7 @@ export function CreateTaskDialog() {
           fillHeight={isDesktop}
           persistUploads
           onUploaded={(attachment) => {
+            if (attachment.status !== 'ready') return
             const snapshot = draftStore.getState()
             const ready = {
               id: attachment.id,
@@ -453,10 +454,7 @@ export function CreateTaskDialog() {
             }
             draftStore.getState().setDraft({
               ...snapshot,
-              attachments: [
-                ...snapshot.attachments.filter((item) => item.id !== ready.id),
-                ready,
-              ],
+              attachments: [...snapshot.attachments.filter((item) => item.id !== ready.id), ready],
             })
           }}
           belowAttachments={

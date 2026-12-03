@@ -15,8 +15,8 @@ interface TaskInputQuickActionsProps {
   sessionsLoaded: boolean
   hasSessions: boolean
   isClosed: boolean
-  /** 重复任务系列为空（已暂停）：不再给「执行」，去详情重新选默认执行 */
-  seriesPaused?: boolean
+  /** 重复任务默认智能体为空（已暂停）：不再给「执行」，去详情重新选默认智能体 */
+  noDefaultAgents?: boolean
   triggering: boolean
   sending: boolean
   closing: boolean
@@ -36,7 +36,7 @@ export function TaskInputQuickActions({
   sessionsLoaded,
   hasSessions,
   isClosed,
-  seriesPaused = false,
+  noDefaultAgents = false,
   triggering,
   sending,
   closing,
@@ -105,7 +105,7 @@ export function TaskInputQuickActions({
   return (
     <>
       <div className="flex items-center gap-2 px-4 pt-3 pb-2 overflow-x-auto">
-        {isRecurring && sessionsLoaded && !hasSessions && !isClosed && !seriesPaused && (
+        {isRecurring && sessionsLoaded && !hasSessions && !isClosed && !noDefaultAgents && (
           <button
             type="button"
             onClick={onTrigger}

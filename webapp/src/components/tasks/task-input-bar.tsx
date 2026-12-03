@@ -378,6 +378,13 @@ export const TaskInputBar = forwardRef<TaskInputBarHandle, TaskInputBarProps>(fu
 
   // 草稿 store：真实 App 按「Server + 账号」建持久化 store；单测/独立预览没有 runtime 时退回内存 store
   const draftScope = runtime?.user ? getAccountScope(runtime.user.id) : null
+  const mountedRef = useRef(true)
+  useEffect(
+    () => () => {
+      mountedRef.current = false
+    },
+    [],
+  )
   const draftStore: TaskDraftStore = useMemo(
     () => (draftScope ? getTaskDraftStore(draftScope) : useTaskDraftStore),
     [draftScope],
@@ -799,7 +806,7 @@ export const TaskInputBar = forwardRef<TaskInputBarHandle, TaskInputBarProps>(fu
             sessionsLoaded={sessionsLoaded}
             hasSessions={hasSessions}
             isClosed={isClosed}
-            seriesPaused={
+            noDefaultAgents={
               task !== undefined &&
               task.isRecurring &&
               task.agentIds.length === 0 &&
@@ -848,6 +855,21 @@ export const TaskInputBar = forwardRef<TaskInputBarHandle, TaskInputBarProps>(fu
             annotating={annotation !== null || screenshotBusy}
             onInlineImageAnnotate={openAnnotation}
             onAttachmentPreview={onAttachmentPreview}
+            persistUploads
+            onUploaded={(attachment) => {
+              // 编辑器还在：节点已经插进正文；卸载后才需要把引用补进持久化草稿。
+              if (mountedRef.current || attachment.status !== 'ready') return
+              const current = draftStore.getState().drafts[taskId]
+              const snippet =
+                attachment.type === 'image'
+                  ? `
+
+![${attachment.name}](${attachment.contentRef})`
+                  : ` [${attachment.name}](${attachment.contentRef})`
+              draftStore
+                .getState()
+                .setDraft(taskId, (current?.text ?? '') + snippet, current?.attachments ?? [])
+            }}
             draftStore={draftStore}
             belowAttachments={
               agentChanges.length > 0 ? (

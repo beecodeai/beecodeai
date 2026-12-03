@@ -89,7 +89,7 @@ vi.mock('@/components/tasks/task-owner-sheet.js', () => ({
 }))
 vi.mock('@/components/tasks/recurring-settings.js', async (importOriginal) => {
   const original = await importOriginal<typeof import('@/components/tasks/recurring-settings.js')>()
-  return { ...original, RecurringSettings: () => <div data-testid="recurring" /> }
+  return original
 })
 
 const REPOS = [

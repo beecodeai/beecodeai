@@ -95,9 +95,9 @@ export function TaskDetailSettings({
     recurringStateFromData(task),
   )
   const [repeatOpen, setRepeatOpen] = useState(false)
-  const [seriesOpen, setSeriesOpen] = useState(false)
+  const [defaultAgentsOpen, setSeriesOpen] = useState(false)
   // 显式角色，不用数组下标：执行者 / 审查者各一个槽位；只存被设了角色的人。
-  const [seriesDraft, setSeriesDraft] = useState<{
+  const [defaultAgentsDraft, setSeriesDraft] = useState<{
     executor: number | null
     reviewer: number | null
   }>(() => {
@@ -277,7 +277,7 @@ export function TaskDetailSettings({
       toast.error('请填写任务标题')
       return
     }
-    if (recurringState.isRecurring && seriesDraft.executor === null) {
+    if (recurringState.isRecurring && defaultAgentsDraft.executor === null) {
       toast.error('请选择默认智能体')
       return
     }
@@ -299,7 +299,7 @@ export function TaskDetailSettings({
       const repoPatch = repoId !== task.repoId ? { repoId } : {}
       // 任务凭证卡即时生效，不再随定义卡保存；task/update 也不再接收 credentialIds。
       const base = { title: title.trim(), description: fullDescription }
-      const recurringAgentIds = [seriesDraft.executor, seriesDraft.reviewer].filter(
+      const recurringAgentIds = [defaultAgentsDraft.executor, defaultAgentsDraft.reviewer].filter(
         (id, index, all): id is number => id !== null && all.indexOf(id) === index,
       )
       if (!recurringState.isRecurring) {
@@ -355,8 +355,8 @@ export function TaskDetailSettings({
   // 待办：和 团队 / 代码库 同一套行（执行 ActionRow），可点开重复设置弹层；
   // 进行中 / 已关闭：同样的字号与颜色，去掉箭头，只读。
 
-  // POC（负责人 303088 / 303112）：重复任务的系列分配。
-  // 待办显示「系列分配」（下一轮派给谁），可点开 TaskAgentSheet 改；进行中 / 已关闭显示「本轮成员」，只读。
+  // 重复任务的默认智能体：待办显示「默认智能体」（下一轮派给谁），可点开 TaskAgentSheet 改；
+  // 进行中 / 已关闭显示「本轮成员」，只读。
   const openSeries = () => {
     if (!isPending) return
     setSeriesDraft((prev) => {
@@ -400,15 +400,15 @@ export function TaskDetailSettings({
     if (!isPending) return
     setSeriesOpen(false)
   }
-  const seriesName = (id: number) => agents.find((a) => a.id === id)?.name ?? '智能体 ' + id
+  const defaultAgentName = (id: number) => agents.find((a) => a.id === id)?.name ?? '智能体 ' + id
   // 系列模式：所有候选都展示角色按钮；角色只来自这两个槽位，候选本身不算成员。
-  const seriesSnapshot = {
+  const defaultAgentsSnapshot = {
     id: task.id,
     status: 'open' as const,
     agentIds: [] as number[],
     pausedAgentIds: [] as number[],
-    executorAgentId: seriesDraft.executor,
-    reviewerAgentId: seriesDraft.reviewer,
+    executorAgentId: defaultAgentsDraft.executor,
+    reviewerAgentId: defaultAgentsDraft.reviewer,
   }
   // 待办：默认智能体跟「重复设置」同属表单，保存时一起生效；进行中 / 已关闭只读展示本轮成员。
   // 值只占一行：位置即角色，第一个是执行者、第二个是审查者，不再重复写角色名。
@@ -417,7 +417,7 @@ export function TaskDetailSettings({
     const ids = [executor, reviewer].filter(
       (id, index, all): id is number => id != null && all.indexOf(id) === index,
     )
-    return ids.map(seriesName).join(' / ')
+    return ids.map(defaultAgentName).join(' / ')
   }
   const defaultExecRow = (
     <button
@@ -428,7 +428,7 @@ export function TaskDetailSettings({
       <div className="flex items-center gap-3">
         <span className="shrink-0 text-[15px] leading-6 text-[#344054]">默认智能体</span>
         <span className="min-w-0 flex-1 overflow-x-auto whitespace-nowrap text-right text-[15px] leading-6 text-[#344054]">
-          {roleLine(seriesDraft.executor, seriesDraft.reviewer)}
+          {roleLine(defaultAgentsDraft.executor, defaultAgentsDraft.reviewer)}
         </span>
         <ChevronRight size={16} className="mt-1 shrink-0 text-muted-foreground" />
       </div>
@@ -568,7 +568,7 @@ export function TaskDetailSettings({
                 <>
                   <Separator />
                   {defaultExecRow}
-                  {task.isRecurring && seriesDraft.executor === null && (
+                  {task.isRecurring && defaultAgentsDraft.executor === null && (
                     <div className="px-4 pb-3 text-[13px] leading-5 text-amber-700">
                       执行者已删除，重复任务已暂停；请重新选择默认智能体
                     </div>
@@ -889,11 +889,11 @@ export function TaskDetailSettings({
         onConfirm={(next) => setRecurringState(next)}
       />
       <TaskAgentSheet
-        open={seriesOpen}
-        task={seriesSnapshot}
+        open={defaultAgentsOpen}
+        task={defaultAgentsSnapshot}
         agents={agents}
         pendingChanges={[]}
-        mentionedAgentIds={[seriesDraft.executor, seriesDraft.reviewer].filter(
+        mentionedAgentIds={[defaultAgentsDraft.executor, defaultAgentsDraft.reviewer].filter(
           (id): id is number => id !== null,
         )}
         onClose={() => setSeriesOpen(false)}

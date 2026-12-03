@@ -106,10 +106,10 @@ export async function softDeleteAgents(
         toAgentId: nextReviewer,
       })
     for (const agentId of task.agentIds)
-      if (deletedIds.has(agentId))
+      if (stopThisRound || deletedIds.has(agentId))
         applied.push({ action: 'remove_agent', agentId, fromStatus: 'active' })
     for (const agentId of task.pausedAgentIds)
-      if (deletedIds.has(agentId))
+      if (stopThisRound || deletedIds.has(agentId))
         applied.push({ action: 'remove_agent', agentId, fromStatus: 'paused' })
 
     const recurringChanged =
@@ -144,7 +144,7 @@ export async function softDeleteAgents(
           .where(
             and(
               eq(sessions.taskId, task.id),
-              inArray(sessions.agentId, [...deletedIds]),
+              ...(stopThisRound ? [] : [inArray(sessions.agentId, [...deletedIds])]),
               eq(sessions.desiredState, 'active'),
             ),
           )

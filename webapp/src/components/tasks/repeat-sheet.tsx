@@ -38,7 +38,6 @@ export function RepeatSheet({
         isRecurring: false,
         triggerMode: 'manual',
         draft: { kind: 'manual' },
-        recurringAgentId: null,
       })
       return
     }

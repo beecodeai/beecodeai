@@ -39,7 +39,7 @@ interface TaskAgentSheetProps {
    * - default-agents：任务详情里设置默认智能体，无 tab、无停用、每行直接给角色按钮、点行不关、底部确认。
    */
   mode?: 'members' | 'default-agents'
-  /** 仅 series：确认把角色写回表单 */
+  /** 仅 default-agents：确认把角色写回表单 */
   onConfirm?: () => void
 }
 
@@ -192,7 +192,7 @@ export const TaskAgentSheet = memo(function TaskAgentSheet({
       title={isDefaultAgents ? '默认智能体' : '@ 团队成员'}
       // 两个 tab + 搜索 + 行内角色按钮：富选择器，桌面走 512 内容对话框。
       desktopDialog
-      // 评论 @ 成员用 tabs 当头部；默认执行只有一个智能体列表，用普通标题，不画 tab 下划线。
+      // 评论 @ 成员用 tabs 当头部；默认智能体只有一个智能体列表，用普通标题，不画 tab 下划线。
       titleHidden={!isDefaultAgents}
       onClose={onClose}
       onCloseAutoFocus={(event) => {
