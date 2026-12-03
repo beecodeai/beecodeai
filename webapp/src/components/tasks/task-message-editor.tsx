@@ -135,11 +135,15 @@ const uploadStateCache = new Map<
 /** 后台请求的控制器：按缓存键登记，取消草稿时能一起中止。 */
 const backgroundControllers = new Map<string, Set<AbortController>>()
 
-/** 创建成功 / 不保留草稿时清掉后台缓存，并中止还在传的请求。 */
-export function clearUploadCache(key: string): void {
-  for (const controller of backgroundControllers.get(key) ?? []) controller.abort()
-  backgroundControllers.delete(key)
-  uploadStateCache.delete(key)
+/** 创建成功 / 不保留草稿时清掉后台缓存，并中止还在传的请求；不传 key 时清空全部。 */
+export function clearUploadCache(key?: string): void {
+  const keys =
+    key === undefined ? [...backgroundControllers.keys(), ...uploadStateCache.keys()] : [key]
+  for (const item of keys) {
+    for (const controller of backgroundControllers.get(item) ?? []) controller.abort()
+    backgroundControllers.delete(item)
+    uploadStateCache.delete(item)
+  }
 }
 
 function readImagePreview(file: File): Promise<string> {
@@ -396,12 +400,12 @@ export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEdi
     const uploading = uploadingAttachments.length > 0
 
     useEffect(() => {
+      // failedUploads 里既有附件条的失败，也有「离开页面后回来」恢复的失败卡：
+      // 两种都要挡住发送，否则一发送就把失败的文件连同草稿一起清掉。
+      const hasFailed = inlineCounts.failed > 0 || failedUploads.length > 0
       const blocked = inlineAttachments
-        ? inlineCounts.uploading > 0 ||
-          inlineCounts.failed > 0 ||
-          inlinePreparing > 0 ||
-          pendingUpload !== null
-        : uploading || (blockOnFailedUpload && failedUploads.length > 0)
+        ? inlineCounts.uploading > 0 || hasFailed || inlinePreparing > 0 || pendingUpload !== null
+        : uploading || (blockOnFailedUpload && hasFailed)
       onUploadingChange?.(blocked)
     }, [
       blockOnFailedUpload,
