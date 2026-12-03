@@ -11,6 +11,7 @@ import { homedir } from 'node:os'
 import { join, win32 } from 'node:path'
 import type { HookCallbackMatcher, Options } from '@anthropic-ai/claude-agent-sdk'
 import { mergeEnv } from '../../env-utils'
+import { claudeSkillBridgeDir } from '../../services/agent-skill-dirs'
 import { type AgentContext, buildSystemPrompt } from '../../services/system-prompt'
 import { resolveClaudeAutoCompactWindow } from '../compaction-capability'
 import { buildExternalProductInvocation } from '../external-product'
@@ -216,6 +217,13 @@ export async function buildAgentSdkOptions(
   // Worker 路径直接使用已经 finalization 的 sessionEnv；非 Worker 调用保持 process.env。
   const env = baseEnv ? { ...baseEnv } : mergeEnv()
 
+  // 技能主目录以 ~/.agents/skills 为唯一来源；Claude 通过我们自己的桥接目录 + --add-dir 读取，
+  // 不改 ~/.claude。桥接目录准备失败只记日志（技能是辅助资产）。
+  const skillBridgeDir = claudeSkillBridgeDir(baseEnv ?? (process.env as Record<string, string>))
+  const existingAdditionalDirs = Array.isArray(user.additionalDirectories)
+    ? (user.additionalDirectories as string[])
+    : []
+
   // stderr hook：把 Claude Code 子进程 stderr 流到 daemon 日志
   // 没有这个 hook，SDK 默认 stdio[2]="ignore"，子进程 stderr 在内核就被丢弃，
   // daemon 只能看到通用的 "Claude Code process exited with code N"
@@ -254,6 +262,11 @@ export async function buildAgentSdkOptions(
 
     // 加载登录用户与仓库项目配置；其余 Worker 约束仍由 BeeCodeAI 显式选项管理。
     settingSources: ['user', 'project'],
+
+    // 技能桥接目录：~/.agents/skills 通过 <bridge>/.claude/skills 软链暴露给 Claude。
+    ...(skillBridgeDir
+      ? { additionalDirectories: [...new Set([...existingAdditionalDirs, skillBridgeDir])] }
+      : {}),
 
     // 额外 CLI 参数：启用消息回放确认机制
     // 让 SDK 在启动时回放用户消息，前端可以确认消息已被接收
