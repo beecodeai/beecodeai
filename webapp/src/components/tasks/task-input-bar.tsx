@@ -55,7 +55,11 @@ import type { TaskConfig } from '@/lib/schemas/task-events.js'
 import { errorText } from '@/lib/sdk'
 import { ATTACHMENT_UPLOAD_MAX_BYTES } from '@/lib/sdk/modules/attachment.js'
 import type { TaskAgentChange } from '@/lib/sdk/modules/task.js'
-import { mergeMentionedAgentChanges, pruneOrphanRoleChanges } from '@/lib/task-agent-changes'
+import {
+  mergeMentionedAgentChanges,
+  pruneOrphanRoleChanges,
+  sameAgentIds,
+} from '@/lib/task-agent-changes'
 import {
   agentChangeConflictsWith,
   agentChangesEqual,
@@ -491,14 +495,15 @@ export const TaskInputBar = forwardRef<TaskInputBarHandle, TaskInputBarProps>(fu
   // 打开任务 / 文案变化（含草稿恢复）时，从编辑器 AST 同步一次已 @ 的智能体。
   // biome-ignore lint/correctness/useExhaustiveDependencies: 依赖正文变化，重新读编辑器当前节点
   useEffect(() => {
-    setMentionedAgentIds(editorRef.current?.getMentionedAgentIds?.() ?? [])
+    const next = editorRef.current?.getMentionedAgentIds?.() ?? []
+    setMentionedAgentIds((prev) => (sameAgentIds(prev, next) ? prev : next))
   }, [taskId, input])
 
   const handleInputChange = useCallback(
     (value: string) => {
       setDraft(taskId, value, attachmentsRef.current)
       const mentioned = editorRef.current?.getMentionedAgentIds?.() ?? []
-      setMentionedAgentIds(mentioned)
+      setMentionedAgentIds((prev) => (sameAgentIds(prev, mentioned) ? prev : mentioned))
       if (!task) return
       const current = draftStore.getState().drafts[taskId]?.agentChanges ?? []
       const next = pruneOrphanRoleChanges(current, mentioned, [

@@ -70,3 +70,8 @@ export function pruneOrphanRoleChanges(
       mentionedIds.has(change.toAgentId),
   )
 }
+
+/** 同一批 @ 的智能体：顺序与内容都一样就算相同，避免轮询产生无意义的重渲染。 */
+export function sameAgentIds(left: number[], right: number[]): boolean {
+  return left.length === right.length && left.every((id, index) => id === right[index])
+}

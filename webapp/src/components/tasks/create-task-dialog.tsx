@@ -48,6 +48,7 @@ import {
   agentChangesEqual,
   mergeMentionedAgentChanges,
   pruneOrphanRoleChanges,
+  sameAgentIds,
   toggleMentionedAgentRole,
 } from '@/lib/task-agent-changes'
 import { sortTeamsByOpenTaskCount } from '@/lib/team-order'
@@ -105,8 +106,10 @@ export function CreateTaskDialog() {
 
   useEffect(() => {
     if (!open) return
-    const syncMentioned = () =>
-      setMentionedAgentIds(editorRef.current?.getMentionedAgentIds() ?? [])
+    const syncMentioned = () => {
+      const next = editorRef.current?.getMentionedAgentIds() ?? []
+      setMentionedAgentIds((prev) => (sameAgentIds(prev, next) ? prev : next))
+    }
     syncMentioned()
     const timer = window.setInterval(syncMentioned, 400)
     return () => window.clearInterval(timer)
@@ -456,7 +459,7 @@ export function CreateTaskDialog() {
             setText(value)
             // 正文删掉 @ 之后，针对这个人的角色指令一起收回（与任务评论同一套语义）。
             const mentioned = editorRef.current?.getMentionedAgentIds() ?? []
-            setMentionedAgentIds(mentioned)
+            setMentionedAgentIds((prev) => (sameAgentIds(prev, mentioned) ? prev : mentioned))
             setAgentChanges((prev) => pruneOrphanRoleChanges(prev, mentioned, []))
           }}
           placeholder="输入任务描述"
