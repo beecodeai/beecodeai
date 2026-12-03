@@ -56,7 +56,7 @@ vi.mock('@/components/tasks/task-message-editor.js', () => {
       children,
     )
   })
-  return { TaskMessageEditor: MockTaskMessageEditor }
+  return { TaskMessageEditor: MockTaskMessageEditor, clearUploadCache: () => {} }
 })
 
 vi.mock('@/services/agent-client.js', () => ({

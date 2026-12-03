@@ -542,12 +542,12 @@ export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEdi
               )
             } catch (err) {
               // 只读账号的上传由全局弹窗提示：不留失败占位、不再叠「上传失败」toast。
+              // 失败要留在缓存里：离开页面后失败不会弹 toast，回来仍要看到失败卡。
               if (
                 (err as { code?: string }).code !== 'ReadOnlyAccount' &&
-                !controller.signal.aborted &&
-                mountedRef.current
+                !controller.signal.aborted
               ) {
-                console.error('[TaskMessageEditor] Upload failed:', err)
+                if (mountedRef.current) console.error('[TaskMessageEditor] Upload failed:', err)
                 const preview = isImageFile(file) ? await readImagePreview(file) : undefined
                 cacheFailed((current) => [
                   ...current,
@@ -569,14 +569,25 @@ export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEdi
           }),
         )
       },
-      [onAttachmentsChange, taskId],
+      [
+        onAttachmentsChange,
+        taskId,
+        cacheUploading,
+        cacheFailed,
+        onUploaded,
+        persistUploads,
+        uploadCacheKey,
+      ],
     )
 
-    const cancelUpload = useCallback((id: number) => {
-      uploadControllersRef.current.get(id)?.abort()
-      uploadControllersRef.current.delete(id)
-      cacheUploading((current) => current.filter((attachment) => attachment.id !== id))
-    }, [])
+    const cancelUpload = useCallback(
+      (id: number) => {
+        uploadControllersRef.current.get(id)?.abort()
+        uploadControllersRef.current.delete(id)
+        cacheUploading((current) => current.filter((attachment) => attachment.id !== id))
+      },
+      [cacheUploading],
+    )
 
     const uploadInlineOne = useCallback(
       async (key: string) => {
@@ -906,7 +917,7 @@ export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEdi
           retryingRef.current = false
         }
       },
-      [uploadFiles],
+      [uploadFiles, cacheFailed],
     )
 
     const handlePickImage = useCallback(() => {

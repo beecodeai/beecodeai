@@ -43,6 +43,12 @@ import { isRepoSelectable, sortReposByPinned } from '@/lib/repo-source'
 import { draftToRrule, draftToSummary } from '@/lib/rrule-draft'
 import { errorText } from '@/lib/sdk'
 import type { TaskAgentChange } from '@/lib/sdk/modules/task'
+import {
+  agentChangesEqual,
+  mergeMentionedAgentChanges,
+  pruneOrphanRoleChanges,
+  toggleMentionedAgentRole,
+} from '@/lib/task-agent-changes'
 import { sortTeamsByOpenTaskCount } from '@/lib/team-order'
 import { getAccountScope } from '@/services/account-scope'
 import { getClient } from '@/services/agent-client'
@@ -54,17 +60,6 @@ import type { TaskDraftAttachment } from '@/services/task-draft-store'
 import { useTaskStore } from '@/services/task-store'
 import { useTeamStore } from '@/services/team-store'
 import { useUserStore } from '@/services/user-store'
-
-/** 正文 mention 的顺序 = 分配顺序；显式角色指令保留在最后，角色优先。 */
-function mergeMentionChanges(mentioned: number[], explicit: TaskAgentChange[]): TaskAgentChange[] {
-  const mentionedIds = new Set(mentioned)
-  return [
-    ...mentioned.map((agentId) => ({ action: 'assign_agent' as const, agentId })),
-    ...explicit.filter(
-      (change) => change.action !== 'assign_agent' || !mentionedIds.has(change.agentId),
-    ),
-  ]
-}
 
 export function CreateTaskDialog() {
   const open = useCreateTaskStore((state) => state.open)
@@ -124,6 +119,7 @@ export function CreateTaskDialog() {
   }, [open, fetchTeams, fetchRepos, fetchAgents])
 
   // 打开时恢复草稿；只在 open 变 true 时跑一次，避免把异步加载出来的库写回草稿。
+  // biome-ignore lint/correctness/useExhaustiveDependencies: 只在打开时恢复一次
   useEffect(() => {
     if (!open) {
       setHydrated(false)
@@ -269,7 +265,7 @@ export function CreateTaskDialog() {
     const client = getClient()
     if (!client) return
     const mentioned = editorRef.current?.getMentionedAgentIds() ?? []
-    const merged = mergeMentionChanges(mentioned, agentChanges)
+    const merged = mergeMentionedAgentChanges(mentioned, agentChanges)
     if (recurring.isRecurring && merged.length === 0) {
       toast.error('重复任务需要选择默认智能体')
       return
@@ -443,7 +439,13 @@ export function CreateTaskDialog() {
         <TaskMessageEditor
           ref={editorRef}
           text={text}
-          onTextChange={setText}
+          onTextChange={(value) => {
+            setText(value)
+            // 正文删掉 @ 之后，针对这个人的角色指令一起收回（与任务评论同一套语义）。
+            const mentioned = editorRef.current?.getMentionedAgentIds() ?? []
+            setMentionedAgentIds(mentioned)
+            setAgentChanges((prev) => pruneOrphanRoleChanges(prev, mentioned, []))
+          }}
           placeholder="输入任务描述"
           attachments={attachments}
           onAttachmentsChange={setAttachments}
@@ -623,13 +625,13 @@ export function CreateTaskDialog() {
         }}
         onToggleChange={(change) =>
           setAgentChanges((prev) =>
-            prev.some((item) => JSON.stringify(item) === JSON.stringify(change))
-              ? prev.filter((item) => JSON.stringify(item) !== JSON.stringify(change))
+            prev.some((item) => agentChangesEqual(item, change))
+              ? prev.filter((item) => !agentChangesEqual(item, change))
               : [...prev, change],
           )
         }
         onToggleMentionedRole={(agentId, role) =>
-          setAgentChanges((prev) => [{ action: 'assign_role', role, toAgentId: agentId }, ...prev])
+          setAgentChanges((prev) => toggleMentionedAgentRole(prev, agentId, role))
         }
       />
 

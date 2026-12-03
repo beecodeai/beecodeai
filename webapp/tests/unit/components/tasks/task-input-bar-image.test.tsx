@@ -62,6 +62,8 @@ vi.mock('@/components/mention-editor.js', () => {
     }: Record<string, unknown>,
     ref: any,
   ) {
+    const latestContent = React.useRef(content)
+    latestContent.current = content
     React.useImperativeHandle(ref, () => ({
       insertMention: editorMethods.insertMention,
       insertCredentialMention: () => {},
@@ -71,6 +73,14 @@ vi.mock('@/components/mention-editor.js', () => {
       consumeMentionTrigger: editorMethods.consumeMentionTrigger,
       insertAttachmentPlaceholders: editorMethods.insertAttachmentPlaceholders,
       updateAttachment: editorMethods.updateAttachment,
+      getMentionedAgentIds: () => {
+        const ids: number[] = []
+        for (const match of String(latestContent.current ?? '').matchAll(
+          /\]\(mention:\/\/agent\/(\d+)\)/g,
+        ))
+          ids.push(Number(match[1]))
+        return [...new Set(ids)]
+      },
     }))
     return React.createElement(
       'div',
@@ -92,7 +102,10 @@ vi.mock('@/components/mention-editor.js', () => {
         defaultValue: content,
         placeholder,
         disabled,
-        onChange: (e: any) => (onChange as (v: string) => void)?.(e.target.value),
+        onChange: (e: any) => {
+          latestContent.current = e.target.value
+          ;(onChange as (v: string) => void)?.(e.target.value)
+        },
         onKeyDown: (e: KeyboardEvent) => {
           if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
             e.preventDefault()
@@ -1132,6 +1145,7 @@ describe('TaskInputBar — 回归测试', () => {
     fireEvent.click(document.querySelector('[title="发送（Ctrl/⌘Enter）"]')!)
     await waitFor(() =>
       expect(onSend).toHaveBeenCalledWith(content, undefined, [
+        { action: 'assign_agent', agentId: 2 },
         { action: 'assign_role', role: 'executor', toAgentId: 2 },
         { action: 'assign_role', role: 'reviewer', toAgentId: 2 },
       ]),

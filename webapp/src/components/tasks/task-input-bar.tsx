@@ -55,6 +55,7 @@ import type { TaskConfig } from '@/lib/schemas/task-events.js'
 import { errorText } from '@/lib/sdk'
 import { ATTACHMENT_UPLOAD_MAX_BYTES } from '@/lib/sdk/modules/attachment.js'
 import type { TaskAgentChange } from '@/lib/sdk/modules/task.js'
+import { mergeMentionedAgentChanges, pruneOrphanRoleChanges } from '@/lib/task-agent-changes'
 import {
   agentChangeConflictsWith,
   agentChangesEqual,
@@ -161,26 +162,6 @@ function describeAgentChange(
   if (change.action === 'assign_agent')
     return { icon: UserPlus, label: `加入 ${getAgentName(change.agentId)}` }
   return { icon: X, label: `移除 ${getAgentName(change.agentId)}` }
-}
-
-function extractMentionedAgentIds(content: string): number[] {
-  const ids = new Set<number>()
-  for (const match of content.matchAll(/\]\(mention:\/\/agent\/(\d+)\)/g)) ids.add(Number(match[1]))
-  return [...ids]
-}
-
-/** 正文 @ 的顺序就是分配顺序；显式角色指令保留，重复的 assign_agent 去掉。 */
-function mergeMentionedAgentChanges(
-  mentioned: number[],
-  explicit: TaskAgentChange[],
-): TaskAgentChange[] {
-  const mentionedIds = new Set(mentioned)
-  return [
-    ...mentioned.map((agentId) => ({ action: 'assign_agent' as const, agentId })),
-    ...explicit.filter(
-      (change) => change.action !== 'assign_agent' || !mentionedIds.has(change.agentId),
-    ),
-  ]
 }
 
 export const TaskInputBar = forwardRef<TaskInputBarHandle, TaskInputBarProps>(function TaskInputBar(
@@ -498,7 +479,8 @@ export const TaskInputBar = forwardRef<TaskInputBarHandle, TaskInputBarProps>(fu
     () => users.filter((user) => isTeamVisibleHuman(user, task?.teamMemberIds)),
     [users, task?.teamMemberIds],
   )
-  const mentionedAgentIds = useMemo(() => extractMentionedAgentIds(input), [input])
+  // 正文 @ 用编辑器的 mention 节点（AST），不从 Markdown 正则猜：代码块里的链接不算 @。
+  const [mentionedAgentIds, setMentionedAgentIds] = useState<number[]>([])
 
   // Refs for latest values (used in callbacks that depend on both text and attachments)
   const textRef = useRef(input)
@@ -506,19 +488,23 @@ export const TaskInputBar = forwardRef<TaskInputBarHandle, TaskInputBarProps>(fu
   textRef.current = input
   attachmentsRef.current = attachments
 
+  // 打开任务 / 文案变化（含草稿恢复）时，从编辑器 AST 同步一次已 @ 的智能体。
+  // biome-ignore lint/correctness/useExhaustiveDependencies: 依赖正文变化，重新读编辑器当前节点
+  useEffect(() => {
+    setMentionedAgentIds(editorRef.current?.getMentionedAgentIds?.() ?? [])
+  }, [taskId, input])
+
   const handleInputChange = useCallback(
     (value: string) => {
       setDraft(taskId, value, attachmentsRef.current)
+      const mentioned = editorRef.current?.getMentionedAgentIds?.() ?? []
+      setMentionedAgentIds(mentioned)
       if (!task) return
-      const mentioned = new Set(extractMentionedAgentIds(value))
-      const members = new Set([...task.agentIds, ...task.pausedAgentIds])
       const current = draftStore.getState().drafts[taskId]?.agentChanges ?? []
-      const next = current.filter(
-        (change) =>
-          change.action !== 'assign_role' ||
-          members.has(change.toAgentId) ||
-          mentioned.has(change.toAgentId),
-      )
+      const next = pruneOrphanRoleChanges(current, mentioned, [
+        ...task.agentIds,
+        ...task.pausedAgentIds,
+      ])
       if (next.length !== current.length) setDraftAgentChanges(taskId, next)
     },
     [taskId, task, draftStore, setDraft, setDraftAgentChanges],
@@ -812,8 +798,7 @@ export const TaskInputBar = forwardRef<TaskInputBarHandle, TaskInputBarProps>(fu
             hasSessions={hasSessions}
             isClosed={isClosed}
             noDefaultAgents={
-              task !== undefined &&
-              task.isRecurring &&
+              task?.isRecurring === true &&
               task.agentIds.length === 0 &&
               task.recurringAgentIds.length === 0
             }

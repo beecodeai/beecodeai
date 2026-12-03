@@ -40,3 +40,33 @@ export function toggleMentionedAgentRole(
     return changes.filter((item) => !agentChangesEqual(item, change))
   return [...changes.filter((item) => !agentChangeConflictsWith(item, change)), change]
 }
+
+/** 正文 @ 的顺序就是分配顺序；显式角色指令保留，重复的 assign_agent 去掉。 */
+export function mergeMentionedAgentChanges(
+  mentioned: number[],
+  explicit: TaskAgentChange[],
+): TaskAgentChange[] {
+  const mentionedIds = new Set(mentioned)
+  return [
+    ...mentioned.map((agentId) => ({ action: 'assign_agent' as const, agentId })),
+    ...explicit.filter(
+      (change) => change.action !== 'assign_agent' || !mentionedIds.has(change.agentId),
+    ),
+  ]
+}
+
+/** 正文删掉 @ 之后，只针对这个人的角色指令要一起收回（已在任务里的成员保持不变）。 */
+export function pruneOrphanRoleChanges(
+  changes: TaskAgentChange[],
+  mentioned: number[],
+  memberAgentIds: number[],
+): TaskAgentChange[] {
+  const mentionedIds = new Set(mentioned)
+  const members = new Set(memberAgentIds)
+  return changes.filter(
+    (change) =>
+      change.action !== 'assign_role' ||
+      members.has(change.toAgentId) ||
+      mentionedIds.has(change.toAgentId),
+  )
+}

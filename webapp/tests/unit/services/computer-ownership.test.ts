@@ -3,7 +3,6 @@ import type { Computer } from '@/lib/schemas/computers-api'
 import {
   filterMyComputers,
   getComputerLabel,
-  getComputerOwnedAgentLabel,
   getKnownComputerReachability,
   groupAgentsByComputer,
   sortAgentsByOrderAndName,
@@ -41,7 +40,6 @@ describe('Computer ownership labels', () => {
     expect(getComputerLabel(1, computers)).toBe('Alpha')
     expect(getComputerLabel(2, computers)).toBe('Beta（已删除）')
     expect(getComputerLabel(99, computers)).toBe('未知电脑')
-    expect(getComputerOwnedAgentLabel(agents[0], computers)).toBe('Alpha / Zeta')
   })
 
   it('groups deterministically by Computer and Agent order', () => {
