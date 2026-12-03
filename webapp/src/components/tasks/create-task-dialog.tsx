@@ -246,7 +246,7 @@ export function CreateTaskDialog() {
     ? '重复'
     : recurring.triggerMode === 'manual'
       ? '手动触发'
-      : '触发规则'
+      : '定时触发'
 
   const insertAgent = (agentId: number) => {
     const agent = agents.find((item) => item.id === agentId)

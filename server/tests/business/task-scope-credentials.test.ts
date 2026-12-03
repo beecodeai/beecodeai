@@ -382,11 +382,7 @@ describe('task-scoped credentials', () => {
     expect(crossCreate.body.code).toBe('InvalidParams')
 
     // 自己的凭证写在描述里 → 创建即授权。
-    const own = await rpc(
-      'credential/create',
-      { scope: 'personal', name: 'Create target' },
-      tokenA,
-    )
+    const own = await rpc('credential/create', { scope: 'personal', name: 'Create target' }, tokenA)
     const ownId = own.body.id as number
     const created = await rpc(
       'task/create',

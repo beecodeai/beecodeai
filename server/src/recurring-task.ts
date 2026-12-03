@@ -2,7 +2,15 @@ import { and, asc, eq, inArray, isNotNull, isNull, or } from 'drizzle-orm'
 import { RRule } from 'rrule'
 import { assertActiveAgentIds } from './active-agents.js'
 import { type CommittedChangeSet, recordTaskChange } from './committed-changes.js'
-import { agents, credentials, repos, sessions, taskEvents, tasks, taskUserStates } from './db/schema.js'
+import {
+  agents,
+  credentials,
+  repos,
+  sessions,
+  taskEvents,
+  tasks,
+  taskUserStates,
+} from './db/schema.js'
 import { RpcError } from './rpc.js'
 import { enqueueSearchRefresh } from './search/search-outbox.js'
 import { planAgentChanges } from './task-agent-changes.js'
@@ -384,9 +392,7 @@ export async function triggerRecurringOccurrence(
       await tx
         .select({ id: agents.id })
         .from(agents)
-        .where(
-          and(inArray(agents.id, task.recurringAgentIds), isNull(agents.deletedAt)),
-        )
+        .where(and(inArray(agents.id, task.recurringAgentIds), isNull(agents.deletedAt)))
     ).map((row) => Number(row.id)),
   )
   const seriesExecutor = task.recurringAgentIds[0]
@@ -423,7 +429,11 @@ export async function triggerRecurringOccurrence(
     )
     return null
   }
-  if (seriesExecutor !== undefined && seriesReviewer !== undefined && !liveSeries.has(seriesReviewer)) {
+  if (
+    seriesExecutor !== undefined &&
+    seriesReviewer !== undefined &&
+    !liveSeries.has(seriesReviewer)
+  ) {
     const [updated] = await tx
       .update(tasks)
       .set({ recurringAgentIds: [seriesExecutor], updatedAt: at })

@@ -30,7 +30,6 @@ import {
   taskListRow,
 } from './business-shared.js'
 import { recordTaskChange } from './committed-changes.js'
-import { type PlannedAgentUpdate, planAgentChanges, taskAgentChangeSchema } from './task-agent-changes.js'
 import { judgeCredentialAccess } from './credential-access.js'
 import {
   attachments,
@@ -70,6 +69,11 @@ import { isParentExecutorOf, resolveRequestAuthor } from './request-author-conte
 import { assertTaskAccess, requireResourceActor } from './resource-access.js'
 import { type HandlerCtx, RpcError, type RpcHandler } from './rpc.js'
 import { enqueueSearchRefresh } from './search/search-outbox.js'
+import {
+  type PlannedAgentUpdate,
+  planAgentChanges,
+  taskAgentChangeSchema,
+} from './task-agent-changes.js'
 import {
   activeUserIdsInOrder,
   assertAllowedTaskAgentIds,

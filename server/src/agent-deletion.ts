@@ -55,12 +55,8 @@ export async function softDeleteAgents(
     const reviewerDeleted = seriesReviewer !== null && deletedIds.has(seriesReviewer)
     // 删执行者：这一轮停止、成员清空、系列清空并暂停；删审查者：系列只留执行者，执行者兼任。
     const stopThisRound = executorDeleted && recurring
-    const nextActive = stopThisRound
-      ? []
-      : task.agentIds.filter((id) => !deletedIds.has(id))
-    const nextPaused = stopThisRound
-      ? []
-      : task.pausedAgentIds.filter((id) => !deletedIds.has(id))
+    const nextActive = stopThisRound ? [] : task.agentIds.filter((id) => !deletedIds.has(id))
+    const nextPaused = stopThisRound ? [] : task.pausedAgentIds.filter((id) => !deletedIds.has(id))
     const nextExecutor =
       stopThisRound || (task.executorAgentId !== null && deletedIds.has(task.executorAgentId))
         ? null
