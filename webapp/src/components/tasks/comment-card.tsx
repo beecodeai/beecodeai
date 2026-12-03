@@ -317,30 +317,25 @@ export const CommentCard = memo(function CommentCard({
                 )}
               </div>
 
-              {/* 展开/收起：完整项沿用 160vh 的「展开全文 / 收起」；
-                  过程项展开就是全文，只有「收起」回两行；系统消息也一样。 */}
+              {/* 展开/收起：整行就是按钮，点击行内任意位置都能切换，悬停 / 按下整行变浅灰。 */}
               {(processExpanded || isLong) && (
-                <div className="flex w-full items-center justify-center gap-1 border-t border-slate-100 px-4 py-2">
+                <button
+                  type="button"
+                  onClick={processExpanded ? onCollapseProcess : handleExpandToggle}
+                  className="flex w-full items-center justify-center gap-1 border-t border-slate-100 px-4 py-2 text-[13px] text-blue-500 transition-colors hover:bg-slate-100 hover:text-blue-600 active:bg-slate-100 active:text-blue-700"
+                >
                   {processExpanded ? (
-                    <button
-                      type="button"
-                      onClick={onCollapseProcess}
-                      className="flex items-center gap-1 text-[13px] text-blue-500 transition-colors hover:text-blue-600 active:text-blue-700"
-                    >
+                    <>
                       <ChevronUp size={14} />
                       <span>收起</span>
-                    </button>
+                    </>
                   ) : (
-                    <button
-                      type="button"
-                      onClick={handleExpandToggle}
-                      className="flex items-center gap-1 text-[13px] text-blue-500 transition-colors hover:text-blue-600 active:text-blue-700"
-                    >
+                    <>
                       {expanded ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
                       <span>{expanded ? '收起' : '展开全文'}</span>
-                    </button>
+                    </>
                   )}
-                </div>
+                </button>
               )}
             </div>
 

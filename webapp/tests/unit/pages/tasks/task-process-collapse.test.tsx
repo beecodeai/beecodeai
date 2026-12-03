@@ -191,6 +191,10 @@ describe('过程行与最后一条', () => {
     fireEvent.click(await screen.findByRole('button', { name: '展开 产品架构师 的消息' }))
     const collapse = await screen.findByRole('button', { name: '收起' })
     expect(collapse).toBeInTheDocument()
+    // 整行就是按钮：点击区域覆盖整行，悬停 / 按下反馈也挂在整行上。
+    expect(collapse).toHaveClass('w-full')
+    expect(collapse).toHaveClass('hover:bg-slate-100')
+    expect(collapse).toHaveClass('active:bg-slate-100')
     expect(screen.queryByRole('button', { name: '展开全文' })).not.toBeInTheDocument()
     fireEvent.click(collapse)
     // 回两行：行按钮重新出现，收起消失。
@@ -210,10 +214,19 @@ describe('过程行与最后一条', () => {
     renderTask('/home/tasks/101')
     // 最后一条默认停在 160vh：出现「展开全文」，没有「收起」。
     const expand = await screen.findByRole('button', { name: '展开全文' })
+    // 整行一个按钮：占满整行，图标和文字都在按钮内，悬停 / 按下反馈也落在整行。
+    expect(expand).toHaveClass('w-full')
+    expect(expand).toHaveClass('hover:bg-slate-100')
+    expect(expand).toHaveClass('active:bg-slate-100')
+    expect(expand).toContainElement(screen.getByText('展开全文'))
+    expect(expand.querySelector('svg')).not.toBeNull()
     expect(screen.queryByRole('button', { name: '收起' })).not.toBeInTheDocument()
     fireEvent.click(expand)
     // 展开后是全文：按钮变成「收起」。
     const collapse = await screen.findByRole('button', { name: '收起' })
+    expect(collapse).toHaveClass('w-full')
+    expect(collapse).toHaveClass('hover:bg-slate-100')
+    expect(collapse).toHaveClass('active:bg-slate-100')
     expect(screen.queryByRole('button', { name: '展开全文' })).not.toBeInTheDocument()
     fireEvent.click(collapse)
     // 收起回 160vh：按钮变回「展开全文」。
