@@ -246,7 +246,7 @@ describe('child_event on parent task', () => {
     await target.client.query(
       `UPDATE "tasks" SET "workflowStage"='developing', "autoFollowUpEnabled"=true, "autoFollowUpLastActivityAt"=5 WHERE "id"=1`,
     )
-    const firstCard = await insertCard(1, 'acceptance', '验收正文')
+    const firstCard = await insertCard(1, 'acceptance', '[@boss](mention://user/1) 验收正文')
     await agentRpc(
       'comment/create',
       { taskId: 1, content: '', workflowAction: 'accept', reactionToEventId: firstCard },
@@ -260,7 +260,7 @@ describe('child_event on parent task', () => {
 
     // 停在验收阶段时再次接受（阶段不变、短正文 reaction，作者是执行者本人）同样暂停。
     await target.client.query(`UPDATE "tasks" SET "autoFollowUpLastActivityAt"=5 WHERE "id"=1`)
-    const secondCard = await insertCard(1, 'acceptance', '验收正文')
+    const secondCard = await insertCard(1, 'acceptance', '[@boss](mention://user/1) 验收正文')
     await agentRpc(
       'comment/create',
       { taskId: 1, content: '', workflowAction: 'accept', reactionToEventId: secondCard },

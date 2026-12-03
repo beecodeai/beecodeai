@@ -395,6 +395,102 @@ describe('transactional event projection', () => {
     expect(await snapshot()).toEqual({ autoFollowUpEnabled: true, autoFollowUpLastActivityAt: 22 })
   })
 
+  it('keeps the pause across task agent comments, accepts and stage-preserving rejects', async () => {
+    const target = await database()
+    const snapshot = () =>
+      target.one(
+        'SELECT "autoFollowUpEnabled","autoFollowUpLastActivityAt"::float8 AS "autoFollowUpLastActivityAt" FROM "tasks" WHERE "id"=1',
+      )
+    await target.client.query(
+      `UPDATE "tasks" SET "workflowStage"='acceptance', "autoFollowUpEnabled"=true, "autoFollowUpLastActivityAt"=5, "executorAgentId"=7, "reviewerAgentId"=8 WHERE "id"=1`,
+    )
+
+    // 验收被接受：任务停在验收阶段等负责人确认，自动跟进暂停。
+    await target.database.orm.transaction((tx) =>
+      recordTaskEvent(tx, {
+        taskId: 1,
+        type: 'comment',
+        workflowAction: 'accept',
+        oldStage: 'acceptance',
+        newStage: 'acceptance',
+        content: '通过',
+        author: { type: 'agent', id: 8, taskId: 1 },
+        awaitsOwnerConfirm: true,
+        at: 20,
+      }),
+    )
+    expect(await snapshot()).toEqual({
+      autoFollowUpEnabled: true,
+      autoFollowUpLastActivityAt: null,
+    })
+
+    // 审查者（本任务 Agent）评论：不解除暂停。
+    await target.database.orm.transaction((tx) =>
+      recordTaskEvent(tx, {
+        taskId: 1,
+        type: 'comment',
+        content: '核过，状态无变化',
+        author: { type: 'agent', id: 8, taskId: 1 },
+        at: 22,
+      }),
+    )
+    expect(await snapshot()).toEqual({
+      autoFollowUpEnabled: true,
+      autoFollowUpLastActivityAt: null,
+    })
+
+    // 审查者用长正文 accept 一条呈报：审查通过不带来新工作，不解除暂停。
+    await target.database.orm.transaction((tx) =>
+      recordTaskEvent(tx, {
+        taskId: 1,
+        type: 'comment',
+        workflowAction: 'accept',
+        oldStage: 'acceptance',
+        newStage: 'acceptance',
+        content: '无变化，accept',
+        author: { type: 'agent', id: 8, taskId: 1 },
+        at: 24,
+      }),
+    )
+    expect(await snapshot()).toEqual({
+      autoFollowUpEnabled: true,
+      autoFollowUpLastActivityAt: null,
+    })
+
+    // 审查者退回一条汇报（阶段不变）：本任务 Agent 的审查动作，不解除暂停。
+    await target.database.orm.transaction((tx) =>
+      recordTaskEvent(tx, {
+        taskId: 1,
+        type: 'comment',
+        workflowAction: 'reject',
+        oldStage: 'acceptance',
+        newStage: 'acceptance',
+        content: '这条汇报不准确',
+        author: { type: 'agent', id: 8, taskId: 1 },
+        at: 26,
+      }),
+    )
+    expect(await snapshot()).toEqual({
+      autoFollowUpEnabled: true,
+      autoFollowUpLastActivityAt: null,
+    })
+
+    // 退回验收卡（验收 → 实施）改了阶段：恢复。
+    await target.database.orm.transaction((tx) =>
+      recordTaskEvent(tx, {
+        taskId: 1,
+        type: 'comment',
+        workflowAction: 'reject',
+        oldStage: 'acceptance',
+        newStage: 'developing',
+        content: '验收卡退回',
+        author: { type: 'agent', id: 8, taskId: 1 },
+        at: 28,
+      }),
+    )
+    expect(await snapshot()).toEqual({ autoFollowUpEnabled: true, autoFollowUpLastActivityAt: 28 })
+  })
+
   it('pauses on a reaction accept in the acceptance stage even when the executor has open children', async () => {
     const target = await database()
     const snapshot = () =>
