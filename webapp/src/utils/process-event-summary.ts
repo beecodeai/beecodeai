@@ -10,14 +10,6 @@ const TABLE_SEPARATOR_PATTERN = ['^\\s*\\|?', '[', '-', ':', '\\s', '|', ']+\\|\
 const TABLE_SEPARATOR_TEST = new RegExp(TABLE_SEPARATOR_PATTERN)
 const TABLE_ROW = /^\s*\|(.+)\|\s*$/
 
-/** 标签的常见同义说法：正文开头出现时一并去掉，避免同一条记录说两遍。 */
-const TAG_SYNONYMS: Record<string, string[]> = {
-  审查通过: ['审查通过', '通过审查', '通过了'],
-  审查不通过: ['审查不通过', '退回实施', '退回了提案', '不通过', '退回'],
-  变更合并: ['变更已合并'],
-  子任务: ['子任务'],
-}
-
 /** 行内代码、粗体、斜体、删除线：只去掉成对的标记，内部文字保留。 */
 function stripInlineMarkup(text: string): string {
   return (
@@ -62,21 +54,22 @@ function foldTables(content: string): string {
   return output.join('\n')
 }
 
-/** 摘要开头重复了标签（或它的同义说法）时去掉这一段；去掉后为空则保留原文，避免正文空白。 */
+/**
+ * 正文开头与标签**字完全一样**时去掉这一段，其余情况原样保留。
+ *
+ * 只认同字，不认同义：「变更合并」不会去掉「变更已合并」——两者不是一个词，
+ * 去掉会把这句唯一的信息（合并了什么）也削掉，只剩一个编号。
+ * 去掉后为空则保留原文，避免正文空白。
+ */
 export function stripTagPrefix(summary: string, tag: string | undefined): string {
   if (!tag) return summary
   const trimmed = summary.trimStart()
-  const candidates = TAG_SYNONYMS[tag] ?? [tag]
-  for (const candidate of candidates) {
-    if (!trimmed.startsWith(candidate)) continue
-    const rest = trimmed
-      .slice(candidate.length)
-      .replace(/^[：:，,。.、\s]+/, '')
-      .trim()
-    // 正文只有标签词时保留原文：宁可重复一次，也不要留一行空白。
-    return rest || summary
-  }
-  return summary
+  if (!trimmed.startsWith(tag)) return summary
+  const rest = trimmed
+    .slice(tag.length)
+    .replace(/^[：:，,。.、\s]+/, '')
+    .trim()
+  return rest || summary
 }
 
 /** 摘要：保留「标题：正文」的语义，其余 Markdown 语法换成可读文本。 */

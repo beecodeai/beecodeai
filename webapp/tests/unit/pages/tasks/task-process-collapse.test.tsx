@@ -328,6 +328,89 @@ describe('过程行与最后一条', () => {
     expect(virtuoso.estimates.at(-1)).toBe(beforeExpand)
   })
 
+  it('未审呈报不在最后：折成两行', async () => {
+    nextId += 1
+    const briefing: TaskEvent = {
+      id: nextId,
+      taskId: 101,
+      type: 'comment',
+      authorId: 7,
+      authorType: 'agent',
+      authorTaskId: 1,
+      createdAt: nextId,
+      content: '[@管理员](mention://user/1) 未审呈报',
+      briefing: true,
+    }
+    const last = processComment(101, '最后一条')
+    taskStore.taskById = { 101: createTask(101) }
+    taskStore.eventLogs = { 101: [briefing, last] }
+
+    renderTask('/home/tasks/101')
+    // 最后一条是完整卡片，所以只有未审呈报这一条是两行。
+    expect(await screen.findByText('最后一条')).toBeInTheDocument()
+    expect(screen.getAllByRole('button', { name: '展开 产品架构师 的消息' })).toHaveLength(1)
+    // 未审呈报被折起来了：正文不在页面上。
+    expect(screen.queryByText('未审呈报')).not.toBeInTheDocument()
+  })
+
+  it('已审呈报不在最后：完整卡片', async () => {
+    nextId += 1
+    const briefing: TaskEvent = {
+      id: nextId,
+      taskId: 101,
+      type: 'comment',
+      authorId: 7,
+      authorType: 'agent',
+      authorTaskId: 1,
+      createdAt: nextId,
+      content: '[@管理员](mention://user/1) 已审呈报',
+      briefing: true,
+    }
+    nextId += 1
+    const accept: TaskEvent = {
+      id: nextId,
+      taskId: 101,
+      type: 'reaction',
+      authorId: 8,
+      authorType: 'agent',
+      authorTaskId: 1,
+      createdAt: nextId,
+      content: '',
+      workflowAction: 'accept',
+      reactionToEventId: briefing.id,
+    }
+    const last = processComment(101, '最后一条')
+    taskStore.taskById = { 101: createTask(101) }
+    taskStore.eventLogs = { 101: [briefing, accept, last] }
+
+    renderTask('/home/tasks/101')
+    // 已审呈报是完整卡片：正文可见，两条都是完整卡。
+    expect(await screen.findByText('已审呈报')).toBeInTheDocument()
+    expect(screen.queryAllByRole('button', { name: '展开 产品架构师 的消息' })).toHaveLength(0)
+  })
+
+  it('未审呈报作为最后一条：仍完整显示（最后一条优先）', async () => {
+    nextId += 1
+    const briefing: TaskEvent = {
+      id: nextId,
+      taskId: 101,
+      type: 'comment',
+      authorId: 7,
+      authorType: 'agent',
+      authorTaskId: 1,
+      createdAt: nextId,
+      content: '[@管理员](mention://user/1) 未审呈报',
+      briefing: true,
+    }
+    taskStore.taskById = { 101: createTask(101) }
+    taskStore.eventLogs = { 101: [processComment(101, '前面一条'), briefing] }
+
+    renderTask('/home/tasks/101')
+    expect(await screen.findByText('未审呈报')).toBeInTheDocument()
+    // 前面那条仍是两行。
+    expect(screen.getAllByRole('button', { name: '展开 产品架构师 的消息' })).toHaveLength(1)
+  })
+
   it('同任务内定位到折叠的过程消息：先展开', async () => {
     const first = processComment(101, '第一条过程消息')
     const last = processComment(101, '最后一条')
