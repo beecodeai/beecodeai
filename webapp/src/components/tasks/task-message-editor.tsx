@@ -649,14 +649,31 @@ export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEdi
           console.error('[TaskMessageEditor] Inline upload failed:', err)
           editorRef.current?.updateAttachment(key, { status: 'failed' })
           inlineFailedRef.current.add(key)
-          toast.error(`${file.name} 上传失败`)
+          if (mountedRef.current) toast.error(`${file.name} 上传失败`)
+          // 离开页面后内联节点会随正文一起丢：把文件留在缓存里，回来是失败卡，可以重传。
+          if (persistUploads && uploadCacheKey) {
+            const preview = isImageFile(file) ? await readImagePreview(file) : undefined
+            cacheFailed((current) =>
+              current.some((item) => item.file === file)
+                ? current
+                : [
+                    ...current,
+                    {
+                      id: -Date.now() - Math.floor(Math.random() * 1000),
+                      file,
+                      error: errorText(err),
+                      ...(preview ? { preview } : {}),
+                    },
+                  ],
+            )
+          }
         } finally {
           inlineControllersRef.current.delete(key)
           inlineActiveRef.current.delete(key)
           syncInlineCounts()
         }
       },
-      [syncInlineCounts, taskId, onUploaded],
+      [syncInlineCounts, taskId, onUploaded, persistUploads, uploadCacheKey, cacheFailed],
     )
 
     const uploadInline = useCallback(
@@ -912,12 +929,14 @@ export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEdi
         retryingRef.current = true
         cacheFailed((current) => current.filter((item) => item.id !== failed.id))
         try {
-          await uploadFiles([failed.file])
+          // 评论的内联附件回到正文里；创建层 / 附件条走普通上传。
+          if (inlineAttachments) await uploadInline([failed.file], { original: true })
+          else await uploadFiles([failed.file])
         } finally {
           retryingRef.current = false
         }
       },
-      [uploadFiles, cacheFailed],
+      [uploadFiles, uploadInline, inlineAttachments, cacheFailed],
     )
 
     const handlePickImage = useCallback(() => {
