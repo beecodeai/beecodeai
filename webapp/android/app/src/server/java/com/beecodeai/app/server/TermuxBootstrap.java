@@ -96,10 +96,13 @@ final class TermuxBootstrap {
             String installed = readText(new File(rootfs, ".installed"));
             boolean versionChanged = !version.equals(installed);
             long started = System.currentTimeMillis();
+            File sourcesList = new File(new File(rootfs, TERMUX_PREFIX_PATH), "etc/apt/sources.list");
+            boolean sourcesMissing = !sourcesList.isFile();
             boolean healthy = !versionChanged && checkHealthy(context, runtimeRoot, rootfs, dataRoot, logger);
             if (versionChanged || !healthy) {
                 String scope = versionChanged ? "全量清单" : "关键清单";
                 int written = applyBaseLayer(context, rootfs, versionChanged, logger);
+                if (sourcesMissing) configureMirror(rootfs, logger);
                 writeText(new File(rootfs, ".installed"), version + "\n");
                 logger.log("termux: 按" + scope + "对齐完成，" + written + " 个文件更新，"
                         + (System.currentTimeMillis() - started) + " ms");
@@ -173,6 +176,12 @@ final class TermuxBootstrap {
                     continue;
                 }
                 File target = new File(prefix, name);
+                // 全量对齐只补缺失的用户配置：etc/ 下已存在的文件一律不动（证书除外，它要跟着更新），
+                // 否则会把用户改过的镜像/登录配置盖回默认值。
+                if (full && name.startsWith("etc/") && !TLS_CERTIFICATE.equals(name) && target.exists()) {
+                    zip.closeEntry();
+                    continue;
+                }
                 boolean executable = executables.contains(name);
                 if (sameContent(zip, target, entry.getSize())) {
                     if (executable && !target.canExecute()) chmodOnly.add(name);
@@ -207,9 +216,7 @@ final class TermuxBootstrap {
 
     private static boolean wanted(String name, boolean full, Set<String> check) {
         if (!full) return check != null && check.contains(name);
-        if (name.startsWith("var/")) return false;
-        if (name.startsWith("etc/")) return TLS_CERTIFICATE.equals(name);
-        return true;
+        return !name.startsWith("var/");
     }
 
     /** 启动自检：关键条目都在、不是空文件，三个命令跑得起来。 */

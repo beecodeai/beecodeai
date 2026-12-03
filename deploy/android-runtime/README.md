@@ -125,10 +125,11 @@ APK 内置 Termux 官方 bootstrap（版本固定在 `packages.lock.json` 的 `t
   补 ca-certificates 之类的配置），输出在 `data/termux-second-stage.log`；失败只记日志，不阻断服务。
 - **HOME**：用户环境 `HOME` 是 `data/home`，proot 里把 `data/home` 绑到 guest 的
   `/data/data/com.termux/files/home`，安装脚本写 `$HOME` 的配置（git/npm/pip）native 侧直接可见。
-- **检查与对齐**：每次启动只做一次检查——版本标记、约 717 个关键条目（命令/库/链接/证书/公钥）
-  在不在且非空、三个命令（`dpkg`/`apt-get`/`curl`）跑不跑得起来。全过就不动；版本不同按全量清单
-  对齐，自检失败按关键清单对齐。写回走临时文件 + rename，`etc/` 只更新证书，`var/`、HOME 和用户
-  自己装的包都不碰；全程离线，失败只记日志、下次启动重试。
+- **检查与对齐**：每次启动只做一次检查——版本标记、约 718 个关键条目（命令/库/链接/证书/公钥/
+  软件源配置）在不在且非空、三个命令（`dpkg`/`apt-get`/`curl`）跑不跑得起来。全过就不动；版本
+  不同按全量清单对齐，自检失败按关键清单对齐。写回走临时文件 + rename；`etc/` 只补缺失的配置
+  文件（证书照常更新），已有配置一律不动；`var/`、HOME 和用户自己装的包都不碰；全程离线，
+  失败只记日志、下次启动重试。
 - **升级/回退/卸载**：用户包在 `data/termux/rootfs`；APK 升级会对齐内置基础包，但不删用户已装包、
   不动 HOME 和配置。包记录（`var/lib/dpkg`）不归我们改：文件比记录新时，用户联网 `pkg upgrade`
   会正常对齐；回退 APK 后用户环境仍在；卸载 App 随数据目录一起删除。

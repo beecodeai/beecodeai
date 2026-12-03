@@ -268,6 +268,7 @@ export function isCriticalBootstrapPath(name) {
 		name.startsWith('lib/') ||
 		name.startsWith('libexec/') ||
 		name === 'etc/tls/cert.pem' ||
+		name === 'etc/apt/sources.list' ||
 		name.startsWith('share/termux-keyring/') ||
 		name.startsWith('etc/apt/trusted.gpg.d/')
 	)

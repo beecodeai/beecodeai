@@ -198,6 +198,7 @@ test('parseSymlinkList 与关键清单：命令/库/证书/公钥算关键，文
 	assert.ok(isCriticalBootstrapPath('lib/libzstd.so.1'))
 	assert.ok(isCriticalBootstrapPath('libexec/termux/command-not-found'))
 	assert.ok(isCriticalBootstrapPath('etc/tls/cert.pem'))
+	assert.ok(isCriticalBootstrapPath('etc/apt/sources.list'))
 	assert.ok(isCriticalBootstrapPath('share/termux-keyring/x.gpg'))
 	assert.ok(!isCriticalBootstrapPath('share/doc/x'))
 	assert.ok(!isCriticalBootstrapPath('etc/profile'))
