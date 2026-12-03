@@ -6,6 +6,7 @@ const mocks = vi.hoisted(() => ({
   latestVersion: vi.fn(),
   runtimeTarget: vi.fn(),
   isMacDeepSeekHarness: vi.fn(),
+  isSupported: vi.fn(() => true),
 }))
 
 vi.mock('../../src/runtime/manager', async (importOriginal) => {
@@ -21,6 +22,7 @@ vi.mock('../../src/services/tool-installer', () => ({
     latestVersion: mocks.latestVersion,
     runtimeTarget: mocks.runtimeTarget,
     isMacDeepSeekHarness: mocks.isMacDeepSeekHarness,
+    isSupported: mocks.isSupported,
   }),
   isInstallableRuntimeType: () => true,
 }))

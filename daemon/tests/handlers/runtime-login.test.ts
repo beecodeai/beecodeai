@@ -8,6 +8,7 @@ const mocks = vi.hoisted(() => ({
   latestVersion: vi.fn(),
   runtimeTarget: vi.fn(),
   isMacDeepSeekHarness: vi.fn(),
+  isSupported: vi.fn(),
 }))
 
 vi.mock('../../src/runtime/manager', async (importOriginal) => {
@@ -40,6 +41,7 @@ vi.mock('../../src/services/tool-installer', () => ({
     latestVersion: mocks.latestVersion,
     runtimeTarget: mocks.runtimeTarget,
     isMacDeepSeekHarness: mocks.isMacDeepSeekHarness,
+    isSupported: mocks.isSupported,
   }),
   isInstallableRuntimeType: () => true,
 }))
@@ -73,6 +75,7 @@ beforeEach(() => {
   mocks.latestVersion.mockResolvedValue(undefined)
   mocks.runtimeTarget.mockReturnValue({ installable: true, latestVersion: undefined })
   mocks.isMacDeepSeekHarness.mockReturnValue(false)
+  mocks.isSupported.mockReturnValue(true)
 })
 
 describe('runtimeInfo — CodeBuddy login', () => {
