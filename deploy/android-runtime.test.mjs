@@ -8,7 +8,9 @@ import { join } from 'node:path'
 import {
 	ELF_ALIGNMENT_ALLOWLIST,
 	RuntimeBuildError,
+	buildBootstrapCheckList,
 	copyPrefixFiles,
+	isCriticalBootstrapPath,
 	prunePiRuntime,
 	readElfLoadAligns,
 	normalizeAssetName,
@@ -18,7 +20,9 @@ import {
 	extractPrefix,
 	extractSysroot,
 	materializeCache,
+	parseSymlinkList,
 	readZipEntries,
+	readZipEntryText,
 	sha256File,
 	sysrootCacheKey,
 	verifyAssets,
@@ -98,6 +102,7 @@ function makeAssets(t) {
 	write(join(assetsDir, 'meilisearch/v1.56.1/meilisearch-android-aarch64'), 'meili-bytes', 0o755)
 	write(join(assetsDir, 'meilisearch/v1.56.1/build-info.json'), '{}', 0o644)
 	write(join(assetsDir, 'bootstrap/bootstrap-aarch64.zip'), BOOTSTRAP_ZIP)
+	write(join(assetsDir, 'bootstrap/bootstrap-aarch64.zip.zst'), 'bootstrap-zstd-bytes')
 	const lock = {
 		schemaVersion: 1,
 		termuxBootstrap: {
@@ -105,6 +110,9 @@ function makeAssets(t) {
 			file: 'bootstrap-aarch64.zip',
 			size: BOOTSTRAP_ZIP.length,
 			sha256: sha256File(join(assetsDir, 'bootstrap/bootstrap-aarch64.zip')),
+			zstdFile: 'bootstrap-aarch64.zip.zst',
+			zstdSize: 20,
+			zstdSha256: sha256File(join(assetsDir, 'bootstrap/bootstrap-aarch64.zip.zst')),
 		},
 		termux: { packages: [{ package: 'demo', version: '1.0', arch: 'aarch64', file: 'demo_1.0_aarch64.deb', size: 9, sha256: sha256File(join(assetsDir, 'debs/demo_1.0_aarch64.deb')) }] },
 		pi: { version: '1.4.0', file: 'pi-1.4.0-node_modules.tar.zst', size: 8, sha256: sha256File(join(assetsDir, 'pi/pi-1.4.0-node_modules.tar.zst')) },
@@ -158,6 +166,8 @@ test('verifyAssets 通过并返回解包/拷贝要用的路径', (t) => {
 	assert.ok(result.tzdataPath.endsWith('tzdata_2026f-0+deb13u1_all.deb'))
 	assert.ok(result.meiliBinary.endsWith('meilisearch-android-aarch64'))
 	assert.ok(result.bootstrapPath.endsWith('bootstrap/bootstrap-aarch64.zip'))
+	assert.ok(result.bootstrapZstdPath.endsWith('bootstrap/bootstrap-aarch64.zip.zst'))
+	assert.deepEqual(result.bootstrapCheckList, ['bin/apt', 'bin/bash', 'bin/dpkg'])
 })
 
 test('verifyBootstrapZip 校验必需条目与权限位', (t) => {
@@ -167,10 +177,30 @@ test('verifyBootstrapZip 校验必需条目与权限位', (t) => {
 	const verified = verifyBootstrapZip({ path })
 	assert.equal(verified.entries, 4)
 	assert.ok(verified.executables.includes('bin/bash'))
+	// 关键清单只取命令/库/证书/公钥；SYMLINKS.txt（这里是空文件）里的链接也算。
+	assert.deepEqual(buildBootstrapCheckList(path), ['bin/apt', 'bin/bash', 'bin/dpkg'])
+	assert.equal(readZipEntryText(readFileSync(path), 'SYMLINKS.txt').toString('utf8'), '')
 
 	const missing = join(root, 'missing.zip')
 	writeFileSync(missing, Buffer.from('not a zip'))
 	assert.throws(() => readZipEntries(Buffer.from('not a zip')), /EOCD/)
+})
+
+test('parseSymlinkList 与关键清单：命令/库/证书/公钥算关键，文档不算', () => {
+	const links = parseSymlinkList(
+		'coreutils←bin/[\nshare/termux-keyring/x.gpg←etc/apt/trusted.gpg.d/x.gpg\nbad-line\n',
+	)
+	assert.deepEqual(links, [
+		{ path: 'bin/[', target: 'coreutils' },
+		{ path: 'etc/apt/trusted.gpg.d/x.gpg', target: 'share/termux-keyring/x.gpg' },
+	])
+	assert.ok(isCriticalBootstrapPath('bin/['))
+	assert.ok(isCriticalBootstrapPath('lib/libzstd.so.1'))
+	assert.ok(isCriticalBootstrapPath('libexec/termux/command-not-found'))
+	assert.ok(isCriticalBootstrapPath('etc/tls/cert.pem'))
+	assert.ok(isCriticalBootstrapPath('share/termux-keyring/x.gpg'))
+	assert.ok(!isCriticalBootstrapPath('share/doc/x'))
+	assert.ok(!isCriticalBootstrapPath('etc/profile'))
 })
 
 test('verifyAssets 一次列出全部问题（缺件、sha256 不符、缺 build-info）', (t) => {
@@ -839,6 +869,7 @@ test('packs only installable files; repair sources are independently decodable',
 	const runtime = join(assets, 'runtime')
 	mkdirSync(join(runtime, 'bin'), { recursive: true })
 	writeFileSync(join(assets, 'termux-bootstrap.zip'), 'bootstrap unchanged')
+	writeFileSync(join(assets, 'termux-bootstrap.zip.zst'), 'bootstrap zstd')
 	writeFileSync(join(runtime, 'manifest.txt'), 'bin/node\t1\nlib.txt\t0\nLINK:bin/alias\tnode\n')
 	writeFileSync(join(runtime, 'integrity.json'), JSON.stringify({ files: [{ path: 'bin/node' }] }))
 	writeFileSync(join(runtime, 'bin/node'), 'critical binary')

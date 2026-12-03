@@ -32,7 +32,7 @@ test('expectedAssets 覆盖锁里的全部云盘条目，跳过本机构建的 p
 		1 + // tzdata
 		1 + // meilisearch
 		lock.vision.models.length +
-		1 // bootstrap
+		2 // bootstrap：官方 ZIP + 压缩产物
 	assert.equal(assets.length, expectedCount)
 	assert.ok(assets.some((asset) => asset.path.startsWith('meilisearch/v')))
 	assert.ok(assets.some((asset) => asset.path.startsWith('bootstrap/')))

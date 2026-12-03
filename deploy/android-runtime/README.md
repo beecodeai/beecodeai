@@ -25,7 +25,8 @@ App 首装流式解包，单文件修复不打开归档。Termux 初始化包仍
 | `usr/bin/browser` | 隐藏浏览器管理命令（`deploy/android-runtime/browser/`，Node，无依赖） |
 | `server-artifacts/<buildId>/metadata.json` | 本 build 的制品清单（只有 JSON，几 KB；二进制按需从 CDN 拉） |
 | `manifest.txt` | 安装清单：文件、可执行位、符号链接 |
-| `termux-bootstrap.zip` / `termux-bootstrap.version` | Termux 官方 bootstrap 与版本标记（放在 assets 根，不进 `usr/`，由 App 首次启动解包到用户前缀） |
+| `termux-bootstrap.zip.zst` / `termux-bootstrap.version` | Termux 官方 bootstrap（逐项 Stored + 整体 zstd）与版本标记（放在 assets 根，不进 `usr/`，由 App 首次安装或对齐时解压到用户前缀） |
+| `termux-bootstrap.exec.txt` / `termux-bootstrap.check.txt` | 构建期从官方 ZIP 导出的可执行位清单和关键条目清单（命令、库、链接、证书、软件源公钥），安装和对齐时用 |
 
 制品清单必须由同一次 `build-all --with-app-server`（或 `build-app-server --artifacts`）产出；
 缺清单直接失败，不会静默产出一个装不了桌面端的包。开发调试要跳过它时用
@@ -44,7 +45,8 @@ App 首装流式解包，单文件修复不打开归档。Termux 初始化包仍
 ├─ ccusage/ccusage-linux-arm64-20.1.2.tgz  ccusage 静态二进制归档（3.5 MiB）
 ├─ tzdata/tzdata_<版本>_all.deb      IANA 时区数据（0.26 MiB）
 ├─ meilisearch/v<version>/            meilisearch-android-aarch64 + build-info.json
-└─ bootstrap/bootstrap-aarch64.zip     Termux 官方 bootstrap（33 MB，首次解包成用户前缀）
+└─ bootstrap/bootstrap-aarch64.zip     Termux 官方 bootstrap（33 MB；构建只做校验和清单来源）
+   bootstrap/bootstrap-aarch64.zip.zst 同一份 ZIP 的 Stored + zstd 产物（约 24 MB，进 APK）
 ```
 
 所有产物的文件名、大小与 sha256 全部固定在 `packages.lock.json`；构建时按它逐个校验，
@@ -123,9 +125,13 @@ APK 内置 Termux 官方 bootstrap（版本固定在 `packages.lock.json` 的 `t
   补 ca-certificates 之类的配置），输出在 `data/termux-second-stage.log`；失败只记日志，不阻断服务。
 - **HOME**：用户环境 `HOME` 是 `data/home`，proot 里把 `data/home` 绑到 guest 的
   `/data/data/com.termux/files/home`，安装脚本写 `$HOME` 的配置（git/npm/pip）native 侧直接可见。
-- **升级/回退/卸载**：用户包在 `data/termux/rootfs`（bootstrap 解包一次，之后只由 pkg/apt 写入）。
-  APK 升级不重解 bootstrap、不删用户已装包；bootstrap 版本变化时保留旧环境并在日志写明
-  （覆盖会丢用户包和 dpkg 数据库）；回退 APK 后用户环境仍在；卸载 App 随数据目录一起删除。
+- **检查与对齐**：每次启动只做一次检查——版本标记、约 717 个关键条目（命令/库/链接/证书/公钥）
+  在不在且非空、三个命令（`dpkg`/`apt-get`/`curl`）跑不跑得起来。全过就不动；版本不同按全量清单
+  对齐，自检失败按关键清单对齐。写回走临时文件 + rename，`etc/` 只更新证书，`var/`、HOME 和用户
+  自己装的包都不碰；全程离线，失败只记日志、下次启动重试。
+- **升级/回退/卸载**：用户包在 `data/termux/rootfs`；APK 升级会对齐内置基础包，但不删用户已装包、
+  不动 HOME 和配置。包记录（`var/lib/dpkg`）不归我们改：文件比记录新时，用户联网 `pkg upgrade`
+  会正常对齐；回退 APK 后用户环境仍在；卸载 App 随数据目录一起删除。
 - **16 KB 页**：meilisearch 已按 `0x4000` 重编；构建期会扫描 runtime 与 bootstrap 的全部 ELF，只有
   `libandroid-spawn.so`（只有 named 用）和 pi 的 `linux-x64/*.node`（arm64 不加载）在允许清单里。
   设备池没有 16 KB 真机，真机行为仍是缺口。
@@ -350,16 +356,24 @@ APK 运行时 `usr/share/zoneinfo`。App 把 `TZDIR` 指向该目录，ccusage �
 
 bootstrap 是 Termux 官方 release 的 `bootstrap-aarch64.zip`，版本记在 lock 的 `termuxBootstrap`：
 
-1. 下载目标版本（termux-packages release 资产），保留文件名 `bootstrap-aarch64.zip`；
-2. 传云盘 `bootstrap/`：同名文件先 `cloud139 rm -y /构建依赖/beecodeai/android-runtime/bootstrap/bootstrap-aarch64.zip`，
-   再 `cloud139 upload <文件> /构建依赖/beecodeai/android-runtime/bootstrap`；
-3. 更新 lock 的 `termuxBootstrap`：`version`、`file`、`size`、`sha256`（`sha256sum`）、`unpackedSize`
-   （解包后总大小，用于首启进度估算）；
-4. 跑一次打包命令校验：必需条目（`SYMLINKS.txt`、`bin/bash`、`bin/apt`、`bin/dpkg`）、路径合法性、
-   `bin/bash` 的可执行位都在构建期检查；`termux-bootstrap.exec.txt` 由构建从 zip 的权限位清单生成，
-   不手写、不进仓库；
-5. 已装用户环境不随 bootstrap 升级迁移（见「升级/回退/卸载」）：升级后保留旧 rootfs，新环境只在
-   用户卸载重装时生效。
+**只用 Termux 官方 release 的 `bootstrap-aarch64.zip`，不自己跑生成脚本。** 官方每周发一版，选一个
+release（记 `version` 和 GitHub 上的 asset digest）即可。
+
+1. 下载目标版本的 `bootstrap-aarch64.zip` 到缓存 `bootstrap/`，保留文件名；
+2. 先用官方 size/sha256 更新 lock 的 `termuxBootstrap`（`version`、`file`、`size`、`sha256`、
+   `unpackedSize`）；
+3. 生成 APK 用的压缩产物并回填 lock：
+   ```bash
+   node deploy/android-runtime/pack-bootstrap.mjs --update-lock
+   ```
+   它把官方 ZIP 展成逐项 Stored 的 ZIP，再 `zstd -19`，校验条目/权限/解压回读一致后写到
+   `bootstrap/bootstrap-aarch64.zip.zst`，并把 `zstdFile`/`zstdSize`/`zstdSha256` 写进 lock；
+4. 传云盘 `bootstrap/`（同名文件先 `cloud139 rm -y`）：官方 ZIP 和 `.zip.zst` 都要传，构建时两份都校验；
+5. 跑一次打包命令：必需条目（`SYMLINKS.txt`、`bin/bash`、`bin/apt`、`bin/dpkg`）、路径合法性、
+   `bin/bash` 可执行位都在构建期检查；`termux-bootstrap.exec.txt` 和 `termux-bootstrap.check.txt`
+   由构建从 ZIP 生成，不手写、不进仓库；
+6. 已装环境在下次启动时按新基础包对齐（见「检查与对齐」）：用户装的包、HOME、`etc/` 配置和
+   `var/` 包记录都保留。
 
 ## 构建时的校验（防复发）
 
@@ -370,8 +384,10 @@ bootstrap 是 Termux 官方 release 的 `bootstrap-aarch64.zip`，版本记在 l
 - `usr/bin/{node,bun,adb,meilisearch,pi}` 必须存在，且 `adb` 的动态依赖库在 `usr/lib`
   或清单链接里（44540 只补了 adb 一个文件、缺 6 个依赖库，真机执行才失败）；
 - `LINK:cli/index.js` 必须在清单里（daemon 的 `resolveSelfInvocation` 依赖它）；
-- Termux bootstrap 必须在资产目录里，且大小/sha256/zip 必需条目（`bin/bash`、`bin/apt`）与可执行位都对
-  （缺件或不符直接失败，避免打出首启解包就失败的包）。
+- Termux bootstrap 官方 ZIP 和 `.zip.zst` 都必须在资产目录里，大小/sha256 对得上；官方 ZIP 的必需条目
+  （`bin/bash`、`bin/apt`、`bin/dpkg`）与可执行位也对（缺件或不符直接失败，避免打出首启解包就失败的包）；
+- 最终 APK 必须带 `assets/termux-bootstrap.zip.zst` 且是 Stored（`noCompress` 失效时运行时 `openFd`
+  会直接失败，只有首启才暴露）。
 
 ## 为什么清单只生成一次
 

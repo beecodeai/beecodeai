@@ -1,5 +1,6 @@
 import { spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
+import { inflateRawSync } from 'node:zlib'
 import { homedir, tmpdir } from 'node:os'
 import { chmodSync, closeSync, copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, readSync, readdirSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import { dirname, join, normalize, relative, resolve } from 'node:path'
@@ -180,7 +181,7 @@ export function readLock(repoRoot = REPO_ROOT) {
  * bootstrap 是 Termux 官方产物（3.7k 条目、33 MB），只用来做构建期校验：
  * 必需条目、权限位、路径不带 ..，不在这里解压。
  */
-export function readZipEntries(buffer) {
+export function readZipEntryTable(buffer) {
 	let eocd = -1
 	for (let index = buffer.length - 22; index >= Math.max(0, buffer.length - 65557); index--) {
 		if (buffer.readUInt32LE(index) === 0x06054b50) {
@@ -197,15 +198,94 @@ export function readZipEntries(buffer) {
 		if (cursor + 46 > buffer.length || buffer.readUInt32LE(cursor) !== 0x02014b50) {
 			fail('bootstrap zip 中央目录损坏（第 ' + index + ' 条）')
 		}
+		const method = buffer.readUInt16LE(cursor + 10)
+		const compressedSize = buffer.readUInt32LE(cursor + 20)
+		const uncompressedSize = buffer.readUInt32LE(cursor + 24)
 		const external = buffer.readUInt32LE(cursor + 38)
 		const nameLength = buffer.readUInt16LE(cursor + 28)
 		const extraLength = buffer.readUInt16LE(cursor + 30)
 		const commentLength = buffer.readUInt16LE(cursor + 32)
+		const localOffset = buffer.readUInt32LE(cursor + 42)
 		const name = buffer.toString('utf8', cursor + 46, cursor + 46 + nameLength)
-		entries.set(name, (external >>> 16) & 0o7777)
+		entries.set(name, {
+			mode: (external >>> 16) & 0o7777,
+			method,
+			compressedSize,
+			uncompressedSize,
+			localOffset,
+			directory: name.endsWith('/'),
+		})
 		cursor += 46 + nameLength + extraLength + commentLength
 	}
 	return entries
+}
+
+/** 名称 → unix 权限位；构建期校验只需要权限位。 */
+export function readZipEntries(buffer) {
+	const entries = new Map()
+	for (const [name, info] of readZipEntryTable(buffer)) entries.set(name, info.mode)
+	return entries
+}
+
+/**
+ * 读 zip 里单个条目的内容（bootstrap 里只有 SYMLINKS.txt 需要读，几百 KB）。
+ *
+ * 这里不引第三方解压库：中央目录给出压缩方法、大小和本地头偏移，stored 直接切片，
+ * deflate 用内置 zlib。只支持普通 zip（bootstrap 不会用 ZIP64）。
+ */
+export function readZipEntryText(buffer, name) {
+	const info = readZipEntryTable(buffer).get(name)
+	if (!info) fail('bootstrap zip 缺少条目：' + name)
+	if (buffer.readUInt32LE(info.localOffset) !== 0x04034b50) fail('bootstrap zip 本地头损坏：' + name)
+	const localNameLength = buffer.readUInt16LE(info.localOffset + 26)
+	const localExtraLength = buffer.readUInt16LE(info.localOffset + 28)
+	const start = info.localOffset + 30 + localNameLength + localExtraLength
+	const data = buffer.subarray(start, start + info.compressedSize)
+	const content = info.method === 0 ? Buffer.from(data) : inflateRawSync(data)
+	if (content.length !== info.uncompressedSize) fail('bootstrap zip 条目大小不符：' + name)
+	return content
+}
+
+/** SYMLINKS.txt 每行是 "target←link"（link 相对 prefix，可能带 ./）。 */
+export function parseSymlinkList(text) {
+	const links = []
+	for (const line of text.split('\n')) {
+		const separator = line.indexOf('\u2190')
+		if (separator <= 0) continue
+		const target = line.slice(0, separator)
+		let link = line.slice(separator + 1)
+		if (link.startsWith('./')) link = link.slice(2)
+		if (!link) continue
+		links.push({ path: link, target })
+	}
+	return links
+}
+
+/** 关键条目的判定：命令、库、链接、证书、软件源公钥。运行时启动自检就查这一组。 */
+export function isCriticalBootstrapPath(name) {
+	return (
+		name.startsWith('bin/') ||
+		name.startsWith('lib/') ||
+		name.startsWith('libexec/') ||
+		name === 'etc/tls/cert.pem' ||
+		name.startsWith('share/termux-keyring/') ||
+		name.startsWith('etc/apt/trusted.gpg.d/')
+	)
+}
+
+/**
+ * 启动自检清单 = bootstrap 里的关键文件 + 关键目录下的链接。
+ *
+ * 只查"在不在、是不是空"，不比对大小/哈希：用户用 pkg upgrade 升过的基础包不能被当成损坏。
+ */
+export function buildBootstrapCheckList(zipPath) {
+	const buffer = readFileSync(zipPath)
+	const entries = readZipEntries(buffer)
+	const files = [...entries.keys()].filter((name) => !name.endsWith('/')).filter(isCriticalBootstrapPath)
+	const links = parseSymlinkList(readZipEntryText(buffer, 'SYMLINKS.txt').toString('utf8'))
+		.map((link) => link.path)
+		.filter(isCriticalBootstrapPath)
+	return [...new Set([...files, ...links])].sort()
 }
 
 export function verifyBootstrapZip({ path }) {
@@ -342,6 +422,7 @@ export function verifyAssets({ assetsDir, lock }) {
 
 	const bootstrapPath = join(assetsDir, 'bootstrap', lock.termuxBootstrap.file)
 	let bootstrapExecutables = []
+	let bootstrapCheckList = []
 	if (!existsSync(bootstrapPath)) {
 		problems.push('缺少 Termux bootstrap：bootstrap/' + lock.termuxBootstrap.file)
 	} else {
@@ -353,7 +434,24 @@ export function verifyAssets({ assetsDir, lock }) {
 		} else {
 			const verified = verifyBootstrapZip({ path: bootstrapPath })
 			bootstrapExecutables = verified.executables
+			bootstrapCheckList = buildBootstrapCheckList(bootstrapPath)
 			problems.push(...verifyBootstrapAlignment({ zipPath: bootstrapPath }))
+		}
+	}
+
+	// 压缩产物进 APK；官方 ZIP 留作校验和清单来源，不作为安装资产。
+	const zstdFile = lock.termuxBootstrap.zstdFile
+	const bootstrapZstdPath = zstdFile ? join(assetsDir, 'bootstrap', zstdFile) : ''
+	if (!zstdFile) {
+		problems.push('packages.lock.json 的 termuxBootstrap 缺少 zstdFile')
+	} else if (!existsSync(bootstrapZstdPath)) {
+		problems.push('缺少 Termux bootstrap 压缩产物：bootstrap/' + zstdFile)
+	} else {
+		const size = statSync(bootstrapZstdPath).size
+		if (size !== lock.termuxBootstrap.zstdSize) {
+			problems.push('bootstrap 压缩产物大小不符：期望 ' + lock.termuxBootstrap.zstdSize + ' 实际 ' + size)
+		} else if (sha256File(bootstrapZstdPath) !== lock.termuxBootstrap.zstdSha256) {
+			problems.push('bootstrap 压缩产物 sha256 不符：bootstrap/' + zstdFile)
 		}
 	}
 
@@ -369,7 +467,19 @@ export function verifyAssets({ assetsDir, lock }) {
 			].join('\n'),
 		)
 	}
-	return { debs, piPath, ccusagePath, tzdataPath, meiliBinary, visionModels, sysrootDebs, bootstrapPath, bootstrapExecutables }
+	return {
+		debs,
+		piPath,
+		ccusagePath,
+		tzdataPath,
+		meiliBinary,
+		visionModels,
+		sysrootDebs,
+		bootstrapPath,
+		bootstrapExecutables,
+		bootstrapCheckList,
+		bootstrapZstdPath,
+	}
 }
 
 function run(command, args, options = {}) {
@@ -1236,14 +1346,18 @@ export function assemble({
 	log(`资产目录：${assetsDir}`)
 	log(`解包缓存：${DEFAULT_BUILD_CACHE_DIR}`)
 	const assets = verifyAssets({ assetsDir, lock })
-	// bootstrap 放进 assets 根（不是 runtime/ 里）：安装器从 APK assets 直接解压，不进 manifest，
-	// 免得每次首装多复制一份 33 MB。版本文件用来判断要不要重新解包。
+	// bootstrap 放进 assets 根（不是 runtime/ 里）：安装器从 APK assets 直接解压，不进 manifest。
+	// 只放官方 ZIP 压好的 .zip.zst 一份；官方 ZIP 本身留作构建校验和清单来源，不进包。
 	const assetRoot = dirname(runtimeRoot)
 	mkdirSync(assetRoot, { recursive: true })
-	copyFileSync(assets.bootstrapPath, join(assetRoot, 'termux-bootstrap.zip'))
+	copyFileSync(assets.bootstrapZstdPath, join(assetRoot, 'termux-bootstrap.zip.zst'))
+	rmSync(join(assetRoot, 'termux-bootstrap.zip'), { force: true })
 	writeFileSync(join(assetRoot, 'termux-bootstrap.version'), `${lock.termuxBootstrap.version}\n`)
 	writeFileSync(join(assetRoot, 'termux-bootstrap.exec.txt'), `${assets.bootstrapExecutables.join('\n')}\n`)
-	log(`Termux bootstrap：${lock.termuxBootstrap.version}（${Math.round(lock.termuxBootstrap.size / 1024 / 1024)} MB）`)
+	writeFileSync(join(assetRoot, 'termux-bootstrap.check.txt'), `${assets.bootstrapCheckList.join('\n')}\n`)
+	log(
+		`Termux bootstrap：${lock.termuxBootstrap.version}（${Math.round(lock.termuxBootstrap.zstdSize / 1024 / 1024)} MB 压缩，${assets.bootstrapCheckList.length} 个关键条目）`,
+	)
 	rmSync(runtimeRoot, { recursive: true, force: true })
 	mkdirSync(runtimeRoot, { recursive: true })
 
