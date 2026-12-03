@@ -210,18 +210,36 @@ describe('S4 task & session control', () => {
 
   it('@new Agent: unshared only owner, shared to repo any member', async () => {
     expect(
-      (await rpc(tokenA, 'comment/create', { taskId: 1, content: agentMention(2, 'B1') })).response
+      (
+        await rpc(tokenA, 'comment/create', {
+          taskId: 1,
+          content: agentMention(2, 'B1'),
+          agentChanges: [{ action: 'assign_agent', agentId: 2 }],
+        })
+      ).response
         .status,
     ).toBe(409)
     expect((await rpc(tokenB, 'team/addAgent', { teamId: 1, agentId: 2 })).response.status).toBe(
       200,
     )
     expect(
-      (await rpc(tokenA, 'comment/create', { taskId: 1, content: agentMention(2, 'B1') })).response
+      (
+        await rpc(tokenA, 'comment/create', {
+          taskId: 1,
+          content: agentMention(2, 'B1'),
+          agentChanges: [{ action: 'assign_agent', agentId: 2 }],
+        })
+      ).response
         .status,
     ).toBe(200)
     expect(
-      (await rpc(tokenA, 'comment/create', { taskId: 1, content: agentMention(1, 'A1') })).response
+      (
+        await rpc(tokenA, 'comment/create', {
+          taskId: 1,
+          content: agentMention(1, 'A1'),
+          agentChanges: [{ action: 'assign_agent', agentId: 1 }],
+        })
+      ).response
         .status,
     ).toBe(200)
   })

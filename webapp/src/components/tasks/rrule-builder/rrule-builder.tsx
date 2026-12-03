@@ -1,5 +1,5 @@
 /**
- * RRuleBuilder — RRULE 可视化构造器（参考滴答清单）
+ * 重复规则的可视化字段（RRuleFields，按 RRuleDraft 渲染）
  *
  * 手机底部 Drawer、桌面居中对话框（content 变体：桌面右上角 X / 底部「保存」；手机下滑或返回关闭），支持：
  * - 5 种频率（分钟/小时/天/周/月）一行 segmented + 间隔步进器
@@ -13,16 +13,7 @@
  */
 
 import { Clock } from 'lucide-react'
-import { useEffect, useState } from 'react'
-import { Button } from '@/components/ui/button'
-import { Modal } from '@/components/ui/modal'
-import {
-  createDefaultDraft,
-  draftToSummary,
-  type RRuleDraft,
-  switchFreq,
-  validateDraft,
-} from '@/lib/rrule-draft'
+import { draftToSummary, type RRuleDraft, switchFreq, validateDraft } from '@/lib/rrule-draft'
 import { cn } from '@/lib/utils'
 import { DayOfMonthCard } from './day-of-month-card'
 import { EndCard } from './end-card'
@@ -30,52 +21,6 @@ import { FreqCard } from './freq-card'
 import { WeekdayCard } from './weekday-card'
 import { WheelTimePicker } from './wheel-time-picker'
 
-interface RRuleBuilderProps {
-  open: boolean
-  initialValue: RRuleDraft | null
-  onClose: () => void
-  onConfirm: (draft: RRuleDraft) => void
-}
-
-export function RRuleBuilder({ open, initialValue, onClose, onConfirm }: RRuleBuilderProps) {
-  const [draft, setDraft] = useState<RRuleDraft>(() => initialValue ?? createDefaultDraft())
-
-  useEffect(() => {
-    if (open) {
-      setDraft(initialValue ?? createDefaultDraft())
-    }
-  }, [open, initialValue])
-
-  const error = validateDraft(draft)
-
-  const handleConfirm = () => {
-    if (error) return
-    onConfirm(draft)
-  }
-
-  // content 风格：桌面右上角 X 关闭、底部「保存」；手机底部抽屉、下滑/返回关闭。
-  // 结果预览放在内容区最后一块，阅读顺序是「选项 → 结果 → 保存」。
-  return (
-    <Modal
-      open={open}
-      onOpenChange={(v) => !v && onClose()}
-      variant="content"
-      // 频率 / 星期 / 时间还没保存，点遮罩关闭会丢掉。
-      maskClosable={false}
-      title="设置重复规则"
-      bodyClassName="px-3 pb-3"
-      footer={
-        <Button className="w-full" onClick={handleConfirm} disabled={!!error}>
-          保存
-        </Button>
-      }
-    >
-      <RRuleFields draft={draft} onChange={setDraft} />
-    </Modal>
-  )
-}
-
-/** 规则字段（卡片 + 预览）。弹层与内嵌两种容器共用同一套字段与交互。 */
 export function RRuleFields({
   draft,
   onChange,

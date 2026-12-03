@@ -132,8 +132,13 @@ const uploadStateCache = new Map<
   { uploading: UploadingAttachment[]; failed: FailedUploadAttachment[] }
 >()
 
-/** 创建成功 / 不保留草稿时清掉后台缓存。 */
+/** 后台请求的控制器：按缓存键登记，取消草稿时能一起中止。 */
+const backgroundControllers = new Map<string, Set<AbortController>>()
+
+/** 创建成功 / 不保留草稿时清掉后台缓存，并中止还在传的请求。 */
 export function clearUploadCache(key: string): void {
+  for (const controller of backgroundControllers.get(key) ?? []) controller.abort()
+  backgroundControllers.delete(key)
   uploadStateCache.delete(key)
 }
 
@@ -259,22 +264,26 @@ export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEdi
     const uploadingRef = useRef(uploadingAttachments)
     const failedRef = useRef(failedUploads)
     const mountedRef = useRef(true)
-    const cacheUploading = (update: (current: UploadingAttachment[]) => UploadingAttachment[]) => {
-      const next = update(uploadingRef.current)
-      uploadingRef.current = next
-      setUploadingAttachments(next)
-      if (uploadCacheKey)
-        uploadStateCache.set(uploadCacheKey, { uploading: next, failed: failedRef.current })
-    }
-    const cacheFailed = (
-      update: (current: FailedUploadAttachment[]) => FailedUploadAttachment[],
-    ) => {
-      const next = update(failedRef.current)
-      failedRef.current = next
-      setFailedUploads(next)
-      if (uploadCacheKey)
-        uploadStateCache.set(uploadCacheKey, { uploading: uploadingRef.current, failed: next })
-    }
+    const cacheUploading = useCallback(
+      (update: (current: UploadingAttachment[]) => UploadingAttachment[]) => {
+        const next = update(uploadingRef.current)
+        uploadingRef.current = next
+        setUploadingAttachments(next)
+        if (uploadCacheKey)
+          uploadStateCache.set(uploadCacheKey, { uploading: next, failed: failedRef.current })
+      },
+      [uploadCacheKey],
+    )
+    const cacheFailed = useCallback(
+      (update: (current: FailedUploadAttachment[]) => FailedUploadAttachment[]) => {
+        const next = update(failedRef.current)
+        failedRef.current = next
+        setFailedUploads(next)
+        if (uploadCacheKey)
+          uploadStateCache.set(uploadCacheKey, { uploading: uploadingRef.current, failed: next })
+      },
+      [uploadCacheKey],
+    )
     useEffect(() => {
       if (!uploadCacheKey) return
       // 重新挂载后，仍在后台传的进度由缓存继续刷新。
@@ -492,6 +501,11 @@ export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEdi
                 : Promise.resolve('')
             const controller = new AbortController()
             uploadControllersRef.current.set(pendingAttachment.id, controller)
+            if (persistUploads && uploadCacheKey) {
+              const active = backgroundControllers.get(uploadCacheKey) ?? new Set()
+              active.add(controller)
+              backgroundControllers.set(uploadCacheKey, active)
+            }
             try {
               const [result, resolvedPreviewData] = await Promise.all([
                 client.attachment.upload({
@@ -550,6 +564,7 @@ export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEdi
               )
             } finally {
               uploadControllersRef.current.delete(pendingAttachment.id)
+              if (uploadCacheKey) backgroundControllers.get(uploadCacheKey)?.delete(controller)
             }
           }),
         )

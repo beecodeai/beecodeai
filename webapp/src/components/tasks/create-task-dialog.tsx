@@ -98,12 +98,23 @@ export function CreateTaskDialog() {
   const [agentChanges, setAgentChanges] = useState<TaskAgentChange[]>([])
   const [scheduleOpen, setScheduleOpen] = useState(false)
   const [memberOpen, setMemberOpen] = useState(false)
+  // 成员弹层里的「设为执行者/审查者」只对正文已 @ 的智能体开放，和任务评论一致。
+  const [mentionedAgentIds, setMentionedAgentIds] = useState<number[]>([])
   const [repoPickerOpen, setRepoPickerOpen] = useState(false)
   const [closeConfirmOpen, setCloseConfirmOpen] = useState(false)
   const [uploading, setUploading] = useState(false)
   const [submitting, setSubmitting] = useState(false)
   const editorRef = useRef<TaskMessageEditorRef>(null)
   const restoreFocusRef = useRef<HTMLElement | null>(null)
+
+  useEffect(() => {
+    if (!open) return
+    const syncMentioned = () =>
+      setMentionedAgentIds(editorRef.current?.getMentionedAgentIds() ?? [])
+    syncMentioned()
+    const timer = window.setInterval(syncMentioned, 400)
+    return () => window.clearInterval(timer)
+  }, [open])
 
   useEffect(() => {
     if (!open) return
@@ -601,7 +612,7 @@ export function CreateTaskDialog() {
         ownerUserId={null}
         createdByUserId={currentUserId}
         pendingChanges={agentChanges}
-        mentionedAgentIds={[]}
+        mentionedAgentIds={mentionedAgentIds}
         onClose={() => setMemberOpen(false)}
         onMention={(agentId) => insertAgent(agentId)}
         onMentionUser={(userId) => {

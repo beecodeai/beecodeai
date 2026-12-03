@@ -66,6 +66,8 @@ export function ProductRoutes() {
       <Route element={<TabsLayout />}>
         <Route path="/home" element={null} />
         <Route path="/home/search" element={<TaskSearch />} />
+        {/* 旧创建页已下线：深链回到列表，由列表上的「+」进入创建层。 */}
+        <Route path="/home/tasks/create" element={<Navigate to="/home" replace />} />
         <Route path="/home/tasks/:id" element={<TaskDetail />} />
         <Route path="/home/tasks/:id/edit" element={<TaskEdit />} />
         <Route path="/home/tasks/:id/sessions/:sessionId" element={<SessionDetail />} />

@@ -29,13 +29,6 @@ export function getComputerLabel(computerId: number, computers: Computer[]): str
   return computer.deletedAt === null ? computer.name : `${computer.name}（已删除）`
 }
 
-export function getComputerOwnedAgentLabel(
-  agent: Pick<ComputerOwnedAgent, 'id' | 'name' | 'computerId'>,
-  computers: Computer[],
-): string {
-  return `${getComputerLabel(agent.computerId, computers)} / ${agent.name}`
-}
-
 export function groupAgentsByComputer<T extends ComputerOwnedAgent>(
   agents: T[],
   computers: Computer[],

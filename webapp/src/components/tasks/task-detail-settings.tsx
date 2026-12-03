@@ -7,7 +7,7 @@
  * - 已关闭：全部只读（重新打开在任务对话输入栏）。
  * 操作区（负责人 / 关注 / 置顶 / 父任务）与危险区在定义卡之外；任务记录在页脚。
  */
-import { Check, ChevronRight, Copy, Info, Pencil, X } from 'lucide-react'
+import { Check, ChevronRight, Copy, Info, Pencil } from 'lucide-react'
 import { type ReactNode, useState } from 'react'
 import { toast } from 'sonner'
 import { useOptionalAppRuntime } from '@/app/app-controller'
@@ -95,7 +95,7 @@ export function TaskDetailSettings({
     recurringStateFromData(task),
   )
   const [repeatOpen, setRepeatOpen] = useState(false)
-  const [defaultAgentsOpen, setSeriesOpen] = useState(false)
+  const [defaultAgentsOpen, setDefaultAgentsOpen] = useState(false)
   // 显式角色，不用数组下标：执行者 / 审查者各一个槽位；只存被设了角色的人。
   const [defaultAgentsDraft, setSeriesDraft] = useState<{
     executor: number | null
@@ -112,15 +112,6 @@ export function TaskDetailSettings({
       : draftToSummary(recurringState.draft)
   const [isUploading, setIsUploading] = useState(false)
   const [submitting, setSubmitting] = useState(false)
-  const [agentChanges, setAgentChanges] = useState<TaskAgentChange[]>([])
-  const [memberOpen, setMemberOpen] = useState(false)
-  const mentionedAgentIds = (() => {
-    const ids = new Set<number>()
-    for (const match of description.matchAll(/\]\(mention:\/\/agent\/(\d+)\)/g))
-      ids.add(Number(match[1]))
-    return [...ids]
-  })()
-
   const [titleDialogOpen, setTitleDialogOpen] = useState(false)
 
   const [repoPickerOpen, setRepoPickerOpen] = useState(false)
@@ -364,7 +355,7 @@ export function TaskDetailSettings({
       const [executor = null, reviewer = null] = task.recurringAgentIds ?? []
       return { executor, reviewer: reviewer ?? executor }
     })
-    setSeriesOpen(true)
+    setDefaultAgentsOpen(true)
   }
   const applySeriesChange = (change: TaskAgentChange) => {
     setSeriesDraft((prev) => {
@@ -398,7 +389,7 @@ export function TaskDetailSettings({
   }
   const commitSeries = () => {
     if (!isPending) return
-    setSeriesOpen(false)
+    setDefaultAgentsOpen(false)
   }
   const defaultAgentName = (id: number) => agents.find((a) => a.id === id)?.name ?? '智能体 ' + id
   // 系列模式：所有候选都展示角色按钮；角色只来自这两个槽位，候选本身不算成员。
@@ -496,40 +487,6 @@ export function TaskDetailSettings({
                   teamId={teamId}
                   onUploadingChange={setIsUploading}
                   blockOnFailedUpload
-                  belowAttachments={
-                    agentChanges.length > 0 ? (
-                      <div className="flex items-center gap-2 overflow-x-auto pt-2">
-                        {agentChanges.map((change) => {
-                          if (change.action !== 'assign_role') return null
-                          const name =
-                            agents.find((item) => item.id === change.toAgentId)?.name ?? '智能体'
-                          const label = `${name} 设为${change.role === 'executor' ? '执行者' : '审查者'}`
-                          return (
-                            <div
-                              key={`${change.action}-${change.role}-${change.toAgentId}`}
-                              className="flex shrink-0 items-center gap-1.5 rounded-full bg-[#F5F5F5] py-1 pl-2.5 pr-1 text-[13px] font-medium text-[#333]"
-                            >
-                              <span className="whitespace-nowrap">{label}</span>
-                              <button
-                                type="button"
-                                aria-label={`移除待发送操作：${label}`}
-                                onClick={() =>
-                                  setAgentChanges((prev) =>
-                                    prev.filter(
-                                      (item) => JSON.stringify(item) !== JSON.stringify(change),
-                                    ),
-                                  )
-                                }
-                                className="flex h-5 w-5 items-center justify-center rounded-full bg-[#E5E5E5] text-[#666]"
-                              >
-                                <X size={10} />
-                              </button>
-                            </div>
-                          )
-                        })}
-                      </div>
-                    ) : undefined
-                  }
                 />
               </div>
               <Separator />
@@ -896,34 +853,13 @@ export function TaskDetailSettings({
         mentionedAgentIds={[defaultAgentsDraft.executor, defaultAgentsDraft.reviewer].filter(
           (id): id is number => id !== null,
         )}
-        onClose={() => setSeriesOpen(false)}
+        onClose={() => setDefaultAgentsOpen(false)}
         mode="default-agents"
         onConfirm={commitSeries}
         onMention={(agentId) => applySeriesChange({ action: 'assign_agent', agentId })}
         onToggleChange={applySeriesChange}
         onToggleMentionedRole={(agentId, role) =>
           applySeriesChange({ action: 'assign_role', role, toAgentId: agentId })
-        }
-      />
-
-      <TaskAgentSheet
-        open={memberOpen}
-        task={task}
-        agents={agents}
-        currentUserId={currentUserId}
-        pendingChanges={agentChanges}
-        mentionedAgentIds={mentionedAgentIds}
-        onClose={() => setMemberOpen(false)}
-        onMention={() => setMemberOpen(false)}
-        onToggleChange={(change) =>
-          setAgentChanges((prev) =>
-            prev.some((item) => JSON.stringify(item) === JSON.stringify(change))
-              ? prev.filter((item) => JSON.stringify(item) !== JSON.stringify(change))
-              : [...prev, change],
-          )
-        }
-        onToggleMentionedRole={(agentId, role) =>
-          setAgentChanges((prev) => [{ action: 'assign_role', role, toAgentId: agentId }, ...prev])
         }
       />
     </div>

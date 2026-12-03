@@ -42,6 +42,7 @@ import {
 import { TaskAgentSheet } from '@/components/tasks/task-agent-sheet.js'
 import { TaskInputQuickActions } from '@/components/tasks/task-input-quick-actions.js'
 import {
+  clearUploadCache,
   TaskMessageEditor,
   type TaskMessageEditorRef,
 } from '@/components/tasks/task-message-editor.js'
@@ -389,6 +390,8 @@ export const TaskInputBar = forwardRef<TaskInputBarHandle, TaskInputBarProps>(fu
     () => (draftScope ? getTaskDraftStore(draftScope) : useTaskDraftStore),
     [draftScope],
   )
+  // 评论的上传缓存按「账号 + 任务」隔离：离开任务页后仍在后台传，回来能看到进度 / 失败。
+  const uploadCacheKey = `comment:${draftScope ?? 'anon'}:${taskId}`
   const draftData = useStore(draftStore, (s) => s.drafts[taskId])
   const input = draftData?.text ?? ''
   const attachments = draftData?.attachments ?? []
@@ -635,6 +638,7 @@ export const TaskInputBar = forwardRef<TaskInputBarHandle, TaskInputBarProps>(fu
           : await onSend(content)
     if (sent) {
       clearDraft(taskId)
+      clearUploadCache(uploadCacheKey)
       setSelectedWorkflowAction(null)
       // 没圈画的标注页：发送后收起，改用标准图片预览（和点开一条已发送图片完全一样）
       if (annotation && annotationStrokes === 0) {
@@ -667,6 +671,7 @@ export const TaskInputBar = forwardRef<TaskInputBarHandle, TaskInputBarProps>(fu
     selectedWorkflowAction,
     onSend,
     clearDraft,
+    uploadCacheKey,
     isSendingTemporaryCredentials,
     setDraft,
     annotation,
@@ -856,6 +861,7 @@ export const TaskInputBar = forwardRef<TaskInputBarHandle, TaskInputBarProps>(fu
             onInlineImageAnnotate={openAnnotation}
             onAttachmentPreview={onAttachmentPreview}
             persistUploads
+            uploadCacheKey={uploadCacheKey}
             onUploaded={(attachment) => {
               // 编辑器还在：节点已经插进正文；卸载后才需要把引用补进持久化草稿。
               if (mountedRef.current || attachment.status !== 'ready') return

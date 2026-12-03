@@ -413,7 +413,7 @@ export async function recordTaskEvent(
     })
     // 仅 user 作者的评论/流程动作声明凭证（D3）：Agent 作者的 mention 不并入声明集。
     if (
-      (input.author.type === 'user' || input.credentialMentionAllowed === true) &&
+      input.credentialMentionAllowed === true &&
       mentions.credentialIds.length > 0
     ) {
       if (!input.referencedRepoActor)

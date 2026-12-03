@@ -318,8 +318,9 @@ describe('program token: field guards', () => {
       { repoId: ownerRepoId, title: '带凭证', credentialIds: [1] },
       PROGRAM_HEADERS(token),
     )
-    expect(withCredentials.status).toBe(403)
-    expect(withCredentials.body.code).toBe('ProgramScopeDenied')
+    // credentialIds 已删除：按未知字段忽略，不能借此授权。
+    expect(withCredentials.status).toBe(200)
+    expect(withCredentials.body.credentialIds ?? []).toEqual([])
 
     const task = await rpc(
       'task/create',
