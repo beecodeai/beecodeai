@@ -3,14 +3,19 @@ import { MemoryRouter, Route, Routes, useNavigate } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { TaskConfig, TaskEvent } from '@/lib/schemas/task-events'
 
-const virtuoso = vi.hoisted(() => ({ scrollToIndex: vi.fn() }))
+const virtuoso = vi.hoisted(() => ({ scrollToIndex: vi.fn(), estimates: [] as unknown[] }))
 
 vi.mock('react-virtuoso', async () => {
   const { forwardRef, useImperativeHandle } = await import('react')
   const MockVirtuoso = forwardRef<
     unknown,
-    { data?: unknown[]; itemContent?: (index: number, item: unknown) => React.ReactNode }
-  >(({ data = [], itemContent }, ref) => {
+    {
+      data?: unknown[]
+      heightEstimates?: unknown[]
+      itemContent?: (index: number, item: unknown) => React.ReactNode
+    }
+  >(({ data = [], heightEstimates, itemContent }, ref) => {
+    virtuoso.estimates.push(heightEstimates)
     useImperativeHandle(ref, () => ({ scrollToIndex: virtuoso.scrollToIndex }))
     return (
       <div data-testid="virtuoso">
@@ -158,6 +163,7 @@ describe('过程行与最后一条', () => {
   beforeEach(() => {
     nextId = 0
     virtuoso.scrollToIndex.mockReset()
+    virtuoso.estimates = []
   })
   afterEach(() => {
     cleanup()
@@ -271,6 +277,42 @@ describe('过程行与最后一条', () => {
     ).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '展开全文' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '收起' })).not.toBeInTheDocument()
+  })
+
+  it('收起后把该行顶部固定到视口顶部（align: start）', async () => {
+    const first = processComment(101, '第一条过程消息')
+    const last = processComment(101, '最后一条')
+    taskStore.taskById = { 101: createTask(101) }
+    taskStore.eventLogs = { 101: [first, last] }
+
+    renderTask('/home/tasks/101')
+    fireEvent.click(await screen.findByRole('button', { name: '展开 产品架构师 的消息' }))
+    virtuoso.scrollToIndex.mockClear()
+    fireEvent.click(await screen.findByRole('button', { name: '收起' }))
+    // 收起后定位到这条（index 0），对到视口顶部。
+    await waitFor(() =>
+      expect(virtuoso.scrollToIndex).toHaveBeenCalledWith({ index: 0, align: 'start', offset: -8 }),
+    )
+  })
+
+  it('展开、收起不重建高度预估数组（否则虚拟列表会把滚动位置重置）', async () => {
+    const first = processComment(101, '第一条过程消息')
+    const last = processComment(101, '最后一条')
+    taskStore.taskById = { 101: createTask(101) }
+    taskStore.eventLogs = { 101: [first, last] }
+
+    renderTask('/home/tasks/101')
+    const row = await screen.findByRole('button', { name: '展开 产品架构师 的消息' })
+    const beforeExpand = virtuoso.estimates.at(-1)
+    fireEvent.click(row)
+    await screen.findByRole('button', { name: '收起' })
+    // 展开后再渲染多次，数组引用保持不变。
+    expect(virtuoso.estimates.at(-1)).toBe(beforeExpand)
+    fireEvent.click(screen.getByRole('button', { name: '收起' }))
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: '展开 产品架构师 的消息' })).toBeInTheDocument(),
+    )
+    expect(virtuoso.estimates.at(-1)).toBe(beforeExpand)
   })
 
   it('同任务内定位到折叠的过程消息：先展开', async () => {

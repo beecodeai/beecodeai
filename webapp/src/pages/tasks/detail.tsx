@@ -242,9 +242,22 @@ export function TaskDetail() {
     },
     [expandedProcess, lastItemId],
   )
+  // 高度预估只在「展示项集合 / focus 定位」变化时重建（即新事件、切任务、跳转定位）。
+  // 展开、收起不能重建：虚拟列表会把新数组当成一组新尺寸重新初始化，把滚动位置重置成 0
+  // （实测：过程行收起时 scrollTop 2202 → 1286 → 0）。展开收起后由 ResizeObserver 实测修正。
+  // 展开状态与 Agent 名单用 ref 读最新值，不进依赖，避免它们变化时顺手重建数组。
+  const isProcessRowNowRef = useRef(isProcessRowNow)
+  isProcessRowNowRef.current = isProcessRowNow
+  const getAgentNameRef = useRef(getAgentName)
+  getAgentNameRef.current = getAgentName
   const heightEstimates = useMemo(
-    () => estimateTaskDisplayItems(displayItems, getAgentName, isProcessRowNow),
-    [displayItems, getAgentName, isProcessRowNow],
+    () =>
+      estimateTaskDisplayItems(
+        displayItems,
+        (agentId) => getAgentNameRef.current(agentId),
+        (item) => isProcessRowNowRef.current(item),
+      ),
+    [displayItems, focusIndex],
   )
   const imageGallery = useMemo(() => buildTaskImageGallery(displayItems), [displayItems])
   // 预览层自带的图库（如 Markdown 附件正文内图片）优先于任务级图库。
@@ -379,18 +392,31 @@ export function TaskDetail() {
   const handleExpandProcess = useCallback((itemId: number) => {
     setExpandedProcess((prev) => new Set(prev).add(itemId))
   }, [])
-  const handleCollapseProcess = useCallback((itemId: number) => {
-    setExpandedProcess((prev) => {
-      const next = new Set(prev)
-      next.delete(itemId)
-      return next
-    })
-    setExpandedComments((prev) => {
-      const next = new Set(prev)
-      next.delete(itemId)
-      return next
-    })
-  }, [])
+  const handleCollapseProcess = useCallback(
+    (itemId: number) => {
+      const index = displayItems.findIndex((item) => item.id === itemId)
+      setExpandedProcess((prev) => {
+        const next = new Set(prev)
+        next.delete(itemId)
+        return next
+      })
+      setExpandedComments((prev) => {
+        const next = new Set(prev)
+        next.delete(itemId)
+        return next
+      })
+      if (index < 0) return
+      // 收起后这一行缩回两行：把它的顶部钉在视口顶部，视线落在「这条从哪开始」，
+      // 而不是让列表在高度骤减后把滚动位置丢掉（实测会归零）。
+      // 两次 rAF：等 Virtuoso 量完新高度再定位，避免又被重排覆盖。
+      requestAnimationFrame(() => {
+        requestAnimationFrame(() => {
+          virtuosoRef.current?.scrollToIndex({ index, align: 'start', offset: -8 })
+        })
+      })
+    },
+    [displayItems],
+  )
 
   // Agent 评论折叠/展开切换（页面级状态保持）
   const handleToggleCommentExpand = useCallback((commentId: number) => {
