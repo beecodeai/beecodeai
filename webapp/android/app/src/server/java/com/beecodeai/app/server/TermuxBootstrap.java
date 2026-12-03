@@ -97,7 +97,7 @@ final class TermuxBootstrap {
             boolean versionChanged = !version.equals(installed);
             long started = System.currentTimeMillis();
             File sourcesList = new File(new File(rootfs, TERMUX_PREFIX_PATH), "etc/apt/sources.list");
-            boolean sourcesMissing = !sourcesList.isFile();
+            boolean sourcesMissing = !sourcesList.isFile() || sourcesList.length() == 0;
             boolean healthy = !versionChanged && checkHealthy(context, runtimeRoot, rootfs, dataRoot, logger);
             if (versionChanged || !healthy) {
                 String scope = versionChanged ? "全量清单" : "关键清单";
@@ -178,7 +178,8 @@ final class TermuxBootstrap {
                 File target = new File(prefix, name);
                 // 全量对齐只补缺失的用户配置：etc/ 下已存在的文件一律不动（证书除外，它要跟着更新），
                 // 否则会把用户改过的镜像/登录配置盖回默认值。
-                if (full && name.startsWith("etc/") && !TLS_CERTIFICATE.equals(name) && target.exists()) {
+                if (full && name.startsWith("etc/") && !TLS_CERTIFICATE.equals(name)
+                        && target.isFile() && target.length() > 0) {
                     zip.closeEntry();
                     continue;
                 }
