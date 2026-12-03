@@ -1,16 +1,19 @@
 /**
- * Repo List Page — 代码库列表（扁平紧凑行）
+ * Repo List Page — 代码库列表（按团队分组可折叠的紧凑行）
  *
  * 置顶项排最前（图钉跟在库名后），其余按名称；行 = 名称 + 完整 Git 地址；
- * 点整行进详情。搜索就地过滤（不分组、不自动聚焦）。
+ * 点整行进详情。按团队分组，分组可折叠；搜索就地过滤
+ * （命中分组强制展开，不自动聚焦）。
  */
 
-import { Code, Pin, Plus, Search, X } from 'lucide-react'
+import { Code, Pin, Plus } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router'
+import { CollapsibleGroup } from '@/components/collapsible-group'
 import { PageHeader } from '@/components/page-header'
 import { PageLayout } from '@/components/page-layout'
 import { RepoTypeIcon, TYPE_ICON_COLOR } from '@/components/repo-type-icon'
+import { SearchInput } from '@/components/search-input'
 import { Button } from '@/components/ui'
 import { repoMatchesQuery, repoSourceLabel, sortReposByPinned } from '@/lib/repo-source'
 import { useRepoStore } from '@/services/repo-store'
@@ -28,6 +31,7 @@ export function ReposList() {
     void fetchTeams()
   }, [fetchRepos, fetchTeams])
 
+  const searching = query.trim() !== ''
   const items = useMemo(
     () => sortReposByPinned(repos).filter((repo) => repoMatchesQuery(repo, query)),
     [repos, query],
@@ -69,30 +73,7 @@ export function ReposList() {
       />
 
       <div className="shrink-0 bg-background px-3 py-2">
-        <div className="relative">
-          <Search
-            size={16}
-            className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground"
-          />
-          <input
-            type="text"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder="搜索代码库"
-            aria-label="搜索代码库"
-            className="h-10 w-full rounded-lg border border-input bg-background pl-9 pr-9 text-[15px] outline-none focus:border-primary"
-          />
-          {query !== '' && (
-            <button
-              type="button"
-              aria-label="清空搜索"
-              onClick={() => setQuery('')}
-              className="absolute right-2 top-1/2 flex h-6 w-6 -translate-y-1/2 items-center justify-center rounded-full text-muted-foreground active:bg-muted"
-            >
-              <X size={15} />
-            </button>
-          )}
-        </div>
+        <SearchInput value={query} onChange={setQuery} placeholder="搜索代码库" />
       </div>
 
       <div className="flex-1 overflow-auto" style={{ paddingBottom: 'var(--safe-area-bottom)' }}>
@@ -124,12 +105,13 @@ export function ReposList() {
         ) : (
           <div className="animate-page-enter">
             {groups.map((group) => (
-              <section key={group.id}>
-                <div className="px-4 pb-1.5 pt-3">
-                  <span className="text-[12px] font-medium text-muted-foreground">
-                    {group.name}
-                  </span>
-                </div>
+              <CollapsibleGroup
+                key={group.id}
+                title={group.name}
+                count={group.items.length}
+                defaultOpen
+                forceExpanded={searching}
+              >
                 <div className="divide-y divide-border">
                   {group.items.map((repo) => (
                     <button
@@ -166,7 +148,7 @@ export function ReposList() {
                     </button>
                   ))}
                 </div>
-              </section>
+              </CollapsibleGroup>
             ))}
           </div>
         )}

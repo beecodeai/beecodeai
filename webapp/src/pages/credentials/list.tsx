@@ -1,15 +1,18 @@
-import { Key, Loader2, Plus, Search, X } from 'lucide-react'
+import { Key, Loader2, Plus, X } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router'
 import { useOptionalAppRuntime } from '@/app/app-controller'
+import { CollapsibleGroup } from '@/components/collapsible-group'
 import { PageHeader } from '@/components/page-header'
 import { PageLayout } from '@/components/page-layout'
-import { Button, Input } from '@/components/ui'
+import { SearchInput } from '@/components/search-input'
+import { Button } from '@/components/ui'
 import type { CredentialSummary } from '@/lib/sdk/modules/credential.js'
 import { useCredentialStore } from '@/services/credential-store'
 import { useTeamStore } from '@/services/team-store'
 
-type Group = { key: string; title: string; items: CredentialSummary[] }
+/** 分组；临时凭证是任务自动产生的次要分组，默认折叠。 */
+type Group = { key: string; title: string; items: CredentialSummary[]; defaultOpen: boolean }
 
 function byName(a: CredentialSummary, b: CredentialSummary) {
   return a.name.localeCompare(b.name) || a.id - b.id
@@ -37,6 +40,7 @@ function groupsOf(
         key: 'team:' + String(teamFilter),
         title: teamItems[0]?.teamName ?? '团队',
         items: teamItems,
+        defaultOpen: true,
       },
     ]
   }
@@ -54,11 +58,9 @@ function groupsOf(
       key: 'personal',
       title: isSuperAdmin ? '个人' : '我的（个人）',
       items: personal,
+      defaultOpen: true,
     })
   }
-
-  const task = visible.filter((item) => item.scope === 'task').sort(byTaskThenName)
-  if (task.length > 0) groups.push({ key: 'task', title: '临时凭证', items: task })
 
   const teams = new Map<number, { name: string; items: CredentialSummary[] }>()
   for (const item of visible) {
@@ -74,8 +76,15 @@ function groupsOf(
       key: 'team:' + String(teamId),
       title: group.name,
       items: group.items.sort(byName),
+      defaultOpen: true,
     })
   }
+
+  // 临时凭证是任务运行时自动产生的，不在用户主动管理的范围内；放到末尾、默认折叠。
+  const task = visible.filter((item) => item.scope === 'task').sort(byTaskThenName)
+  if (task.length > 0)
+    groups.push({ key: 'task', title: '临时凭证', items: task, defaultOpen: false })
+
   return groups
 }
 
@@ -114,6 +123,7 @@ export function CredentialsList() {
     if (keyword === '') return items
     return items.filter((item) => item.name.toLowerCase().includes(keyword))
   }, [items, query])
+  const searching = query.trim() !== ''
 
   const groups = useMemo(
     () => groupsOf(filtered, currentUserId, isSuperAdmin, teamFilter),
@@ -149,9 +159,10 @@ export function CredentialsList() {
           </Button>
         }
       />
-      <div className="flex-1 overflow-auto" style={{ paddingBottom: 'var(--safe-area-bottom)' }}>
+      {/* 筛选与搜索固定在顶部，不随列表滚动；与代码库列表一致。 */}
+      <div className="shrink-0 bg-background px-3 py-2">
         {teamFilter > 0 && (
-          <div className="flex items-center gap-2 px-4 pt-3">
+          <div className="flex items-center gap-2 pb-2">
             <span className="inline-flex items-center gap-1.5 rounded-full bg-primary/10 px-3 py-1 text-[13px] text-primary">
               筛选：{filterTeamName}
               <button
@@ -164,21 +175,9 @@ export function CredentialsList() {
             </span>
           </div>
         )}
-        <div className="px-4 pt-3">
-          <div className="relative">
-            <Search
-              size={16}
-              className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground"
-            />
-            <Input
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              placeholder="搜索凭证"
-              className="pl-9"
-            />
-          </div>
-        </div>
-
+        <SearchInput value={query} onChange={setQuery} placeholder="搜索凭证" />
+      </div>
+      <div className="flex-1 overflow-auto" style={{ paddingBottom: 'var(--safe-area-bottom)' }}>
         {/* 没有数据时整屏加载/报错（首屏与重试都覆盖）；已有数据时刷新保留列表，失败只在顶部提示。 */}
         {error !== null && items.length > 0 ? (
           <p className="px-4 pt-3 text-sm text-destructive">{error}</p>
@@ -211,12 +210,15 @@ export function CredentialsList() {
             )}
           </div>
         ) : (
-          <div className="mt-2 animate-page-enter pb-6">
+          <div className="animate-page-enter pb-6">
             {groups.map((group) => (
-              <div key={group.key}>
-                <div className="px-4 pb-1 pt-4 text-xs font-medium text-muted-foreground">
-                  {group.title}
-                </div>
+              <CollapsibleGroup
+                key={group.key}
+                title={group.title}
+                count={group.items.length}
+                defaultOpen={group.defaultOpen}
+                forceExpanded={searching}
+              >
                 {group.items.map((credential) => {
                   const subtitle = subtitleOf(credential)
                   return (
@@ -247,7 +249,7 @@ export function CredentialsList() {
                     </button>
                   )
                 })}
-              </div>
+              </CollapsibleGroup>
             ))}
           </div>
         )}

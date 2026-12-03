@@ -1,9 +1,10 @@
-import { ChevronRight, Plus, Search, Users } from 'lucide-react'
+import { ChevronRight, Plus, Users } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router'
 import { PageHeader } from '@/components/page-header'
 import { PageLayout } from '@/components/page-layout'
-import { Button, Input } from '@/components/ui'
+import { SearchInput } from '@/components/search-input'
+import { Button } from '@/components/ui'
 import { useTeamOpenTaskCounts } from '@/hooks/use-team-open-task-counts.js'
 import { sortTeamsByOpenTaskCount } from '@/lib/team-order.js'
 import { useTeamStore } from '@/services/team-store'
@@ -44,22 +45,10 @@ export function TeamsList() {
           </Button>
         }
       />
+      <div className="shrink-0 bg-background px-3 py-2">
+        <SearchInput value={query} onChange={setQuery} placeholder="搜索团队" />
+      </div>
       <div className="flex-1 overflow-auto" style={{ paddingBottom: 'var(--safe-area-bottom)' }}>
-        <div className="px-4 pt-3">
-          <div className="relative">
-            <Search
-              size={16}
-              className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground"
-            />
-            <Input
-              value={query}
-              onChange={(event) => setQuery(event.target.value)}
-              placeholder="搜索团队"
-              className="pl-9"
-            />
-          </div>
-        </div>
-
         {error ? <p className="px-4 pt-3 text-sm text-destructive">{error}</p> : null}
         {loading && teams.length === 0 ? (
           <p className="py-12 text-center text-sm text-muted-foreground">加载中…</p>
