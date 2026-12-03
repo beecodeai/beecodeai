@@ -452,16 +452,17 @@ export async function recordTaskEvent(
     // 提案/验收被接受后停在等负责人：暂停（只清活动时间，保留开启状态）。
     updates.autoFollowUpLastActivityAt = null
   } else if (recordsActivity) {
-    // 暂停期间：人类、非本任务执行者（父 executor / 特权 executor / 独立审查者）或改变了阶段的动作恢复；
-    // 执行者自己的评论不算，否则停在等负责人时会被自己的评论重新唤醒定时。
-    // 执行者按「分身」判定：父/子任务可能是同一个 Agent，author.taskId 必须是本任务。
-    const authorIsExecutor =
-      author.type === 'agent' && author.id === task.executorAgentId && author.taskId === task.id
+    // 暂停期间只有人类活动、阶段变化恢复；本任务 Agent（任何角色）的评论、
+    // 审查通过、阶段不变的审查退回都不解除暂停（这些事件本身会唤醒在岗会话）。
+    // 从别的任务来的 Agent（父 executor / 特权 executor）照旧恢复；按「分身」判定，
+    // 父/子任务可能是同一个 Agent，所以看 author.taskId 而不是 author.id。
+    const authorIsTaskAgent = author.type === 'agent' && author.taskId === task.id
     const stageChanged =
       workflowFields.newStage !== undefined &&
       workflowFields.newStage !== null &&
       workflowFields.newStage !== task.workflowStage
-    const resumesPausedFollowUp = author.type === 'user' || !authorIsExecutor || stageChanged
+    const resumesPausedFollowUp =
+      author.type === 'user' || stageChanged || (author.type === 'agent' && !authorIsTaskAgent)
     updates.autoFollowUpLastActivityAt = resumesPausedFollowUp
       ? sql`CASE WHEN ${tasks.autoFollowUpEnabled} THEN ${at} ELSE ${tasks.autoFollowUpLastActivityAt} END`
       : sql`CASE WHEN ${tasks.autoFollowUpEnabled} AND ${tasks.autoFollowUpLastActivityAt} IS NOT NULL THEN ${at} ELSE ${tasks.autoFollowUpLastActivityAt} END`
