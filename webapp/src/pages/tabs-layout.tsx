@@ -126,12 +126,14 @@ export function TabsLayout({ children }: { children?: ReactNode }) {
   })
 
   // C 键唤起创建任务层：焦点在输入区、输入法组合、有修饰键、已有浮层时不触发。
+  // 只在真正的桌面宽度（≥1024）或桌面壳里接管：768—1023 的窄窗口留给浏览器自己的快捷键。
   const isDesktop = useIsDesktop()
   const createOpen = useCreateTaskStore((state) => state.open)
   const openCreateTask = useCreateTaskStore((state) => state.openCreateTask)
   useEffect(() => {
     if (!isDesktop) return
     const onKeyDown = (event: KeyboardEvent) => {
+      if (window.innerWidth < 1024 && !isTauri()) return
       if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return
       if (event.key.toLowerCase() !== 'c') return
       if (event.isComposing) return
