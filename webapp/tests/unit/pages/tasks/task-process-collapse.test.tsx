@@ -112,6 +112,13 @@ function createTask(id: number): TaskConfig {
 }
 
 let nextId = 0
+/** 把卡片内容高度顶到 160vh 以上：jsdom 不排版，量不出真实高度。 */
+function mockTallScrollHeight() {
+  return vi
+    .spyOn(HTMLElement.prototype, 'scrollHeight', 'get')
+    .mockReturnValue(window.innerHeight * 3)
+}
+
 function processComment(taskId: number, content: string): TaskEvent {
   nextId += 1
   return {
@@ -147,48 +154,138 @@ function FocusLink({ eventId }: { eventId: number }) {
   )
 }
 
-describe('最后一条过程消息的收起与展开', () => {
+describe('过程行与最后一条', () => {
   beforeEach(() => {
     nextId = 0
     virtuoso.scrollToIndex.mockReset()
   })
-  afterEach(() => cleanup())
+  afterEach(() => {
+    cleanup()
+    vi.restoreAllMocks()
+  })
 
-  it('收起后点这一行能重新展开', async () => {
-    // 两条过程消息：最后一条默认完整展开，前面的两行。
+  it('最后一条过程消息按完整卡片渲染：短消息没有收起、也没有展开全文', async () => {
     const first = processComment(101, '第一条过程消息')
-    const last = processComment(101, '最后一条过程消息')
+    const last = processComment(101, '就一句话')
     taskStore.taskById = { 101: createTask(101) }
     taskStore.eventLogs = { 101: [first, last] }
 
     renderTask('/home/tasks/101')
-    // 最后一条默认展开：气泡内是「收起」；前面那条是两行。
-    expect(await screen.findByRole('button', { name: '收起' })).toBeInTheDocument()
-    expect(screen.getAllByRole('button', { name: '展开 产品架构师 的消息' })).toHaveLength(1)
-    fireEvent.click(screen.getByRole('button', { name: '收起' }))
-    // 收起后两条都是两行。
-    expect(screen.getAllByRole('button', { name: '展开 产品架构师 的消息' })).toHaveLength(2)
+    // 前面的过程项是两行。
+    const rows = await screen.findAllByRole('button', { name: '展开 产品架构师 的消息' })
+    expect(rows).toHaveLength(1)
+    // 最后一条是卡片，正文直接可见。
+    expect(screen.getByText('就一句话')).toBeInTheDocument()
+    // 没超过 160vh：不出现任何收起 / 展开按钮。
     expect(screen.queryByRole('button', { name: '收起' })).not.toBeInTheDocument()
-    // 点回被收起的那条（最后一条），应该重新展开——这里正是修复前的缺陷点。
-    fireEvent.click(screen.getAllByRole('button', { name: '展开 产品架构师 的消息' })[1]!)
-    expect(await screen.findByRole('button', { name: '收起' })).toBeInTheDocument()
-    expect(screen.getAllByRole('button', { name: '展开 产品架构师 的消息' })).toHaveLength(1)
+    expect(screen.queryByRole('button', { name: '展开全文' })).not.toBeInTheDocument()
   })
 
-  it('收起后从 focus 定位能重新展开', async () => {
+  it('中间过程项：两行 → 点开全文（有收起）→ 收起回两行', async () => {
     const first = processComment(101, '第一条过程消息')
-    const last = processComment(101, '最后一条过程消息')
+    const last = processComment(101, '最后一条')
     taskStore.taskById = { 101: createTask(101) }
     taskStore.eventLogs = { 101: [first, last] }
 
-    renderTask('/home/tasks/101', last.id)
-    fireEvent.click(await screen.findByRole('button', { name: '收起' }))
-    expect(screen.getAllByRole('button', { name: '展开 产品架构师 的消息' })).toHaveLength(2)
+    renderTask('/home/tasks/101')
+    fireEvent.click(await screen.findByRole('button', { name: '展开 产品架构师 的消息' }))
+    const collapse = await screen.findByRole('button', { name: '收起' })
+    expect(collapse).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '展开全文' })).not.toBeInTheDocument()
+    fireEvent.click(collapse)
+    // 回两行：行按钮重新出现，收起消失。
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: '展开 产品架构师 的消息' })).toBeInTheDocument(),
+    )
+    expect(screen.queryByRole('button', { name: '收起' })).not.toBeInTheDocument()
+  })
 
-    // 同任务内定位到这条（同一挂载，收起状态仍在）：定位要先展开。
+  it('最后一条超过 160vh：停 160vh + 展开全文，展开后收起回 160vh', async () => {
+    const first = processComment(101, '第一条过程消息')
+    const last = processComment(101, '很长的一条')
+    taskStore.taskById = { 101: createTask(101) }
+    taskStore.eventLogs = { 101: [first, last] }
+    mockTallScrollHeight()
+
+    renderTask('/home/tasks/101')
+    // 最后一条默认停在 160vh：出现「展开全文」，没有「收起」。
+    const expand = await screen.findByRole('button', { name: '展开全文' })
+    expect(screen.queryByRole('button', { name: '收起' })).not.toBeInTheDocument()
+    fireEvent.click(expand)
+    // 展开后是全文：按钮变成「收起」。
+    const collapse = await screen.findByRole('button', { name: '收起' })
+    expect(screen.queryByRole('button', { name: '展开全文' })).not.toBeInTheDocument()
+    fireEvent.click(collapse)
+    // 收起回 160vh：按钮变回「展开全文」。
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: '展开全文' })).toBeInTheDocument(),
+    )
+    expect(screen.queryByRole('button', { name: '收起' })).not.toBeInTheDocument()
+  })
+
+  it('最后一条是我的长评论：和主分支一致，完整显示、没有展开全文', async () => {
+    const first = processComment(101, '第一条过程消息')
+    nextId += 1
+    const last: TaskEvent = {
+      id: nextId,
+      taskId: 101,
+      type: 'comment',
+      authorId: 1,
+      authorType: 'user',
+      authorTaskId: null,
+      createdAt: nextId,
+      content: '我自己的长评论',
+    }
+    taskStore.taskById = { 101: createTask(101) }
+    taskStore.eventLogs = { 101: [first, last] }
+    mockTallScrollHeight()
+
+    renderTask('/home/tasks/101')
+    expect(await screen.findByText('我自己的长评论')).toBeInTheDocument()
+    // 用户评论在主分支上不折叠，最后一条也一样。
+    expect(screen.queryByRole('button', { name: '展开全文' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '收起' })).not.toBeInTheDocument()
+  })
+
+  it('最后一条是带正文的系统事件：同样和主分支一致，不折叠', async () => {
+    const first = processComment(101, '第一条过程消息')
+    nextId += 1
+    const last: TaskEvent = {
+      id: nextId,
+      taskId: 101,
+      type: 'pull_request_merged',
+      authorId: null,
+      authorType: 'system',
+      authorTaskId: null,
+      createdAt: nextId,
+      content: '变更已合并：#364',
+    }
+    taskStore.taskById = { 101: createTask(101) }
+    taskStore.eventLogs = { 101: [first, last] }
+    mockTallScrollHeight()
+
+    renderTask('/home/tasks/101')
+    // 等渲染完成（前一条过程项已经是两行），再断言没有折叠按钮。
+    expect(
+      await screen.findByRole('button', { name: '展开 产品架构师 的消息' }),
+    ).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '展开全文' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '收起' })).not.toBeInTheDocument()
+  })
+
+  it('同任务内定位到折叠的过程消息：先展开', async () => {
+    const first = processComment(101, '第一条过程消息')
+    const last = processComment(101, '最后一条')
+    taskStore.taskById = { 101: createTask(101) }
+    taskStore.eventLogs = { 101: [first, last] }
+
+    renderTask('/home/tasks/101', first.id)
+    await screen.findByRole('button', { name: '展开 产品架构师 的消息' })
     fireEvent.click(screen.getByRole('button', { name: '定位到这条' }))
     await waitFor(() =>
-      expect(screen.getAllByRole('button', { name: '展开 产品架构师 的消息' })).toHaveLength(1),
+      expect(
+        screen.queryByRole('button', { name: '展开 产品架构师 的消息' }),
+      ).not.toBeInTheDocument(),
     )
     expect(screen.getByRole('button', { name: '收起' })).toBeInTheDocument()
   })

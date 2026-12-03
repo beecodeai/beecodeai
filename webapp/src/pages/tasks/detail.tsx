@@ -85,9 +85,8 @@ export function TaskDetail() {
   const [taskLoadError, setTaskLoadError] = useState<string | null>(null)
   const [reloadKey, setReloadKey] = useState(0)
   const [expandedComments, setExpandedComments] = useState<Set<number>>(new Set())
-  // 手动展开的过程消息（默认两行），以及手动收起的最后一条。
+  // 手动展开的过程消息（默认两行）。最后一条不参与：它按完整卡片渲染。
   const [expandedProcess, setExpandedProcess] = useState<Set<number>>(new Set())
-  const [collapsedLastId, setCollapsedLastId] = useState<number | null>(null)
   const [preview, setPreview] = useState<{
     taskId: number
     entries: PreviewEntry[]
@@ -234,14 +233,14 @@ export function TaskDetail() {
     [agents],
   )
   const lastItemId = displayItems.at(-1)?.id ?? null
-  // 过程项默认两行；只有显式展开或作为最后一条（且未被手动收起）时才显示全文。
+  // 过程项默认两行；只有显式展开时才显示全文。最后一条按卡片高度估算。
   const isProcessRowNow = useCallback(
     (item: (typeof displayItems)[number]) => {
       if (!isProcessItem(item)) return false
-      if (expandedProcess.has(item.id)) return false
-      return !(item.id === lastItemId && item.id !== collapsedLastId)
+      if (item.id === lastItemId) return false
+      return !expandedProcess.has(item.id)
     },
-    [expandedProcess, lastItemId, collapsedLastId],
+    [expandedProcess, lastItemId],
   )
   const heightEstimates = useMemo(
     () => estimateTaskDisplayItems(displayItems, getAgentName, isProcessRowNow),
@@ -327,11 +326,8 @@ export function TaskDetail() {
     hasInitiallyScrolledRef.current = true
     // 从附件预览里点事件链接属于同任务内跳转，预览层不会自己关。
     setPreview(null)
-    if (isProcessItem(item)) {
+    if (isProcessItem(item) && item.id !== lastItemId)
       setExpandedProcess((prev) => new Set(prev).add(item.id))
-      // 定位到被手动收起的最后一条时同样要清掉收起标记。
-      setCollapsedLastId((prev) => (prev === item.id ? null : prev))
-    }
     virtuosoRef.current?.scrollToIndex({ index: focusIndex, align: 'start', offset: -8 })
     setFocusedKey(taskDisplayItemKey(item))
     window.clearTimeout(focusTimerRef.current)
@@ -380,35 +376,21 @@ export function TaskDetail() {
     [sessionsLoaded, sessionIds.length],
   )
 
-  // 新事件到达后，新的最后一条默认展开；旧的那条回到自己的默认形态。
-  const prevLastItemIdRef = useRef<number | null>(null)
-  useEffect(() => {
-    if (prevLastItemIdRef.current === lastItemId) return
-    prevLastItemIdRef.current = lastItemId
-    setCollapsedLastId(null)
-  }, [lastItemId])
-
   const handleExpandProcess = useCallback((itemId: number) => {
     setExpandedProcess((prev) => new Set(prev).add(itemId))
-    // 手动收起的最后一条被重新展开时，收起标记必须一起失效，否则这一行永远打不开。
-    setCollapsedLastId((prev) => (prev === itemId ? null : prev))
   }, [])
-  const handleCollapseProcess = useCallback(
-    (itemId: number) => {
-      setExpandedProcess((prev) => {
-        const next = new Set(prev)
-        next.delete(itemId)
-        return next
-      })
-      setExpandedComments((prev) => {
-        const next = new Set(prev)
-        next.delete(itemId)
-        return next
-      })
-      if (itemId === lastItemId) setCollapsedLastId(itemId)
-    },
-    [lastItemId],
-  )
+  const handleCollapseProcess = useCallback((itemId: number) => {
+    setExpandedProcess((prev) => {
+      const next = new Set(prev)
+      next.delete(itemId)
+      return next
+    })
+    setExpandedComments((prev) => {
+      const next = new Set(prev)
+      next.delete(itemId)
+      return next
+    })
+  }, [])
 
   // Agent 评论折叠/展开切换（页面级状态保持）
   const handleToggleCommentExpand = useCallback((commentId: number) => {
@@ -492,7 +474,6 @@ export function TaskDetail() {
               onExpandProcess={handleExpandProcess}
               onCollapseProcess={handleCollapseProcess}
               lastItemId={lastItemId}
-              collapsedLastId={collapsedLastId}
               onPullRequestClick={setPullRequestLink}
               onPreviewRequest={handlePreviewRequest}
             />
