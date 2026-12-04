@@ -114,7 +114,7 @@ export function reportError(
     }
     // console.error 已由 console hook 记录原始行，避免重复；其余来源补一行诊断日志。
     if (type !== 'console.error') {
-      recordLine(formatErrorLine(type, err))
+      recordLine(formatErrorLine(type, err, componentStack))
     }
   } catch {
     // 防御性：序列化失败时静默吞掉，不影响应用运行

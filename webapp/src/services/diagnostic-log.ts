@@ -112,7 +112,7 @@ export function formatLogLine(level: ConsoleLevel, args: unknown[]): string {
 }
 
 /** 非 console 来源（window.onerror / ErrorBoundary 等）的错误行。 */
-export function formatErrorLine(type: string, error: unknown): string {
+export function formatErrorLine(type: string, error: unknown, componentStack?: string): string {
   const parts = [type]
   if (error instanceof Error) {
     parts.push(error.message)
@@ -120,6 +120,9 @@ export function formatErrorLine(type: string, error: unknown): string {
   } else {
     parts.push(String(error))
   }
+  // 生产包的 stack 是压缩后的，看不出是哪个组件；componentStack 才是能定位到组件的那一份。
+  // 必须落盘：进程被杀后内存里的诊断就没了，现场只剩这行日志。
+  if (componentStack) parts.push(`componentStack: ${componentStack}`)
   const message = parts.join(' ')
   return escapeNewlines(`[${new Date().toISOString()}] [app:error] ${message}`)
 }
