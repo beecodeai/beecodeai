@@ -210,10 +210,12 @@ function failFromResponse(status, body, discoveryFile) {
 	const code = typeof body?.code === 'string' ? body.code : 'UnknownError'
 	const message = typeof body?.message === 'string' && body.message ? body.message : `控制面返回 HTTP ${status}`
 	if (code === 'BrowserBusy') {
-		const holder = body?.data?.holder ?? '其他 holder'
+		const holder = body?.data?.holder
 		const expiresAt = body?.data?.expiresAt
 		const until = Number.isFinite(expiresAt) ? `（至 ${formatTime(expiresAt)}）` : ''
-		throw new CliError(`实例已被 ${holder} 占用${until}`, EXIT_BUSY)
+		// 控制面把 holder 放在 data 里；没有 data 时用服务端 message（已经带了占用者）。
+		const text = holder ? `实例已被 ${holder} 占用${until}` : message
+		throw new CliError(text, EXIT_BUSY)
 	}
 	if (code === 'BrowserUnavailable') throw new CliError(message + '：稍后重试；App 会自动恢复', EXIT_UNAVAILABLE)
 	if (code === 'BrowserUnsupported') throw new CliError(message + '：升级系统后再试', EXIT_UNSUPPORTED)

@@ -110,8 +110,10 @@ public final class StreamServer {
             return;
         }
         OutputStream out = socket.getOutputStream();
+        // 页面用 fetch + MSE 播 fMP4，跨源（localhost → 127.0.0.1）需要 CORS。
         out.write(("HTTP/1.1 200 OK\r\nContent-Type: video/mp4\r\nTransfer-Encoding: chunked\r\n"
-                + "Cache-Control: no-store\r\nConnection: close\r\n\r\n").getBytes(StandardCharsets.UTF_8));
+                + "Access-Control-Allow-Origin: *\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n")
+                .getBytes(StandardCharsets.UTF_8));
         Client client = new Client(out);
         synchronized (this) {
             if (init != null) client.offer(init);

@@ -2,6 +2,7 @@ import { Globe, Loader2, Monitor } from 'lucide-react'
 import { type CSSProperties, useCallback, useEffect, useRef, useState } from 'react'
 import { AttachmentPreviewToolbar } from '@/components/attachment-preview/attachment-preview-toolbar'
 import { Button } from '@/components/ui'
+import { openLocalStream } from '@/lib/sdk/local-stream'
 import {
   type LocalViewerSource,
   type LocalViewerStatus,
@@ -15,6 +16,108 @@ type ViewerPhase = 'loading' | 'live' | 'empty' | 'error'
 const FALLBACK_HINT: Record<LocalViewerSource, string> = {
   screen: '智能体开始操作后，这里会显示画面。',
   browser: '智能体打开网页后，这里会显示画面。',
+}
+
+/** fMP4 里是 H.264 High；WebView 的 MSE 需要能对上的 codec 串，逐个试。 */
+const CODECS = [
+  'video/mp4; codecs="avc1.640032"',
+  'video/mp4; codecs="avc1.4D401F"',
+  'video/mp4; codecs="avc1.42E01E"',
+]
+
+type Bytes = Uint8Array<ArrayBuffer>
+
+function concatBytes(left: Bytes, right: Bytes): Bytes {
+  const merged = new Uint8Array(new ArrayBuffer(left.length + right.length))
+  merged.set(left)
+  merged.set(right, left.length)
+  return merged
+}
+
+function boxType(bytes: Bytes): string {
+  return String.fromCharCode(bytes[4]!, bytes[5]!, bytes[6]!, bytes[7]!)
+}
+
+/**
+ * 把 fMP4 流喂给 MediaSource：Chrome 不播「chunked、无长度的 fMP4 直链」，
+ * 用 MSE 按 box 追加 init（ftyp+moov）和每个 moof+mdat 分片。
+ */
+function attachFmp4(
+  video: HTMLVideoElement,
+  url: string,
+  signal: AbortSignal,
+  onFail: () => void,
+): { objectUrl: string; mediaSource: MediaSource } | null {
+  if (typeof MediaSource === 'undefined') return null
+  const mime = CODECS.find((codec) => MediaSource.isTypeSupported(codec))
+  if (!mime) return null
+  const mediaSource = new MediaSource()
+  const objectUrl = URL.createObjectURL(mediaSource)
+  video.src = objectUrl
+
+  const run = async () => {
+    await new Promise<void>((resolve) => {
+      if (mediaSource.readyState === 'open') return resolve()
+      mediaSource.addEventListener('sourceopen', () => resolve(), { once: true })
+    })
+    if (signal.aborted) return
+    const sourceBuffer = mediaSource.addSourceBuffer(mime)
+    const queue: Bytes[] = []
+    let appending = false
+    const pump = () => {
+      if (appending || queue.length === 0 || signal.aborted) return
+      const data = queue.shift()!
+      appending = true
+      sourceBuffer.onupdateend = () => {
+        appending = false
+        pump()
+      }
+      try {
+        sourceBuffer.appendBuffer(data)
+      } catch {
+        appending = false
+        onFail()
+      }
+    }
+    const reader = await openLocalStream(url, signal)
+    let pending: Bytes = new Uint8Array(new ArrayBuffer(0))
+    let init: Bytes[] = []
+    let moof: Bytes | null = null
+    for (;;) {
+      const { value, done } = await reader.read()
+      if (done || signal.aborted) break
+      pending = concatBytes(pending, new Uint8Array(value))
+      for (;;) {
+        if (pending.length < 8) break
+        const size = new DataView(pending.buffer, pending.byteOffset, 8).getUint32(0)
+        if (size < 8 || size > 16 * 1024 * 1024) throw new Error('bad fmp4 box')
+        if (pending.length < size) break
+        const box = pending.slice(0, size) as Bytes
+        pending = pending.slice(size) as Bytes
+        const type = boxType(box)
+        if (type === 'ftyp' || type === 'moov') {
+          init.push(box)
+          // init 必须一次给全（moov 在 ftyp 之后），之后的 ftyp 不再重复追加。
+          if (type === 'moov' && init.length > 1) {
+            queue.push(concatBytes(init[0]!, init[1]!))
+            init = []
+            pump()
+          }
+        } else if (type === 'moof') {
+          moof = box
+        } else if (type === 'mdat' && moof) {
+          queue.push(concatBytes(moof, box))
+          moof = null
+          pump()
+        }
+      }
+    }
+    if (!signal.aborted) void video.play().catch(() => undefined)
+  }
+  run().catch(() => {
+    if (!signal.aborted) onFail()
+  })
+  return { objectUrl, mediaSource }
 }
 
 /**
@@ -36,6 +139,7 @@ export function ScreenViewer({
   const [streamUrl, setStreamUrl] = useState<string | null>(null)
   const [reason, setReason] = useState('')
   const [playing, setPlaying] = useState(false)
+  const videoRef = useRef<HTMLVideoElement | null>(null)
   /** 每次打开 / 重试 +1：晚到的结果不能覆盖新一轮。 */
   const runIdRef = useRef(0)
   /** 是否已经要到流（或正在要）；收尾只在真的开过时调 stopViewer。 */
@@ -141,6 +245,31 @@ export function ScreenViewer({
     }
   }, [load, stop])
 
+  // 有流才接播放器：优先 MSE；不支持 MSE 时才退回 video 直连。
+  useEffect(() => {
+    const video = videoRef.current
+    if (!video || !streamUrl) return
+    const controller = new AbortController()
+    const onFail = () => {
+      if (!controller.signal.aborted) void recheck()
+    }
+    const attached = attachFmp4(video, streamUrl, controller.signal, onFail)
+    if (!attached) video.src = streamUrl
+    return () => {
+      controller.abort()
+      video.removeAttribute('src')
+      video.load()
+      if (attached) {
+        try {
+          if (attached.mediaSource.readyState === 'open') attached.mediaSource.endOfStream()
+        } catch {
+          // 已经关闭
+        }
+        URL.revokeObjectURL(attached.objectUrl)
+      }
+    }
+  }, [streamUrl, recheck])
+
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (event.key !== 'Escape') return
@@ -179,8 +308,8 @@ export function ScreenViewer({
         {phase === 'live' && streamUrl ? (
           <>
             <video
+              ref={videoRef}
               className="h-full w-full object-contain"
-              src={streamUrl}
               autoPlay
               muted
               playsInline

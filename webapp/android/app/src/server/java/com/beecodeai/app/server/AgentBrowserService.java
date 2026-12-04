@@ -402,11 +402,12 @@ public class AgentBrowserService extends Service {
                 return startResult();
             }
             case "/api/browser/acquire": {
-                request.requireOnly("holder", "timeoutMs");
+                request.requireOnly("holder", "timeoutMs", "force");
                 String caller = request.requireNonEmptyString("holder");
                 long timeout = request.optionalPositiveLong("timeoutMs", DEFAULT_TIMEOUT_MS);
+                boolean force = request.optionalBoolean("force", false);
                 ensureUsableInstance();
-                return acquireResult(caller, timeout);
+                return acquireResult(caller, timeout, force);
             }
             case "/api/browser/release": {
                 request.requireOnly("holder", "close");
@@ -447,10 +448,11 @@ public class AgentBrowserService extends Service {
         }
     }
 
-    private JSONObject acquireResult(String caller, long timeout) throws ApiException, org.json.JSONException {
+    private JSONObject acquireResult(String caller, long timeout, boolean force) throws ApiException, org.json.JSONException {
         long now = SystemClock.elapsedRealtime();
         synchronized (stateLock) {
-            boolean heldByOther = holder != null && !holder.equals(caller) && now < holderExpiresAt;
+            // --force 是「确认对方不用了」的显式接管，和 screen 的语义一致。
+            boolean heldByOther = !force && holder != null && !holder.equals(caller) && now < holderExpiresAt;
             if (heldByOther) {
                 JSONObject data = new JSONObject();
                 data.put("holder", holder);

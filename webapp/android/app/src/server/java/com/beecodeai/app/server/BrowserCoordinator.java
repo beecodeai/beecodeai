@@ -105,7 +105,9 @@ public final class BrowserCoordinator {
             connection.setRequestMethod(method);
             connection.setRequestProperty("Authorization", "Bearer " + token);
             connection.setConnectTimeout(1500);
-            connection.setReadTimeout(3000);
+            // status / 查看器是页面在等的短操作；start / acquire 要建 WebView，最多十几秒，
+            // 用 3 秒会把它当成不可用（退出码 6），实例却在后台建好了。
+            connection.setReadTimeout(readTimeoutMs(path));
             if (body != null) {
                 connection.setDoOutput(true);
                 connection.setRequestProperty("Content-Type", "application/json");
@@ -122,6 +124,12 @@ public final class BrowserCoordinator {
             Log.w(TAG, "forward failed " + path, error);
             return null;
         }
+    }
+
+    private static int readTimeoutMs(String path) {
+        if (path.endsWith("/status")) return 1500;
+        if (path.contains("/viewer/")) return 2000;
+        return 20_000;
     }
 
     private static byte[] readAll(InputStream in) throws Exception {

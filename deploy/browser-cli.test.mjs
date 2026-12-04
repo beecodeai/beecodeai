@@ -154,6 +154,21 @@ test('被占用时按 BrowserBusy 退出并报出 holder', async () => {
 	)
 })
 
+test('被占用时控制面没带 data：用 message 里的占用者，不能只说「其他 holder」', async () => {
+	await withControl(
+		(request, response) => {
+			response.writeHead(400, { 'content-type': 'application/json' })
+			response.end(JSON.stringify({ code: 'BrowserBusy', message: '实例已被占用：agent-3/task-7' }))
+		},
+		async (home) => {
+			await assert.rejects(
+				main(['acquire', '--holder', 'agent-9/task-9'], { HOME: home }, fakeIo().io),
+				(error) => error instanceof CliError && error.exitCode === 2 && /agent-3\/task-7/.test(error.message),
+			)
+		},
+	)
+})
+
 test('acquire 把 holder / timeout / force 平铺进请求体', async () => {
 	const context = Buffer.from(JSON.stringify({ agentId: 75, taskId: 45355 })).toString('base64url')
 	const bodies = []
