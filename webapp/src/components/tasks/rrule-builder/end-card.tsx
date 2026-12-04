@@ -146,6 +146,8 @@ function DatePickerInline({
         locale={zhCN}
         weekStartsOn={1}
         selected={selected}
+        // 结束日期不能早于今天：过去的日期不可选，服务端也会拒绝。
+        disabled={{ before: new Date(new Date().setHours(0, 0, 0, 0)) }}
         onSelect={(date) => {
           if (date) {
             date.setHours(selected.getHours(), selected.getMinutes(), 0, 0)

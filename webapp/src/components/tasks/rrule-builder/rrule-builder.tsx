@@ -14,6 +14,7 @@
 
 import { Clock } from 'lucide-react'
 import { draftToSummary, type RRuleDraft, switchFreq, validateDraft } from '@/lib/rrule-draft'
+import { deviceTimeZone } from '@/lib/timezone'
 import { cn } from '@/lib/utils'
 import { DayOfMonthCard } from './day-of-month-card'
 import { EndCard } from './end-card'
@@ -23,14 +24,21 @@ import { WheelTimePicker } from './wheel-time-picker'
 
 export function RRuleFields({
   draft,
+  timeZone,
+  notice,
   onChange,
 }: {
   draft: RRuleDraft
+  /** 任务时区；与设备不同时在「触发时间」行标注。 */
+  timeZone?: string
+  /** 旧规则的通用提示；有值时结果预览行显示它，而不是草稿预览。 */
+  notice?: string
   onChange: (draft: RRuleDraft) => void
 }) {
   const error = validateDraft(draft)
-  const preview = draftToSummary(draft, 'full')
+  const preview = draftToSummary(draft, 'full', timeZone)
   const showTime = draft.kind === 'daily' || draft.kind === 'weekly' || draft.kind === 'monthly'
+  const zoneLabel = timeZone && timeZone !== deviceTimeZone() ? timeZone : null
 
   return (
     <div className="space-y-2.5">
@@ -57,6 +65,7 @@ export function RRuleFields({
       {showTime && (
         <TimeCard
           time={draft.time}
+          timeZoneLabel={zoneLabel}
           onChange={(time) => onChange({ ...draft, time } as RRuleDraft)}
         />
       )}
@@ -73,7 +82,7 @@ export function RRuleFields({
           error ? 'bg-destructive/10 text-destructive' : 'bg-primary/10 text-primary',
         )}
       >
-        {error ? `⚠️ ${error}` : `📝 ${preview}`}
+        {error ? `⚠️ ${error}` : notice ? `📝 ${notice}` : `📝 ${preview}`}
       </div>
     </div>
   )
@@ -83,9 +92,11 @@ export function RRuleFields({
 
 function TimeCard({
   time,
+  timeZoneLabel,
   onChange,
 }: {
   time: { hour: number; minute: number }
+  timeZoneLabel: string | null
   onChange: (t: { hour: number; minute: number }) => void
 }) {
   return (
@@ -97,6 +108,11 @@ function TimeCard({
         </div>
         <div className="text-[16px] font-semibold text-primary tabular-nums">
           {String(time.hour).padStart(2, '0')}:{String(time.minute).padStart(2, '0')}
+          {timeZoneLabel && (
+            <span className="ml-1 text-[13px] font-medium text-muted-foreground">
+              {timeZoneLabel}
+            </span>
+          )}
         </div>
       </div>
 

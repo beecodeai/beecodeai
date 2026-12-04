@@ -29,6 +29,13 @@
       "when": 1796117196700,
       "tag": "0003_rapid_malice",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1796380340092,
+      "tag": "0004_smooth_cerebro",
+      "breakpoints": true
     }
   ]
 }

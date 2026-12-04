@@ -169,7 +169,7 @@ describe('recurring series id', () => {
     const enabled = await rpc('task/update', {
       id,
       isRecurring: true,
-      recurrenceRule: 'FREQ=WEEKLY;INTERVAL=1',
+      recurrenceRule: 'FREQ=WEEKLY;INTERVAL=1;BYDAY=MO',
       dtstart: 1_000_000,
       recurringAgentIds: [1],
     })

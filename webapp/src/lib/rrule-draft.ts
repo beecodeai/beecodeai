@@ -13,7 +13,14 @@
 
 import { RRule, type Options as RRuleOptions, type Weekday as RRuleWeekday } from 'rrule'
 import type { LocalTime, Weekday } from './rrule-utils'
-import { describeRrule } from './rrule-utils'
+import { canDescribeRule, describeRrule } from './rrule-utils'
+import {
+  deviceTimeZone,
+  endOfDayInZone,
+  wallPartsInZone,
+  zonedDateNoonInDevice,
+  zonedWallToEpoch,
+} from './timezone'
 
 // ─── Types ───────────────────────────────────────────────────────────
 
@@ -176,14 +183,15 @@ export function switchFreq(
  */
 export function draftToRrule(
   draft: RRuleDraft,
+  timeZone: string = deviceTimeZone(),
   now: Date = new Date(),
 ): { recurrenceRule: string | null; dtstart: number | null } {
   if (draft.kind === 'manual') {
     return { recurrenceRule: null, dtstart: null }
   }
 
-  const dtstart = computeDtstart(draft, now)
-  const rule = buildRRuleObject(draft, new Date(dtstart))
+  const dtstart = computeDtstart(draft, now, timeZone)
+  const rule = buildRRuleObject(draft, new Date(dtstart), timeZone)
 
   return {
     recurrenceRule: extractRuleString(rule),
@@ -191,25 +199,50 @@ export function draftToRrule(
   }
 }
 
-function computeDtstart(draft: Exclude<RRuleDraft, { kind: 'manual' }>, now: Date): number {
+function computeDtstart(
+  draft: Exclude<RRuleDraft, { kind: 'manual' }>,
+  now: Date,
+  timeZone: string,
+): number {
+  // 分钟 / 小时规则按绝对间隔，从此刻开始，不参与墙钟换算。
   if (draft.kind === 'minutely' || draft.kind === 'hourly') {
     return now.getTime()
   }
-  return computeNextLocalDtstart(draft.time, now)
+  return computeNextWallDtstart(draft.time, now, timeZone)
 }
 
-function computeNextLocalDtstart(time: LocalTime, now: Date): number {
-  const today = new Date(now)
-  today.setHours(time.hour, time.minute, 0, 0)
-  if (today.getTime() <= now.getTime()) {
-    today.setDate(today.getDate() + 1)
+function computeNextWallDtstart(time: LocalTime, now: Date, timeZone: string): number {
+  const wall = wallPartsInZone(timeZone, now.getTime())
+  let candidate = zonedWallToEpoch(timeZone, {
+    year: wall.year,
+    month: wall.month,
+    day: wall.day,
+    hour: time.hour,
+    minute: time.minute,
+    second: 0,
+  })
+  if (candidate <= now.getTime()) {
+    // 用任务时区的日历日推明天，跨时区时不会错一天。
+    const tomorrow = new Date(Date.UTC(wall.year, wall.month - 1, wall.day + 1))
+    candidate = zonedWallToEpoch(timeZone, {
+      year: tomorrow.getUTCFullYear(),
+      month: tomorrow.getUTCMonth() + 1,
+      day: tomorrow.getUTCDate(),
+      hour: time.hour,
+      minute: time.minute,
+      second: 0,
+    })
   }
-  return today.getTime()
+  return candidate
 }
 
-function buildRRuleObject(draft: Exclude<RRuleDraft, { kind: 'manual' }>, dtstart: Date): RRule {
+function buildRRuleObject(
+  draft: Exclude<RRuleDraft, { kind: 'manual' }>,
+  dtstart: Date,
+  timeZone: string,
+): RRule {
   const baseOptions: Partial<RRuleOptions> = { dtstart }
-  const endOpts = buildEndOptions(draft.end)
+  const endOpts = buildEndOptions(draft.end, timeZone)
   const opts: Partial<RRuleOptions> = { ...baseOptions, ...endOpts }
 
   switch (draft.kind) {
@@ -236,9 +269,16 @@ function buildRRuleObject(draft: Exclude<RRuleDraft, { kind: 'manual' }>, dtstar
   }
 }
 
-function buildEndOptions(end: RecurrenceEnd): Partial<Pick<RRuleOptions, 'count' | 'until'>> {
+function buildEndOptions(
+  end: RecurrenceEnd,
+  timeZone: string,
+): Partial<Pick<RRuleOptions, 'count' | 'until'>> {
   if (end.kind === 'count') return { count: end.count }
-  if (end.kind === 'until') return { until: new Date(end.date) }
+  if (end.kind === 'until') {
+    // 结束日期是用户选的日历日；按任务时区当天 23:59:59 结束，当天最后一次也算在内。
+    const until = endOfDayInZone(new Date(end.date), timeZone)
+    return { until: new Date(until) }
+  }
   return {}
 }
 
@@ -276,6 +316,7 @@ function extractRuleString(rule: RRule): string {
 export function rruleToDraft(
   recurrenceRule: string | null,
   dtstart: number | null,
+  timeZone: string = deviceTimeZone(),
   now: Date = new Date(),
 ): RRuleDraft {
   if (recurrenceRule === null || dtstart === null) {
@@ -285,17 +326,42 @@ export function rruleToDraft(
   try {
     const rule = parseRRule(recurrenceRule, dtstart)
     const opts = rule.origOptions
-    return optionsToDraft(opts, dtstart, now)
+    return optionsToDraft(opts, dtstart, timeZone, now)
   } catch {
     // 解析失败回退到默认 hourly
     return createDefaultDraft()
   }
 }
 
-function optionsToDraft(opts: Partial<RRuleOptions>, dtstart: number, now: Date): RRuleDraft {
+/**
+ * 这条规则能否用可视化构造器表达。
+ *
+ * YEARLY、带 BYHOUR / BYMONTH 等字段、序数 BYDAY 的规则都表达不了：回填会落到默认草稿，
+ * 弹层也不能假装它就是当前规则。
+ */
+export function isDraftRepresentable(recurrenceRule: string | null): boolean {
+  if (recurrenceRule === null) return false
+  try {
+    const opts = parseRRule(recurrenceRule, 0).origOptions
+    if (opts.freq === RRule.YEARLY) return false
+    return canDescribeRule(recurrenceRule)
+  } catch {
+    return false
+  }
+}
+
+function optionsToDraft(
+  opts: Partial<RRuleOptions>,
+  dtstart: number,
+  timeZone: string,
+  now: Date,
+): RRuleDraft {
   const interval = typeof opts.interval === 'number' ? opts.interval : 1
-  const end = optionsToEnd(opts)
-  const time = dtstartToLocalTime(dtstart)
+  const end = optionsToEnd(opts, timeZone)
+  // 回填与展示同一口径：时间取任务时区的墙上时间。
+  const wall = wallPartsInZone(timeZone, dtstart)
+  const time: LocalTime = { hour: wall.hour, minute: wall.minute }
+  const nowWall = wallPartsInZone(timeZone, now.getTime())
 
   switch (opts.freq) {
     case RRule.MINUTELY:
@@ -306,7 +372,7 @@ function optionsToDraft(opts: Partial<RRuleOptions>, dtstart: number, now: Date)
       return { kind: 'daily', interval, time, end }
     case RRule.WEEKLY: {
       const weekdays = extractWeekdays(opts.byweekday ?? null)
-      const fallback = [getWeekdayFromDate(now)]
+      const fallback = [getWeekdayFromWall(nowWall.year, nowWall.month, nowWall.day)]
       return {
         kind: 'weekly',
         interval,
@@ -317,7 +383,7 @@ function optionsToDraft(opts: Partial<RRuleOptions>, dtstart: number, now: Date)
     }
     case RRule.MONTHLY: {
       const daysOfMonth = extractDaysOfMonth(opts.bymonthday ?? null)
-      const fallback = [now.getDate()]
+      const fallback = [nowWall.day]
       return {
         kind: 'monthly',
         interval,
@@ -331,12 +397,13 @@ function optionsToDraft(opts: Partial<RRuleOptions>, dtstart: number, now: Date)
   }
 }
 
-function optionsToEnd(opts: Partial<RRuleOptions>): RecurrenceEnd {
+function optionsToEnd(opts: Partial<RRuleOptions>, timeZone: string): RecurrenceEnd {
   if (typeof opts.count === 'number') {
     return { kind: 'count', count: opts.count }
   }
   if (opts.until instanceof Date) {
-    return { kind: 'until', date: opts.until.getTime() }
+    // 日期选择器按设备日历显示，所以把任务时区的结束日映射成设备本地的同一天正午。
+    return { kind: 'until', date: zonedDateNoonInDevice(opts.until.getTime(), timeZone).getTime() }
   }
   return { kind: 'never' }
 }
@@ -379,10 +446,14 @@ function parseRRule(recurrenceRule: string, dtstart: number): RRule {
  * 走和已保存任务同一个 describeRrule：short 给胶囊 / 详情行（只频率+时间），
  * full 给弹层预览（追加结束条件）。三处共用同一措辞，不另写第二套。
  */
-export function draftToSummary(draft: RRuleDraft, variant: 'short' | 'full' = 'short'): string {
+export function draftToSummary(
+  draft: RRuleDraft,
+  variant: 'short' | 'full' = 'short',
+  timeZone: string = deviceTimeZone(),
+): string {
   if (draft.kind === 'manual') return '手动触发'
-  const { recurrenceRule, dtstart } = draftToRrule(draft)
-  return describeRrule(recurrenceRule, dtstart, variant)
+  const { recurrenceRule, dtstart } = draftToRrule(draft, timeZone)
+  return describeRrule(recurrenceRule, dtstart, variant, timeZone)
 }
 
 function formatDayOfMonth(day: number): string {
@@ -421,9 +492,10 @@ export function validateDraft(draft: RRuleDraft): string | null {
 
 // ─── Time helpers ────────────────────────────────────────────────────
 
-function dtstartToLocalTime(dtstart: number): LocalTime {
-  const d = new Date(dtstart)
-  return { hour: d.getHours(), minute: d.getMinutes() }
+function getWeekdayFromWall(year: number, month: number, day: number): Weekday {
+  // 墙上日历日的星期：把年月日当成 UTC 求 getUTCDay，避免设备时区把日期推走。
+  const map: Weekday[] = ['SU', 'MO', 'TU', 'WE', 'TH', 'FR', 'SA']
+  return map[new Date(Date.UTC(year, month - 1, day)).getUTCDay()]
 }
 
 function getWeekdayFromDate(date: Date): Weekday {

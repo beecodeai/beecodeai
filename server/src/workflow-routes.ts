@@ -14,7 +14,12 @@ import { type CommittedChangeSet, recordTaskChange } from './committed-changes.j
 import { repos, sessions, taskEvents, tasks } from './db/schema.js'
 import { assertMarkdownOrThrow } from './markdown-gate.js'
 import { extractMentions } from './markdown-mentions.js'
-import { assertRecurringAgentSelection, recurringCursor } from './recurrence.js'
+import {
+  assertRecurringAgentSelection,
+  assertSchedule,
+  normalizeRecurrenceRule,
+  recurringCursor,
+} from './recurrence.js'
 import { closeTaskAndChainRecurring, triggerRecurringOccurrence } from './recurring-task.js'
 import {
   canReadTeam,
@@ -370,6 +375,7 @@ const taskUpdate: RpcHandler = async (ctx, raw) => {
       isRecurring: z.boolean().optional(),
       recurrenceRule: z.string().nullable().optional(),
       dtstart: z.number().int().nullable().optional(),
+      timezone: z.string().min(1).optional(),
       recurringAgentIds: z.array(IdSchema).optional(),
       credentialIds: z.unknown().optional(),
     }),
@@ -448,10 +454,17 @@ const taskUpdate: RpcHandler = async (ctx, raw) => {
       if (input.title !== undefined && input.title !== current.title && current.status !== 'open') {
         throw new RpcError('InvalidParams', '任务已关闭，标题不可修改')
       }
+      // 时区是规则日历的解释锚，不单独改：必须与规则 + 开始时间同一次提交。
+      if (
+        input.timezone !== undefined &&
+        (input.recurrenceRule === undefined || input.dtstart === undefined)
+      )
+        throw new RpcError('InvalidParams', '修改时区需要同时提交重复规则和开始时间')
       const recurringChanged =
         input.isRecurring !== undefined ||
         input.recurrenceRule !== undefined ||
         input.dtstart !== undefined ||
+        input.timezone !== undefined ||
         input.recurringAgentIds !== undefined
       // 重复设置只在「待办」时可改：运行中（有 Agent）或已关闭都锁定。
       if (recurringChanged && !isDescriptionEditable(current)) {
@@ -466,13 +479,22 @@ const taskUpdate: RpcHandler = async (ctx, raw) => {
       const recurrenceRule = isRecurring
         ? input.recurrenceRule === undefined
           ? current.recurrenceRule
-          : input.recurrenceRule
+          : input.recurrenceRule === null
+            ? null
+            : normalizeRecurrenceRule(input.recurrenceRule)
         : null
       const dtstart = isRecurring
         ? input.dtstart === undefined
           ? current.dtstart
           : input.dtstart
         : null
+      const timezone = input.timezone ?? current.timezone
+      if (
+        input.recurrenceRule !== undefined ||
+        input.dtstart !== undefined ||
+        input.timezone !== undefined
+      )
+        assertSchedule({ recurrenceRule, dtstart, timezone })
       const recurring = recurringChanged
         ? {
             isRecurring,
@@ -485,7 +507,8 @@ const taskUpdate: RpcHandler = async (ctx, raw) => {
             recurringAgentIds: isRecurring
               ? [...new Set(input.recurringAgentIds ?? current.recurringAgentIds)]
               : [],
-            nextRunAt: recurringCursor({ enabled: isRecurring, recurrenceRule, dtstart }),
+            timezone,
+            nextRunAt: recurringCursor({ enabled: isRecurring, recurrenceRule, dtstart, timezone }),
           }
         : null
       if (recurring) {

@@ -162,6 +162,8 @@ export interface TaskConfig {
   lastMentionEventId?: number | null
   recurrenceRule: string | null
   dtstart: number | null
+  /** 任务时区（IANA）：规则里的周几/几号/几点按它解释；dtstart / nextRunAt 仍是 UTC。 */
+  timezone: string
   lastTriggeredAt: number | null
   recurringAgentIds: number[]
   credentialIds?: number[]

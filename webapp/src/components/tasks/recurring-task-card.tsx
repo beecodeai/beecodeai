@@ -26,9 +26,15 @@ import { TaskAgentSessionBadges } from '@/components/tasks/task-agent-session-ba
 import { TaskCardWorkflowStatus } from '@/components/tasks/task-card-workflow-status'
 import { useTaskAgentPresentations } from '@/components/tasks/use-task-agent-presentations'
 import { taskRepoLabel } from '@/lib/display-labels.js'
-import { classifyRrule, describeRrule, type RecurrenceKind } from '@/lib/rrule-utils'
+import {
+  classifyRrule,
+  describeRrule,
+  type RecurrenceKind,
+  timeZoneSuffix,
+} from '@/lib/rrule-utils'
 import type { TaskConfig } from '@/lib/schemas/task-events.js'
 import { type TaskCardTimeBasis, taskCardTime } from '@/lib/task-state.js'
+import { deviceTimeZone } from '@/lib/timezone'
 import { cn } from '@/lib/utils'
 import { useRepoStore } from '@/services/repo-store'
 import { useTaskStore } from '@/services/task-store'
@@ -102,7 +108,12 @@ export function RecurringTaskCard({
   triggering = false,
   timeBasis,
 }: RecurringTaskCardProps) {
-  const triggerLabel = describeRrule(task.recurrenceRule, task.dtstart)
+  const taskTimeZone = task.timezone || deviceTimeZone()
+  // 手动触发的重复任务没有规则，不标时区。
+  const triggerLabel =
+    task.recurrenceRule === null
+      ? '手动触发'
+      : `${describeRrule(task.recurrenceRule, task.dtstart, 'short', taskTimeZone)}${timeZoneSuffix(taskTimeZone)}`
   const kind = classifyRrule(task.recurrenceRule, task.dtstart)
   const ruleMeta = RULE_PILL_META[kind]
   const RuleIcon = ruleMeta.Icon
