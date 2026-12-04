@@ -80,6 +80,10 @@ export interface LocalRuntimeStatus {
     detail: string
     /** 本机回环地址，带本构建的 Server 端口（例如 http://127.0.0.1:23104）。 */
     loopbackUrl?: string
+    /** 当前实际 Server 端口；旧版原生没有这个字段。 */
+    port?: number
+    /** 该 deployment 的首选 Server 端口；与实际不同时展示占用提示。 */
+    preferredPort?: number
     /** 其他设备可能连上的地址；空数组 = 仅本机。运行中才有。 */
     addresses: LocalAddress[]
     /** 服务端未初始化时的部署引导码。 */

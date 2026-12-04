@@ -562,6 +562,11 @@ export function LocalPage({ standalone = false }: { standalone?: boolean }) {
             <Section title="访问地址">
               <Card>
                 <Addresses addresses={server?.addresses ?? []} />
+                {server?.port && server?.preferredPort && server.port !== server.preferredPort ? (
+                  <p className="border-t border-border px-4 py-3 text-[14px] leading-5 text-muted-foreground">
+                    端口 {server.preferredPort} 被占用，已改用 {server.port}
+                  </p>
+                ) : null}
               </Card>
             </Section>
 

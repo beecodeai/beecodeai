@@ -47,6 +47,8 @@ import java.util.concurrent.TimeUnit;
 /** Foreground supervisor for the bundled phone server runtime. */
 public class ServerRuntimeService extends Service {
     private static final String TAG = "BeeServerRuntime";
+    /** 接入器启动时使用的 adb 端口：接管时要确认 env 没落后，否则 Agent 会连到空端口。 */
+    private static final String DAEMON_ADB_PORT_FILE = "adb-port";
     private static final String CHANNEL_ID = "beecodeai-server";
     private static final int NOTIFICATION_ID = 44509;
     private static final String ACTION_START = "com.beecodeai.app.server.START";
@@ -461,6 +463,11 @@ public class ServerRuntimeService extends Service {
             File runtime = new File(new File(context.getFilesDir(), "data/daemon"), "daemon.runtime.json");
             try {
                 java.nio.file.Files.deleteIfExists(runtime.toPath());
+            } catch (Exception ignored) {
+            }
+            try {
+                java.nio.file.Files.deleteIfExists(
+                        new File(new File(context.getFilesDir(), "data/daemon"), DAEMON_ADB_PORT_FILE).toPath());
             } catch (Exception ignored) {
             }
         }
@@ -1460,6 +1467,26 @@ public class ServerRuntimeService extends Service {
         }
         if (port <= 0 || pid <= 0 || instanceId == null) return false;
         if (!new File("/proc/" + pid).exists()) return false;
+        // 内部端口每次重扫，adb 可能与旧进程启动时不同；接管的旧 env 会指向空端口。
+        int recordedAdb = readIntFile(new File(daemonDir, DAEMON_ADB_PORT_FILE), -1);
+        if (recordedAdb != RuntimePorts.current().adb) {
+            writeLog(log, "daemon: adopted instance adb " + recordedAdb
+                    + " != current " + RuntimePorts.current().adb + ", replace it");
+            try {
+                android.os.Process.sendSignal(pid, android.os.Process.SIGNAL_KILL);
+            } catch (Exception ignored) {
+            }
+            try {
+                java.nio.file.Files.deleteIfExists(runtime.toPath());
+            } catch (Exception ignored) {
+            }
+            try {
+                java.nio.file.Files.deleteIfExists(
+                        new File(daemonDir, DAEMON_ADB_PORT_FILE).toPath());
+            } catch (Exception ignored) {
+            }
+            return false;
+        }
         JSONObject live = localDaemonStatus(port);
         if (live == null || !instanceId.equals(live.optString("instanceId", null))) return false;
         JSONObject control = live.optJSONObject("computerControl");
@@ -1553,6 +1580,7 @@ public class ServerRuntimeService extends Service {
         Process process = builder.start();
         daemonProcess = process;
         daemonStartedAt = System.currentTimeMillis();
+        writeIntFile(new File(daemonDir, DAEMON_ADB_PORT_FILE), RuntimePorts.current().adb);
         CHILDREN.add(process);
         daemonState = DAEMON_RUNNING;
         refreshNotification();
@@ -2062,6 +2090,24 @@ public class ServerRuntimeService extends Service {
     /** 阶段行统一带毫秒级时间戳，首启各段（解压/PG/搜索/Server）才能拆开算。 */
     private static String logTimestamp() {
         return new SimpleDateFormat("HH:mm:ss.SSS", Locale.US).format(new Date());
+    }
+
+    private static int readIntFile(File file, int fallback) {
+        try {
+            return Integer.parseInt(new String(
+                    java.nio.file.Files.readAllBytes(file.toPath()), StandardCharsets.UTF_8).trim());
+        } catch (Exception ignored) {
+            return fallback;
+        }
+    }
+
+    private static void writeIntFile(File file, int value) {
+        try {
+            java.nio.file.Files.write(file.toPath(),
+                    String.valueOf(value).getBytes(StandardCharsets.UTF_8));
+        } catch (Exception error) {
+            Log.w(TAG, "write " + file.getName() + " failed", error);
+        }
     }
 
     private static void writeLog(FileOutputStream log, String line) {

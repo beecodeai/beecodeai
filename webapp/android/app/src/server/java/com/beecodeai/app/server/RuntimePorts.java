@@ -7,29 +7,60 @@ import com.beecodeai.app.BuildConfig;
 import org.json.JSONObject;
 
 import java.io.File;
+import java.io.IOException;
+import java.net.BindException;
 import java.net.InetSocketAddress;
+import java.net.ServerSocket;
 import java.net.Socket;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
+import java.nio.file.StandardCopyOption;
+import java.nio.file.StandardOpenOption;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
- * 每个构建独占的四个端口：Server、PostgreSQL、Meilisearch、adb server。
+ * 每个构建自己的四个端口。
  *
- * <p>prod / qa 是固定地址；其它 deployment 由部署代号哈希到 5000 个 4 连段。
- * 首选段被占时顺延一次，把结果写进 data/ports.json，之后复用。这个类在运行期只解析一次，
- * App 的所有子进程（PG / Meili / Server / Daemon / Agent shell）都从 current() 取同一组值。
+ * <p>Server 是用户可见地址：首次启动在 deployment 的 Server 区间里选一个空闲端口，
+ * 选中值与首选不同时写 data/ports.json；之后优先沿用选定值，不因首选空闲而搬回。
+ * 选定端口被别人占时删除文件，从首选重新选。
+ *
+ * <p>PG / Meili / adb 是内部端口，不落盘：每次启动从各自区间的默认值往后找空闲；
+ * 它们变化不影响地址，也不需要跨进程复用。
+ *
+ * <p>prod 的四个区间独占；qa / 其它 deployment 的 Server 从 9730 / 9830+slot 开始，
+ * 内部端口统一从 prod 之上（5532 / 7800 / 5137）开始，不会落到 prod 区间。
  */
 final class RuntimePorts {
     private static final String TAG = "BeeRuntimePorts";
     private static final String FILE_NAME = "ports.json";
-    private static final int HASH_BASE = 12000;
-    private static final int HASH_SLOTS = 5000;
-    private static final int HASH_STRIDE = 4;
+    private static final int HASH_SLOTS = 1000;
+
     private static final int PROD_SERVER = 9630;
+    private static final int PROD_SERVER_END = 9729;
+    private static final int QA_SERVER = 9730;
+    private static final int QA_SERVER_END = 9829;
+    private static final int OTHER_SERVER = 9830;
+    private static final int OTHER_SERVER_END = 10829;
+
     private static final int PROD_POSTGRES = 5432;
+    private static final int PROD_POSTGRES_END = 5531;
     private static final int PROD_MEILISEARCH = 7700;
+    private static final int PROD_MEILISEARCH_END = 7799;
     private static final int PROD_ADB = 5037;
-    private static final int QA_SERVER = 9640;
+    private static final int PROD_ADB_END = 5136;
+
+    private static final int NONPROD_POSTGRES = 5532;
+    private static final int NONPROD_POSTGRES_END = 5631;
+    private static final int NONPROD_MEILISEARCH = 7800;
+    private static final int NONPROD_MEILISEARCH_END = 7899;
+    private static final int NONPROD_ADB = 5137;
+    private static final int NONPROD_ADB_END = 5236;
+
+    private static final Pattern PG_LOG_PORT = Pattern.compile("port (\\d{2,5})");
+    private static final Pattern MEILI_LOG_PORT = Pattern.compile("127\\.0\\.0\\.1:(\\d{2,5})");
 
     private static volatile RuntimePorts resolved;
 
@@ -45,113 +76,171 @@ final class RuntimePorts {
         this.adb = adb;
     }
 
-    /** 当前进程已经解析出的端口；没解析过时返回构建的首选段。 */
+    /** 当前进程已经解析出的端口；没解析过时返回构建的首选值。 */
     static RuntimePorts current() {
         RuntimePorts value = resolved;
         return value == null ? preferred(BuildConfig.DEPLOYMENT) : value;
     }
 
-    /** 部署代号对应的首选段，不做可用性检查。 */
+    /** 部署代号对应的首选值，不做可用性检查。 */
     static RuntimePorts preferred(String deployment) {
-        if ("prod".equals(deployment)) {
-            return new RuntimePorts(PROD_SERVER, PROD_POSTGRES, PROD_MEILISEARCH, PROD_ADB);
-        }
-        if ("qa".equals(deployment)) {
-            return new RuntimePorts(QA_SERVER, QA_SERVER + 1, QA_SERVER + 2, QA_SERVER + 3);
-        }
-        return block(slotOf(deployment));
+        int server = preferredServer(deployment);
+        boolean prod = isProd(deployment);
+        return new RuntimePorts(
+                server,
+                prod ? PROD_POSTGRES : NONPROD_POSTGRES,
+                prod ? PROD_MEILISEARCH : NONPROD_MEILISEARCH,
+                prod ? PROD_ADB : NONPROD_ADB);
     }
 
-    /** Java String.hashCode 的稳定映射；负数也落到 0..4999。 */
+    static int preferredServer(String deployment) {
+        if (isProd(deployment)) return PROD_SERVER;
+        if ("qa".equals(deployment)) return QA_SERVER;
+        return OTHER_SERVER + slotOf(deployment);
+    }
+
+    /** Java String.hashCode 的稳定映射；负数也落到 0..999。 */
     static int slotOf(String deployment) {
         return Math.floorMod(deployment.hashCode(), HASH_SLOTS);
     }
 
-    static RuntimePorts block(int slot) {
-        int base = HASH_BASE + HASH_STRIDE * Math.floorMod(slot, HASH_SLOTS);
-        return new RuntimePorts(base, base + 1, base + 2, base + 3);
+    static boolean isProd(String deployment) {
+        return "prod".equals(deployment);
+    }
+
+    static boolean isFixed(String deployment) {
+        return isProd(deployment) || "qa".equals(deployment);
+    }
+
+    static int[] serverRange(String deployment) {
+        if (isProd(deployment)) return new int[]{PROD_SERVER, PROD_SERVER_END};
+        if ("qa".equals(deployment)) return new int[]{QA_SERVER, QA_SERVER_END};
+        return new int[]{OTHER_SERVER, OTHER_SERVER_END};
+    }
+
+    static int[] postgresRange(String deployment) {
+        return isProd(deployment)
+                ? new int[]{PROD_POSTGRES, PROD_POSTGRES_END}
+                : new int[]{NONPROD_POSTGRES, NONPROD_POSTGRES_END};
+    }
+
+    static int[] meilisearchRange(String deployment) {
+        return isProd(deployment)
+                ? new int[]{PROD_MEILISEARCH, PROD_MEILISEARCH_END}
+                : new int[]{NONPROD_MEILISEARCH, NONPROD_MEILISEARCH_END};
+    }
+
+    static int[] adbRange(String deployment) {
+        return isProd(deployment)
+                ? new int[]{PROD_ADB, PROD_ADB_END}
+                : new int[]{NONPROD_ADB, NONPROD_ADB_END};
     }
 
     /**
-     * 解析本次运行使用的端口段。prod / qa 不搬；其它 deployment 先读上次的后备段，
-     * 再试首选段，最后顺延。只能在清理完上一轮运行环境进程之后调用。
+     * 解析本次运行的四个端口。只能在清理完上一轮运行环境进程之后调用。
+     *
+     * <p>Server 先看 data/ports.json：合法且空闲就沿用；被占就删除文件，从首选重选。
+     * 没有合法文件也从首选重选。PG / Meili / adb 每次都从各自区间的默认值扫，不读文件。
      */
     static synchronized RuntimePorts resolve(File dataRoot) {
         String deployment = BuildConfig.DEPLOYMENT;
         RuntimePorts preferred = preferred(deployment);
-        if (isFixed(deployment)) {
-            resolved = preferred;
-            return preferred;
-        }
-        RuntimePorts saved = read(dataRoot);
-        if (saved != null && saved.isFree()) {
-            resolved = saved;
-            return saved;
-        }
-        // 有文件但读不出来/已不可用：删掉，别让下一次 load() 继续用它。
-        delete(dataRoot);
-        if (preferred.isFree()) {
-            resolved = preferred;
-            return preferred;
-        }
-        int start = slotOf(deployment);
-        for (int step = 1; step < HASH_SLOTS; step++) {
-            RuntimePorts candidate = block(start + step);
-            if (candidate.isFree()) {
-                Log.i(TAG, "port block fallback: " + preferred.describe() + " -> " + candidate.describe());
-                write(dataRoot, candidate);
-                resolved = candidate;
-                return candidate;
+        int saved = readServer(dataRoot);
+        boolean hasFile = new File(dataRoot, FILE_NAME).isFile();
+        int server;
+        if (saved > 0 && portFree(saved, false)) {
+            server = saved;
+        } else {
+            if (hasFile) {
+                // 旧规则/旧段/已被占：文件不再可用，删掉；随后从首选重选。
+                delete(dataRoot);
             }
+            server = selectServer(deployment, preferred.server);
         }
-        throw new IllegalStateException("没有可用的本机端口段（12000–31999）");
+
+        int postgres = selectPort(preferred.postgres, postgresRange(deployment), true);
+        int meilisearch = selectPort(preferred.meilisearch, meilisearchRange(deployment), true);
+        int adb = selectPort(preferred.adb, adbRange(deployment), true);
+
+        RuntimePorts value = new RuntimePorts(server, postgres, meilisearch, adb);
+        if (server != preferred.server) {
+            write(dataRoot, server);
+        }
+        resolved = value;
+        Log.i(TAG, "resolved " + value.describe());
+        return value;
     }
 
     /**
-     * 只读地装载上次使用的端口段：本机服务没在跑时，本机页/地址判断也要看到后备段，
-     * 不能回落到首选段。Server 启动时 resolve() 会重新做可用性检查。
+     * 只读装载：服务没在跑时，本机页也要显示上次选定的 Server 端口。
+     * 内部端口没有落盘，按首选值占位；没有服务时它们不会被使用。
      */
     static synchronized RuntimePorts load(File dataRoot) {
         RuntimePorts value = resolved;
         if (value != null) return value;
-        if (isFixed(BuildConfig.DEPLOYMENT)) {
-            value = preferred(BuildConfig.DEPLOYMENT);
-        } else {
-            RuntimePorts saved = read(dataRoot);
-            value = saved == null ? preferred(BuildConfig.DEPLOYMENT) : saved;
-        }
+        String deployment = BuildConfig.DEPLOYMENT;
+        RuntimePorts preferred = preferred(deployment);
+        int saved = readServer(dataRoot);
+        value = saved > 0
+                ? new RuntimePorts(saved, preferred.postgres, preferred.meilisearch, preferred.adb)
+                : preferred;
         resolved = value;
         return value;
     }
 
-    /** 上次写入的后备段；读不到或不属于当前 deployment 返回 null。不做可用性检查。 */
+    /**
+     * 上次选定的 Server；没有/不合法返回 null。内部端口不在这里持久化。
+     * 接管上一轮自己的 Server 时，PG / Meili 的实际端口从上一轮日志恢复，供备份等使用。
+     */
     static RuntimePorts saved(File dataRoot) {
-        return read(dataRoot);
+        int server = readServer(dataRoot);
+        if (server <= 0) return null;
+        String deployment = BuildConfig.DEPLOYMENT;
+        RuntimePorts preferred = preferred(deployment);
+        int postgres = readLogPort(new File(dataRoot, "pg.log"), PG_LOG_PORT,
+                postgresRange(deployment), preferred.postgres);
+        int meilisearch = readLogPort(new File(dataRoot, "meilisearch.log"), MEILI_LOG_PORT,
+                meilisearchRange(deployment), preferred.meilisearch);
+        return new RuntimePorts(server, postgres, meilisearch, preferred.adb);
     }
 
-    /** 接管上一轮自己的 Server 时，让 current() 也指向那一组端口。 */
     static void use(RuntimePorts ports) {
         resolved = ports;
     }
 
-    /** 接管到首选段时清掉不再使用的后备记录，避免服务停止后本机页显示旧端口。 */
     static void discardSaved(File dataRoot) {
         delete(dataRoot);
     }
 
-    static boolean isFixed(String deployment) {
-        return "prod".equals(deployment) || "qa".equals(deployment);
+    private static int selectServer(String deployment, int preferred) {
+        int[] range = serverRange(deployment);
+        return selectPort(preferred, range, false);
     }
 
-    /**
-     * 端口段是否可用：只看 Server / PG / Meili。
-     *
-     * adb server 是客户端按需拉起的常驻进程，不是本 App 的监听服务；它占着本构建的 adb 端口
-     * 是正常状态，不能因此换整个端口段（否则每次重启都会因为旧 adb server 写一次后备）。
-     * 端口段的身份由三个服务端口决定，adb 端口随段分配。
-     */
-    boolean isFree() {
-        return !portOpen(server) && !portOpen(postgres) && !portOpen(meilisearch);
+    private static int selectPort(int preferred, int[] range, boolean loopback) {
+        int start = range[0];
+        int end = range[1];
+        int size = end - start + 1;
+        for (int step = 0; step < size; step++) {
+            int port = start + Math.floorMod(preferred - start + step, size);
+            if (portFree(port, loopback)) return port;
+        }
+        throw new IllegalStateException("没有可用的端口（" + start + "–" + end + "）");
+    }
+
+    /** 按真正服务要绑的地址做 bind 测试；SO_REUSEADDR 与真实服务一致，避免 TIME_WAIT 误判。 */
+    static boolean portFree(int port, boolean loopback) {
+        if (port <= 0 || port > 65535) return false;
+        try (ServerSocket socket = new ServerSocket()) {
+            socket.setReuseAddress(true);
+            socket.bind(new InetSocketAddress(loopback ? "127.0.0.1" : "0.0.0.0", port));
+            return true;
+        } catch (BindException occupied) {
+            return false;
+        } catch (IOException error) {
+            Log.w(TAG, "bind test " + port + " failed", error);
+            return false;
+        }
     }
 
     /** 环回端口是否已有人在监听；只有明确的连接拒绝才算空闲，超时按占用处理。 */
@@ -170,39 +259,52 @@ final class RuntimePorts {
         return server + "/" + postgres + "/" + meilisearch + "/" + adb;
     }
 
-    private static RuntimePorts read(File dataRoot) {
+    /** 读并校验 data/ports.json；只认 deployment + server。 */
+    private static int readServer(File dataRoot) {
         File file = new File(dataRoot, FILE_NAME);
-        if (!file.isFile()) return null;
+        if (!file.isFile()) return -1;
         try {
             JSONObject json = new JSONObject(new String(
                     Files.readAllBytes(file.toPath()), StandardCharsets.UTF_8));
-            if (!BuildConfig.DEPLOYMENT.equals(json.optString("deployment", ""))) return null;
+            if (!BuildConfig.DEPLOYMENT.equals(json.optString("deployment", ""))) return -1;
             int server = json.optInt("server", -1);
-            int postgres = json.optInt("postgres", -1);
-            int meilisearch = json.optInt("meilisearch", -1);
-            int adb = json.optInt("adb", -1);
-            if (server < 1024 || server + 3 > 65535) return null;
-            if (postgres != server + 1 || meilisearch != server + 2 || adb != server + 3) return null;
-            return new RuntimePorts(server, postgres, meilisearch, adb);
+            int[] range = serverRange(BuildConfig.DEPLOYMENT);
+            if (server < range[0] || server > range[1]) return -1;
+            return server;
         } catch (Exception error) {
             Log.w(TAG, "read " + FILE_NAME + " failed", error);
-            return null;
+            return -1;
         }
     }
 
-    private static void write(File dataRoot, RuntimePorts ports) {
+    /** 原子写：临时文件 + rename，避免半截 ports.json。只写 deployment + server。 */
+    private static void write(File dataRoot, int server) {
+        File tmp = new File(dataRoot, FILE_NAME + ".tmp");
+        File file = new File(dataRoot, FILE_NAME);
         try {
+            if (!dataRoot.isDirectory() && !dataRoot.mkdirs()) return;
             JSONObject json = new JSONObject();
             json.put("deployment", BuildConfig.DEPLOYMENT);
-            json.put("server", ports.server);
-            json.put("postgres", ports.postgres);
-            json.put("meilisearch", ports.meilisearch);
-            json.put("adb", ports.adb);
-            File file = new File(dataRoot, FILE_NAME);
-            Files.write(file.toPath(), json.toString().getBytes(StandardCharsets.UTF_8));
+            json.put("server", server);
+            Files.write(tmp.toPath(), json.toString().getBytes(StandardCharsets.UTF_8),
+                    StandardOpenOption.CREATE, StandardOpenOption.TRUNCATE_EXISTING,
+                    StandardOpenOption.WRITE);
+            try {
+                Files.move(tmp.toPath(), file.toPath(),
+                        StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+            } catch (AtomicMoveNotSupportedException unsupported) {
+                Files.move(tmp.toPath(), file.toPath(), StandardCopyOption.REPLACE_EXISTING);
+            }
+            file.setReadable(true, true);
+            file.setWritable(true, true);
         } catch (Exception error) {
-            // 写失败只影响下次启动能否复用后备段；本次仍用选中的端口，不阻断启动。
+            // 写失败只影响下次能否复用选定端口；本次仍用选中的端口，不阻断启动。
             Log.w(TAG, "write " + FILE_NAME + " failed", error);
+        } finally {
+            try {
+                Files.deleteIfExists(tmp.toPath());
+            } catch (Exception ignored) {
+            }
         }
     }
 
@@ -212,6 +314,28 @@ final class RuntimePorts {
             Files.deleteIfExists(file.toPath());
         } catch (Exception error) {
             Log.w(TAG, "delete " + FILE_NAME + " failed", error);
+        }
+    }
+
+    /** 接管自己的 Server 时，从上一轮日志恢复内部端口，避免备份/状态用错。 */
+    private static int readLogPort(File file, Pattern pattern, int[] range, int fallback) {
+        if (!file.isFile()) return fallback;
+        try {
+            byte[] all = Files.readAllBytes(file.toPath());
+            int from = Math.max(0, all.length - 64 * 1024);
+            String text = new String(all, from, all.length - from, StandardCharsets.UTF_8);
+            Matcher matcher = pattern.matcher(text);
+            int found = -1;
+            while (matcher.find()) {
+                try {
+                    int port = Integer.parseInt(matcher.group(1));
+                    if (port >= range[0] && port <= range[1] && portOpen(port)) found = port;
+                } catch (NumberFormatException ignored) {
+                }
+            }
+            return found > 0 ? found : fallback;
+        } catch (Exception error) {
+            return fallback;
         }
     }
 }

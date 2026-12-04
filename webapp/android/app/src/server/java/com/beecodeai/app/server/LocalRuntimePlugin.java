@@ -114,6 +114,8 @@ public class LocalRuntimePlugin extends Plugin {
         server.put("installed", runtimeInstalled());
         server.put("detail", ServerRuntimeService.detail == null ? "" : ServerRuntimeService.detail);
         server.put("loopbackUrl", "http://127.0.0.1:" + RuntimePorts.current().server);
+        server.put("port", RuntimePorts.current().server);
+        server.put("preferredPort", RuntimePorts.preferred(com.beecodeai.app.BuildConfig.DEPLOYMENT).server);
         server.put("addresses", addresses());
         server.put("bootstrapCode", ServerRuntimeService.bootstrapCode);
         server.put("search", ServerRuntimeService.searchDown() ? "degraded" : "ok");

@@ -16,18 +16,19 @@
 
 ## 主机版：多个构建并存
 
-同一台手机可以同时装多个非 prod 主机版（qa、任务构建等），每个构建跑自己的 Server、PostgreSQL、Meilisearch 和 adb server。
+同一台手机可以同时装多个主机版（prod、qa、任务构建等），每个构建跑自己的 Server、PostgreSQL、Meilisearch 和 adb server。端口是设备级资源，靠下面三段 + 内部池分开。
 
-- prod 固定 Server 9630、PostgreSQL 5432、Meilisearch 7700、adb 5037，行为不变。
-- qa 固定 9640 / 9641 / 9642 / 9643。
-- 其它 deployment 用部署代号哈希到 12000–31996 的 4 连段：Server、PG、Meili、adb 依次 +0/+1/+2/+3。首选段被占时顺延到下一个空闲段，把结果写进 `files/data/ports.json`，之后复用；正常情况不写文件。prod/qa 固定段被占时直接报端口失败，不自动搬。
-- `dev` 不是可用的部署代号（打包脚本保留给本地运行时身份），所以没有固定 dev 段；开发构建用稳定的有效代号（例如 `debug`）就会得到稳定的派生段。
-- adb server 端口通过 `ANDROID_ADB_SERVER_PORT` 注入运行环境，daemon 和 Agent shell 共用；每个构建的 adb server 和密钥独立。设备控制仍需每个构建各自配对。
-- 本机页显示的地址、传给 Server 的 PUBLIC_URL、健康检查和接入器配置都跟随本构建的 Server 端口；Web 侧从原生状态的 `server.loopbackUrl` 读取回环地址，不再写死 9630。
-- 数据、运行环境、服务端密钥、接入器配置仍在各自 App 私有目录，卸载/备份互不影响。`ports.json` 只是端口后备记录，不进备份清单。
-- 从旧版升级：旧版写死 9630，非 prod 第一次升级后地址会变一次、App 内需要重登一次；之后同一 deployment 的升级/重装稳定。回滚到旧版地址回到 9630，非 prod 接入器连不上时按「退出后重新接入」处理。
+- prod 独占：Server 9630–9729、PostgreSQL 5432–5531、Meilisearch 7700–7799、adb 5037–5136；其他构建不得使用。
+- qa：Server 9730–9829；其它 deployment：Server 9830–10829（部署代号哈希到 1000 个槽位，9830+slot）。
+- 非 prod 内部端口统一在 prod 之上：PG 5532–5631、Meili 7800–7899、adb 5137–5236；每次启动从 5532 / 7800 / 5137 往后找空闲，不落盘。
+- 只有 Server 会持久化：首次启动在区间内选一个空闲端口；选定值与首选不同时写 `files/data/ports.json`（内容只有 deployment + server，原子替换）。之后优先沿用选定值，**即使首选空闲也不搬回**；选定端口被别人占时删掉文件，从首选重新选。
+- 端口只在服务启动时解析一次，运行中不重新绑定。地址变化时本机页显示「端口 X 被占用，已改用 Y」，接入器配置同步；地址变化可能需要重登一次（会话 token 未迁移）。
+- `ports.json` 不在备份白名单里；恢复备份后没有这个文件，走首选。写失败只记日志，本次仍用选中端口。
+- `dev` 不是可用部署代号；开发构建用稳定的有效代号（例如 `debug`）就会得到稳定的 Server 槽位。
+- adb server 端口通过 `ANDROID_ADB_SERVER_PORT` 注入运行环境，daemon 和 Agent shell 共用；接入器接管时如果 adb 端口变了会重启接入器，避免 Agent shell 用旧端口。
+- 本机页地址、PUBLIC_URL、健康检查、接入器配置都跟随 Server 端口；Web 侧从原生状态的 `server.loopbackUrl` 读取，不写死 9630。
 - 设备级边界：adbd / 无线调试目标是设备共享的，多个构建各自配对；物理屏幕同一时刻只有一个 App 在前台；同一 App 在工作资料/多用户里会算到同一段，不支持两个用户同时运行同一主机版。
-- 代码：`RuntimePorts`（固定段/哈希/后备）、`LocalAddresses`（带端口的地址）、`LocalRuntimePlugin`（`loopbackUrl`/地址）、`ServerRuntimeService.runtimeEnvironment`（adb 端口）、`daemon/src/services/login-shell.ts`（Agent shell 透传）、`webapp/src/services/local-runtime.ts`（动态回环地址）。
+- 代码：`RuntimePorts`（区间/选定端口/内部扫描）、`LocalAddresses`（带端口的地址）、`LocalRuntimePlugin`（`loopbackUrl`/端口提示）、`ServerRuntimeService.runtimeEnvironment`（adb 端口）、`daemon/src/services/login-shell.ts`（Agent shell 透传）、`webapp/src/services/local-runtime.ts`（动态回环地址）。
 
 ## 主机版：开机自启
 
