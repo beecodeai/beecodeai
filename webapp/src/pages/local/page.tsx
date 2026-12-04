@@ -79,7 +79,7 @@ function Addresses({ addresses }: { addresses: LocalAddress[] }) {
       {addresses.map((address) => (
         <div key={address.url} className="flex items-start gap-3 px-4 py-3.5">
           <div className="min-w-0 flex-1">
-            <p className="text-scroll font-mono text-[16px] leading-6 text-foreground">
+            <p className="text-scroll font-mono text-[15px] leading-5 text-foreground">
               {address.url}
             </p>
             {addresses.length > 1 || addressHint(address.type) ? (
