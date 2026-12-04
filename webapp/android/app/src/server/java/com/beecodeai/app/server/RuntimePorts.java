@@ -231,14 +231,22 @@ final class RuntimePorts {
     /** 按真正服务要绑的地址做 bind 测试；SO_REUSEADDR 与真实服务一致，避免 TIME_WAIT 误判。 */
     static boolean portFree(int port, boolean loopback) {
         if (port <= 0 || port > 65535) return false;
+        // 先 connect 环回：某些监听只绑 127.0.0.1，单独 bind 0.0.0.0 在 SO_REUSEADDR 下仍可能成功。
+        if (portOpen(port)) return false;
+        if (!bindFree(port, loopback ? "127.0.0.1" : "0.0.0.0")) return false;
+        // Server 真正绑 0.0.0.0，但也要确认 127.0.0.1 没被别的进程独占。
+        return loopback || bindFree(port, "127.0.0.1");
+    }
+
+    private static boolean bindFree(int port, String host) {
         try (ServerSocket socket = new ServerSocket()) {
             socket.setReuseAddress(true);
-            socket.bind(new InetSocketAddress(loopback ? "127.0.0.1" : "0.0.0.0", port));
+            socket.bind(new InetSocketAddress(host, port));
             return true;
         } catch (BindException occupied) {
             return false;
         } catch (IOException error) {
-            Log.w(TAG, "bind test " + port + " failed", error);
+            Log.w(TAG, "bind test " + host + ":" + port + " failed", error);
             return false;
         }
     }

@@ -7,6 +7,9 @@ import static org.junit.Assert.assertTrue;
 
 import org.junit.Test;
 
+import java.net.InetAddress;
+import java.net.ServerSocket;
+
 public class RuntimePortsTest {
     @Test
     public void prodKeepsExistingPorts() {
@@ -66,6 +69,15 @@ public class RuntimePortsTest {
             int server = 9830 + slot;
             assertTrue(server >= 9830);
             assertTrue(server <= 10829);
+        }
+    }
+
+    @Test
+    public void loopbackOnlyListenerIsNotFreeForServer() throws Exception {
+        try (ServerSocket socket = new ServerSocket(0, 1, InetAddress.getByName("127.0.0.1"))) {
+            int port = socket.getLocalPort();
+            assertFalse(RuntimePorts.portFree(port, true));
+            assertFalse(RuntimePorts.portFree(port, false));
         }
     }
 
