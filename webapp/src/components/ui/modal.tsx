@@ -5,6 +5,7 @@ import { useIsDesktop } from '@/hooks/use-media-query'
 import { cn } from '@/lib/utils'
 import { pushOverlayBackHandler } from '@/navigation/overlay-back'
 import { Drawer, DrawerContent, DrawerDescription, DrawerHeader, DrawerTitle } from './drawer'
+import { useTopLayer } from './layer-stack'
 
 /**
  * 弹层外壳：一个组件、两种平台外壳。
@@ -144,31 +145,15 @@ export function Modal({
   busyRef.current = busy
   // 有输入/草稿的弹层不能靠点遮罩丢掉内容。
   const canDismissByMask = maskClosable && variant !== 'edit'
-  /**
-   * 这次按下是不是发生在另一层弹层里（同级子弹层 / 另一层对话框）。
-   *
-   * 子弹层各自 portal，Radix 不把它们当成本层的嵌套分支；触摸时外点事件还会晚到——
-   * 等它到达时子弹层已经关闭、DOM 也卸载了，event.target 上查不到祖先。
-   * 所以在 pointerdown 捕获阶段先记下来，外点事件用它判断，不用 DOM 祖先。
-   */
-  const outsideStartedInLayerRef = React.useRef(false)
-  React.useEffect(() => {
-    if (!open) return
-    const onPointerDown = (event: PointerEvent) => {
-      const target = event.target as Element | null
-      outsideStartedInLayerRef.current = Boolean(
-        target?.closest?.('[data-vaul-drawer], [role="dialog"]'),
-      )
-    }
-    document.addEventListener('pointerdown', onPointerDown, true)
-    return () => document.removeEventListener('pointerdown', onPointerDown, true)
-  }, [open])
   // 桌面只有 content 参与点遮罩关闭：confirm 是有后果的决定，要明确选。
   const desktopMaskDismiss = canDismissByMask && variant === 'content' && !busy
 
   // 桌面对话框与手机整页都不在 vaul 里，Android 返回键要在这里补：
   // 关闭路径与「取消」完全一致，busy 时忽略。
   const dialogShell = desktop || variant === 'edit' || forceDialog
+  // 桌面对话框自己入栈；手机端由 Drawer 根节点入栈，这里不要重复。
+  // 必须带 open：Modal 外壳一直渲染，关闭时入栈会占着栈顶。
+  const isTopLayer = useTopLayer(open && Boolean(dialogShell), contentRef)
   React.useEffect(() => {
     if (!open || !dialogShell) return
     return pushOverlayBackHandler(() => {
@@ -295,17 +280,14 @@ export function Modal({
             // 桌面 content 点遮罩关闭（有草稿的调用点传 maskClosable={false}）；
             // confirm / edit / busy 保持不关。
             onPointerDownOutside={(event) => {
-              const startedInLayer = outsideStartedInLayerRef.current
-              outsideStartedInLayerRef.current = false
-              if (!desktopMaskDismiss || startedInLayer) event.preventDefault()
+              // 子层（子弹层）开着时父层不响应外点：这次点击属于子层。
+              if (!desktopMaskDismiss || !isTopLayer()) event.preventDefault()
             }}
             onInteractOutside={(event) => {
               // 只放行鼠标 / 触摸点遮罩；焦点移出（切到别的窗口）不关闭。
-              // 按在另一层弹层里（子弹层）的点击不算「点外面」。
-              const startedInLayer = outsideStartedInLayerRef.current
               if (
                 !desktopMaskDismiss ||
-                startedInLayer ||
+                !isTopLayer() ||
                 event.detail.originalEvent.type !== 'pointerdown'
               ) {
                 event.preventDefault()
@@ -379,9 +361,7 @@ export function Modal({
         // 只拦「点遮罩」：有草稿的弹层（canDismissByMask=false）不能靠点外面丢内容；
         // 拖拽 / 把手仍然走 vaul 的 dismissible，保持可下滑关闭。
         onPointerDownOutside={(event) => {
-          const startedInLayer = outsideStartedInLayerRef.current
-          outsideStartedInLayerRef.current = false
-          if (busy || !canDismissByMask || startedInLayer) event.preventDefault()
+          if (busy || !canDismissByMask) event.preventDefault()
         }}
         className="max-h-[85vh]"
       >

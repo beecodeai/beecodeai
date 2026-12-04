@@ -331,3 +331,49 @@ describe('Modal 去可见标题与地板', () => {
     expect(screen.getByRole('dialog')).toHaveClass('min-h-0')
   })
 })
+
+describe('嵌套弹层（子弹层）', () => {
+  it('点外点时只有栈顶弹层关闭，父层保持', async () => {
+    mockViewport(true)
+    const parentOnOpenChange = vi.fn()
+    const childOnOpenChange = vi.fn()
+    render(
+      <>
+        <Modal open onOpenChange={parentOnOpenChange} variant="content" title="父层">
+          父内容
+        </Modal>
+        <Modal open onOpenChange={childOnOpenChange} variant="content" title="子层">
+          子内容
+        </Modal>
+      </>,
+    )
+    await waitForOutsideListener()
+    fireEvent.pointerDown(document.body)
+    expect(childOnOpenChange).toHaveBeenCalledWith(false)
+    expect(parentOnOpenChange).not.toHaveBeenCalled()
+  })
+
+  it('子层关闭后，再点外点父层正常关闭', async () => {
+    mockViewport(true)
+    const parentOnOpenChange = vi.fn()
+    const { rerender } = render(
+      <>
+        <Modal open onOpenChange={parentOnOpenChange} variant="content" title="父层">
+          父内容
+        </Modal>
+        <Modal open onOpenChange={() => {}} variant="content" title="子层">
+          子内容
+        </Modal>
+      </>,
+    )
+    await waitForOutsideListener()
+    rerender(
+      <Modal open onOpenChange={parentOnOpenChange} variant="content" title="父层">
+        父内容
+      </Modal>,
+    )
+    await waitForOutsideListener()
+    fireEvent.pointerDown(document.body)
+    expect(parentOnOpenChange).toHaveBeenCalledWith(false)
+  })
+})
