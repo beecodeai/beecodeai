@@ -19,6 +19,14 @@ test('accepts --env-file and --host in both value forms', () => {
     parseManualAcceptanceArguments(['--host=192.0.2.15', '--env-file=/tmp/a.env']),
     { host: '192.0.2.15', envFile: '/tmp/a.env' },
   )
+  assert.deepEqual(parseManualAcceptanceArguments(['--host', '--env-file=/tmp/a.env']), {
+    host: undefined,
+    envFile: '/tmp/a.env',
+  })
+  assert.deepEqual(parseManualAcceptanceArguments(['--host=', '--env-file=/tmp/a.env']), {
+    host: undefined,
+    envFile: '/tmp/a.env',
+  })
 })
 
 test('rejects missing, relative, duplicate and unknown arguments', () => {
