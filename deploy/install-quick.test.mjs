@@ -466,6 +466,26 @@ esac
 exec /usr/bin/grep "$@"
 `;
 
+// 监听表替身：端口来自 STUB_LISTENING_PORTS（空格分隔）；默认空表，保证测试不读宿主机真实端口。
+// STUB_LISTENING_UNAVAILABLE=1 模拟 ss/netstat 都读不到，用来验「静默跳过检测」。
+const SS_STUB = `#!/usr/bin/env bash
+echo "ss $*" >>"\${STUB_LOG:?}"
+[ "\${STUB_LISTENING_UNAVAILABLE:-0}" = "1" ] && exit 1
+printf 'State Recv-Q Send-Q Local Address:Port Peer Address:Port Process\\n'
+for port in \${STUB_LISTENING_PORTS:-}; do
+  printf 'LISTEN 0 4096 0.0.0.0:%s 0.0.0.0:*\\n' "$port"
+done
+`;
+
+const NETSTAT_STUB = `#!/usr/bin/env bash
+echo "netstat $*" >>"\${STUB_LOG:?}"
+[ "\${STUB_LISTENING_UNAVAILABLE:-0}" = "1" ] && exit 1
+printf 'Active Internet connections (including servers)\\nProto Recv-Q Send-Q Local Address Foreign Address (state)\\n'
+for port in \${STUB_LISTENING_PORTS:-}; do
+  printf 'tcp4 0 0 127.0.0.1.%s *.* LISTEN\\n' "$port"
+done
+`;
+
 /** 渲染安装器模板：与构建共用 renderInstallScript，内联 json_get 并替换占位符。 */
 function renderInstaller(dir) {
 	const text = renderInstallScript(TEMPLATE, {
@@ -516,6 +536,8 @@ function makeEnv(dir) {
 	writeStub(bin, "getent", GETENT_STUB);
 	writeStub(bin, "df", DF_STUB);
 	writeStub(bin, "tailscale", TAILSCALE_STUB);
+	writeStub(bin, "ss", SS_STUB);
+	writeStub(bin, "netstat", NETSTAT_STUB);
 	return {
 		dir,
 		home,
@@ -2441,6 +2463,209 @@ test("kill_apt_update：只终止本次标记的 apt-get，无关进程保留", 
 		assert.equal(result.code, 0, result.stderr);
 		assert.match(result.stdout, /MARKED_GONE/);
 		assert.match(result.stdout, /OTHER_ALIVE/);
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+});
+
+test("新装自动选端口：9630 被监听时用 9631", async () => {
+	const dir = makeDir();
+	try {
+		const env = makeEnv(dir);
+		const result = await runInstaller(env, ["--no-daemon"], {
+			STUB_LISTENING_PORTS: "9630",
+			STUB_METADATA_IP: "203.0.113.10",
+		});
+		assert.equal(result.code, 0, result.stderr);
+		assert.match(result.stderr, /端口 9630 已被占用，改用 9631/);
+		const values = readEnvFile(env);
+		assert.equal(values.PORT, "9631");
+		assert.equal(values.PUBLIC_URL, "http://203.0.113.10:9631");
+		const compose = readFileSync(join(deploymentDir(env, "prod"), "compose.yaml"), "utf8");
+		assert.match(compose, /- "9631:9630"/);
+		assert.match(result.stdout, /安全组放行入方向 TCP 9631/);
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+});
+
+test("新装自动选端口：9630、9631 都被监听时用 9632", async () => {
+	const dir = makeDir();
+	try {
+		const env = makeEnv(dir);
+		const result = await runInstaller(env, ["--no-daemon"], {
+			STUB_LISTENING_PORTS: "9630 9631",
+		});
+		assert.equal(result.code, 0, result.stderr);
+		assert.equal(readEnvFile(env).PORT, "9632");
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+});
+
+test("新装自动选端口：100 个都监听时明确失败，且只读一次监听表", async () => {
+	const dir = makeDir();
+	try {
+		const env = makeEnv(dir);
+		const ports = Array.from({ length: 100 }, (_, index) => String(9630 + index)).join(" ");
+		const result = await runInstaller(env, ["--no-daemon"], { STUB_LISTENING_PORTS: ports });
+		assert.equal(result.code, 1);
+		assert.match(result.stderr, /9630 起没有空闲端口；请用 --port 指定一个空闲端口/);
+		assert.equal(
+			readLog(env).filter((line) => line.startsWith("ss ")).length,
+			1,
+			"自动选择只能读一次监听表，不能按候选端口逐个起 ss",
+		);
+		assert.equal(existsSync(join(deploymentDir(env, "prod"), "compose.yaml")), false);
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+});
+
+test("显式 --port 被监听：启动前失败，不生成 compose", async () => {
+	const dir = makeDir();
+	try {
+		const env = makeEnv(dir);
+		const result = await runInstaller(env, ["--port", "9630", "--no-daemon"], {
+			STUB_LISTENING_PORTS: "9630",
+		});
+		assert.equal(result.code, 1);
+		assert.match(result.stderr, /端口 9630 已被占用；换一个 --port/);
+		assert.ok(
+			!readLog(env).some((line) => line.startsWith("docker compose") && / up( |$)/.test(line)),
+			"不能启动 compose",
+		);
+		assert.equal(existsSync(join(env.home, "deploy", "beecodeai-prod", "compose.yaml")), false);
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+});
+
+test("重跑沿用配置端口：自己的 Server 占着也不误报，换端口才校验", async () => {
+	const dir = makeDir();
+	try {
+		const env = makeEnv(dir);
+		seedEnv(env, ["DEPLOYMENT=prod", "PORT=9635", "PUBLIC_URL=http://localhost:9635", "PUBLIC_URL_AUTO=0", "PUBLIC_URL_SOURCE=explicit"]);
+		const rerun = await runInstaller(env, ["--no-daemon"], {
+			STUB_LISTENING_PORTS: "9635",
+			STUB_METADATA_IP: "203.0.113.10",
+		});
+		assert.equal(rerun.code, 0, rerun.stderr);
+		assert.equal(readEnvFile(env).PORT, "9635");
+		assert.equal(readLog(env).filter((line) => line.startsWith("ss ")).length, 0, "重跑同端口不需要读监听表");
+
+		const same = await runInstaller(env, ["--port", "9635", "--no-daemon"], {
+			STUB_LISTENING_PORTS: "9635",
+		});
+		assert.equal(same.code, 0, same.stderr);
+
+		const moved = await runInstaller(env, ["--port", "9636", "--no-daemon"], {
+			STUB_LISTENING_PORTS: "9635 9636",
+		});
+		assert.equal(moved.code, 1);
+		assert.match(moved.stderr, /端口 9636 已被占用；换一个 --port/);
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+});
+
+test("显式 --public-url 不自动选端口：9630 被监听就失败", async () => {
+	const dir = makeDir();
+	try {
+		const env = makeEnv(dir);
+		const result = await runInstaller(env, ["--public-url", "http://example.test", "--no-daemon"], {
+			STUB_LISTENING_PORTS: "9630",
+		});
+		assert.equal(result.code, 1);
+		assert.match(result.stderr, /端口 9630 已被占用；换一个 --port 或先释放 9630/);
+		assert.equal(existsSync(join(env.home, "deploy", "beecodeai-prod", "compose.yaml")), false);
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+});
+
+test("显式 --public-url、9630 空闲：用 9630 并保留显式地址", async () => {
+	const dir = makeDir();
+	try {
+		const env = makeEnv(dir);
+		const result = await runInstaller(env, ["--public-url", "http://example.test", "--no-daemon"]);
+		assert.equal(result.code, 0, result.stderr);
+		const values = readEnvFile(env);
+		assert.equal(values.PORT, "9630");
+		assert.equal(values.PUBLIC_URL, "http://example.test");
+		assert.equal(values.PUBLIC_URL_SOURCE, "explicit");
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+});
+
+test("监听表读不到：静默跳过检测，按默认端口安装", async () => {
+	const dir = makeDir();
+	try {
+		const env = makeEnv(dir);
+		const result = await runInstaller(env, ["--no-daemon"], { STUB_LISTENING_UNAVAILABLE: "1" });
+		assert.equal(result.code, 0, result.stderr);
+		assert.equal(readEnvFile(env).PORT, "9630");
+		assert.doesNotMatch(result.stderr, /无法检测端口占用/);
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+});
+
+test("监听表读不到、显式 --port：静默跳过检测，用显式端口", async () => {
+	const dir = makeDir();
+	try {
+		const env = makeEnv(dir);
+		const result = await runInstaller(env, ["--port", "9631", "--no-daemon"], {
+			STUB_LISTENING_UNAVAILABLE: "1",
+		});
+		assert.equal(result.code, 0, result.stderr);
+		assert.equal(readEnvFile(env).PORT, "9631");
+		assert.doesNotMatch(result.stderr, /无法检测端口占用/);
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+});
+
+test("端口解析：冒号与 macOS netstat 的点分地址都能取到端口", async () => {
+	const dir = makeDir();
+	try {
+		const script = [
+			extractFunction("port_of_address"),
+			'printf "%s\\n" "$(port_of_address "0.0.0.0:9630")"',
+			'printf "%s\\n" "$(port_of_address "[::]:9631")"',
+			'printf "%s\\n" "$(port_of_address "127.0.0.1.9632")"',
+			'printf "%s\\n" "$(port_of_address "::1.9633")"',
+		].join("\n");
+		const result = await runBash(dir, script);
+		assert.equal(result.code, 0, result.stderr);
+		assert.deepEqual(result.stdout.trim().split("\n"), ["9630", "9631", "9632", "9633"]);
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+});
+
+test("macOS netstat 监听表：只取 LISTEN 的本地端口，忽略已建立连接", async () => {
+	const dir = makeDir();
+	try {
+		const bin = join(dir, "bin");
+		mkdirSync(bin, { recursive: true });
+		writeFileSync(
+			join(bin, "netstat"),
+			"#!/usr/bin/env bash\ncat <<'OUT'\nActive Internet connections (including servers)\nProto Recv-Q Send-Q Local Address Foreign Address (state)\ntcp4 0 0 127.0.0.1.9630 *.* LISTEN\ntcp4 0 0 127.0.0.1.9631 127.0.0.1.5000 ESTABLISHED\ntcp6 0 0 ::1.9632 *.* LISTEN\nOUT\n",
+			{ mode: 0o755 },
+		);
+		const script = [
+			extractFunction("port_of_address"),
+			extractFunction("load_listening_ports"),
+			"OS=Darwin",
+			'export PATH="' + bin + ':$PATH"',
+			"load_listening_ports",
+			'printf "%s\\n" "$LISTENING_PORTS"',
+		].join("\n");
+		const result = await runBash(dir, script);
+		assert.equal(result.code, 0, result.stderr);
+		assert.equal(result.stdout.trim(), "9630  9632");
 	} finally {
 		rmSync(dir, { recursive: true, force: true });
 	}

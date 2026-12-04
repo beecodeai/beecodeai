@@ -17,8 +17,8 @@
 可选参数（完整说明见 `docs/server-install.md`）：
 
     --deployment <代号>   默认 prod；本机只有一个已有部署时省略会沿用它，有多个部署时必须写明
-    --port <端口>         默认 9630
-    --public-url <URL>    不传自动探测
+    --port <端口>         不指定时新装自动从 9630 起找空闲，重跑沿用配置；显式指定时严格使用
+    --public-url <URL>    不传自动探测；显式指定时不自动选端口，固定 9630（除非同时给 --port）
     --no-daemon           不安装也不升级本机接入器；PostgreSQL / Meilisearch / 服务端照常
     --only-server         只装服务端；PostgreSQL / Meilisearch 用 config/server.env 里的现有服务
     --help

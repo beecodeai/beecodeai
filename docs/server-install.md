@@ -18,8 +18,10 @@ Linux（Ubuntu / Debian / CentOS 系 / Fedora / Alibaba Cloud Linux 3 / TencentO
 
     --deployment <代号>   默认 prod；目录 ~/deploy/beecodeai-<代号>/
                           本机只有一个已有部署时省略会沿用它，有多个部署时必须写明
-    --port <端口>         默认 9630
-    --public-url <URL>    默认自动探测（Tailscale → 默认路由 IP → 网卡兜底 → localhost）
+    --port <端口>         服务端端口；不指定时新装自动从 9630 起找空闲，重跑沿用配置；
+                          显式指定时严格使用
+    --public-url <URL>    默认自动探测（Tailscale → 默认路由 IP → 网卡兜底 → localhost）；
+                          显式指定时不自动选端口，固定 9630（除非同时给 --port）
     --no-daemon           不安装也不升级本机接入器；PostgreSQL / Meilisearch / 服务端照常
     --only-server         不启动 PostgreSQL / Meilisearch，连接 config/server.env 里的现有服务；不安装本机接入器。
                           外部数据库模式；重跑要继续用它，必须照样带这个参数
@@ -29,6 +31,8 @@ Linux（Ubuntu / Debian / CentOS 系 / Fedora / Alibaba Cloud Linux 3 / TencentO
                           不能用才装/启动 Docker、补 Compose、能授权就加 docker 组，然后交棒给该用户安装。
                           显式传入时优先于「sudo 进来自动降权」；桌面端在 WSL 里使用
     --help
+
+新装且没有配置过端口时，安装器只按当前正在监听的端口自动选（从 9630 起最多向后找 100 个）；同一台机器上有多个部署时，请自己用 `--port` 指定。显式 `--port` 被占用会在启动前失败；显式 `--public-url` 不自动换端口。监听表读不到时跳过检测，按默认或显式端口继续安装，端口真被占会在启动时失败。
 
 退出码：0 服务端已就绪（默认装法还要求接入器已装好；`--no-daemon`、`--only-server`，或已认领但本机从没装过接入器时也是 0）；1 安装失败（服务端没就绪或访问不到）；2 服务端已就绪、可以登录使用，但本机接入器该装却没装好（按提示重跑即可补装）。
 
@@ -115,7 +119,7 @@ PostgreSQL 与 Meilisearch 由外面维护时用这个模式。首次安装时 `
 
 | 现象 | 处理 |
 | --- | --- |
-| 端口占用 | 改 --port 重跑（例如 --port 9631） |
+| 重跑时端口被占 | 用 --port 换一个空闲端口重跑（例如 --port 9631）；新装会自动避开当前已监听的端口，不需要手工改 |
 | 地址不对 | 改 --public-url 重跑 |
 | 登录码无效 | 已经有管理员了；用原账号登录 |
 | Docker 相关报错 | 确认 `docker info` 与 `docker compose version` 在**当前用户**下都能跑通；podman 环境是 `podman info` 与 `podman compose version` |

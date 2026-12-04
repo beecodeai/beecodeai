@@ -29,15 +29,11 @@ use crate::platform::hidden_command;
 const INSTALL_URL: &str = "https://code.ezboti.com/install.sh";
 /// 非 prod 桌面包随包携带的安装脚本文件名（Windows/Linux 在可执行文件同目录，macOS 在 Contents/Resources）。
 const INSTALL_SCRIPT_FILE: &str = "install-server.sh";
-/// 服务端发布端口（容器内部仍是 9630）。
-///
-/// Windows 上共享要在 9630 监听，两者必须错开：否则 iphlpsvc 的 0.0.0.0:9630
-/// 会挡住 wslrelay 的 127.0.0.1:9630，服务端一重启就丢掉 Windows 侧入口。
-/// macOS 没有这个冲突，保持 9630 不动。
-#[cfg(windows)]
-const PORT: u16 = 19630;
-#[cfg(not(windows))]
+/// 配置里读不到端口时的回落值（容器内部仍是 9630）。
 const PORT: u16 = 9630;
+/// 新装自动选端口时最多向后找多少个（9630–9729）。
+#[cfg_attr(not(windows), allow(dead_code))]
+const PORT_SCAN_LIMIT: u16 = 100;
 const LOG_EVENT: &str = "local-server-log";
 /// 缺 WSL2（没装 / 默认发行版是 WSL1）时的用户可见提示。
 ///
@@ -671,6 +667,95 @@ pub(crate) fn windows_lan_ip() -> Option<String> {
         .ok()
         .map(|address| address.ip().to_string())
 }
+/// WSL 端口查询最多等多久：冷启动或发行版异常时不能把整条安装挂住。
+#[cfg(windows)]
+const WSL_SS_TIMEOUT: Duration = Duration::from_secs(5);
+
+/// 从 `ss -H -ltn` 的一行里取本地监听端口。
+#[cfg_attr(not(windows), allow(dead_code))]
+fn parse_listening_port(line: &str) -> Option<u16> {
+    // 列：LISTEN Recv-Q Send-Q Local:Port Peer:Port；本地地址总在第 4 列。
+    line.split_whitespace()
+        .nth(3)?
+        .rsplit(':')
+        .next()?
+        .parse()
+        .ok()
+}
+
+/// 从起点向后挑第一个空闲端口；100 个都被占用时返回可诊断的错误。
+#[cfg_attr(not(windows), allow(dead_code))]
+fn pick_free_port<F>(start: u16, limit: u16, mut is_free: F) -> Result<u16, String>
+where
+    F: FnMut(u16) -> bool,
+{
+    for offset in 0..limit {
+        let Some(port) = start.checked_add(offset) else {
+            break;
+        };
+        if is_free(port) {
+            return Ok(port);
+        }
+    }
+    Err(format!("{start} 起没有空闲端口；先释放一个端口再重试"))
+}
+
+/// 有界地跑一条命令：超时、启动失败或读不到输出都返回错误，由调用方按「读不到」处理。
+#[cfg_attr(not(windows), allow(dead_code))]
+fn output_with_timeout(
+    command: &mut Command,
+    timeout: Duration,
+) -> Result<std::process::Output, String> {
+    let mut child = command
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|error| format!("无法执行 WSL 端口查询：{error}"))?;
+    let deadline = Instant::now() + timeout;
+    loop {
+        match child.try_wait() {
+            Ok(Some(_)) => {
+                return child
+                    .wait_with_output()
+                    .map_err(|error| format!("读取 WSL 端口查询结果失败：{error}"))
+            }
+            Ok(None) if Instant::now() >= deadline => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err("WSL 端口查询超时".to_owned());
+            }
+            Ok(None) => std::thread::sleep(Duration::from_millis(10)),
+            Err(error) => return Err(format!("等待 WSL 端口查询失败：{error}")),
+        }
+    }
+}
+
+/// WSL 里正在监听的本地端口；`ss` 缺失、命令失败或超时都返回 None（跳过 WSL 侧检测）。
+#[cfg(windows)]
+fn wsl_listening_ports() -> Option<Vec<u16>> {
+    let mut command = hidden_command(std::ffi::OsStr::new("wsl.exe"));
+    command.args(["-e", "ss", "-H", "-ltn"]);
+    let output = output_with_timeout(&mut command, WSL_SS_TIMEOUT).ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    let text = String::from_utf8_lossy(&output.stdout);
+    Some(text.lines().filter_map(parse_listening_port).collect())
+}
+
+/// Windows 侧只绑 127.0.0.1 判断占用；WSL 侧监听表读不到时只看 Windows 侧。
+#[cfg(windows)]
+fn detect_free_port() -> Result<u16, String> {
+    let wsl_ports = wsl_listening_ports();
+    pick_free_port(PORT, PORT_SCAN_LIMIT, |port| {
+        std::net::TcpListener::bind(("127.0.0.1", port)).is_ok()
+            && wsl_ports
+                .as_ref()
+                .is_none_or(|ports| !ports.contains(&port))
+    })
+}
+
 /// 安装器参数。`existing` = 部署根下已经有 `config/deploy.env`：
 /// 这时端口与访问地址**以配置为准**（不带 `--port`/`--public-url`，安装器沿用配置里的值），
 /// 避免 App 把用户改过的端口或对外地址覆盖回去；只有首次安装才给平台默认值。
@@ -678,13 +763,19 @@ pub(crate) fn windows_lan_ip() -> Option<String> {
 ///
 /// 不能按「装成过 / 没装成过」决定：首装失败时配置里可能已经存了用户填过的端口和地址，
 /// 再传一次默认值会把它们覆盖掉。
-fn install_args_for(deployment: &str, config: Option<&BTreeMap<String, String>>) -> Vec<String> {
-    #[allow(unused_mut)]
+fn install_args_for_port(
+    deployment: &str,
+    config: Option<&BTreeMap<String, String>>,
+    port: Option<u16>,
+) -> Vec<String> {
     let mut args = vec![
         "--no-daemon".to_owned(),
         "--deployment".to_owned(),
         deployment.to_owned(),
     ];
+    let Some(port) = port else {
+        return args;
+    };
     let has = |key: &str| {
         config
             .and_then(|vars| first_value(vars, &[key]))
@@ -692,21 +783,35 @@ fn install_args_for(deployment: &str, config: Option<&BTreeMap<String, String>>)
     };
     if !has("PORT") {
         args.push("--port".to_owned());
-        args.push(PORT.to_string());
-    }
-    #[cfg(windows)]
-    {
+        args.push(port.to_string());
         if !has("PUBLIC_URL") {
-            let url = format!("http://localhost:{PORT}");
             // 安装脚本只解析空格分隔的参数；传 `--public-url=...` 会被当成未知参数。
             args.push("--public-url".to_owned());
-            args.push(url);
+            args.push(format!("http://localhost:{port}"));
         }
     }
     args
 }
 
-fn install_args(config: Option<&BTreeMap<String, String>>) -> Vec<String> {
+fn install_args_for(
+    deployment: &str,
+    config: Option<&BTreeMap<String, String>>,
+) -> Result<Vec<String>, String> {
+    #[cfg(windows)]
+    {
+        return Ok(install_args_for_port(
+            deployment,
+            config,
+            Some(detect_free_port()?),
+        ));
+    }
+    #[cfg(not(windows))]
+    {
+        Ok(install_args_for_port(deployment, config, None))
+    }
+}
+
+fn install_args(config: Option<&BTreeMap<String, String>>) -> Result<Vec<String>, String> {
     install_args_for(&deployment(), config)
 }
 
@@ -811,8 +916,8 @@ fn run_install(app: &tauri::AppHandle) -> Result<LocalServerStatus, CommandError
     // 端口/地址已有值就以配置为准：只在缺键时补默认，绝不覆盖用户已保存的值。
     let config = read_env_text().map(|text| parse_env(&text));
     emit_line(app, "开始安装本机服务端…");
-    let (mut child, script_path) =
-        spawn_installer(&script, &install_args(config.as_ref())).map_err(CommandError::from)?;
+    let args = install_args(config.as_ref()).map_err(CommandError::from)?;
+    let (mut child, script_path) = spawn_installer(&script, &args).map_err(CommandError::from)?;
     let tail = Arc::new(Mutex::new(Vec::<String>::new()));
 
     let stderr = child.stderr.take();
@@ -1206,56 +1311,116 @@ mod tests {
         assert_eq!(result.unwrap(), site);
     }
 
+    #[cfg(not(windows))]
     #[test]
-    fn install_args_only_give_defaults_when_config_lacks_them() {
-        // 还没有配置：补默认端口（Windows 上还会补访问地址）。
-        let first = install_args_for("qa", None);
-        assert_eq!(first[0], "--no-daemon");
-        assert_eq!(first[1], "--deployment");
-        assert_eq!(first[2], "qa");
-        assert!(first
-            .windows(2)
-            .any(|pair| pair[0] == "--port" && pair[1] == PORT.to_string()));
-        // 配置里已有端口和地址：不再传，避免覆盖用户已保存的值。
-        let mut configured = BTreeMap::new();
-        configured.insert("PORT".to_owned(), "19631".to_owned());
-        configured.insert("PUBLIC_URL".to_owned(), "http://localhost:19631".to_owned());
+    fn install_args_leave_port_to_installer_on_non_windows() {
+        // macOS/Linux 桌面不传端口和地址，交给安装器自动选。
         assert_eq!(
-            install_args_for("qa", Some(&configured)),
+            install_args_for("qa", None).unwrap(),
             vec![
                 "--no-daemon".to_owned(),
                 "--deployment".to_owned(),
                 "qa".to_owned()
             ]
         );
-        assert_eq!(install_args_for("prod", Some(&configured))[2], "prod");
+        let mut configured = BTreeMap::new();
+        configured.insert("PORT".to_owned(), "9631".to_owned());
+        configured.insert("PUBLIC_URL".to_owned(), "http://localhost:9631".to_owned());
+        assert_eq!(
+            install_args_for("qa", Some(&configured)).unwrap(),
+            vec![
+                "--no-daemon".to_owned(),
+                "--deployment".to_owned(),
+                "qa".to_owned()
+            ]
+        );
+        assert_eq!(
+            install_args_for("prod", Some(&configured)).unwrap()[2],
+            "prod"
+        );
+    }
+
+    #[test]
+    fn install_args_pass_detected_port_only_on_first_install() {
+        let base = vec![
+            "--no-daemon".to_owned(),
+            "--deployment".to_owned(),
+            "qa".to_owned(),
+        ];
+        let first = install_args_for_port("qa", None, Some(9631));
+        assert!(first
+            .windows(2)
+            .any(|pair| pair[0] == "--port" && pair[1] == "9631"));
+        assert!(first
+            .windows(2)
+            .any(|pair| pair[0] == "--public-url" && pair[1] == "http://localhost:9631"));
+        assert!(!first.iter().any(|arg| arg.starts_with("--public-url=")));
+
+        // 配置里已有端口和地址：不再传，避免覆盖用户已保存的值。
+        let mut configured = BTreeMap::new();
+        configured.insert("PORT".to_owned(), "9631".to_owned());
+        configured.insert("PUBLIC_URL".to_owned(), "http://localhost:9631".to_owned());
+        assert_eq!(
+            install_args_for_port("qa", Some(&configured), Some(9631)),
+            base
+        );
 
         // 只有 ID、缺端口和地址（首装失败重试）：仍要补默认值。
         let mut id_only = BTreeMap::new();
         id_only.insert("BEECODEAI_SERVER_ID".to_owned(), "abc".to_owned());
-        let retry = install_args_for("qa", Some(&id_only));
+        let retry = install_args_for_port("qa", Some(&id_only), Some(9632));
         assert!(retry
             .windows(2)
-            .any(|pair| pair[0] == "--port" && pair[1] == PORT.to_string()));
+            .any(|pair| pair[0] == "--port" && pair[1] == "9632"));
     }
 
-    #[cfg(windows)]
     #[test]
-    fn install_args_pass_public_url_only_on_first_install() {
-        let first = install_args_for("qa", None);
-        let url = format!("http://localhost:{PORT}");
-        assert!(first
-            .windows(2)
-            .any(|pair| pair[0] == "--public-url" && pair[1] == url));
-        assert!(!first.iter().any(|arg| arg.starts_with("--public-url=")));
-        let mut configured = BTreeMap::new();
-        configured.insert("PORT".to_owned(), "19631".to_owned());
-        configured.insert("PUBLIC_URL".to_owned(), "http://localhost:19631".to_owned());
-        assert!(install_args_for("qa", Some(&configured))
-            .iter()
-            .all(|arg| arg != "--public-url" && arg != "--port"));
+    fn parse_listening_port_reads_ipv4_and_ipv6_addresses() {
+        assert_eq!(
+            parse_listening_port("LISTEN 0 4096 0.0.0.0:9630 0.0.0.0:*"),
+            Some(9630)
+        );
+        assert_eq!(
+            parse_listening_port("LISTEN 0 4096 [::]:9631 [::]:*"),
+            Some(9631)
+        );
+        assert_eq!(
+            parse_listening_port("LISTEN 0 4096 127.0.0.53%lo:53 0.0.0.0:*"),
+            Some(53)
+        );
+        assert_eq!(
+            parse_listening_port("State Recv-Q Send-Q Local Address:Port Peer Address:Port"),
+            None
+        );
     }
 
+    #[test]
+    fn pick_free_port_skips_listening_candidates() {
+        let busy = [9630, 9631];
+        assert_eq!(
+            pick_free_port(PORT, PORT_SCAN_LIMIT, |port| !busy.contains(&port)),
+            Ok(9632)
+        );
+        assert_eq!(
+            pick_free_port(PORT, PORT_SCAN_LIMIT, |_| false).unwrap_err(),
+            "9630 起没有空闲端口；先释放一个端口再重试"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn output_with_timeout_kills_hung_command() {
+        let mut command = Command::new("sleep");
+        command.arg("10");
+        let started = Instant::now();
+        let result = output_with_timeout(&mut command, Duration::from_millis(100));
+        assert!(result.is_err(), "超时必须返回错误，不能挂住安装");
+        assert!(
+            started.elapsed() < Duration::from_secs(2),
+            "超时后要立即返回，实际等待 {:?}",
+            started.elapsed()
+        );
+    }
     #[test]
     fn deploy_port_from_falls_back_to_default() {
         assert_eq!(deploy_port_from("PORT=9631\n", PORT), 9631);
