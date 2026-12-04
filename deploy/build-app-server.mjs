@@ -71,7 +71,8 @@ if (artifactsArg) {
 
 let context
 try {
-	context = prepareBuild({ deployment });
+	// 发布制品必须从干净提交构建，与 build-all / build-desktop 同一套约定；本地 POC 显式加 --allow-dirty。
+	context = prepareBuild({ deployment, requireClean: !argv.includes("--allow-dirty") });
 	if (stagedDir && runtimeMetadata) {
 		const target = join(context.buildDir, "server-artifacts", context.buildId);
 		// 整目录放回（13 个制品 + metadata.json）：只写回 JSON 会让它指向 12 个不存在的文件。
