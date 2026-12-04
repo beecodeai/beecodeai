@@ -17,6 +17,7 @@ import {
   WEEKDAY_LABELS,
   WEEKDAYS,
 } from '@/lib/rrule-draft'
+import { deviceTimeZone } from '@/lib/timezone'
 
 // ─── createDefaultDraft ──────────────────────────────────────────────
 
@@ -67,7 +68,7 @@ describe('draftToRrule', () => {
       time: { hour: 9, minute: 0 },
       end: { kind: 'never' },
     }
-    const result = draftToRrule(draft, now)
+    const result = draftToRrule(draft, deviceTimeZone(), now)
     expect(result.recurrenceRule).toBe('FREQ=DAILY;INTERVAL=3')
     expect(result.dtstart).not.toBeNull()
     // dtstart 应为本地时间明天 09:00
@@ -147,8 +148,12 @@ describe('rruleToDraft', () => {
 
   it('FREQ=MINUTELY;INTERVAL=30 → minutely interval=30', () => {
     const now = new Date('2026-06-20T10:00:00')
-    const result = draftToRrule({ kind: 'minutely', interval: 30, end: { kind: 'never' } }, now)
-    const draft = rruleToDraft(result.recurrenceRule, result.dtstart, now)
+    const result = draftToRrule(
+      { kind: 'minutely', interval: 30, end: { kind: 'never' } },
+      deviceTimeZone(),
+      now,
+    )
+    const draft = rruleToDraft(result.recurrenceRule, result.dtstart, deviceTimeZone(), now)
     expect(draft.kind).toBe('minutely')
     if (draft.kind !== 'minutely') return
     expect(draft.interval).toBe(30)
@@ -164,9 +169,10 @@ describe('rruleToDraft', () => {
         time: { hour: 9, minute: 0 },
         end: { kind: 'never' },
       },
+      deviceTimeZone(),
       now,
     )
-    const draft = rruleToDraft(result.recurrenceRule, result.dtstart, now)
+    const draft = rruleToDraft(result.recurrenceRule, result.dtstart, deviceTimeZone(), now)
     expect(draft.kind).toBe('daily')
     if (draft.kind !== 'daily') return
     expect(draft.interval).toBe(3)
@@ -183,9 +189,10 @@ describe('rruleToDraft', () => {
         time: { hour: 9, minute: 0 },
         end: { kind: 'never' },
       },
+      deviceTimeZone(),
       now,
     )
-    const draft = rruleToDraft(result.recurrenceRule, result.dtstart, now)
+    const draft = rruleToDraft(result.recurrenceRule, result.dtstart, deviceTimeZone(), now)
     expect(draft.kind).toBe('weekly')
     if (draft.kind !== 'weekly') return
     expect(draft.weekdays).toEqual(['MO', 'WE'])
@@ -201,9 +208,10 @@ describe('rruleToDraft', () => {
         time: { hour: 9, minute: 0 },
         end: { kind: 'never' },
       },
+      deviceTimeZone(),
       now,
     )
-    const draft = rruleToDraft(result.recurrenceRule, result.dtstart, now)
+    const draft = rruleToDraft(result.recurrenceRule, result.dtstart, deviceTimeZone(), now)
     expect(draft.kind).toBe('monthly')
     if (draft.kind !== 'monthly') return
     expect(draft.daysOfMonth).toEqual([-1])
@@ -218,9 +226,10 @@ describe('rruleToDraft', () => {
         time: { hour: 9, minute: 0 },
         end: { kind: 'count', count: 10 },
       },
+      deviceTimeZone(),
       now,
     )
-    const draft = rruleToDraft(result.recurrenceRule, result.dtstart, now)
+    const draft = rruleToDraft(result.recurrenceRule, result.dtstart, deviceTimeZone(), now)
     if (draft.kind !== 'daily' || draft.end.kind !== 'count') {
       expect.fail('draft shape mismatched')
       return
@@ -255,8 +264,8 @@ describe('rruleToDraft', () => {
       },
     ]
     for (const original of cases) {
-      const built = draftToRrule(original, now)
-      const restored = rruleToDraft(built.recurrenceRule, built.dtstart, now)
+      const built = draftToRrule(original, deviceTimeZone(), now)
+      const restored = rruleToDraft(built.recurrenceRule, built.dtstart, deviceTimeZone(), now)
       expect(restored).toEqual(original)
     }
   })

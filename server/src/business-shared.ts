@@ -144,6 +144,7 @@ export function taskRow(row: Record<string, unknown>) {
     recurringSeriesId: row.recurringSeriesId == null ? null : Number(row.recurringSeriesId),
     recurrenceRule: row.recurrenceRule === null ? null : String(row.recurrenceRule),
     dtstart: row.dtstart === null ? null : Number(row.dtstart),
+    timezone: String(row.timezone),
     lastTriggeredAt: row.lastTriggeredAt === null ? null : Number(row.lastTriggeredAt),
     recurringAgentIds: numberArray(row.recurringAgentIds),
     nextRunAt: row.nextRunAt === null ? null : Number(row.nextRunAt),

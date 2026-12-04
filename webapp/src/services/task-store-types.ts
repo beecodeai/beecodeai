@@ -191,6 +191,7 @@ export interface TaskActions {
       isRecurring?: boolean
       recurrenceRule?: string | null
       dtstart?: number | null
+      timezone?: string
       recurringAgentIds?: number[]
       teamId?: number
       repoId?: number
@@ -260,6 +261,7 @@ export function fromApi(r: TaskResponse): TaskConfig {
     lastMentionEventId: r.lastMentionEventId ?? null,
     recurrenceRule: r.recurrenceRule ?? null,
     dtstart: r.dtstart ?? null,
+    timezone: r.timezone ?? 'UTC',
     nextRunAt: r.nextRunAt ?? null,
     lastTriggeredAt: r.lastTriggeredAt ?? null,
     recurringAgentIds: r.recurringAgentIds ?? [],

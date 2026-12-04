@@ -13,11 +13,17 @@ export function RepeatSheet({
   open,
   onClose,
   state,
+  timeZone,
+  notice,
   onConfirm,
 }: {
   open: boolean
   onClose: () => void
   state: RecurringFormState
+  /** 任务时区；与设备不同时在「触发时间」行标注。新建任务不传（就是设备时区）。 */
+  timeZone?: string
+  /** 旧规则（可视化构造器表达不了）的通用提示，落在结果预览行。 */
+  notice?: string
   onConfirm: (state: RecurringFormState) => void
 }) {
   const [draft, setDraft] = useState<RecurringFormState>(state)
@@ -30,6 +36,8 @@ export function RepeatSheet({
     : draft.triggerMode === 'manual'
       ? 'manual'
       : 'scheduled'
+  // 草稿一改，提示就让位给实时预览；旧规则的通用说明只在还没动手时出现。
+  const untouched = JSON.stringify(draft) === JSON.stringify(state)
 
   const apply = (next: RepeatMode) => {
     if (next === 'none') {
@@ -103,6 +111,8 @@ export function RepeatSheet({
         {mode === 'scheduled' ? (
           <RRuleFields
             draft={draft.draft}
+            timeZone={timeZone}
+            notice={untouched ? notice : undefined}
             onChange={(next) => setDraft({ ...draft, draft: next })}
           />
         ) : (

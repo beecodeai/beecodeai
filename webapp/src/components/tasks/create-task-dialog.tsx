@@ -52,6 +52,7 @@ import {
   toggleMentionedAgentRole,
 } from '@/lib/task-agent-changes'
 import { sortTeamsByOpenTaskCount } from '@/lib/team-order'
+import { deviceTimeZone } from '@/lib/timezone'
 import { getAccountScope } from '@/services/account-scope'
 import { getClient } from '@/services/agent-client'
 import { useAgentStore } from '@/services/agent-store'
@@ -329,8 +330,10 @@ export function CreateTaskDialog() {
     } else if (recurring.triggerMode === 'manual') {
       params = { ...base, isRecurring: true, recurrenceRule: null, dtstart: null }
     } else {
-      const { recurrenceRule, dtstart } = draftToRrule(recurring.draft)
-      params = { ...base, isRecurring: true, recurrenceRule, dtstart }
+      // 新任务的时区只有客户端知道：用当前设备时区，规则里的时间就是用户看到的时间。
+      const timezone = deviceTimeZone()
+      const { recurrenceRule, dtstart } = draftToRrule(recurring.draft, timezone)
+      params = { ...base, isRecurring: true, recurrenceRule, dtstart, timezone }
     }
     setSubmitting(true)
     try {

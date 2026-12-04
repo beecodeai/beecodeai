@@ -33,11 +33,13 @@ import { Modal } from '@/components/ui/modal'
 import { useClipboard } from '@/hooks/use-clipboard'
 import { formatTaskReferenceFor } from '@/lib/display-labels'
 import { isRepoArchived, isRepoSelectable } from '@/lib/repo-source.js'
-import { draftToRrule, draftToSummary } from '@/lib/rrule-draft'
+import { draftToRrule, draftToSummary, isDraftRepresentable } from '@/lib/rrule-draft'
+import { describeRrule, timeZoneSuffix } from '@/lib/rrule-utils'
 import type { TaskConfig } from '@/lib/schemas/task-events'
 import { errorText } from '@/lib/sdk'
 import type { TaskAgentChange } from '@/lib/sdk/modules/task.js'
 import { type TaskActivityCounts, taskLifecycle } from '@/lib/task-state'
+import { deviceTimeZone, formatDateTimeInZone } from '@/lib/timezone'
 import { cn } from '@/lib/utils'
 import type { AgentConfig } from '@/services/agent-store'
 import { type RepoConfig, useRepoStore } from '@/services/repo-store'
@@ -94,6 +96,15 @@ export function TaskDetailSettings({
   const [recurringState, setRecurringState] = useState<RecurringFormState>(() =>
     recurringStateFromData(task),
   )
+  // 任务时区：已有规则按任务的时区解释/显示；还没有规则的任务首次设置时用设备时区
+  // （与保存口径一致，弹层的时区标注才不会说错）。
+  const taskTimeZone =
+    task.recurrenceRule === null ? deviceTimeZone() : task.timezone || deviceTimeZone()
+  // 可视化构造器表达不了的旧规则（YEARLY、带 BYHOUR 的外部规则）：行里显示真实描述，
+  // 弹层给一句通用提示；确认即按新设置替换。
+  const legacyRule =
+    task.isRecurring && task.recurrenceRule !== null && !isDraftRepresentable(task.recurrenceRule)
+  const [recurringTouched, setRecurringTouched] = useState(false)
   const [repeatOpen, setRepeatOpen] = useState(false)
   const [defaultAgentsOpen, setDefaultAgentsOpen] = useState(false)
   // 显式角色，不用数组下标：执行者 / 审查者各一个槽位；只存被设了角色的人。
@@ -109,7 +120,11 @@ export function TaskDetailSettings({
     ? '不重复'
     : recurringState.triggerMode === 'manual'
       ? '手动触发'
-      : draftToSummary(recurringState.draft)
+      : `${
+          legacyRule && !recurringTouched
+            ? describeRrule(task.recurrenceRule, task.dtstart, 'short', taskTimeZone)
+            : draftToSummary(recurringState.draft, 'short', taskTimeZone)
+        }${timeZoneSuffix(taskTimeZone)}`
   const [isUploading, setIsUploading] = useState(false)
   const [submitting, setSubmitting] = useState(false)
   const [titleDialogOpen, setTitleDialogOpen] = useState(false)
@@ -293,7 +308,11 @@ export function TaskDetailSettings({
       const recurringAgentIds = [defaultAgentsDraft.executor, defaultAgentsDraft.reviewer].filter(
         (id, index, all): id is number => id !== null && all.indexOf(id) === index,
       )
-      if (!recurringState.isRecurring) {
+      // 重复设置只在用户动过时提交：没动就只保存标题/描述等，规则、时区、下次触发都不动。
+      const agentPatch = recurringState.isRecurring ? { recurringAgentIds } : {}
+      if (!recurringTouched) {
+        await updateTask(task.id, { ...base, ...agentPatch, ...teamPatch, ...repoPatch })
+      } else if (!recurringState.isRecurring) {
         await updateTask(task.id, {
           ...base,
           isRecurring: false,
@@ -306,22 +325,26 @@ export function TaskDetailSettings({
           isRecurring: true,
           recurrenceRule: null,
           dtstart: null,
-          recurringAgentIds,
+          ...agentPatch,
           ...teamPatch,
           ...repoPatch,
         })
       } else {
-        const { recurrenceRule, dtstart } = draftToRrule(recurringState.draft)
+        // 保留任务原时区；原本没有规则的任务首次设置重复时用设备时区。
+        const timezone = taskTimeZone
+        const { recurrenceRule, dtstart } = draftToRrule(recurringState.draft, timezone)
         await updateTask(task.id, {
           ...base,
           isRecurring: true,
           recurrenceRule,
           dtstart,
-          recurringAgentIds,
+          timezone,
+          ...agentPatch,
           ...teamPatch,
           ...repoPatch,
         })
       }
+      setRecurringTouched(false)
       setAttachments([])
       toast.success('保存成功')
     } catch (error) {
@@ -447,8 +470,14 @@ export function TaskDetailSettings({
         <span className="ml-auto min-w-0 truncate text-[15px] text-[#344054]">{repeatSummary}</span>
       </div>
       <div className="mt-1 space-y-0.5 text-[13px] leading-5 text-muted-foreground">
-        <div>上次触发：{task.lastTriggeredAt ? formatDateTime(task.lastTriggeredAt) : '-'}</div>
-        <div>下次触发：{task.nextRunAt ? formatDateTime(task.nextRunAt) : '-'}</div>
+        <div>
+          上次触发：
+          {task.lastTriggeredAt ? formatDateTimeInZone(task.lastTriggeredAt, taskTimeZone) : '-'}
+        </div>
+        <div>
+          下次触发：
+          {task.nextRunAt ? formatDateTimeInZone(task.nextRunAt, taskTimeZone) : '-'}
+        </div>
       </div>
     </div>
   ) : null
@@ -843,8 +872,15 @@ export function TaskDetailSettings({
       <RepeatSheet
         open={repeatOpen}
         state={recurringState}
+        timeZone={taskTimeZone}
+        notice={legacyRule ? '当前规则无法在这里编辑，确认后按上面的设置重复。' : undefined}
         onClose={() => setRepeatOpen(false)}
-        onConfirm={(next) => setRecurringState(next)}
+        onConfirm={(next) => {
+          setRecurringState(next)
+          // 草稿有变化，或旧规则点了确认（确认即替换）都算动过重复设置。
+          if (legacyRule || JSON.stringify(next) !== JSON.stringify(recurringState))
+            setRecurringTouched(true)
+        }}
       />
       <TaskAgentSheet
         open={defaultAgentsOpen}

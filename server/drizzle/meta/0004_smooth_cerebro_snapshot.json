@@ -1,6 +1,6 @@
 {
-  "id": "4aa989e9-6178-45d8-9a26-f7c543a3f528",
-  "prevId": "3bbce5de-0dd7-40d8-956e-619af7d23279",
+  "id": "06619390-c9fa-48e5-8b4e-92f3fbfc68e2",
+  "prevId": "4aa989e9-6178-45d8-9a26-f7c543a3f528",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -3450,6 +3450,13 @@
           "type": "bigint",
           "primaryKey": false,
           "notNull": false
+        },
+        "timezone": {
+          "name": "timezone",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'UTC'"
         },
         "lastTriggeredAt": {
           "name": "lastTriggeredAt",

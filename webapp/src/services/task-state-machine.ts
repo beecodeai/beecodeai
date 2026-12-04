@@ -72,6 +72,7 @@ export function createInitialTaskConfig(): TaskConfig {
     isRecurring: false,
     recurrenceRule: null,
     dtstart: null,
+    timezone: 'UTC',
     nextRunAt: null,
     lastTriggeredAt: null,
     recurringAgentIds: [],

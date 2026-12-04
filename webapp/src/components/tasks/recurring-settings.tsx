@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react'
 import { type RRuleDraft, rruleToDraft } from '@/lib/rrule-draft'
+import { deviceTimeZone } from '@/lib/timezone'
 import { cn } from '@/lib/utils'
 
 export type TriggerMode = 'manual' | 'scheduled'
@@ -22,12 +23,17 @@ export function recurringStateFromData(data: {
   isRecurring?: boolean
   recurrenceRule?: string | null
   dtstart?: number | null
+  timezone?: string | null
 }): RecurringFormState {
   if (!data.isRecurring) return DEFAULT_RECURRING_STATE
   return {
     isRecurring: true,
     triggerMode: data.recurrenceRule ? 'scheduled' : 'manual',
-    draft: rruleToDraft(data.recurrenceRule ?? null, data.dtstart ?? null),
+    draft: rruleToDraft(
+      data.recurrenceRule ?? null,
+      data.dtstart ?? null,
+      data.timezone || deviceTimeZone(),
+    ),
   }
 }
 

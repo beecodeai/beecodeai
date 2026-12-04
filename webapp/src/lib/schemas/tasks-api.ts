@@ -43,6 +43,7 @@ export interface TaskResponse {
   mentioned?: boolean
   recurrenceRule?: string | null
   dtstart?: number | null
+  timezone?: string
   nextRunAt?: number | null
   lastTriggeredAt?: number | null
   recurringAgentIds?: number[]
@@ -79,6 +80,8 @@ export interface CreateTaskParams {
   isRecurring?: boolean
   recurrenceRule?: string | null
   dtstart?: number | null
+  /** 任务时区（IANA）：首次设置重复规则时由客户端传设备时区。 */
+  timezone?: string
   recurringAgentIds?: number[]
 }
 
@@ -93,5 +96,7 @@ export interface UpdateTaskParams {
   isRecurring?: boolean
   recurrenceRule?: string | null
   dtstart?: number | null
+  /** 只在同时提交 recurrenceRule 和 dtstart 时可传；不传保留任务原时区。 */
+  timezone?: string
   recurringAgentIds?: number[]
 }
