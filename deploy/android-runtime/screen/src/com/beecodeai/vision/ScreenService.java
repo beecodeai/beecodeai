@@ -337,6 +337,8 @@ public final class ScreenService {
         @Override
         public void run() {
             MediaCodec.BufferInfo info = new MediaCodec.BufferInfo();
+            long windowStart = SystemClock.elapsedRealtime();
+            int windowFrames = 0;
             while (running) {
                 try {
                     int index = codec.dequeueOutputBuffer(info, 200_000);
@@ -353,6 +355,16 @@ public final class ScreenService {
                             muxer.setCodecConfig(data);
                         } else {
                             muxer.addSample(data, info.presentationTimeUs, key);
+                            // 每秒打一行编码器实际出片帧数：画面卡顿时用它区分「编码器没出片」和「播放端解码/追加跟不上」。
+                            windowFrames++;
+                            long now = SystemClock.elapsedRealtime();
+                            if (now - windowStart >= 1000) {
+                                System.out.println("SCREEN_ENCODER_FPS=" + windowFrames
+                                        + " window=" + (now - windowStart) + "ms");
+                                System.out.flush();
+                                windowStart = now;
+                                windowFrames = 0;
+                            }
                         }
                     }
                     codec.releaseOutputBuffer(index, false);
