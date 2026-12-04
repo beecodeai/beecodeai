@@ -369,4 +369,60 @@ describe('shouldRecoverResourceKillFromFacts', () => {
       ),
     ).toBe(true)
   })
+
+  it('synthetic-only recovery turn does not reset the one-restart budget -> do not recover', async () => {
+    expect(
+      await decide(
+        [
+          started,
+          interrupted,
+          resourceTerminated('resource_killed', { status: 'turn-running' }),
+          started,
+          { type: 'InputConsumed', inputId: 'syn:1' },
+          interrupted,
+          resourceTerminated('resource_killed', { status: 'turn-running' }),
+        ],
+        shouldRecoverResourceKillFromFacts,
+      ),
+    ).toBe(false)
+  })
+
+  it('new real event batch resets the one-restart budget -> recover', async () => {
+    expect(
+      await decide(
+        [
+          started,
+          interrupted,
+          resourceTerminated('resource_killed', { status: 'turn-running' }),
+          started,
+          { type: 'InputConsumed', inputId: 'syn:1' },
+          interrupted,
+          resourceTerminated('resource_killed', { status: 'turn-running' }),
+          started,
+          { type: 'InputConsumed', inputId: 'evt:42' },
+          interrupted,
+          resourceTerminated('resource_killed', { status: 'turn-running' }),
+        ],
+        shouldRecoverResourceKillFromFacts,
+      ),
+    ).toBe(true)
+  })
+
+  it('real event batch before the previous terminal does not reset -> do not recover', async () => {
+    expect(
+      await decide(
+        [
+          started,
+          { type: 'InputConsumed', inputId: 'evt:1' },
+          interrupted,
+          resourceTerminated('resource_killed', { status: 'turn-running' }),
+          started,
+          { type: 'InputConsumed', inputId: 'syn:1' },
+          interrupted,
+          resourceTerminated('resource_killed', { status: 'turn-running' }),
+        ],
+        shouldRecoverResourceKillFromFacts,
+      ),
+    ).toBe(false)
+  })
 })

@@ -34,6 +34,8 @@ interface RawLifecycleFact {
   closeStatus?: string
   notice?: string
   interrupted?: boolean
+  /** InputConsumed 的输入标识：evt:<maxEventId>（真实事件批）或 syn:<n>（本机合成批）。 */
+  inputId?: string
 }
 
 const RESOURCE_KILL_CAUSES = new Set(['resource_killed', 'stalled'])
@@ -126,6 +128,7 @@ function readRawLifecycleFacts(messages: readonly SessionMessage[]): RawLifecycl
         : {}),
       ...(notice === null ? {} : { notice }),
       ...(record.interrupted === true ? { interrupted: true } : {}),
+      ...(typeof record.inputId === 'string' ? { inputId: record.inputId } : {}),
     })
   }
   return facts
@@ -186,8 +189,10 @@ export function shouldContinueFromFacts(messages: readonly SessionMessage[]): bo
  * 条件：
  * - 最后一条终态是 SessionTerminated，closeCause 是 resource_killed / stalled，带 notice；
  * - 那一代有在途回合，或最后一个 TurnEnded 是 interrupted（被熔断打断）；
- * - 完成一轮之前只自动重启 1 次：从尾部向前扫，遇到第一个正常 TurnEnded 停止，
- *   途中已经出现过 1 条资源熔断终态就返回 false。
+ * - 完成一轮之前只自动重启 1 次：从尾部向前扫，遇到第一个正常 TurnEnded，或
+ *   一批真实任务事件输入（InputConsumed 的 inputId 非 syn:）时停止；途中已经
+ *   出现过 1 条资源熔断终态就返回 false。真实事件批代表新一段外部工作，自动
+ *   重启预算重新计算；合成提醒是本机自己投的，不作为分界，否则恢复会重置自身预算。
  *
  * notice 从同一条控制事实读取（顶层 notice 或 details.notice），不读 normalized 投影。
  * 读失败在调用方按“不恢复”处理。
@@ -212,6 +217,14 @@ export function shouldRecoverResourceKillFromFacts(messages: readonly SessionMes
   let resourceTerminals = 0
   for (let index = facts.length - 1; index >= 0; index -= 1) {
     const fact = facts[index]
+    // 新的真实任务事件批开启了新一段工作，之前的熔断属于上一段，预算重新计算。
+    // 只有本机合成提醒（syn:）不作为分界：它是自动重启自己投的，算进去会循环。
+    if (
+      fact.type === INPUT_CONSUMED &&
+      fact.inputId !== undefined &&
+      !fact.inputId.startsWith('syn:')
+    )
+      break
     if (fact.type === TURN_ENDED && fact.interrupted !== true) break
     if (fact.type !== SESSION_TERMINATED) continue
     if (!isResourceKill(fact)) break
