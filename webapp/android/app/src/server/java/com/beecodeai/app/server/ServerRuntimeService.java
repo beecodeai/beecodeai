@@ -1822,10 +1822,6 @@ public class ServerRuntimeService extends Service {
      */
     private static List<String> recorded(File dataRoot, File root, String... command) {
         List<String> wrapped = new ArrayList<>();
-        // 子进程放到独立 session：App 进程被系统/用户杀掉时，运行环境仍活着，
-        // 下一次启动才能按 serverId 接管；否则 Android 会连带清理进程组，接管路径永远走不到。
-        File setsid = new File("/system/bin/setsid");
-        if (setsid.isFile()) wrapped.add(setsid.getAbsolutePath());
         wrapped.add(new File(root, "usr/bin/bash").getAbsolutePath());
         wrapped.add("-c");
         wrapped.add("echo $$ >> " + pidFile(dataRoot).getAbsolutePath() + "; exec \"$@\"");
