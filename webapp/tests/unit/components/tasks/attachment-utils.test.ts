@@ -1,35 +1,40 @@
 /**
  * attachment-utils 工具函数单元测试
  *
- * 测试：getFileIcon, truncateName, annotatedFileName, getAttachmentMarkdown, getCredentialMarkdown
+ * 测试：getFileIcon, truncateName, annotatedFileName, getCredentialMarkdown，以及输入区序列化出来的附件 Markdown
  */
 import { fromMarkdown } from 'mdast-util-from-markdown'
 import { gfmFromMarkdown } from 'mdast-util-gfm'
 import { gfm } from 'micromark-extension-gfm'
 import { describe, expect, it } from 'vitest'
+import { serializeToMarkdown } from '@/components/mention-editor.js'
 import {
   annotatedFileName,
-  getAttachmentMarkdown,
   getCredentialMarkdown,
   getFileIcon,
   truncateName,
-  type UploadedAttachment,
 } from '@/components/tasks/attachment-utils.js'
 import { withExtensionFallback } from '@/utils/file-resource-url'
 import { sanitizeLinkText } from '@/utils/markdown-link-text'
 
-const IMG: UploadedAttachment = {
-  contentRef: 'mention://attachment/img-1',
-  name: 'screenshot.png',
-  previewUrl: '',
-  type: 'image',
+/**
+ * 走真实序列化路径：输入区的内联附件节点 → Markdown。
+ * 附件引用现在由编辑器写进正文，不再有单独的拼接函数。
+ */
+function attachmentMarkdown(
+  name: string,
+  type: 'image' | 'file',
+  contentRef = 'mention://attachment/att-test',
+): string {
+  const node = {
+    type: type === 'image' ? 'attachmentImage' : 'attachmentFile',
+    attrs: { key: null, name, src: contentRef, status: 'ready', preview: null },
+  }
+  return serializeToMarkdown({ content: [{ type: 'paragraph', content: [node] }] })
 }
-const FILE: UploadedAttachment = {
-  contentRef: 'mention://attachment/file-1',
-  name: 'report.pdf',
-  previewUrl: '',
-  type: 'file',
-}
+
+const IMG_REF = 'mention://attachment/img-1'
+const FILE_REF = 'mention://attachment/file-1'
 
 /** 解析 markdown 字符串，提取第一个 link/image 节点的文本 */
 function extractLinkText(md: string): string | null {
@@ -53,12 +58,10 @@ function extractLinkText(md: string): string | null {
   return null
 }
 
-/** round-trip 测试：原始文件名 → 白名单清理 → getAttachmentMarkdown → remark 解析 → 断言渲染后的文字等于清理结果（去掉转义） */
+/** round-trip 测试：原始文件名 → 白名单清理 → 编辑器序列化 → remark 解析 → 断言渲染后的文字等于清理结果（去掉转义） */
 function verifyRoundTrip(originalName: string, type: 'image' | 'file' = 'file') {
   const safeName = sanitizeLinkText(originalName).replace(/\\_/g, '_')
-  const markdown = getAttachmentMarkdown([
-    { contentRef: 'mention://attachment/att-test', name: originalName, previewUrl: '', type },
-  ])
+  const markdown = attachmentMarkdown(originalName, type)
   const parsed = extractLinkText(markdown)
   expect(parsed).toBe(safeName)
 }
@@ -148,39 +151,34 @@ describe('getCredentialMarkdown', () => {
   })
 })
 
-describe('getAttachmentMarkdown', () => {
-  it('空数组返回空字符串', () => {
-    expect(getAttachmentMarkdown([])).toBe('')
-  })
-  it('图片生成 ![](mention://attachment/<id>) 语法', () => {
-    expect(getAttachmentMarkdown([IMG])).toBe('![screenshot.png](mention://attachment/img-1)')
+describe('输入区附件序列化', () => {
+  it('图片生成 ![name](mention://attachment/<id>) 语法', () => {
+    expect(attachmentMarkdown('screenshot.png', 'image', IMG_REF).trim()).toBe(
+      '![screenshot.png](mention://attachment/img-1)',
+    )
   })
   it('文件生成 [name](mention://attachment/<id>) 语法', () => {
-    expect(getAttachmentMarkdown([FILE])).toBe('[report.pdf](mention://attachment/file-1)')
+    expect(attachmentMarkdown('report.pdf', 'file', FILE_REF)).toBe(
+      '[report.pdf](mention://attachment/file-1)',
+    )
   })
   it('标注后缀是中文，写进图片 alt 不被清理', () => {
-    expect(getAttachmentMarkdown([{ ...IMG, name: '图-标注.jpg' }])).toBe(
+    expect(attachmentMarkdown('图-标注.jpg', 'image', IMG_REF).trim()).toBe(
       '![图-标注.jpg](mention://attachment/img-1)',
     )
   })
   it('文件名下划线按下划线转义输出', () => {
-    expect(getAttachmentMarkdown([{ ...FILE, name: 'sshd_config' }])).toBe(
+    expect(attachmentMarkdown('sshd_config', 'file', FILE_REF)).toBe(
       '[sshd\\_config](mention://attachment/file-1)',
     )
   })
-  it('混合附件分别生成对应语法', () => {
-    const result = getAttachmentMarkdown([IMG, FILE])
-    const lines = result.split('\n')
-    expect(lines[0]).toContain('![')
-    expect(lines[1]).not.toContain('![')
-  })
   it('文件名含特殊字符时清理，url 保持 mention://attachment/', () => {
-    const result = getAttachmentMarkdown([{ ...FILE, name: 'a]b*.pdf' }])
+    const result = attachmentMarkdown('a]b*.pdf', 'file', FILE_REF)
     expect(result).toContain('(mention://attachment/file-1)')
     expect(result).toContain('[ab.pdf]')
   })
   it('文件名含 ](恶意 URL) 时清理，url 不受影响', () => {
-    const result = getAttachmentMarkdown([{ ...FILE, name: 'doc](http://evil.com).pdf' }])
+    const result = attachmentMarkdown('doc](http://evil.com).pdf', 'file', FILE_REF)
     expect(result).toContain('(mention://attachment/file-1)')
     expect(result).toContain('[doc(httpevil.com).pdf]')
   })
@@ -189,9 +187,7 @@ describe('getAttachmentMarkdown', () => {
 describe('显示名/下载名保真', () => {
   function displayName(name: string, ext: string) {
     const ref = `mention://attachment/1.${ext}`
-    const markdown = getAttachmentMarkdown([
-      { contentRef: ref, name, previewUrl: '', type: 'file' },
-    ])
+    const markdown = attachmentMarkdown(name, 'file', ref)
     return withExtensionFallback(extractLinkText(markdown) ?? '', ref)
   }
 
@@ -205,9 +201,7 @@ describe('显示名/下载名保真', () => {
   })
   it('图片 alt 同样保真', () => {
     const ref = 'mention://attachment/1.png'
-    const markdown = getAttachmentMarkdown([
-      { contentRef: ref, name: 'my_pic.png', previewUrl: '', type: 'image' },
-    ])
+    const markdown = attachmentMarkdown('my_pic.png', 'image', ref)
     expect(withExtensionFallback(extractLinkText(markdown) ?? '', ref)).toBe('my_pic.png')
   })
 })

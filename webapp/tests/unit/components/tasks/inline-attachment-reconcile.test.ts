@@ -14,13 +14,16 @@ import {
   type InlineAttachmentStatus,
 } from '@/components/tasks/inline-attachment-extensions.js'
 
-function createEditor(isLiveUpload: (key: string) => boolean) {
+function createEditor(
+  isLiveUpload: (key: string) => boolean,
+  onAnchored: (key: string, anchor: number) => void = vi.fn(),
+) {
   const actions = {
     current: {
       onPreview: vi.fn(),
-      onRetry: () => false,
       onRemoved: vi.fn(),
       isLiveUpload,
+      onAnchored,
     },
   }
   return new Editor({
@@ -98,6 +101,30 @@ describe('内联附件对账', () => {
     editor.commands.insertContentAt(1, 'x')
 
     expect(firstStatus(editor)).toBe('uploading')
+    editor.destroy()
+  })
+
+  it('对账把每个附件的文档坐标回写出来（文字字符 + 每个内联节点算 1）', () => {
+    const anchors: Array<[string, number]> = []
+    const editor = createEditor(
+      () => true,
+      (key, anchor) => anchors.push([key, anchor]),
+    )
+    insertUploading(editor)
+
+    // 节点前面没有文字：坐标 0
+    expect(anchors.at(-1)).toEqual(['k1', 0])
+
+    // 在节点前面打两个字：坐标跟着变成 2
+    editor.commands.insertContentAt(1, 'ab')
+    expect(anchors.at(-1)).toEqual(['k1', 2])
+
+    // 在它前面再插一个内联节点：旁边那个节点也算 1
+    editor.commands.insertContentAt(3, {
+      type: INLINE_ATTACHMENT_IMAGE,
+      attrs: { key: 'k2', name: 'b.png', src: null, status: 'uploading', preview: null },
+    })
+    expect(anchors.at(-1)).toEqual(['k1', 3])
     editor.destroy()
   })
 

@@ -21,7 +21,7 @@ import { useStore } from 'zustand'
 import { useOptionalAppRuntime } from '@/app/app-controller'
 import { RepoPicker } from '@/components/repo-picker'
 import { RepoTypeIcon } from '@/components/repo-type-icon'
-import { getAttachmentMarkdown } from '@/components/tasks/attachment-utils.js'
+import { clearInlineGroup } from '@/components/tasks/inline-attachment-upload-store'
 import {
   DEFAULT_RECURRING_STATE,
   type RecurringFormState,
@@ -30,7 +30,6 @@ import { RepeatSheet } from '@/components/tasks/repeat-sheet'
 import { RepoButtonGroup } from '@/components/tasks/repo-button-group'
 import { TaskAgentSheet } from '@/components/tasks/task-agent-sheet'
 import {
-  clearUploadCache,
   TaskMessageEditor,
   type TaskMessageEditorRef,
 } from '@/components/tasks/task-message-editor'
@@ -64,7 +63,6 @@ import {
 } from '@/services/create-task-draft-store'
 import { useCreateTaskStore } from '@/services/create-task-store'
 import { useRepoStore } from '@/services/repo-store'
-import type { TaskDraftAttachment } from '@/services/task-draft-store'
 import { useTaskStore } from '@/services/task-store'
 import { useTeamStore } from '@/services/team-store'
 import { useUserStore } from '@/services/user-store'
@@ -96,7 +94,6 @@ export function CreateTaskDialog() {
   const [text, setText] = useState('')
   const [teamId, setTeamId] = useState<number | null>(null)
   const [repoId, setRepoId] = useState<number | null>(null)
-  const [attachments, setAttachments] = useState<TaskDraftAttachment[]>([])
   const [recurring, setRecurring] = useState<RecurringFormState>(DEFAULT_RECURRING_STATE)
   const [agentChanges, setAgentChanges] = useState<TaskAgentChange[]>([])
   const [scheduleOpen, setScheduleOpen] = useState(false)
@@ -140,7 +137,6 @@ export function CreateTaskDialog() {
     setText(savedDraft.description)
     setTeamId(restoreLanding ? savedDraft.teamId : null)
     setRepoId(restoreLanding ? savedDraft.repoId : null)
-    setAttachments(savedDraft.attachments.map((att) => ({ ...att, previewData: '' })))
     setRecurring(savedDraft.recurring)
     setAgentChanges(savedDraft.agentChanges)
     setHydrated(true)
@@ -191,20 +187,10 @@ export function CreateTaskDialog() {
       description: text,
       teamId,
       repoId,
-      attachments: attachments
-        .filter((att) => att.status === 'ready')
-        .map((att) => ({
-          id: att.id,
-          contentRef: att.contentRef,
-          name: att.name,
-          size: att.size,
-          type: att.type,
-          status: 'ready' as const,
-        })),
       recurring,
       agentChanges,
     }),
-    [text, teamId, repoId, attachments, recurring, agentChanges],
+    [text, teamId, repoId, recurring, agentChanges],
   )
 
   // 自动保存草稿：任何变化都写回（防抖）。
@@ -231,7 +217,7 @@ export function CreateTaskDialog() {
     }
   }, [open, isDesktop])
 
-  const hasContent = draftHasContent({ description: text, attachments, agentChanges, recurring })
+  const hasContent = draftHasContent({ description: text, agentChanges, recurring })
 
   const requestClose = () => {
     saveDraftNow()
@@ -248,9 +234,8 @@ export function CreateTaskDialog() {
       saveDraftNow()
     } else {
       clearCreateTaskDraft(draftStore)
-      clearUploadCache(`create:${currentUserId ?? 'anon'}`)
+      clearInlineGroup(`create:${currentUserId ?? 'anon'}`)
       setText('')
-      setAttachments([])
       setAgentChanges([])
       setRecurring(DEFAULT_RECURRING_STATE)
     }
@@ -305,18 +290,8 @@ export function CreateTaskDialog() {
       toast.error('重复任务需要选择默认智能体')
       return
     }
-    // 附件是上传后的引用，进正文才算真的交付：和任务详情编辑页同一套拼接。
-    const attachmentMd = getAttachmentMarkdown(
-      attachments
-        .filter((att) => att.status === 'ready')
-        .map((att) => ({
-          contentRef: att.contentRef,
-          name: att.name,
-          previewUrl: att.previewData,
-          type: att.type,
-        })),
-    )
-    const description = [text.trim(), attachmentMd].filter(Boolean).join('\n\n')
+    // 附件引用在正文里（传完就落进描述），这里不再另外拼接
+    const description = text.trim()
     const base = {
       teamId: teamId ?? undefined,
       repoId,
@@ -339,7 +314,7 @@ export function CreateTaskDialog() {
     try {
       const task = await client.task.create(params)
       clearCreateTaskDraft(draftStore)
-      clearUploadCache(`create:${currentUserId ?? 'anon'}`)
+      clearInlineGroup(`create:${currentUserId ?? 'anon'}`)
       closeCreateTask()
       void useTaskStore.getState().refreshTaskLists()
       // 背景是任务详情就留在原任务；背景是列表 / 其它页面就打开新任务。
@@ -496,33 +471,14 @@ export function CreateTaskDialog() {
             setAgentChanges((prev) => pruneOrphanRoleChanges(prev, mentioned, []))
           }}
           placeholder="输入任务描述"
-          attachments={attachments}
-          onAttachmentsChange={setAttachments}
           allowedCategories={['agent', 'credential', 'repo', 'user']}
           repoId={repoId ?? undefined}
           teamId={teamId ?? undefined}
           onTriggerMention={() => setMemberOpen(true)}
           onUploadingChange={setUploading}
-          blockOnFailedUpload
           fillHeight={isDesktop}
           persistUploads
           uploadCacheKey={`create:${currentUserId ?? 'anon'}`}
-          onUploaded={(attachment) => {
-            if (attachment.status !== 'ready') return
-            const snapshot = draftStore.getState()
-            const ready = {
-              id: attachment.id,
-              contentRef: attachment.contentRef,
-              name: attachment.name,
-              size: attachment.size,
-              type: attachment.type,
-              status: 'ready' as const,
-            }
-            draftStore.getState().setDraft({
-              ...snapshot,
-              attachments: [...snapshot.attachments.filter((item) => item.id !== ready.id), ready],
-            })
-          }}
           belowAttachments={
             agentChanges.length > 0 ? (
               <div className="flex items-center gap-2 overflow-x-auto pt-2">

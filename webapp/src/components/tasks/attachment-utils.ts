@@ -4,22 +4,11 @@
  * 提供：
  * - 文件类型图标映射
  * - 文件名截断
- * - 附件 Markdown 生成（图片/文件分流，文件名转义防注入）
+ * - 临时凭证引用 Markdown（文件名转义防注入）
  */
 
 import { Archive, Code, File, FileText, Film, Music, Presentation, Table } from 'lucide-react'
 import { sanitizeLinkText } from '@/utils/markdown-link-text'
-
-export interface UploadedAttachment {
-  /** Server 返回的 canonical Attachment contentRef */
-  contentRef: string
-  /** 原始文件名 */
-  name: string
-  /** 预览 URL（图片为 blob URL/base64，文件为空） */
-  previewUrl: string
-  /** 附件类型 */
-  type: 'image' | 'file'
-}
 
 /** 根据文件扩展名返回对应的 lucide 图标组件 */
 export function getFileIcon(name: string): typeof File {
@@ -92,23 +81,6 @@ export function annotatedFileName(sourceName: string): string {
   const root = match[1] || DEFAULT_ANNOTATED_BASE
   const version = match[2] ? Number(match[2]) : 1
   return `${root}-标注${version + 1}.jpg`
-}
-
-/**
- * 生成附件引用 Markdown
- * 图片：![name](mention://attachment/<id>)
- * 文件：[name](mention://attachment/<id>)
- */
-export function getAttachmentMarkdown(attachments: UploadedAttachment[]): string {
-  if (attachments.length === 0) return ''
-  return attachments
-    .map((att) => {
-      const safeName = sanitizeLinkText(att.name)
-      return att.type === 'image'
-        ? `![${safeName}](${att.contentRef})`
-        : `[${safeName}](${att.contentRef})`
-    })
-    .join('\n')
 }
 
 /** 生成临时凭证引用 Markdown：[`🔑 name`](mention://credential/<id>)。 */

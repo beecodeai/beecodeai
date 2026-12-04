@@ -5,6 +5,7 @@
    "exports": [
     "src/components/attachment-preview/export-markdown-pdf.ts#prepareContainerForExport",
     "src/components/attachment-preview/export-markdown-pdf.ts#setDeviceTierForTests",
+    "src/components/tasks/inline-attachment-upload-store.ts#resetInlineUploadsForTest",
     "src/components/tasks/pull-request-detail-sheet.tsx#buildPullRequestAgentPrompt",
     "src/components/tasks/pull-request-detail-sheet.tsx#getPullRequestAction",
     "src/lib/dependency-labels.ts#getDependencyLabel",
