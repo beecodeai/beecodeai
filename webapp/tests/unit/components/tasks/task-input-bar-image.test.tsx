@@ -11,8 +11,8 @@ import { act, createEvent, fireEvent, render, screen, waitFor } from '@testing-l
 import { createRef } from 'react'
 import { toast } from 'sonner'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { resetInlineUploadsForTest } from '@/components/tasks/inline-attachment-upload-store.js'
 import { TaskInputBar, type TaskInputBarHandle } from '@/components/tasks/task-input-bar.js'
-import { clearUploadCache } from '@/components/tasks/task-message-editor.js'
 import { useAgentStore } from '@/services/agent-store.js'
 import { useComputerStore } from '@/services/computer-store.js'
 import { useRepoStore } from '@/services/repo-store.js'
@@ -253,9 +253,9 @@ beforeEach(() => {
     ],
   })
 })
-// 后台上传缓存是模块级的：每个用例开始都清空，避免失败卡从上一个用例漏进来。
+// 上传登记表是模块级的：每个用例开始都清空，避免上一个用例的在途 / 失败占位漏进来。
 beforeEach(() => {
-  clearUploadCache()
+  resetInlineUploadsForTest()
 })
 
 const EDITOR = '[data-testid="task-message-editor-container"]'
@@ -740,7 +740,7 @@ describe('TaskInputBar — 回归测试', () => {
     mockUpload.mockImplementation(({ file }) => Promise.resolve(uploaded(file)))
   })
 
-  it('离开任务后回来，恢复的失败卡会继续挡住发送', async () => {
+  it('离开任务后回来，失败占位按原位置插回并继续挡住发送', async () => {
     mockUpload.mockRejectedValue(new Error('Upload failed'))
     act(() => {
       useTaskDraftStore.getState().setDraft(1, '这张图要传上去', [])
@@ -753,18 +753,22 @@ describe('TaskInputBar — 回归测试', () => {
       true,
     )
 
-    // 切走再回来：模块级缓存里的失败重新变成 64px 卡，发送仍必须禁用。
+    // 切走再回来：登记表里的失败项按 anchor 插回输入框，发送仍必须禁用。
     first.unmount()
+    editorMethods.insertAttachmentPlaceholders.mockClear()
     const second = render(<TaskInputBar {...PROPS} {...AGENT_PROPS} />)
     await waitFor(() =>
-      expect(screen.getByRole('button', { name: '查看上传：lost.png' })).toBeInTheDocument(),
+      expect(editorMethods.insertAttachmentPlaceholders).toHaveBeenCalledWith(
+        [expect.objectContaining({ name: 'lost.png', status: 'failed' })],
+        expect.objectContaining({ atAnchor: expect.any(Number) }),
+      ),
     )
     expect((document.querySelector(`[title="${SEND_TITLE}"]`) as HTMLButtonElement).disabled).toBe(
       true,
     )
-    // 清掉模块级缓存，别把失败状态带给后面的用例。
+    // 清掉模块级登记表，别把失败状态带给后面的用例。
     second.unmount()
-    clearUploadCache()
+    resetInlineUploadsForTest()
   })
 
   // ═══ B1: onTriggerMention 回调透传 → Agent picker 打开 ═══

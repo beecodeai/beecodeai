@@ -13,7 +13,6 @@ import { toast } from 'sonner'
 import { useOptionalAppRuntime } from '@/app/app-controller'
 import { MarkdownRenderer } from '@/components/markdown/markdown-renderer.js'
 import { RepoPicker } from '@/components/repo-picker.js'
-import { getAttachmentMarkdown } from '@/components/tasks/attachment-utils.js'
 import {
   type RecurringFormState,
   recurringStateFromData,
@@ -42,7 +41,6 @@ import { cn } from '@/lib/utils'
 import type { AgentConfig } from '@/services/agent-store'
 import { type RepoConfig, useRepoStore } from '@/services/repo-store'
 import { useSessionStore } from '@/services/session-store'
-import type { TaskDraftAttachment } from '@/services/task-draft-store'
 import { useTaskStore } from '@/services/task-store'
 import type { TeamConfig } from '@/services/team-store.js'
 import { useUserStore } from '@/services/user-store'
@@ -88,7 +86,6 @@ export function TaskDetailSettings({
 
   const [title, setTitle] = useState(task.title)
   const [description, setDescription] = useState(task.description ?? '')
-  const [attachments, setAttachments] = useState<TaskDraftAttachment[]>([])
   const [teamId, setTeamId] = useState<number>(task.teamId)
   const [repoId, setRepoId] = useState<number | null>(task.repoId)
   const [recurringState, setRecurringState] = useState<RecurringFormState>(() =>
@@ -274,18 +271,8 @@ export function TaskDetailSettings({
     }
     setSubmitting(true)
     try {
-      const attachmentMd = getAttachmentMarkdown(
-        attachments
-          .filter((att) => att.status === 'ready')
-          .map((att) => ({
-            contentRef: att.contentRef,
-            name: att.name,
-            previewUrl: att.previewData,
-            type: att.type,
-          })),
-      )
-      const fullDescription =
-        [description.trim(), attachmentMd].filter(Boolean).join('\n\n') || undefined
+      // 附件引用已经在描述正文里（编辑器序列化时写回），这里不再另外拼接
+      const fullDescription = description.trim() || undefined
       const teamPatch = teamId !== task.teamId ? { teamId } : {}
       const repoPatch = repoId !== task.repoId ? { repoId } : {}
       // 任务凭证卡即时生效，不再随定义卡保存；task/update 也不再接收 credentialIds。
@@ -322,7 +309,6 @@ export function TaskDetailSettings({
           ...repoPatch,
         })
       }
-      setAttachments([])
       toast.success('保存成功')
     } catch (error) {
       toast.error(errorText(error))
@@ -480,14 +466,12 @@ export function TaskDetailSettings({
                   text={description}
                   onTextChange={setDescription}
                   placeholder="详细描述你的任务..."
-                  attachments={attachments}
-                  onAttachmentsChange={setAttachments}
                   disabled={submitting}
                   allowedCategories={['repo']}
                   repoId={repoId ?? undefined}
                   teamId={teamId}
                   onUploadingChange={setIsUploading}
-                  blockOnFailedUpload
+                  uploadCacheKey={`edit:${task.id}`}
                 />
               </div>
               <Separator />

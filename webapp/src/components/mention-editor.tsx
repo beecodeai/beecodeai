@@ -11,6 +11,7 @@
 import { Extension, mergeAttributes } from '@tiptap/core'
 import Mention, { type MentionOptions } from '@tiptap/extension-mention'
 import { Placeholder } from '@tiptap/extensions'
+import type { Node as PMNode } from '@tiptap/pm/model'
 import { Plugin } from '@tiptap/pm/state'
 import { type Editor, EditorContent, useEditor } from '@tiptap/react'
 import StarterKit from '@tiptap/starter-kit'
@@ -204,13 +205,28 @@ export interface MentionEditorRef {
   consumeMentionTrigger: () => void
   /** 正文里出现的智能体 mention，按出现顺序、去重。 */
   getMentionedAgentIds: () => number[]
-  /** 在光标处插入若干个上传占位项，光标落在最后一项之后（focus: false 时不抢焦点，截图进标注页用） */
+  /**
+   * 插入若干个附件节点：
+   * - 不传 atAnchor：在光标处插入，光标落在最后一项之后（focus: false 时不抢焦点，截图进标注页用）；
+   * - 传 atAnchor：按文档坐标插到指定位置，只插节点、不补空格（恢复占位用，不影响其它 anchor）。
+   */
   insertAttachmentPlaceholders: (
-    items: Array<{ key: string; name: string; type: 'image' | 'file'; preview?: string | null }>,
-    options?: { focus?: boolean },
+    items: Array<{
+      key: string
+      name: string
+      type: 'image' | 'file'
+      preview?: string | null
+      status?: InlineAttachmentAttrs['status']
+      src?: string | null
+    }>,
+    options?: { focus?: boolean; atAnchor?: number },
   ) => void
   /** 按 key 改节点 attrs（进度 / 就绪 / 失败）；找不到节点就什么都不做 */
   updateAttachment: (key: string, patch: Partial<InlineAttachmentAttrs>) => void
+  /** 按 key 删掉节点（详情层的「移除 / 取消上传」用）；找不到就什么都不做 */
+  removeAttachment: (key: string) => void
+  /** 按 key 取节点当前展示名（详情层兜底：登记表里已经没有这一项时也要能显示 / 移除） */
+  getAttachment: (key: string) => { name: string; status: InlineAttachmentAttrs['status'] } | null
   /**
    * 把一条已完成的大文件引用追加到文档末尾（最后一段末尾）。
    * 不改变当前 selection、不抢焦点；插入后 onUpdate 会回调 onChange。
@@ -438,6 +454,41 @@ function collapseAttachmentBreaks(nodes: TipTapNode[]): TipTapNode[] {
   return result
 }
 
+/**
+ * 按文档坐标找插入位置。
+ *
+ * 坐标 = 占位之前的内容长度：每个文字字符算 1，每个内联节点（mention / 附件 / 硬换行）
+ * 也算 1，块边界不算。和节点扩展里对账插件用的是同一套数法，恢复时才对得上。
+ * 刚好落在文字中间时按字符切开；超出正文长度时贴到最后一段末尾（正文被删短了）。
+ */
+function findPosAtAnchor(doc: PMNode, anchor: number): number {
+  let count = 0
+  let found: number | null = null
+  doc.descendants((node, pos) => {
+    if (found !== null) return false
+    if (node.isText) {
+      if (count + node.nodeSize > anchor) {
+        found = pos + (anchor - count)
+        return false
+      }
+      count += node.nodeSize
+      return false
+    }
+    if (node.isInline) {
+      if (count >= anchor) {
+        found = pos
+        return false
+      }
+      count += 1
+      return false
+    }
+    return true
+  })
+  if (found !== null) return found
+  const last = doc.lastChild
+  return last?.isTextblock ? doc.content.size - 1 : doc.content.size
+}
+
 // --- Component Helper ---
 
 function insertMentionNode(
@@ -662,6 +713,28 @@ export const MentionEditor = forwardRef<MentionEditorRef, MentionEditorProps>(
       },
       insertAttachmentPlaceholders: (items, options) => {
         if (!editor || !inlineAttachments || items.length === 0) return
+        const toAttrs = (item: (typeof items)[number]) => ({
+          key: item.key,
+          name: item.name,
+          src: item.src ?? null,
+          status: item.status ?? 'uploading',
+          preview: item.preview ?? null,
+        })
+
+        // 恢复占位：按坐标插，只插节点不补空格——补空格会移动后面节点的坐标
+        if (options?.atAnchor !== undefined) {
+          const pos = findPosAtAnchor(editor.state.doc, options.atAnchor)
+          const nodes = items.map((item) =>
+            editor.schema.nodes[
+              item.type === 'image' ? INLINE_ATTACHMENT_IMAGE : INLINE_ATTACHMENT_FILE
+            ].create(toAttrs(item)),
+          )
+          const tr = editor.state.tr.insert(pos, nodes)
+          tr.setMeta('addToHistory', false)
+          editor.view.dispatch(tr)
+          return
+        }
+
         const { $from } = editor.state.selection
         const textBefore = $from.parent.textContent.slice(0, $from.parentOffset)
         const nodes: Array<Record<string, unknown>> = []
@@ -669,13 +742,7 @@ export const MentionEditor = forwardRef<MentionEditorRef, MentionEditorProps>(
         for (const item of items) {
           nodes.push({
             type: item.type === 'image' ? INLINE_ATTACHMENT_IMAGE : INLINE_ATTACHMENT_FILE,
-            attrs: {
-              key: item.key,
-              name: item.name,
-              src: null,
-              status: 'uploading',
-              preview: item.preview ?? null,
-            },
+            attrs: toAttrs(item),
           })
           // 每项后面留一个空格，接着打字不会贴在一起
           nodes.push({ type: 'text', text: ' ' })
@@ -683,6 +750,38 @@ export const MentionEditor = forwardRef<MentionEditorRef, MentionEditorProps>(
         const chain = editor.chain()
         const withFocus = options?.focus === false ? chain : chain.focus()
         withFocus.insertContent(nodes).run()
+      },
+      getAttachment: (key) => {
+        if (!editor) return null
+        let found: { name: string; status: InlineAttachmentAttrs['status'] } | null = null
+        editor.state.doc.descendants((node) => {
+          if (found) return false
+          if (!isInlineAttachmentType(node.type.name)) return
+          if (node.attrs.key !== key) return
+          found = {
+            name: String(node.attrs.name ?? ''),
+            status: node.attrs.status as InlineAttachmentAttrs['status'],
+          }
+          return false
+        })
+        return found
+      },
+      removeAttachment: (key) => {
+        if (!editor) return
+        let target: { pos: number; size: number } | null = null
+        editor.state.doc.descendants((node, pos) => {
+          if (target) return false
+          if (!isInlineAttachmentType(node.type.name)) return
+          if (node.attrs.key !== key) return
+          target = { pos, size: node.nodeSize }
+          return false
+        })
+        if (!target) return
+        const { pos, size } = target as { pos: number; size: number }
+        const tr = editor.state.tr.delete(pos, pos + size)
+        // 删节点不进撤销栈：详情层移除是明确动作，撤销不该把失败节点翻回来
+        tr.setMeta('addToHistory', false)
+        editor.view.dispatch(tr)
       },
       appendText: (text) => {
         if (!editor || !text) return

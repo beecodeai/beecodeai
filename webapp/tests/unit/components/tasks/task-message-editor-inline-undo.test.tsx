@@ -8,7 +8,6 @@
  */
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { useState } from 'react'
-import { toast } from 'sonner'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { TaskMessageEditor } from '@/components/tasks/task-message-editor.js'
 import type { Attachment } from '@/lib/sdk/modules/attachment.js'
@@ -57,7 +56,6 @@ function Harness({ onText }: { onText: (value: string) => void }) {
   const [attachments] = useState<TaskDraftAttachment[]>([])
   return (
     <TaskMessageEditor
-      inlineAttachments
       taskId={1}
       text={text}
       onTextChange={(value) => {
@@ -100,16 +98,20 @@ describe('内联附件的撤销 / 重做', () => {
     await pressUndo()
     await waitFor(() => expect(screen.queryByLabelText('上传中')).toBeNull())
 
-    // 重做：节点以「上传中」回来，但对不上上传表 → 插件标成失败
+    // 重做：节点以「上传中」回来，但对不上上传表 → 插件标成失败（红卡 + 警告三角）
     await pressRedo()
-    await waitFor(() => expect(screen.getByText('上传失败 · 重试')).toBeInTheDocument())
+    const failedNode = await screen.findByLabelText('b.png 上传失败，查看详情')
+    expect(failedNode).toBeInTheDocument()
 
-    // 文件已经不在：提示并删掉这一项，不能点了没反应
+    // 文件已经不在：点开详情层给出说明，移除即可清掉，不能点了没反应
     await act(async () => {
-      fireEvent.click(screen.getByText('上传失败 · 重试'))
+      fireEvent.click(failedNode)
     })
-    await waitFor(() => expect(toast.error).toHaveBeenCalledWith('文件已不在，请重新添加'))
-    await waitFor(() => expect(screen.queryByText('上传失败 · 重试')).toBeNull())
+    expect(await screen.findByText(/这次上传已经结束/)).toBeInTheDocument()
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: '移除' }))
+    })
+    await waitFor(() => expect(screen.queryByLabelText('b.png 上传失败，查看详情')).toBeNull())
   })
 
   it('传完再撤销重做：回来仍是可用的图，不会卡在上传中', async () => {

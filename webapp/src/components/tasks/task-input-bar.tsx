@@ -35,6 +35,7 @@ import { useOptionalAppRuntime } from '@/app/app-controller'
 import type { AttachmentPreviewRequestHandler } from '@/components/attachment-preview/types.js'
 import { annotatedFileName, getCredentialMarkdown } from '@/components/tasks/attachment-utils.js'
 import { ImageAnnotation, type ImageAnnotationHandle } from '@/components/tasks/image-annotation.js'
+import { clearInlineGroup } from '@/components/tasks/inline-attachment-upload-store.js'
 import {
   captureContentRegion,
   ScreenshotUnsupportedError,
@@ -42,7 +43,6 @@ import {
 import { TaskAgentSheet } from '@/components/tasks/task-agent-sheet.js'
 import { TaskInputQuickActions } from '@/components/tasks/task-input-quick-actions.js'
 import {
-  clearUploadCache,
   TaskMessageEditor,
   type TaskMessageEditorRef,
 } from '@/components/tasks/task-message-editor.js'
@@ -629,7 +629,8 @@ export const TaskInputBar = forwardRef<TaskInputBarHandle, TaskInputBarProps>(fu
           : await onSend(content)
     if (sent) {
       clearDraft(taskId)
-      clearUploadCache(uploadCacheKey)
+      // 发送成功：清掉这一组的登记表（在途请求一并中止），下次进来不留旧占位
+      clearInlineGroup(uploadCacheKey)
       setSelectedWorkflowAction(null)
       // 没圈画的标注页：发送后收起，改用标准图片预览（和点开一条已发送图片完全一样）
       if (annotation && annotationStrokes === 0) {
@@ -845,27 +846,12 @@ export const TaskInputBar = forwardRef<TaskInputBarHandle, TaskInputBarProps>(fu
             onTriggerMention={handleTriggeredMention}
             onUploadingChange={handleUploadingChange}
             onSubmitShortcut={handleSubmitShortcut}
-            inlineAttachments
             onScreenshot={() => void handleScreenshot()}
             annotating={annotation !== null || screenshotBusy}
             onInlineImageAnnotate={openAnnotation}
             onAttachmentPreview={onAttachmentPreview}
             persistUploads
             uploadCacheKey={uploadCacheKey}
-            onUploaded={(attachment) => {
-              // 编辑器还在：节点已经插进正文；卸载后才需要把引用补进持久化草稿。
-              if (mountedRef.current || attachment.status !== 'ready') return
-              const current = draftStore.getState().drafts[taskId]
-              const snippet =
-                attachment.type === 'image'
-                  ? `
-
-![${attachment.name}](${attachment.contentRef})`
-                  : ` [${attachment.name}](${attachment.contentRef})`
-              draftStore
-                .getState()
-                .setDraft(taskId, (current?.text ?? '') + snippet, current?.attachments ?? [])
-            }}
             draftStore={draftStore}
             belowAttachments={
               agentChanges.length > 0 ? (

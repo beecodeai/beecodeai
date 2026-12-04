@@ -15,16 +15,6 @@ function snapshot(overrides: Record<string, unknown> = {}) {
     description: '描述',
     teamId: 2,
     repoId: 12,
-    attachments: [
-      {
-        id: 'att-1',
-        contentRef: 'mention://attachment/att-1.png',
-        name: 'a.png',
-        size: 100,
-        type: 'image' as const,
-        status: 'ready' as const,
-      },
-    ],
     recurring: {
       isRecurring: false,
       triggerMode: 'manual',
@@ -63,14 +53,10 @@ describe('create-task-draft-store', () => {
     store.getState().setDraft(snapshot({ description: '新描述' }))
     expect(setItem).toHaveBeenCalledTimes(2)
     expect(stored().state.description).toBe('新描述')
-    expect(Object.keys(stored().state)).toEqual([
-      'description',
-      'recurring',
-      'agentChanges',
-      'teamId',
-      'repoId',
-      'attachments',
-    ])
+    // 附件引用在正文里，草稿只存正文和表单字段
+    expect(Object.keys(stored().state).sort()).toEqual(
+      ['agentChanges', 'description', 'recurring', 'repoId', 'teamId'].sort(),
+    )
   })
 
   it('重建 store 能从 localStorage 恢复（模拟重新打开页面）', () => {
@@ -81,56 +67,34 @@ describe('create-task-draft-store', () => {
     expect(reloaded.getState().description).toBe('描述')
     expect(reloaded.getState().teamId).toBe(2)
     expect(reloaded.getState().repoId).toBe(12)
-    expect(reloaded.getState().attachments).toEqual([
-      {
-        id: 'att-1',
-        contentRef: 'mention://attachment/att-1.png',
-        name: 'a.png',
-        size: 100,
-        type: 'image',
-        status: 'ready',
-      },
-    ])
   })
 
-  it('只落 ready 附件引用，裁掉 previewData 和暂存凭证', () => {
-    const store = getCreateTaskDraftStore(scope)
-    store.getState().setDraft({
-      ...snapshot(),
-      attachments: [
-        {
-          id: 'ready',
-          contentRef: 'mention://attachment/ready.png',
-          name: 'ready.png',
-          size: 10,
-          type: 'image',
-          status: 'ready',
-          previewData: 'data:image/png;base64,secret',
-        },
-        {
-          id: 'staged',
-          contentRef: '',
-          name: 'credential.txt',
-          size: 10,
-          type: 'file',
-          status: 'staged-temporary-credential',
-          previewData: '',
-          file: new File(['secret'], 'credential.txt'),
-        },
-      ],
-    } as never)
+  it('旧版本（带 attachments 的 v2 草稿）直接清掉，不做迁移', () => {
+    localStorage.setItem(
+      key,
+      JSON.stringify({
+        state: snapshot({
+          description: '旧草稿',
+          attachments: [
+            {
+              id: 'a',
+              contentRef: 'mention://attachment/a.png',
+              name: 'a.png',
+              size: 1,
+              type: 'image',
+              status: 'ready',
+            },
+          ],
+        }),
+        version: 2,
+      }),
+    )
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
 
-    expect(stored().state.attachments).toEqual([
-      {
-        id: 'ready',
-        contentRef: 'mention://attachment/ready.png',
-        name: 'ready.png',
-        size: 10,
-        type: 'image',
-        status: 'ready',
-      },
-    ])
-    expect(JSON.stringify(stored())).not.toContain('secret')
+    const store = getCreateTaskDraftStore(scope)
+    expect(store.getState().description).toBe('')
+    expect(localStorage.getItem(key)).toBeNull()
+    expect(warn).toHaveBeenCalled()
   })
 
   it('clearCreateTaskDraft 清内存并删键', () => {
@@ -139,7 +103,6 @@ describe('create-task-draft-store', () => {
     clearCreateTaskDraft(store)
 
     expect(store.getState().description).toBe('')
-    expect(store.getState().attachments).toEqual([])
     expect(localStorage.getItem(key)).toBeNull()
   })
 
@@ -175,25 +138,11 @@ describe('create-task-draft-store', () => {
     expect(warn).toHaveBeenCalled()
   })
 
-  it('坏字段：忽略非法附件、保留可用字段', () => {
+  it('坏字段：保留可用字段，忽略非法 teamId', () => {
     localStorage.setItem(
       key,
       JSON.stringify({
-        state: {
-          description: 'ok',
-          teamId: '2',
-          repoId: null,
-          attachments: [
-            {
-              id: 'good',
-              contentRef: 'mention://attachment/x.png',
-              name: 'x.png',
-              size: 1,
-              type: 'image',
-            },
-            { id: 'bad' },
-          ],
-        },
+        state: { description: 'ok', teamId: '2', repoId: null },
         version: DRAFT_VERSION,
       }),
     )
@@ -204,7 +153,6 @@ describe('create-task-draft-store', () => {
       teamId: null,
       repoId: null,
     })
-    expect(store.getState().attachments.map((att) => att.id)).toEqual(['good'])
   })
 
   it('写失败：不抛、内存继续、100 次失败只记 1 条 warn，恢复时补 1 条并计数', () => {
@@ -235,7 +183,6 @@ describe('create-task-draft-store', () => {
 describe('draftHasContent', () => {
   const empty = {
     description: '',
-    attachments: [],
     agentChanges: [],
     recurring: { isRecurring: false },
   }
@@ -245,9 +192,8 @@ describe('draftHasContent', () => {
     expect(draftHasContent({ ...empty, description: '   \n  ' })).toBe(false)
   })
 
-  it('正文、附件、成员变更、重复设置任一存在就算内容', () => {
+  it('正文、成员变更、重复设置任一存在就算内容', () => {
     expect(draftHasContent({ ...empty, description: '修一下登录' })).toBe(true)
-    expect(draftHasContent({ ...empty, attachments: [{}] })).toBe(true)
     expect(draftHasContent({ ...empty, agentChanges: [{}] })).toBe(true)
     expect(draftHasContent({ ...empty, recurring: { isRecurring: true } })).toBe(true)
   })

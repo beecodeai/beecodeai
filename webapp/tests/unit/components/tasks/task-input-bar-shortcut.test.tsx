@@ -1,5 +1,6 @@
 import { act, fireEvent, render, screen } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { resetInlineUploadsForTest } from '@/components/tasks/inline-attachment-upload-store.js'
 import { TaskInputBar } from '@/components/tasks/task-input-bar.js'
 import { useTaskDraftStore } from '@/services/task-draft-store.js'
 
@@ -91,6 +92,8 @@ describe('TaskInputBar — 真实 TipTap 发送快捷键', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     useTaskDraftStore.setState({ drafts: {} })
+    // 上传登记表是模块级的：上一个用例的在途 / 失败占位不能漏到下一个用例
+    resetInlineUploadsForTest()
   })
 
   it('Ctrl+Enter 发送时不插入 HardBreak', () => {

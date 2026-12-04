@@ -53,7 +53,6 @@ function Harness({ onText }: { onText: (value: string) => void }) {
   const [attachments] = useState<TaskDraftAttachment[]>([])
   return (
     <TaskMessageEditor
-      inlineAttachments
       taskId={1}
       text={text}
       onTextChange={(value) => {
@@ -99,8 +98,8 @@ describe('TaskMessageEditor 内联附件上传', () => {
     expect(
       onText.mock.calls.every(([value]) => !String(value).includes('mention://attachment/')),
     ).toBe(true)
-    // 失败节点还在编辑器里（可重试 / 可删）
-    expect(screen.getByText('上传失败 · 重试')).toBeInTheDocument()
+    // 失败节点还在编辑器里：浅红卡 + 警告三角，点开是详情层（节点上不放文字和按钮）
+    expect(screen.getByLabelText('b.png 上传失败，查看详情')).toBeInTheDocument()
   })
 
   it('只有一张图、没有文字，正文也是可发送的 Markdown', async () => {
