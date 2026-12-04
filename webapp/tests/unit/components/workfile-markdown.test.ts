@@ -54,6 +54,24 @@ describe('workfile 引用：解析', () => {
     ])
   })
 
+  it('图片语法进 attachmentImage 节点，不会退化成文件条', () => {
+    const nodes = parseMarkdownToNodes('![标注图](mention://workfile/12/345.png)', undefined, {
+      inlineAttachments: true,
+    })
+    expect(nodes).toEqual([
+      {
+        type: 'attachmentImage',
+        attrs: {
+          key: 'workfile-12-345',
+          name: '标注图',
+          src: 'mention://workfile/12/345.png',
+          status: 'ready',
+          preview: null,
+        },
+      },
+    ])
+  })
+
   it('还原被转义的下划线', () => {
     const nodes = parseMarkdownToNodes('[db_backup.bin](mention://workfile/3/9.bin)', undefined, {
       inlineAttachments: true,

@@ -47,6 +47,8 @@ const editorMethods = vi.hoisted(() => ({
   consumeMentionTrigger: vi.fn(),
   insertAttachmentPlaceholders: vi.fn(),
   updateAttachment: vi.fn(),
+  findAttachmentKeyBySrc: vi.fn(() => null),
+  removeAttachment: vi.fn(),
 }))
 
 vi.mock('@/components/mention-editor.js', () => {
@@ -74,6 +76,8 @@ vi.mock('@/components/mention-editor.js', () => {
       consumeMentionTrigger: editorMethods.consumeMentionTrigger,
       insertAttachmentPlaceholders: editorMethods.insertAttachmentPlaceholders,
       updateAttachment: editorMethods.updateAttachment,
+      findAttachmentKeyBySrc: editorMethods.findAttachmentKeyBySrc,
+      removeAttachment: editorMethods.removeAttachment,
       getMentionedAgentIds: () => {
         const ids: number[] = []
         for (const match of String(latestContent.current ?? '').matchAll(
@@ -415,31 +419,44 @@ describe('TaskInputBar — 粘贴/拖拽上传', () => {
     )
   })
 
-  it('预览图标注完成 → 上传带 -标注 的新图并插入，回调关闭预览', async () => {
+  it('预览图标注完成 → 只替换输入框节点，仍停在原预览', async () => {
     const ref = createRef<TaskInputBarHandle>()
-    const onInserted = vi.fn()
     render(<TaskInputBar ref={ref} {...PROPS} />)
 
     act(() => {
       ref.current?.annotatePreviewImage({
         src: 'https://server.test/api/attachment/1.png',
         name: '图.png',
-        onInserted,
+        ref: 'mention://attachment/1.png',
       })
     })
 
+    // 进入标注时图已经插进输入框（ready），不是完成时才插
+    expect(editorMethods.insertAttachmentPlaceholders).toHaveBeenCalledWith(
+      [
+        expect.objectContaining({
+          name: '图.png',
+          status: 'ready',
+          src: 'mention://attachment/1.png',
+          sourceRef: 'mention://attachment/1.png',
+        }),
+      ],
+      expect.objectContaining({ atEnd: true }),
+    )
     expect(await screen.findByTestId('image-annotation-mock')).toBeInTheDocument()
     fireEvent.click(screen.getByText('完成'))
 
     await waitFor(() => expect(mockUpload).toHaveBeenCalledOnce())
-    // beforeEach 的 mock 会把上传的 File 原样回传，模拟 Server 原样保存文件名
     const uploadedFile = mockUpload.mock.calls[0][0].file as File
     expect(uploadedFile.name).toBe('图-标注.jpg')
-    expect(editorMethods.insertAttachmentPlaceholders).toHaveBeenCalledWith(
-      [expect.objectContaining({ name: '图-标注.jpg', type: 'image' })],
-      { focus: false },
+    // 完成只更新这个节点；不再插入第二张，也没有关闭预览的回调
+    await waitFor(() =>
+      expect(editorMethods.updateAttachment).toHaveBeenCalledWith(
+        expect.any(String),
+        expect.objectContaining({ status: 'ready' }),
+      ),
     )
-    await waitFor(() => expect(onInserted).toHaveBeenCalledOnce())
+    expect(editorMethods.insertAttachmentPlaceholders).toHaveBeenCalledTimes(1)
   })
 
   it('已标注图再标注 → 文件名递增为 -标注2', async () => {
@@ -450,18 +467,45 @@ describe('TaskInputBar — 粘贴/拖拽上传', () => {
       ref.current?.annotatePreviewImage({
         src: 'https://server.test/api/attachment/2.jpg',
         name: '图-标注.jpg',
+        ref: 'mention://attachment/2.jpg',
       })
     })
 
+    expect(editorMethods.insertAttachmentPlaceholders).toHaveBeenCalledWith(
+      [expect.objectContaining({ name: '图-标注.jpg', status: 'ready' })],
+      expect.objectContaining({ atEnd: true }),
+    )
     expect(await screen.findByTestId('image-annotation-mock')).toBeInTheDocument()
     fireEvent.click(screen.getByText('完成'))
 
     await waitFor(() => expect(mockUpload).toHaveBeenCalledOnce())
     expect((mockUpload.mock.calls[0][0].file as File).name).toBe('图-标注2.jpg')
-    expect(editorMethods.insertAttachmentPlaceholders).toHaveBeenCalledWith(
-      [expect.objectContaining({ name: '图-标注2.jpg', type: 'image' })],
-      { focus: false },
+    await waitFor(() =>
+      expect(editorMethods.updateAttachment).toHaveBeenCalledWith(
+        expect.any(String),
+        expect.objectContaining({ status: 'ready' }),
+      ),
     )
+    expect(editorMethods.insertAttachmentPlaceholders).toHaveBeenCalledTimes(1)
+  })
+
+  it('复用已标注节点时不改 name / preview，缩略图仍是标注图', () => {
+    const ref = createRef<TaskInputBarHandle>()
+    editorMethods.findAttachmentKeyBySrc.mockReturnValue('k1')
+    render(<TaskInputBar ref={ref} {...PROPS} />)
+
+    act(() => {
+      ref.current?.annotatePreviewImage({
+        src: 'https://server.test/api/attachment/1.png',
+        name: '原图.png',
+        ref: 'mention://attachment/1.png',
+      })
+    })
+
+    // 已有节点已经是标注图：不能再插一张，也不能把 name / preview 改回原图
+    expect(editorMethods.insertAttachmentPlaceholders).not.toHaveBeenCalled()
+    expect(editorMethods.updateAttachment).not.toHaveBeenCalled()
+    editorMethods.findAttachmentKeyBySrc.mockReturnValue(null)
   })
 
   // ═══ 粘贴 ═══
@@ -759,8 +803,10 @@ describe('TaskInputBar — 回归测试', () => {
     await waitFor(() =>
       expect(screen.getByRole('button', { name: '查看上传：lost.png' })).toBeInTheDocument(),
     )
-    expect((document.querySelector(`[title="${SEND_TITLE}"]`) as HTMLButtonElement).disabled).toBe(
-      true,
+    await waitFor(() =>
+      expect(
+        (document.querySelector(`[title="${SEND_TITLE}"]`) as HTMLButtonElement).disabled,
+      ).toBe(true),
     )
     // 清掉模块级缓存，别把失败状态带给后面的用例。
     second.unmount()

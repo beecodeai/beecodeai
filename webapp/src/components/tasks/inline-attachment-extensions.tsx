@@ -21,7 +21,7 @@ import { getFileResourceUrl } from '@/utils/file-resource-url'
 export const INLINE_ATTACHMENT_IMAGE = 'attachmentImage'
 export const INLINE_ATTACHMENT_FILE = 'attachmentFile'
 
-export type InlineAttachmentStatus = 'ready' | 'uploading' | 'failed'
+export type InlineAttachmentStatus = 'ready' | 'uploading' | 'failed' | 'pending'
 export type InlineAttachmentKind = 'image' | 'file'
 
 export interface InlineAttachmentAttrs {
@@ -34,6 +34,8 @@ export interface InlineAttachmentAttrs {
   status: InlineAttachmentStatus
   /** 本地缩略图 data URL，不落盘、不写进 Markdown */
   preview: string | null
+  /** 预览入口的来源 canonical 引用；标注替换后仍指向原图，用于复用同一节点 */
+  sourceRef?: string | null
 }
 
 export interface InlineAttachmentPreviewItem {
@@ -67,6 +69,8 @@ const attachmentAttributes = {
   src: { default: null },
   status: { default: 'ready' },
   preview: { default: null },
+  /** 预览入口的来源 canonical 引用；标注替换后不变 */
+  sourceRef: { default: null },
 }
 
 // ── 展示地址解析 ────────────────────────────────────────────────
@@ -398,16 +402,25 @@ function createReconcilePlugin(runtime: InlineAttachmentRuntime) {
       }
 
       const stale: Array<{ pos: number; attrs: InlineAttachmentAttrs }> = []
+      const stalePending: Array<{ pos: number; size: number }> = []
       newState.doc.descendants((node, pos) => {
         if (!isInlineAttachmentNode(node)) return
         const attrs = node.attrs as InlineAttachmentAttrs
-        if (attrs.status !== 'uploading') return
         if (actions?.isLiveUpload(attrs.key ?? '')) return
+        if (attrs.status === 'pending') {
+          // 撤销恢复的 pending 已经不在标注里，也不会再上传：直接收口，不能停在“可发送但会被丢掉”
+          stalePending.push({ pos, size: node.nodeSize })
+          return
+        }
+        if (attrs.status !== 'uploading') return
         stale.push({ pos, attrs })
       })
-      if (stale.length === 0) return null
+      if (stale.length === 0 && stalePending.length === 0) return null
 
       const tr = newState.tr
+      for (const { pos, size } of stalePending.sort((a, b) => b.pos - a.pos)) {
+        tr.delete(pos, pos + size)
+      }
       for (const { pos, attrs } of stale) {
         tr.setNodeMarkup(pos, undefined, { ...attrs, status: 'failed' })
       }
