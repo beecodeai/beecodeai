@@ -1073,7 +1073,10 @@ export function installAndroidJars({
 		lambdaStubs,
 		d8,
 		destination: join(assetsDir, 'vtree.jar'),
-		dexFilter: (path) => path.startsWith('com/beecodeai/vision/'),
+		// uiautomator 的旧 test runner 在 Android 15 上会解析 android.test.RepetitiveTest；
+		// 系统里已经删掉这个类，带上编译用的 stub 才能跑起来。
+		dexFilter: (path) =>
+			path.startsWith('com/beecodeai/vision/') || path === 'android/test/RepetitiveTest.class',
 	})
 	const visionJar = join(runtimeRoot, 'usr/share/vision/vtree.jar')
 	mkdirSync(dirname(visionJar), { recursive: true })
