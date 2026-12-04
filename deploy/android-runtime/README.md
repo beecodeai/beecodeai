@@ -161,7 +161,7 @@ Android 没有 `/etc/resolv.conf`，静态 Go 会回退到 `127.0.0.1:53` 直接
 | 4 | `PT_INTERP` = `/lib/ld-musl-aarch64.so.1` | musl 动态：sysroot + DNS |
 | 5 | `.go.buildinfo` 含 `GOOS=linux / GOARCH=arm64 / CGO_ENABLED=0` | Go 静态：只补 DNS |
 | 6 | 无解释器、无 Android 标记、`.rodata` 含 `/etc/resolv.conf` | 静态 Linux：只补 DNS |
-| 7 | `$HOME/.local/linux/bin` 下、无 Android 标记的 aarch64 程序 | 用户显式选择 |
+| 7 | `$HOME/.local/linux/bin` 下、无 Android 标记的 aarch64 程序 | 用户显式选择（同名时优先于内置） |
 | 8 | 其它 | 原样 |
 
 

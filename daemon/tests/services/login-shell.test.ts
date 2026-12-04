@@ -746,6 +746,31 @@ describe('mergeProductPath', () => {
     ])
   })
 
+  it('Android 的 ~/.local/linux/bin 紧跟产品 bin，排在用户前缀与核心 bin 之前', () => {
+    const savedPrefix = process.env.PREFIX
+    const savedUserPrefix = process.env.BEE_TERMUX_USER_PREFIX
+    const corePrefix = '/data/user/0/app/files/runtime/usr'
+    const userPrefix = '/data/user/0/app/files/data/termux/rootfs/data/data/com.termux/files/usr'
+    process.env.PREFIX = corePrefix
+    process.env.BEE_TERMUX_USER_PREFIX = userPrefix
+    try {
+      const dirs = mergeProductPath({}, 'android').PATH.split(':')
+
+      expect(dirs).toEqual([
+        join(homedir(), '.local', 'bin'),
+        join(homedir(), '.local', 'linux', 'bin'),
+        `${userPrefix}/bin`,
+        `${corePrefix}/bin`,
+        '/system/bin',
+      ])
+    } finally {
+      if (savedPrefix === undefined) delete process.env.PREFIX
+      else process.env.PREFIX = savedPrefix
+      if (savedUserPrefix === undefined) delete process.env.BEE_TERMUX_USER_PREFIX
+      else process.env.BEE_TERMUX_USER_PREFIX = savedUserPrefix
+    }
+  })
+
   it('返回给 worker/命令的环境用用户前缀的 PREFIX，采集 seed 不变', () => {
     const userPrefix = '/data/user/0/app/files/data/termux/rootfs/data/data/com.termux/files/usr'
     const collected = { PREFIX: '/data/user/0/app/files/runtime/usr', PATH: '/system/bin' }

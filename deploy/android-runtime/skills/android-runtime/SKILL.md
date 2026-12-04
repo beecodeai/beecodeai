@@ -11,7 +11,7 @@ description: 安卓手机服务端版运行外部 Linux 程序时的边界说明
   - glibc 动态链接的 aarch64 程序（含 Rust 默认 `aarch64-unknown-linux-gnu` 构建、官方 Bun 与 `bun build --compile` 产物）；
   - 用 Go 构建、目标为 Linux/arm64 且 `CGO_ENABLED=0` 的静态程序（构建元数据可识别）；
   - 文件里带 `/etc/resolv.conf` 的静态 Linux 程序（Rust musl 静态、Codex 这类）：自动补 DNS；
-  - 放进 `$HOME/.local/linux/bin`、不带 Android 标记的 aarch64 程序（目录已在 PATH 里，原生命令优先、同名不会串；线索不足时用它明确表达“按 Linux 方式运行”）。
+  - 放进 `$HOME/.local/linux/bin`、不带 Android 标记的 aarch64 程序（目录在 PATH 前部、排在内置 bin 之前，同名程序优先；线索不足时用它明确表达“按 Linux 方式运行”）。
 - **不要包一层**：Termux 自带命令（`node`、`git`、`curl`、`python3` 等）和 Android 系统命令本来就正常，包 `linux-run` 只会变慢；带 Android 标记的原生程序保持原样。
 - **脚本**：Agent shell 里的 `#!/system/bin/sh` 脚本会继承分流，不需要包 `linux-run`。
 - **需要 `linux-run` 的情况**：

@@ -956,6 +956,13 @@ static bool beeRunProot(BeeKind kind, const char *path, char *const argv[], char
 	snprintf(tmpEnv, sizeof(tmpEnv), "%s", tmpDir);
 	beeGuestEnvSet(nextEnv, &envCount, 96, "PROOT_LOADER", loaderEnv);
 	beeGuestEnvSet(nextEnv, &envCount, 96, "PROOT_TMP_DIR", tmpEnv);
+	/*
+	 * glue 的建立条件不能依赖宿主根目录 mkdir 的 errno：安卓 SELinux 让 stat 别的应用的
+	 * data 目录返回 EACCES、同路径 mkdir 返回 EEXIST，proot 把「已存在」当成有 glue，
+	 * 绑定装上但占位目录没建，运行时落回被拒目录（not found）。该变量让 proot 直接用
+	 * 自己的 glue 目录，不再往宿主根造占位。
+	 */
+	beeGuestEnvSet(nextEnv, &envCount, 96, "PROOT_DONT_POLLUTE_ROOTFS", "1");
 	nextEnv[envCount] = NULL;
 
 	beeDebug("exec proot: target=%s kind=%d", path, (int)kind);
@@ -1258,6 +1265,8 @@ static bool beeRunProotRemap(BeeKind kind, const char *path, char *const argv[],
 	beeGuestEnvSet(nextEnv, &envCount, 96, "PATH", pathValue);
 	beeGuestEnvSet(nextEnv, &envCount, 96, "PROOT_LOADER", loaderEnv);
 	beeGuestEnvSet(nextEnv, &envCount, 96, "PROOT_TMP_DIR", prootTmpDir);
+	/* 同 beeRunProot：remap 的假前缀也走 glue，不能依赖宿主根目录 mkdir 的 errno。 */
+	beeGuestEnvSet(nextEnv, &envCount, 96, "PROOT_DONT_POLLUTE_ROOTFS", "1");
 	nextEnv[envCount] = NULL;
 
 	beeDebug("exec proot(remap): target=%s kind=%d", guestPath, (int)kind);

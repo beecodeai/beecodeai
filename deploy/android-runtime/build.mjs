@@ -59,7 +59,6 @@ const REQUIRED_EXECUTABLES = [
 	'usr/bin/bun',
 	'usr/bin/adb',
 	'usr/bin/meilisearch',
-	'usr/bin/pi',
 	'usr/bin/vision',
 	'usr/bin/linux-run',
 	'usr/bin/ccusage',
@@ -1183,6 +1182,20 @@ export function verifyRuntime({ runtimeRoot, lock }) {
 		else if ((statSync(absolute).mode & 0o111) === 0) problems.push(`文件不可执行：${path}`)
 	}
 
+	// Pi 入口不是文件而是清单里的软链（APK 资产不保存链接），必须解析到 Pi 自带的 cli.js，
+	// 和 Linux 上 npm i -g 生成的 bin 软链同形。
+	const piLink = entries.get('LINK:usr/bin/pi')
+	if (piLink === undefined) {
+		problems.push('清单缺少 LINK:usr/bin/pi（Pi 入口必须是软链）')
+	} else {
+		const { ok, resolved } = resolveManifestLink({ linkPath: 'usr/bin/pi', target: piLink, entries, runtimeRoot })
+		if (!ok) problems.push(`Pi 入口软链目标不存在：usr/bin/pi -> ${piLink}（解析为 ${resolved}）`)
+		else if (!resolved.endsWith('/dist/bundle/cli.js')) {
+			problems.push(`Pi 入口软链没有指向 cli.js：usr/bin/pi -> ${piLink}`)
+		}
+		if (entries.has('usr/bin/pi')) problems.push('usr/bin/pi 同时登记了文件与软链')
+	}
+
 	// 兼容层：proot + loader、最小 glibc 运行库、补丁版 termux-exec、linux-run。
 	for (const path of [
 		'usr/bin/proot',
@@ -1448,7 +1461,7 @@ export function assemble({
 	log(manifestOutput.trim())
 
 	// 下面两步只往清单追加条目（shim 的 cli 链接、Meilisearch 两个文件），不会再重生成清单。
-	log('安装 libandroid-shmem 与 Pi 启动器')
+	log('安装 libandroid-shmem 与 Pi 入口')
 	runCapture(process.execPath, [join(REPO_ROOT, 'webapp/scripts/install-runtime-shim.mjs'), '--runtime', runtimeRoot])
 
 	log('安装 Meilisearch 产物')
