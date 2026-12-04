@@ -1,4 +1,4 @@
-"""截屏：通过 adb 取 raw（RGBA），再用 Pillow 编码 PNG。
+"""截屏：通过 adb 取 raw（RGBA），再用 Pillow 编码 PNG；虚拟屏走控制面的当前帧。
 
 走 adb 而不是 /system/bin/screencap：运行时以 App 身份执行，系统 screencap 需要
 shell/图形权限；现有 android-device-control 技能也是用 adb 截屏，这里保持一致。
@@ -11,6 +11,8 @@ import struct
 import subprocess
 
 from PIL import Image
+
+import control
 
 ADB = "adb"
 
@@ -37,10 +39,21 @@ def adb_env():
     return env
 
 
-def capture(out_path):
+def _ensure_dir(out_path):
     directory = os.path.dirname(os.path.abspath(out_path))
     if directory:
         os.makedirs(directory, exist_ok=True)
+
+
+def _require_serial():
+    if not os.environ.get("ANDROID_SERIAL"):
+        raise RuntimeError("设备控制未连接：App 还没有可用的 adb 目标（先请用户在本机页开启设备控制）")
+
+
+def capture(out_path):
+    """物理屏：adb screencap 取 raw 再编码 PNG。"""
+    _require_serial()
+    _ensure_dir(out_path)
     result = subprocess.run(
         [ADB, "exec-out", "screencap"],
         stdout=subprocess.PIPE,
@@ -63,4 +76,15 @@ def capture(out_path):
         raise RuntimeError("screencap 像素数据不完整")
     image = Image.frombytes("RGBA", (width, height), pixels[:expected])
     image.convert("RGB").save(out_path, "PNG")
+    return out_path, width, height
+
+
+def capture_display(target, out_path):
+    """虚拟屏：App 从虚拟屏幕服务取当前帧（PNG），不经过 adb。"""
+    _ensure_dir(out_path)
+    payload = control.frame(target["holder"])
+    with open(out_path, "wb") as handle:
+        handle.write(payload)
+    with Image.open(out_path) as image:
+        width, height = image.size
     return out_path, width, height

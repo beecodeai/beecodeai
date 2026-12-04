@@ -10,6 +10,7 @@ import {
 	RuntimeBuildError,
 	buildBootstrapCheckList,
 	copyPrefixFiles,
+	installScreen,
 	isCriticalBootstrapPath,
 	prunePiRuntime,
 	readElfLoadAligns,
@@ -422,6 +423,18 @@ test('prunePiRuntime 删调试/文档文件，保留 docs 的 md 与 LICENSE', (
 	}
 })
 
+test('installScreen 装命令：usr/bin/screen 可执行，模块落在 usr/lib/screen', (t) => {
+	const { runtimeRoot } = makeRuntime(t)
+	installScreen({ runtimeRoot })
+	const launcher = join(runtimeRoot, 'usr/bin/screen')
+	assert.ok(existsSync(launcher), '缺少 usr/bin/screen')
+	assert.equal(statMode(launcher), 0o755, 'usr/bin/screen 必须是 0755')
+	assert.ok(readdirSync(join(runtimeRoot, 'usr/lib/screen')).includes('screen.mjs'), 'usr/lib/screen 下缺 screen.mjs')
+	// 入口脚本原样复制仓库里的那份，不是另写一份
+	const source = new URL('./android-runtime/screen/screen', import.meta.url)
+	assert.equal(readFileSync(launcher, 'utf8'), readFileSync(source, 'utf8'))
+})
+
 test('verifyRuntime 拦下漏登记的迁移、可执行位不一致与断链', (t) => {
 	const { runtimeRoot } = makeRuntime(t, (root) => {
 		// 迁移没登记
@@ -507,6 +520,34 @@ test('verifyRuntime 不受 prefix 影响：目标被裁掉就失败', (t) => {
 	)
 })
 
+test('verifyRuntime 要求 Pi 入口是清单里的软链', (t) => {
+	const { runtimeRoot } = makeRuntime(t, (root) => {
+		const manifest = readFileSync(join(root, 'manifest.txt'), 'utf8')
+		writeFileSync(join(root, 'manifest.txt'), manifest.replace(/^LINK:usr\/bin\/pi.*\n/m, ''))
+	})
+	assert.throws(
+		() => verifyRuntime({ runtimeRoot, lock: EMPTY_VISION_LOCK }),
+		/清单缺少 LINK:usr\/bin\/pi/,
+	)
+})
+
+test('verifyRuntime 要求 Pi 入口软链指向 cli.js', (t) => {
+	const { runtimeRoot } = makeRuntime(t, (root) => {
+		const manifest = readFileSync(join(root, 'manifest.txt'), 'utf8')
+		writeFileSync(
+			join(root, 'manifest.txt'),
+			manifest.replace(
+				'LINK:usr/bin/pi\t../../pi/node_modules/@earendil-works/pi-coding-agent/dist/bundle/cli.js',
+				'LINK:usr/bin/pi\t../bin/node',
+			),
+		)
+	})
+	assert.throws(
+		() => verifyRuntime({ runtimeRoot, lock: EMPTY_VISION_LOCK }),
+		/Pi 入口软链没有指向 cli\.js/,
+	)
+})
+
 test('verifyRuntime 通过：迁移齐全、可执行位一致、链接可解析', (t) => {
 	const { runtimeRoot } = makeRuntime(t, () => {})
 	assert.doesNotThrow(() => verifyRuntime({ runtimeRoot, lock: EMPTY_VISION_LOCK }))
@@ -545,7 +586,6 @@ function makeRuntime(t, mutate) {
 		'usr/bin/bun',
 		'usr/bin/adb',
 		'usr/bin/meilisearch',
-		'usr/bin/pi',
 		'usr/bin/ccusage',
 		'usr/bin/vision',
 		'usr/bin/ssh',
@@ -554,7 +594,9 @@ function makeRuntime(t, mutate) {
 		'usr/bin/python3.14',
 		'usr/bin/pip',
 		'usr/bin/browser',
+		'usr/bin/screen',
 		'usr/lib/node_modules/npm/bin/npm-cli.js',
+		'pi/node_modules/@earendil-works/pi-coding-agent/dist/bundle/cli.js',
 		'usr/bin/linux-run',
 		'usr/bin/proot',
 		'usr/libexec/proot/loader',
@@ -673,10 +715,11 @@ function manifestLines(root, options = {}) {
 		'usr/bin/bun\t1',
 		'usr/bin/adb\t1',
 		'usr/bin/meilisearch\t1',
-		'usr/bin/pi\t1',
+		'LINK:usr/bin/pi\t../../pi/node_modules/@earendil-works/pi-coding-agent/dist/bundle/cli.js',
 		'usr/bin/ccusage\t1',
 		'usr/bin/vision\t1',
 		'usr/bin/browser\t1',
+		'usr/bin/screen\t1',
 		'usr/bin/linux-run\t1',
 		'usr/bin/proot\t1',
 		'usr/bin/ssh\t1',

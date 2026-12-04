@@ -20,6 +20,7 @@ import { APP_ENV, hostDisplayName } from '@/constants/env'
 import { useClipboard } from '@/hooks/use-clipboard'
 import { useLocalBackupStatus } from '@/hooks/use-local-backup'
 import { useLocalRuntimeStatus } from '@/hooks/use-local-runtime'
+import { useLocalViewerStatus } from '@/hooks/use-local-viewer'
 import { errorText } from '@/lib/sdk'
 import { ensureLocalComputerAccess } from '@/services/local-computer'
 import {
@@ -27,6 +28,7 @@ import {
   LOCAL_SERVER_URL,
   type LocalAddress,
   type LocalServerState,
+  type LocalViewerSource,
   localRuntime,
 } from '@/services/local-runtime'
 import { getServerUrl } from '@/services/server-url'
@@ -39,6 +41,7 @@ import {
 } from './data-backup'
 import { DeviceControlSheet } from './device-control-sheet'
 import { FileAccessCard } from './file-access-card'
+import { ScreenViewer } from './screen-viewer'
 import {
   ADDRESS_LABEL,
   AutoStartGuide,
@@ -46,6 +49,7 @@ import {
   adbInfo,
   addressHint,
   Brand,
+  browserInfo,
   Card,
   DAEMON_LABEL,
   Dot,
@@ -54,6 +58,7 @@ import {
   KeepAliveGuide,
   Section,
   ServiceRow,
+  screenInfo,
 } from './shared'
 
 function Addresses({ addresses }: { addresses: LocalAddress[] }) {
@@ -109,8 +114,13 @@ export function LocalPage({ standalone = false }: { standalone?: boolean }) {
   const navigate = useNavigate()
   const local = hasLocalRuntime()
   const { status, error, refresh } = useLocalRuntimeStatus(local)
+  // 接入模式由 DaemonModePage 自己读画面状态；本机服务没在跑时不读，入口也不显示。
+  const viewer = useLocalViewerStatus(
+    local && status?.mode !== 'daemon' && status?.server.state === 'running',
+  )
   const backup = useLocalBackupStatus(local)
   const [backupOpen, setBackupOpen] = useState(false)
+  const [viewerSource, setViewerSource] = useState<LocalViewerSource | null>(null)
   const [busy, setBusy] = useState<string | null>(null)
   const [actionError, setActionError] = useState<string | null>(null)
   const [deviceOpen, setDeviceOpen] = useState(false)
@@ -163,13 +173,14 @@ export function LocalPage({ standalone = false }: { standalone?: boolean }) {
       try {
         await action()
         refresh()
+        void viewer.refresh()
       } catch (cause) {
         setActionError(errorText(cause))
       } finally {
         setBusy(null)
       }
     },
-    [busy, refresh],
+    [busy, refresh, viewer.refresh],
   )
 
   const start = useCallback(() => {
@@ -278,12 +289,14 @@ export function LocalPage({ standalone = false }: { standalone?: boolean }) {
     if (refreshing) return
     setRefreshing(true)
     try {
-      if (await refresh()) toast.success('已刷新')
+      const refreshed = await refresh()
+      void viewer.refresh()
+      if (refreshed) toast.success('已刷新')
       else toast.error('刷新失败，请重试')
     } finally {
       setRefreshing(false)
     }
-  }, [refresh, refreshing])
+  }, [refresh, refreshing, viewer.refresh])
 
   const reconnectDaemon = useCallback(() => {
     void runAction('daemon', async () => {
@@ -462,6 +475,8 @@ export function LocalPage({ standalone = false }: { standalone?: boolean }) {
     const daemonInfo = DAEMON_LABEL[daemon?.state ?? 'unconfigured']
     const adbState = adb?.state ?? 'not_ready'
     const info = adbInfo(adbState)
+    const screenText = screenInfo(viewer.status?.screenState ?? 'off', adbState)
+    const browserText = browserInfo(viewer.status?.browserState ?? 'idle')
     const adbBusy = busy === 'adb'
     const canPair = adbState === 'off' || adbState === 'waiting_pair'
     return (
@@ -616,6 +631,49 @@ export function LocalPage({ standalone = false }: { standalone?: boolean }) {
                     <p className="mt-1 text-[14px] leading-5 text-destructive">{adb.detail}</p>
                   ) : null}
                 </div>
+
+                <div className="px-4 py-4">
+                  <div className="flex items-center gap-3">
+                    <p className="shrink-0 text-[17px] leading-6 text-foreground">虚拟屏幕</p>
+                    <span className="flex items-center gap-1.5">
+                      <Dot tone={screenText.tone} />
+                      <span className="text-[14px] leading-5 text-muted-foreground">
+                        {screenText.label}
+                      </span>
+                    </span>
+                    <div className="ml-auto shrink-0">
+                      <Button variant="secondary" onClick={() => setViewerSource('screen')}>
+                        查看屏幕
+                      </Button>
+                    </div>
+                  </div>
+                  <p className="mt-1 text-[15px] leading-6 text-muted-foreground">
+                    {screenText.description}
+                  </p>
+                </div>
+              </Card>
+            </Section>
+
+            <Section title="浏览器控制">
+              <Card>
+                <div className="px-4 py-4">
+                  <div className="flex items-center gap-3">
+                    <span className="flex items-center gap-1.5">
+                      <Dot tone={browserText.tone} />
+                      <span className="text-[14px] leading-5 text-muted-foreground">
+                        {browserText.label}
+                      </span>
+                    </span>
+                    <div className="ml-auto shrink-0">
+                      <Button variant="secondary" onClick={() => setViewerSource('browser')}>
+                        查看画面
+                      </Button>
+                    </div>
+                  </div>
+                  <p className="mt-1 text-[15px] leading-6 text-muted-foreground">
+                    {browserText.description}
+                  </p>
+                </div>
               </Card>
             </Section>
 
@@ -665,6 +723,9 @@ export function LocalPage({ standalone = false }: { standalone?: boolean }) {
             }}
           />
         </PageLayout>
+        {viewerSource ? (
+          <ScreenViewer source={viewerSource} onClose={() => setViewerSource(null)} />
+        ) : null}
         <DataBackupDialog
           open={backupOpen}
           onClose={closeBackup}

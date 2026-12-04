@@ -36,6 +36,24 @@ export type LocalAdbState =
   | 'connected'
   | 'disconnected'
   | 'disabled'
+/** 虚拟屏幕的三态：off = 没建屏；on = 屏幕已打开；unsupported = Android < 13。 */
+export type LocalScreenState = 'off' | 'on' | 'unsupported'
+/** 浏览器状态；starting 覆盖建 WebView 和 :browser 进程被回收后的重启窗口。 */
+export type LocalBrowserState = 'idle' | 'running' | 'starting' | 'unavailable' | 'unsupported'
+/** 查看器来源：虚拟屏幕或浏览器。 */
+export type LocalViewerSource = 'screen' | 'browser'
+
+/**
+ * 本机页两个画面入口的状态。
+ *
+ * 一次调用把设备控制、屏幕、浏览器放在同一个快照里，卡片第二行和上一行不会互相矛盾；
+ * 不含 holder / 端口 / token，那些不下发页面。
+ */
+export interface LocalViewerStatus {
+  deviceState: LocalAdbState
+  screenState: LocalScreenState
+  browserState: LocalBrowserState
+}
 /**
  * 共享存储的运行时权限状态（备份导出、智能体读写手机文件共用）。
  * granted = 读和写都已授予；prompt = 还能再弹系统授权框；denied = 系统不再弹框，只能去设置。
@@ -117,6 +135,12 @@ export interface LocalBackupStatus {
 
 export interface LocalRuntimePlugin {
   getStatus(): Promise<LocalRuntimeStatus>
+  /** 虚拟屏幕 / 浏览器状态；原生侧 1.5 秒超时后按不可用返回。 */
+  status(): Promise<LocalViewerStatus>
+  /** 只读：没画面时返回 null，不创建屏幕、不启动浏览器；原生侧 2 秒超时。 */
+  startViewer(options: { source: LocalViewerSource }): Promise<{ streamUrl: string | null }>
+  /** 停止编码、释放查看器；原生侧 2 秒超时。 */
+  stopViewer(options: { source: LocalViewerSource }): Promise<void>
   startServer(): Promise<void>
   stopServer(): Promise<void>
   /**
@@ -200,6 +224,21 @@ export const localRuntime = {
   status: async (): Promise<LocalRuntimeStatus> => {
     ensureAvailable()
     return LocalRuntime.getStatus()
+  },
+  /** 两个画面入口的状态；读不到时页面按未打开 / 不可用展示。 */
+  viewerStatus: async (): Promise<LocalViewerStatus> => {
+    ensureAvailable()
+    return LocalRuntime.status()
+  },
+  /** 拿查看器的流地址；null = 现在没有画面（未打开 / 不可用 / 不支持）。 */
+  startViewer: async (source: LocalViewerSource): Promise<string | null> => {
+    ensureAvailable()
+    const result = await LocalRuntime.startViewer({ source })
+    return result?.streamUrl ?? null
+  },
+  stopViewer: async (source: LocalViewerSource): Promise<void> => {
+    ensureAvailable()
+    await LocalRuntime.stopViewer({ source })
   },
   startServer: async (): Promise<void> => {
     ensureAvailable()

@@ -11,6 +11,7 @@ export { startLocalAcceptanceEnvironment } from './local-environment.mjs'
 export { acceptanceLoginLine, buildAcceptanceLoginUrl } from './local-environment.mjs'
 export {
   assertPortAvailable,
+  detectReachableHost,
   parseEnvironmentArguments as parseArguments,
   resolveAcceptanceNetwork,
 } from './network.mjs'

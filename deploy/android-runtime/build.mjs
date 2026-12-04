@@ -33,9 +33,15 @@ export class RuntimeBuildError extends Error {}
 const HERE = dirname(fileURLToPath(import.meta.url))
 const VISION_SOURCE_DIR = join(HERE, 'vision')
 const BROWSER_SOURCE_DIR = join(HERE, 'browser')
+/** 虚拟屏幕 CLI（Node）与虚拟屏幕服务（Java，编成 screen-service.jar）。 */
+const SCREEN_SOURCE_DIR = join(HERE, 'screen')
+/** 元素树：DisplayDump 的 Java 源码与只用于编译期的 uiautomator stub。 */
+const VTREE_SOURCE_DIR = join(HERE, 'vision/vtree')
 /** 兼容层源码与预编译产物（构建不需要 NDK：产物随仓库提交，重建用 native/build-termux-exec.mjs）。 */
 const NATIVE_SOURCE_DIR = join(HERE, 'native')
 const REPO_ROOT = resolve(HERE, '../..')
+/** App 侧 jar 产物目录：被 webapp/android/.gitignore 忽略，每次构建重新生成，不入库。 */
+const APP_ANDROID_ASSETS_DIR = join(REPO_ROOT, 'webapp/android/app/src/server/assets/android')
 
 /** 中国移动云盘上的固定位置，只用于错误提示与文档对齐。 */
 export const REMOTE_ASSETS_DIR = '/构建依赖/beecodeai/android-runtime'
@@ -59,8 +65,8 @@ const REQUIRED_EXECUTABLES = [
 	'usr/bin/bun',
 	'usr/bin/adb',
 	'usr/bin/meilisearch',
-	'usr/bin/pi',
 	'usr/bin/vision',
+	'usr/bin/screen',
 	'usr/bin/linux-run',
 	'usr/bin/ccusage',
 ]
@@ -854,6 +860,27 @@ function installBrowser({ runtimeRoot }) {
 	log('browser: 安装管理命令')
 }
 
+/**
+ * 安装 screen 命令：Node 脚本放 usr/lib/screen，入口脚本放 usr/bin（和 browser/vision 同一套）。
+ * `sourceDir` 只给测试传临时目录；正式构建读仓库里的 deploy/android-runtime/screen。
+ */
+export function installScreen({ runtimeRoot, sourceDir = SCREEN_SOURCE_DIR }) {
+	if (!existsSync(sourceDir)) fail(`screen 命令源码目录不存在：${relative(REPO_ROOT, sourceDir)}`)
+	const modules = readdirSync(sourceDir).filter((entry) => entry.endsWith('.mjs'))
+	if (modules.length === 0) fail(`screen 命令没有 .mjs 模块：${sourceDir}`)
+	const libDir = join(runtimeRoot, 'usr/lib/screen')
+	mkdirSync(libDir, { recursive: true })
+	for (const entry of modules) cpSync(join(sourceDir, entry), join(libDir, entry))
+	const source = join(sourceDir, 'screen')
+	if (!existsSync(source)) fail(`screen 命令缺少入口脚本：${relative(REPO_ROOT, source)}`)
+	const binDir = join(runtimeRoot, 'usr/bin')
+	mkdirSync(binDir, { recursive: true })
+	const launcher = join(binDir, 'screen')
+	cpSync(source, launcher)
+	chmodSync(launcher, 0o755)
+	log(`screen: 安装命令（${modules.length} 个模块）`)
+}
+
 /** 安装 vision：代码、入口脚本、模型与许可文本。放在生成清单之前，清单会自动收录。 */
 function installVision({ runtimeRoot, visionModels }) {
 	const libDir = join(runtimeRoot, 'usr/lib/vision')
@@ -876,6 +903,184 @@ function installVision({ runtimeRoot, visionModels }) {
 	mkdirSync(licenseDir, { recursive: true })
 	cpSync(join(VISION_SOURCE_DIR, 'LICENSE'), join(licenseDir, 'LICENSE'))
 	log(`vision: 代码 ${readdirSync(libDir).length} 个文件，模型 ${visionModels.length} 个`)
+}
+
+/**
+ * 找编译 jar 用的 Android SDK：android.jar（API 35）与 d8（build-tools 里版本最高的那份）。
+ *
+ * 依次看 $ANDROID_HOME、$ANDROID_SDK_ROOT，最后回落到这台机器的默认安装位置；每一处都要求
+ * platform 与 build-tools 同时存在。缺哪个在错误信息里点名，不做降级、不猜替代品。
+ */
+export function resolveAndroidSdk({ env = process.env, fallback = '/home/ubuntu/opt/android-sdk' } = {}) {
+	const roots = []
+	for (const key of ['ANDROID_HOME', 'ANDROID_SDK_ROOT']) {
+		const value = env[key]
+		if (value) roots.push({ label: key, root: resolve(value) })
+	}
+	roots.push({ label: '默认路径', root: fallback })
+	const problems = []
+	for (const { label, root } of roots) {
+		const androidJar = join(root, 'platforms/android-35/android.jar')
+		const buildToolsRoot = join(root, 'build-tools')
+		const d8 = existsSync(buildToolsRoot) ? pickD8(buildToolsRoot) : null
+		const lambdaStubs = d8 ? join(buildToolsRoot, d8.name, 'core-lambda-stubs.jar') : null
+		const missing = []
+		if (!existsSync(androidJar)) missing.push('platforms/android-35/android.jar')
+		if (!existsSync(buildToolsRoot)) missing.push('build-tools/')
+		else if (!d8) missing.push('build-tools/*/d8')
+		else if (!existsSync(lambdaStubs)) missing.push(`build-tools/${d8.name}/core-lambda-stubs.jar`)
+		if (missing.length === 0) return { root, androidJar, d8, lambdaStubs }
+		problems.push(`${label}（${root}）缺 ${missing.join('、')}`)
+	}
+	fail(
+		`找不到 Android SDK 编译 jar：${problems.join('；')}。` +
+			'装上 platforms;android-35 与 build-tools，或用 ANDROID_HOME / ANDROID_SDK_ROOT 指向 SDK 根目录。',
+	)
+}
+
+/** build-tools 可能有多个版本（34/35/36 并存），取版本号最大的那份。 */
+function pickD8(buildToolsRoot) {
+	const candidates = []
+	for (const name of readdirSync(buildToolsRoot)) {
+		if (!/^\d+(\.\d+)*$/.test(name)) continue
+		const path = join(buildToolsRoot, name, 'd8')
+		if (existsSync(path)) candidates.push({ name, path })
+	}
+	if (candidates.length === 0) return null
+	candidates.sort((left, right) => compareVersions(right.name, left.name))
+	return candidates[0]
+}
+
+function compareVersions(left, right) {
+	const a = left.split('.').map(Number)
+	const b = right.split('.').map(Number)
+	for (let index = 0; index < Math.max(a.length, b.length); index += 1) {
+		const x = a[index] ?? 0
+		const y = b[index] ?? 0
+		if (x !== y) return x - y
+	}
+	return 0
+}
+
+/**
+ * 把一组 Java 源码编成「只含 classes.dex」的 jar：设备上 dalvikvm / uiautomator runtest 都按 dex 加载 jar。
+ *
+ * - javac 用 android.jar 当 bootclasspath：宿主 JDK 的 java.* 和 Android 的签名对不上，不能混用；
+ * - d8 把 class 转 dex（--min-api 26），--classpath 让 d8 看到只参与编译、不进产物的类；
+ * - 中间目录用 mktemp 建，结束删掉，仓库里只留最终 jar。
+ */
+function buildDexJar({ label, sources, androidJar, lambdaStubs, d8, destination, dexFilter = () => true }) {
+	// 源码为空说明打包落点写错了；不产出空 jar 让问题留到设备上。
+	if (sources.length === 0) fail(`${label}: 没有可编译的 Java 源码`)
+	const temp = mkdtempSync(join(tmpdir(), `bee-${label.replace(/\.jar$/, '')}-`))
+	try {
+		const classesDir = join(temp, 'classes')
+		const dexDir = join(temp, 'dex')
+		mkdirSync(classesDir, { recursive: true })
+		// android.jar 里没有 LambdaMetafactory：lambda 语法要靠 build-tools 的 core-lambda-stubs
+		// 参与编译（d8 会把 invokedynamic 脱糖，设备上不需要这个 jar）。
+		runCapture('javac', [
+			'-source',
+			'8',
+			'-target',
+			'8',
+			'-encoding',
+			'UTF-8',
+			'-bootclasspath',
+			androidJar,
+			'-classpath',
+			lambdaStubs,
+			'-d',
+			classesDir,
+			...sources,
+		])
+		const classFiles = listFiles(classesDir)
+			.filter((path) => path.endsWith('.class') && dexFilter(path))
+			.map((path) => join(classesDir, path))
+		if (classFiles.length === 0) fail(`${label}: javac 没有产出 class 文件`)
+		mkdirSync(dexDir, { recursive: true })
+		runCapture(d8.path, [
+			'--lib',
+			androidJar,
+			'--classpath',
+			classesDir,
+			'--min-api',
+			'26',
+			'--output',
+			dexDir,
+			...classFiles,
+		])
+		if (!existsSync(join(dexDir, 'classes.dex'))) fail(`${label}: d8 没有产出 classes.dex`)
+		mkdirSync(dirname(destination), { recursive: true })
+		rmSync(destination, { force: true })
+		runCapture('jar', ['--create', '--file', destination, '-C', dexDir, 'classes.dex'])
+		const sizeKb = Math.round(statSync(destination).size / 1024)
+		log(`${label}: ${sizeKb} KB（${classFiles.length} 个 class）`)
+	} finally {
+		rmSync(temp, { recursive: true, force: true })
+	}
+}
+
+/**
+ * 编 App 拉起虚拟屏幕服务、取元素树要用的两个 jar，放进 App 的 assets。
+ *
+ * - screen-service.jar：screen/src 下全部 Java（虚拟屏幕服务进程），给 App 从 assets 复制；
+ * - vtree.jar：DisplayDump + uiautomator stub。stub 只参与编译，不进 dex——设备上由
+ *   uiautomator 框架提供真实实现，把假类打进产物会遮蔽真类。
+ *
+ * assets/android/ 给 App 用（被 gitignore 忽略，每次构建重新生成）；vtree.jar 另外装进
+ * runtime 的 usr/share/vision/——vision 命令在 runtime 里跑，按前缀路径取 jar 推到设备。
+ * 缺 SDK / javac 直接失败，不降级。
+ */
+export function installAndroidJars({
+	runtimeRoot,
+	assetsDir = APP_ANDROID_ASSETS_DIR,
+	screenSourceDir = SCREEN_SOURCE_DIR,
+	vtreeSourceDir = VTREE_SOURCE_DIR,
+} = {}) {
+	if (!runtimeRoot) fail('installAndroidJars 需要 runtimeRoot：vtree.jar 要装进 usr/share/vision')
+	const { root, androidJar, d8, lambdaStubs } = resolveAndroidSdk()
+	log(`Android SDK: ${root}（build-tools ${d8.name}）`)
+	const screenRoot = join(screenSourceDir, 'src')
+	if (!existsSync(screenRoot)) fail(`虚拟屏幕服务源码目录不存在：${relative(REPO_ROOT, screenRoot)}`)
+	const screenSources = listFiles(screenRoot)
+		.filter((path) => path.endsWith('.java'))
+		.map((path) => join(screenRoot, path))
+	buildDexJar({
+		label: 'screen-service.jar',
+		sources: screenSources,
+		androidJar,
+		lambdaStubs,
+		d8,
+		destination: join(assetsDir, 'screen-service.jar'),
+	})
+	// vtree 的包名是 com.beecodeai.vision；stub 在 com.android.* / android.test.*，只编译不 dex。
+	for (const dir of [join(vtreeSourceDir, 'com'), join(vtreeSourceDir, 'stub')]) {
+		if (!existsSync(dir)) fail(`元素树源码目录不存在：${relative(REPO_ROOT, dir)}`)
+	}
+	const vtreeSources = listFiles(join(vtreeSourceDir, 'com'))
+		.filter((path) => path.endsWith('.java'))
+		.map((path) => join(vtreeSourceDir, 'com', path))
+	const stubRoot = join(vtreeSourceDir, 'stub')
+	const stubSources = listFiles(stubRoot)
+		.filter((path) => path.endsWith('.java'))
+		.map((path) => join(stubRoot, path))
+	buildDexJar({
+		label: 'vtree.jar',
+		sources: [...vtreeSources, ...stubSources],
+		androidJar,
+		lambdaStubs,
+		d8,
+		destination: join(assetsDir, 'vtree.jar'),
+		// uiautomator 的旧 test runner 在 Android 15 上会解析 android.test.RepetitiveTest；
+		// 系统里已经删掉这个类，带上编译用的 stub 才能跑起来。
+		dexFilter: (path) =>
+			path.startsWith('com/beecodeai/vision/') || path === 'android/test/RepetitiveTest.class',
+	})
+	const visionJar = join(runtimeRoot, 'usr/share/vision/vtree.jar')
+	mkdirSync(dirname(visionJar), { recursive: true })
+	cpSync(join(assetsDir, 'vtree.jar'), visionJar)
+	log('vtree.jar: 装进 usr/share/vision（vision 命令从这里推给设备）')
 }
 
 /** 把 prefix 里的普通文件按原 mode 复制进 assets 树；符号链接不进 assets（改由清单的 LINK 行重建）。 */
@@ -1183,6 +1388,20 @@ export function verifyRuntime({ runtimeRoot, lock }) {
 		else if ((statSync(absolute).mode & 0o111) === 0) problems.push(`文件不可执行：${path}`)
 	}
 
+	// Pi 入口不是文件而是清单里的软链（APK 资产不保存链接），必须解析到 Pi 自带的 cli.js，
+	// 和 Linux 上 npm i -g 生成的 bin 软链同形。
+	const piLink = entries.get('LINK:usr/bin/pi')
+	if (piLink === undefined) {
+		problems.push('清单缺少 LINK:usr/bin/pi（Pi 入口必须是软链）')
+	} else {
+		const { ok, resolved } = resolveManifestLink({ linkPath: 'usr/bin/pi', target: piLink, entries, runtimeRoot })
+		if (!ok) problems.push(`Pi 入口软链目标不存在：usr/bin/pi -> ${piLink}（解析为 ${resolved}）`)
+		else if (!resolved.endsWith('/dist/bundle/cli.js')) {
+			problems.push(`Pi 入口软链没有指向 cli.js：usr/bin/pi -> ${piLink}`)
+		}
+		if (entries.has('usr/bin/pi')) problems.push('usr/bin/pi 同时登记了文件与软链')
+	}
+
 	// 兼容层：proot + loader、最小 glibc 运行库、补丁版 termux-exec、linux-run。
 	for (const path of [
 		'usr/bin/proot',
@@ -1253,6 +1472,7 @@ export function verifyRuntime({ runtimeRoot, lock }) {
 		'usr/bin/gh',
 		'usr/bin/dig',
 		'usr/bin/browser',
+		'usr/bin/screen',
 	]) {
 		if (!entries.has(required) && !entries.has(`LINK:${required}`)) {
 			problems.push(`清单缺少必需工具：${required}`)
@@ -1434,6 +1654,12 @@ export function assemble({
 	log('安装 browser 管理命令')
 	installBrowser({ runtimeRoot })
 
+	log('安装 screen 命令')
+	installScreen({ runtimeRoot })
+
+	log('构建 Android jar（screen-service / vtree）')
+	installAndroidJars({ runtimeRoot })
+
 	cpSync(join(dirname(fileURLToPath(import.meta.url)), 'zstd-jni-licenses'),
 		join(runtimeRoot, 'usr/share/licenses/zstd-jni'), { recursive: true })
 
@@ -1448,7 +1674,7 @@ export function assemble({
 	log(manifestOutput.trim())
 
 	// 下面两步只往清单追加条目（shim 的 cli 链接、Meilisearch 两个文件），不会再重生成清单。
-	log('安装 libandroid-shmem 与 Pi 启动器')
+	log('安装 libandroid-shmem 与 Pi 入口')
 	runCapture(process.execPath, [join(REPO_ROOT, 'webapp/scripts/install-runtime-shim.mjs'), '--runtime', runtimeRoot])
 
 	log('安装 Meilisearch 产物')

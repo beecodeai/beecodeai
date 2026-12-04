@@ -43,6 +43,7 @@ import {
   resetHostOnboardingRun,
   useHostOnboardingRun,
 } from './host-onboarding-draft'
+import { providerNameForUrls } from './provider-name'
 
 const DEEPSEEK_ANTHROPIC_URL = 'https://api.deepseek.com/anthropic'
 const DEEPSEEK_OPENAI_URL = 'https://api.deepseek.com'
@@ -721,7 +722,7 @@ export function OnboardingPage({ className }: { className?: string }) {
       if (!firstPick) throw new Error(selfTestFailureReason(test.results))
       setPhase('success')
       await new Promise((resolve) => setTimeout(resolve, 600))
-      const name = row.label + ' · ' + credential.modelId
+      const name = providerNameForUrls(urls, credential.modelId)
       const providerId = await upsertProvider(
         client,
         name,
@@ -922,7 +923,7 @@ export function OnboardingPage({ className }: { className?: string }) {
       if (!firstPick) throw new Error(selfTestFailureReason(test.results))
       setPhase('success')
       await new Promise((resolve) => setTimeout(resolve, 600))
-      const name = configRow.label + ' · ' + nextModel
+      const name = providerNameForUrls(urls, nextModel)
       const providerId = await upsertProvider(client, name, apiKey.trim(), urls, nextModel)
       const options = await client.agent.modelOptions({
         computerId: computer.id,

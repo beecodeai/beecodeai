@@ -1,11 +1,11 @@
 ---
 name: android-browser
-description: 手机主机版里有一个不出现在屏幕上、后台运行的浏览器。要打开网页、执行页面 JS、点按填表、把 HTML 渲染成图片或截图时用它：先用 browser start/acquire 拿 CDP 地址，再用标准 CDP 客户端驱动；没有单独的页面操作命令。
+description: 手机 App 里有一个不出现在屏幕上、后台运行的浏览器。要打开网页、执行页面 JS、点按填表、把 HTML 渲染成图片或截图时用它：先用 browser start/acquire 拿 CDP 地址，再用标准 CDP 客户端驱动；没有单独的页面操作命令。
 ---
 
-# 隐藏浏览器
+# 浏览器控制
 
-主机版 App 里跑着一个不出现在屏幕上、后台运行的浏览器（系统 WebView）。它把标准 CDP 暴露在本机回环地址上，页面操作由你用 CDP 自己完成。
+App 里跑着一个不出现在屏幕上、后台运行的浏览器（系统 WebView），主机版和接入器模式都有。它把标准 CDP 暴露在本机回环地址上，页面操作由你用 CDP 自己完成。
 
 ## 命令
 
@@ -14,6 +14,7 @@ description: 手机主机版里有一个不出现在屏幕上、后台运行的�
 ```sh
 browser start                     # 启动实例，输出 ws://127.0.0.1:<port>/devtools/browser?token=...
 browser acquire --timeout 30m     # 占用实例（同一时刻只有一个 holder）；被占用时报出当前 holder
+browser acquire --force           # 确认对方不用了，强取实例
 browser release                   # 释放自己的占用；--close 立即关闭实例
 browser close                     # 关闭实例（幂等）
 ```
@@ -47,8 +48,8 @@ const url = (await $\`browser start\`).text().trim()
 
 - 不支持下载、PDF、file:// 和插件。
 - Android 9 以下不支持（命令会报「不支持」）。
-- 控制面在 App 停止服务后消失：先启动主机版服务，再调用命令。
+- 控制面在 App 停止服务后消失：先启动本机服务，再调用命令。
 
 ## 退出码
 
-`0` 成功、`1` 用法错误、`2` 被占用、`3` 系统不支持、`4` 控制面不可达（服务没启动）、`5` controlToken 不匹配、`6` 浏览器实例起不来（稍后重试或重启 App）。脚本按退出码分支。
+`0` 成功、`1` 用法错误、`2` 被占用、`3` 系统不支持、`4` 控制面不可达（服务没启动）、`5` controlToken 不匹配、`6` 浏览器实例起不来（稍后重试；App 会自动恢复）。脚本按退出码分支。

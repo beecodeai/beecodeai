@@ -22,9 +22,15 @@ export function parseManualAcceptanceArguments(argv) {
     if (argument === '--host' || argument.startsWith('--host=')) {
       if (seen.has('host')) throw new Error('--host may be specified only once')
       seen.add('host')
-      const { value, next } = takeValue(argv, index, '--host')
-      result.host = value
-      index = next
+      // 不带值（`--host` / `--host=`）表示自动探测可达地址；带值仍按显式地址处理。
+      if (argument === '--host') {
+        const value = argv[index + 1]
+        const hasValue = value !== undefined && !value.startsWith('--')
+        result.host = hasValue ? value : undefined
+        if (hasValue) index += 1
+      } else {
+        result.host = argument.slice('--host='.length) || undefined
+      }
       continue
     }
     if (argument === '--env-file' || argument.startsWith('--env-file=')) {
