@@ -250,9 +250,9 @@ const commentCreate: RpcHandler = async (ctx, raw) => {
           )
           .limit(1)
         if (!target) throw new RpcError('InvalidParams', '回复的目标事件不存在')
-        // 轻回复/任务创建事件不是可回复的消息；作为目标只会产生无法挂靠的孤立项。
-        if (target.type === 'reaction' || target.type === 'task_created')
-          throw new RpcError('InvalidParams', '不能回复轻回复或任务创建事件')
+        // 轻回复在展示层只是挂在目标下的 chip，没有独立卡片；作为目标只会产生无法挂靠的孤立项。
+        // 任务创建事件就是任务描述卡（webapp 按评论卡渲染），可以回复。
+        if (target.type === 'reaction') throw new RpcError('InvalidParams', '不能回复轻回复')
       }
 
       if (attachmentRefs.length > 0) {
@@ -440,7 +440,8 @@ const commentCreate: RpcHandler = async (ctx, raw) => {
           .set({ ownerUserId: assignedOwnerUserId })
           .where(eq(tasks.id, input.taskId))
       const refreshedRoot = (await lockTaskRows(tx, [input.taskId]))[0] ?? current
-      // 谁能直接对用户说话：@ 用户必须锚定可回复的事件（用户评论、流程动作、自动跟进）。
+      // 谁能直接对用户说话：@ 用户必须锚定用户评论、流程动作或自动跟进。
+      // 可回复目标（上一处）与这门禁是两套规则：任务创建可以回复，但不能当这里的锚点。
       // 门禁入参用正文解析出的 user id 原样，不走 activeUserIdsInOrder 的过滤。
       await assertCanBriefUser(tx, refreshedRoot, author, input, mentions.userIds)
       const pureAgentOps =

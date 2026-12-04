@@ -7,11 +7,12 @@ import type { Author, LockedTask, TaskTransaction } from './task-events.js'
 /**
  * 谁能直接对用户说话（task 44796）。
  *
- * 审查者和其他 Agent 的评论 @ 用户必须用指针锚定一条"可回复的消息"：
+ * 审查者和其他 Agent 的评论 @ 用户必须用指针锚定一条允许的消息：
  * - 用户写的、有正文的评论；
  * - 任意流程动作事件（不限作者、不要求正文）——父子任务的阶段事件作者可能是 Agent，confirm 通常没有正文；
  * - 自动跟进提醒。
- * 任务创建、轻回复、任务关闭、PR 合并、重复任务触发都不能当锚点。
+ * 任务创建、轻回复、任务关闭、PR 合并、重复任务触发都不能当锚点
+ * （任务创建可以回复，见 comment-routes；只是不能当这里的锚点）。
  *
  * 执行者是默认发言人，@ 用户不需要锚点：门禁不校验指针和锚点类型；
  * 审查者和其他 Agent 还要求锚点正文直接 @ 过它本人。
@@ -19,7 +20,7 @@ import type { Author, LockedTask, TaskTransaction } from './task-events.js'
  * 提案/验收是流程发起，必须 @ 用户且只有执行者能提交，不走这里。
  */
 const BRIEFING_DENIED =
-  '要 @ 用户，请用 --reaction-to 锚定一条可回复消息（用户评论、流程动作、自动跟进）；提案/验收呈报不用锚点。审查者和其他 Agent 还要求那条消息 @ 过自己。'
+  '要 @ 用户，请用 --reaction-to 锚定一条用户评论、流程动作或自动跟进；提案/验收呈报不用锚点。审查者和其他 Agent 还要求那条消息 @ 过自己。'
 
 type Anchor = {
   type: string
