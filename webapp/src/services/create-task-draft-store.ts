@@ -11,9 +11,14 @@
 
 import { createJSONStorage, persist } from 'zustand/middleware'
 import { createStore } from 'zustand/vanilla'
+import {
+  DEFAULT_RECURRING_STATE,
+  type RecurringFormState,
+} from '@/components/tasks/recurring-settings'
+import type { TaskAgentChange } from '@/lib/sdk/modules/task'
 import { createDraftStorage } from './draft-storage.js'
 
-export const DRAFT_VERSION = 1
+export const DRAFT_VERSION = 2
 
 export interface CreateTaskDraftAttachment {
   id: string
@@ -25,11 +30,12 @@ export interface CreateTaskDraftAttachment {
 }
 
 export interface CreateTaskDraftSnapshot {
-  title: string
   description: string
   teamId: number | null
   repoId: number | null
   attachments: CreateTaskDraftAttachment[]
+  recurring: RecurringFormState
+  agentChanges: TaskAgentChange[]
 }
 
 export interface CreateTaskDraftState extends CreateTaskDraftSnapshot {
@@ -39,12 +45,33 @@ export interface CreateTaskDraftState extends CreateTaskDraftSnapshot {
   reset: () => void
 }
 
+/**
+ * 草稿是否有内容（正文 / 附件 / 成员变更 / 重复设置）。
+ *
+ * 一个定义两处用：关闭时要不要弹「保留当前内容」；重开时落点要不要跟着草稿一起恢复。
+ * 落点本身不算内容——只换了团队 / 代码库就关闭，下次打开跟随当前团队，不恢复这次的选择。
+ */
+export function draftHasContent(draft: {
+  description: string
+  attachments: ReadonlyArray<unknown>
+  agentChanges: ReadonlyArray<unknown>
+  recurring: Pick<RecurringFormState, 'isRecurring'>
+}): boolean {
+  return (
+    draft.description.trim().length > 0 ||
+    draft.attachments.length > 0 ||
+    draft.agentChanges.length > 0 ||
+    draft.recurring.isRecurring
+  )
+}
+
 const EMPTY_SNAPSHOT: CreateTaskDraftSnapshot = {
-  title: '',
   description: '',
   teamId: null,
   repoId: null,
   attachments: [],
+  recurring: DEFAULT_RECURRING_STATE,
+  agentChanges: [],
 }
 
 function normalizeAttachments(value: unknown): CreateTaskDraftAttachment[] {
@@ -74,15 +101,34 @@ function normalizeAttachments(value: unknown): CreateTaskDraftAttachment[] {
   return result
 }
 
+function normalizeAgentChanges(value: unknown): TaskAgentChange[] {
+  if (!Array.isArray(value)) return []
+  return value.filter((item): item is TaskAgentChange => {
+    if (!item || typeof item !== 'object') return false
+    const change = item as Partial<TaskAgentChange>
+    if (change.action === 'assign_agent') return typeof change.agentId === 'number'
+    if (change.action === 'assign_role')
+      return (
+        (change.role === 'executor' || change.role === 'reviewer') &&
+        typeof change.toAgentId === 'number'
+      )
+    return false
+  })
+}
+
 function normalizeSnapshot(value: unknown): CreateTaskDraftSnapshot {
   if (!value || typeof value !== 'object') return EMPTY_SNAPSHOT
   const raw = value as Partial<CreateTaskDraftSnapshot>
   return {
-    title: typeof raw.title === 'string' ? raw.title : '',
     description: typeof raw.description === 'string' ? raw.description : '',
     teamId: typeof raw.teamId === 'number' ? raw.teamId : null,
     repoId: typeof raw.repoId === 'number' ? raw.repoId : null,
     attachments: normalizeAttachments(raw.attachments),
+    recurring:
+      raw.recurring && typeof raw.recurring === 'object'
+        ? { ...DEFAULT_RECURRING_STATE, ...raw.recurring }
+        : DEFAULT_RECURRING_STATE,
+    agentChanges: normalizeAgentChanges(raw.agentChanges),
   }
 }
 
@@ -104,8 +150,9 @@ function createDraftStore(scope: string) {
         version: DRAFT_VERSION,
         storage: createJSONStorage(() => safeStorage),
         partialize: (state) => ({
-          title: state.title,
           description: state.description,
+          recurring: state.recurring,
+          agentChanges: state.agentChanges,
           teamId: state.teamId,
           repoId: state.repoId,
           // 只落 ready 附件引用：即使运行期混入 previewData/暂存凭证字段，也按白名单裁掉

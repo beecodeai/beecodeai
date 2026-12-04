@@ -1062,16 +1062,24 @@ describe('central business HTTP API', () => {
     })
     expect(mismatch.response.status).toBe(409)
     expect(mismatch.body.code).toBe('RepoComputerMismatch')
-    const commentMismatch = await rpc('comment/create', {
+    // 只写正文 @ 不传结构化变更：不再触发跨电脑校验，按引用记录。
+    const mentionOnly = await rpc('comment/create', {
       taskId: task.id,
       content: 'please join [@a2](mention://agent/2)',
       attachmentRefs: [],
     })
+    expect(mentionOnly.response.status).toBe(200)
+    const commentMismatch = await rpc('comment/create', {
+      taskId: task.id,
+      content: 'please join [@a2](mention://agent/2)',
+      agentChanges: [{ action: 'assign_agent', agentId: 2 }],
+    })
     expect(commentMismatch.response.status).toBe(409)
     expect(commentMismatch.body.code).toBe('RepoComputerMismatch')
+    // 成功的那条 @ 引用已落库；跨电脑的显式分配整条回滚，不再多出事件。
     expect(
       (await rpc('task/getEvents', { taskId: task.id, afterEventId: 0 })).body.items,
-    ).toHaveLength(1)
+    ).toHaveLength(2)
     expect(
       (
         await rpc('comment/create', {
@@ -1083,10 +1091,10 @@ describe('central business HTTP API', () => {
     ).toBe(200)
     const events = (await rpc('task/getEvents', { taskId: task.id, afterEventId: 0 })).body
       .items as Array<Record<string, unknown>>
-    expect(events.map((event) => event.type)).toEqual(['task_created', 'comment'])
+    expect(events.map((event) => event.type)).toEqual(['task_created', 'comment', 'comment'])
     expect((await rpc('task/get', { id: task.id })).body).toMatchObject({
       agentIds: [1],
-      lastEventId: events[1]?.id,
+      lastEventId: events[2]?.id,
     })
   })
 
@@ -1254,7 +1262,7 @@ describe('central business HTTP API', () => {
     })
   })
 
-  it('applies Human comment mentions before recording the comment event', async () => {
+  it('does not assign from Human comment mentions unless the client sends agentChanges', async () => {
     const computer = (await rpc('computer/create', { name: 'C' })).body.computerId as number
     await rpc('agent/create', {
       name: 'Fixture agent mentioned',
@@ -1278,10 +1286,26 @@ describe('central business HTTP API', () => {
     })
     expect(comment.response.status).toBe(200)
 
-    const events = (await rpc('task/getEvents', { taskId: task.id, afterEventId: 0 })).body
+    let events = (await rpc('task/getEvents', { taskId: task.id, afterEventId: 0 })).body
       .items as Array<Record<string, unknown>>
     expect(events.map((event) => event.type)).toEqual(['task_created', 'comment'])
-    expect(events[1]).toMatchObject({
+    expect(events[1]).not.toHaveProperty('agentChanges')
+    expect((await rpc('task/get', { id: task.id })).body).toMatchObject({
+      agentIds: [],
+      executorAgentId: null,
+      reviewerAgentId: null,
+    })
+
+    // 结构化变更由客户端提交；服务端只负责落库与校验。
+    const assigned = await rpc('comment/create', {
+      taskId: task.id,
+      content: 'please join [@mentioned](mention://agent/1)',
+      agentChanges: [{ action: 'assign_agent', agentId: 1 }],
+    })
+    expect(assigned.response.status).toBe(200)
+    events = (await rpc('task/getEvents', { taskId: task.id, afterEventId: 0 })).body
+      .items as Array<Record<string, unknown>>
+    expect(events[2]).toMatchObject({
       authorType: 'user',
       agentChanges: [
         { action: 'assign_agent', agentId: 1 },
@@ -1303,7 +1327,7 @@ describe('central business HTTP API', () => {
       agentIds: [1],
       executorAgentId: 1,
       reviewerAgentId: 1,
-      lastEventId: events[1]?.id,
+      lastEventId: events[2]?.id,
     })
   })
 
@@ -1409,7 +1433,7 @@ describe('central business HTTP API', () => {
     })
   })
 
-  it('inlines explicit agentChanges and mention auto-assign into one comment event', async () => {
+  it('applies only explicit agentChanges on a comment; body mentions are references', async () => {
     const computer = (await rpc('computer/create', { name: 'C' })).body.computerId as number
     await rpc('agent/create', {
       name: 'Fixture agent leaving',
@@ -1449,13 +1473,6 @@ describe('central business HTTP API', () => {
     expect(events.items.at(-1)).toMatchObject({
       type: 'comment',
       agentChanges: [
-        { action: 'assign_agent', agentId: 2 },
-        {
-          action: 'assign_role',
-          role: 'reviewer',
-          fromAgentId: 1,
-          toAgentId: 2,
-        },
         {
           action: 'pause_agent',
           agentId: 1,
@@ -1464,8 +1481,9 @@ describe('central business HTTP API', () => {
         },
       ],
     })
+    // 正文里的 @ 只是引用：不传 assign_agent 就不会把 B 加进来。
     expect((await rpc('task/get', { id: task.id })).body).toMatchObject({
-      agentIds: [2],
+      agentIds: [],
       pausedAgentIds: [1],
     })
   })

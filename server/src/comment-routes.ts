@@ -12,11 +12,7 @@ import { assertMarkdownOrThrow } from './markdown-gate.js'
 import { extractMentions } from './markdown-mentions.js'
 import { enrichPullRequestLinks } from './pull-request-links.js'
 import { canReadTeam, isTaskOwnerCandidate, resolveRepoReadActor } from './repo-visibility.js'
-import {
-  isParentExecutorOf,
-  isPrivilegedExecutor,
-  resolveRequestAuthor,
-} from './request-author-context.js'
+import { isParentExecutorOf, resolveRequestAuthor } from './request-author-context.js'
 import { assertTaskAccess } from './resource-access.js'
 import { RpcError, type RpcHandler } from './rpc.js'
 import { recordConfirmedProposalCitations } from './services/memory-entries.js'
@@ -130,7 +126,8 @@ const commentCreate: RpcHandler = async (ctx, raw) => {
   const author = await resolveRequestAuthor(ctx)
   const actor = await resolveRepoReadActor(ctx)
   // 凭证 mention 并入任务：人类作者，或特权执行者。只在这里判一次，随事件输入下传。
-  const credentialMentionAllowed = await isPrivilegedExecutor(ctx.deps.db.orm, author)
+  // 正文 @ 凭证的副作用只属于人类作者；特权执行者也走显式授权接口。
+  const credentialMentionAllowed = author.type === 'user'
   const hasAgentChanges = input.agentChanges !== undefined
   const isAccept = input.workflowAction === 'accept'
   // 带指针且无流程动作：短正文是轻回复，长正文是回复评论。成员变更互斥、空白正文拒绝，行为不变。
@@ -184,7 +181,7 @@ const commentCreate: RpcHandler = async (ctx, raw) => {
     )
   // A11：评论 mention 的授权校验放在写事务之前；失败用独立事务写 failure 审计，
   // 避免审计跟随后续评论事务回滚。
-  if ((author.type === 'user' || credentialMentionAllowed) && mentions.credentialIds.length > 0) {
+  if (credentialMentionAllowed && mentions.credentialIds.length > 0) {
     const [currentTask] = await ctx.deps.db.orm
       .select({ credentialIds: tasks.credentialIds })
       .from(tasks)
@@ -327,60 +324,10 @@ const commentCreate: RpcHandler = async (ctx, raw) => {
       let memberChanges: AppliedTaskAgentChange[] | undefined
       let memberTask: TaskAgentSnapshot | undefined
       const requested: RequestedTaskAgentChange[] = []
-      const explicitMembershipAgentIds = new Set<number>()
       if (input.agentChanges) {
         if (current.status !== 'open')
           throw new RpcError('InvalidParams', '智能体变更要求任务处于进行中')
         requested.push(...input.agentChanges)
-        for (const change of input.agentChanges)
-          if (change.action !== 'assign_role') explicitMembershipAgentIds.add(change.agentId)
-      }
-
-      // 只有用户 @ Agent 会分配成员；Agent 的 @ 是点名/引用，避免解释或转述时误加成员。
-      if (current.status === 'open' && author.type === 'user' && mentions.agentIds.length > 0) {
-        const [repo] = await tx.select().from(repos).where(eq(repos.id, current.repoId)).limit(1)
-        const candidateAgentIds = mentions.agentIds.filter(
-          (agentId) => !explicitMembershipAgentIds.has(agentId),
-        )
-        const mentionedAgents =
-          candidateAgentIds.length === 0
-            ? []
-            : await tx
-                .select({
-                  id: agents.id,
-                  computerId: agents.computerId,
-                  deletedAt: computers.deletedAt,
-                })
-                .from(agents)
-                .innerJoin(computers, eq(computers.id, agents.computerId))
-                .where(and(inArray(agents.id, candidateAgentIds), isNull(agents.deletedAt)))
-        const agentById = new Map(mentionedAgents.map((agent) => [agent.id, agent]))
-        await assertAllowedTaskAgentIds(tx, {
-          actor: accessActor,
-          teamId: current.teamId,
-          memberIds: [...current.agentIds, ...current.pausedAgentIds],
-          agentIds: mentionedAgents.map((agent) => agent.id),
-        })
-        for (const agentId of mentions.agentIds) {
-          if (explicitMembershipAgentIds.has(agentId)) continue
-          const agent = agentById.get(agentId)
-          if (!agent) continue
-          if (current.agentIds.includes(agentId)) continue
-          if (agent.deletedAt !== null)
-            throw new RpcError('ComputerDeleted', '电脑已删除', {
-              computerId: agent.computerId,
-            })
-          if (repo && repo.repoType === 'local_path' && agent.computerId !== repo.computerId)
-            throw new RpcError('RepoComputerMismatch', '智能体属于其他电脑', {
-              repoId: repo.id,
-              repoComputerId: repo.computerId,
-              agentId,
-              agentComputerId: agent.computerId,
-            })
-          if (current.pausedAgentIds.includes(agentId)) {
-            if (author.type === 'user') requested.push({ action: 'resume_agent', agentId })
-          } else requested.push({ action: 'assign_agent', agentId })
-        }
       }
 
       // 职责目标必须是成员：--executor / --reviewer 指定非成员时先加入（暂停的恢复），

@@ -33,6 +33,14 @@ interface TaskAgentSheetProps {
   onToggleChange: (change: TaskAgentChange) => void
   /** 为尚未入组但已被 @ 的 Agent 暂存/取消角色 */
   onToggleMentionedRole: (agentId: number, role: TaskRole) => void
+  /**
+   * 一个模式参数决定整套行为，不在调用处拼布尔：
+   * - members（默认）：评论 / 创建层 @ 成员，两个 tab、可停用、点行插入并关闭；
+   * - default-agents：任务详情里设置默认智能体，无 tab、无停用、每行直接给角色按钮、点行不关、底部确认。
+   */
+  mode?: 'members' | 'default-agents'
+  /** 仅 default-agents：确认把角色写回表单 */
+  onConfirm?: () => void
 }
 
 function sameIds(left: number[], right: number[]) {
@@ -76,7 +84,9 @@ function taskAgentSheetPropsEqual(previous: TaskAgentSheetProps, next: TaskAgent
     previous.onAfterClose === next.onAfterClose &&
     previous.onMention === next.onMention &&
     previous.onToggleChange === next.onToggleChange &&
-    previous.onToggleMentionedRole === next.onToggleMentionedRole
+    previous.onToggleMentionedRole === next.onToggleMentionedRole &&
+    previous.mode === next.mode &&
+    previous.onConfirm === next.onConfirm
   )
 }
 
@@ -119,7 +129,17 @@ export const TaskAgentSheet = memo(function TaskAgentSheet({
   onMention,
   onToggleChange,
   onToggleMentionedRole,
+  mode = 'members',
+  onConfirm,
 }: TaskAgentSheetProps) {
+  const isDefaultAgents = mode === 'default-agents'
+  // 两种模式的整套差异只在这里派生，调用处不再逐个传布尔。
+  const hideHumans = isDefaultAgents
+  const allowPause = !isDefaultAgents
+  const closeOnMention = !isDefaultAgents
+  const alwaysShowRoles = isDefaultAgents
+  const confirmLabel = isDefaultAgents ? '确认' : undefined
+  const confirmDisabled = isDefaultAgents && task.executorAgentId === null
   const computers = useComputerStore((state) => state.computers)
   const [tab, setTab] = useState<'agent' | 'user'>('agent')
   const [query, setQuery] = useState('')
@@ -169,11 +189,11 @@ export const TaskAgentSheet = memo(function TaskAgentSheet({
   return (
     <PickerModal
       visible={open}
-      title="@ 团队成员"
+      title={isDefaultAgents ? '默认智能体' : '@ 团队成员'}
       // 两个 tab + 搜索 + 行内角色按钮：富选择器，桌面走 512 内容对话框。
       desktopDialog
-      // tabs 就是头部：两端都不渲染可见标题（旧设计也是 sr-only，11/28 迁移带出了 50px 标题块）。
-      titleHidden
+      // 评论 @ 成员用 tabs 当头部；默认智能体只有一个智能体列表，用普通标题，不画 tab 下划线。
+      titleHidden={!isDefaultAgents}
       onClose={onClose}
       onCloseAutoFocus={(event) => {
         // 回焦交给调用方的 onAfterClose：桌面还给编辑器，手机由平台分支决定（touch 直接 return）。
@@ -182,59 +202,63 @@ export const TaskAgentSheet = memo(function TaskAgentSheet({
       }}
       content={
         <div className="flex min-h-0 flex-1 flex-col">
-          <div
-            role="tablist"
-            aria-label="@ 成员类型"
-            // 左 / 中 / 右三个空隙相等：标签按自身宽度排布，间距全交给 justify-evenly。
-            className="flex shrink-0 justify-evenly border-b border-slate-100 pt-1"
-          >
-            <button
-              type="button"
-              role="tab"
-              aria-selected={tab === 'agent'}
-              onClick={() => setTab('agent')}
-              className={cn(
-                // 16px 透明热区把可点范围补回 80px（标签本身只有 48px 宽）。
-                'relative inline-flex min-h-11 items-center text-[16px] transition-colors',
-                'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
-                tab === 'agent' ? 'font-semibold text-foreground' : 'text-muted-foreground',
-              )}
+          {!hideHumans && (
+            <div
+              role="tablist"
+              aria-label="@ 成员类型"
+              // 左 / 中 / 右三个空隙相等：标签按自身宽度排布，间距全交给 justify-evenly。
+              className="flex shrink-0 justify-evenly border-b border-slate-100 pt-1"
             >
-              <span aria-hidden className="absolute inset-y-0 -left-4 -right-4" />
-              <span className="relative inline-flex h-11 items-center">
-                智能体
-                {tab === 'agent' && (
-                  <span
-                    aria-hidden
-                    className="absolute inset-x-0 -bottom-px h-0.5 rounded-full bg-primary"
-                  />
+              <button
+                type="button"
+                role="tab"
+                aria-selected={tab === 'agent'}
+                onClick={() => setTab('agent')}
+                className={cn(
+                  // 16px 透明热区把可点范围补回 80px（标签本身只有 48px 宽）。
+                  'relative inline-flex min-h-11 items-center text-[16px] transition-colors',
+                  'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                  tab === 'agent' ? 'font-semibold text-foreground' : 'text-muted-foreground',
                 )}
-              </span>
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={tab === 'user'}
-              onClick={() => setTab('user')}
-              className={cn(
-                // 16px 透明热区把可点范围补回 64px（标签本身只有 32px 宽）。
-                'relative inline-flex min-h-11 items-center text-[16px] transition-colors',
-                'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
-                tab === 'user' ? 'font-semibold text-foreground' : 'text-muted-foreground',
+              >
+                <span aria-hidden className="absolute inset-y-0 -left-4 -right-4" />
+                <span className="relative inline-flex h-11 items-center">
+                  智能体
+                  {tab === 'agent' && (
+                    <span
+                      aria-hidden
+                      className="absolute inset-x-0 -bottom-px h-0.5 rounded-full bg-primary"
+                    />
+                  )}
+                </span>
+              </button>
+              {!hideHumans && (
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={tab === 'user'}
+                  onClick={() => setTab('user')}
+                  className={cn(
+                    // 16px 透明热区把可点范围补回 64px（标签本身只有 32px 宽）。
+                    'relative inline-flex min-h-11 items-center text-[16px] transition-colors',
+                    'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                    tab === 'user' ? 'font-semibold text-foreground' : 'text-muted-foreground',
+                  )}
+                >
+                  <span aria-hidden className="absolute inset-y-0 -left-4 -right-4" />
+                  <span className="relative inline-flex h-11 items-center">
+                    用户
+                    {tab === 'user' && (
+                      <span
+                        aria-hidden
+                        className="absolute inset-x-0 -bottom-px h-0.5 rounded-full bg-primary"
+                      />
+                    )}
+                  </span>
+                </button>
               )}
-            >
-              <span aria-hidden className="absolute inset-y-0 -left-4 -right-4" />
-              <span className="relative inline-flex h-11 items-center">
-                用户
-                {tab === 'user' && (
-                  <span
-                    aria-hidden
-                    className="absolute inset-x-0 -bottom-px h-0.5 rounded-full bg-primary"
-                  />
-                )}
-              </span>
-            </button>
-          </div>
+            </div>
+          )}
           <div className="shrink-0 px-4 pb-2">
             <div className="relative mt-3">
               <Search
@@ -280,10 +304,14 @@ export const TaskAgentSheet = memo(function TaskAgentSheet({
             <div className={cn('col-start-1 row-start-1 px-4 pb-4', tab === 'user' && 'invisible')}>
               {filteredAgents.map((agent) => {
                 const isMember = members.has(agent.id)
+                // 已有成员，或本次 @ 了不止一个 Agent，才给角色按钮；只 @ 一个时
+                // 单个 Agent 就是执行者兼审查者，不需要再设角色。
                 const canAssignRole =
+                  alwaysShowRoles ||
                   isMember ||
                   ((members.size > 0 || mentionedAgentIds.length > 1) &&
                     mentionedAgentIds.includes(agent.id))
+                const showPause = isMember && allowPause
                 const paused = task.pausedAgentIds.includes(agent.id)
                 const pendingMemberChange = pendingChanges.find(
                   (change) => change.action !== 'assign_role' && change.agentId === agent.id,
@@ -313,7 +341,9 @@ export const TaskAgentSheet = memo(function TaskAgentSheet({
                     className={cn(
                       'items-center gap-1 border-b border-slate-100 py-2 last:border-0',
                       canAssignRole
-                        ? 'grid grid-cols-[minmax(0,1fr)_2.75rem_2.75rem_2.75rem]'
+                        ? allowPause
+                          ? 'grid grid-cols-[minmax(0,1fr)_2.75rem_2.75rem_2.75rem]'
+                          : 'grid grid-cols-[minmax(0,1fr)_2.75rem_2.75rem]'
                         : 'flex',
                     )}
                   >
@@ -322,7 +352,7 @@ export const TaskAgentSheet = memo(function TaskAgentSheet({
                       aria-label={`引用 ${agent.name}`}
                       onClick={() => {
                         onMention(agent.id)
-                        onClose()
+                        if (closeOnMention) onClose()
                       }}
                       className="min-w-0 flex-1 min-h-11 text-left"
                     >
@@ -394,7 +424,7 @@ export const TaskAgentSheet = memo(function TaskAgentSheet({
                           {pendingReviewer?.toAgentId === agent.id && <PendingDot />}
                           审查者
                         </button>
-                        {isMember && (
+                        {showPause && (
                           <button
                             type="button"
                             aria-label={`${displayedPaused ? '恢复' : '停用'} ${agent.name}${pendingMemberChange ? '（待发送）' : ''}`}
@@ -416,9 +446,9 @@ export const TaskAgentSheet = memo(function TaskAgentSheet({
                             {displayedPaused ? '恢复' : '停用'}
                           </button>
                         )}
-                        {!isMember && <span aria-hidden className="min-h-11 min-w-11" />}
                       </>
                     )}
+                    {canAssignRole && allowPause && !showPause && <span aria-hidden />}
                   </div>
                 )
               })}
@@ -427,6 +457,21 @@ export const TaskAgentSheet = memo(function TaskAgentSheet({
               )}
             </div>
           </div>
+          {confirmLabel && (
+            <div className="shrink-0 border-t border-slate-100 px-4 py-3">
+              <button
+                type="button"
+                disabled={confirmDisabled}
+                onClick={() => {
+                  onConfirm?.()
+                  onClose()
+                }}
+                className="w-full rounded-full bg-primary py-2.5 text-[15px] font-semibold text-primary-foreground disabled:opacity-40"
+              >
+                {confirmLabel}
+              </button>
+            </div>
+          )}
         </div>
       }
     />

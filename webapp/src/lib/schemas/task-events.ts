@@ -53,6 +53,8 @@ export type TaskCreatedEvent = BaseEvent & {
 export type AgentsUpdatedEvent = BaseEvent & {
   type: 'agents_updated'
   changes: AppliedTaskAgentChange[]
+  /** 系统给出的整句说明（删除执行者 / 触发跳过等）；没有时按 changes 自动生成。 */
+  content?: string
 }
 export type TaskClosedEvent = BaseEvent & { type: 'task_closed' }
 export type TaskReopenedEvent = BaseEvent & { type: 'task_reopened' }

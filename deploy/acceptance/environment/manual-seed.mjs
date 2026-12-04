@@ -214,6 +214,12 @@ export async function seedManualAcceptance({
   await client.createComment({
     taskId: task.id,
     content: `验收示例任务：成员为 ${mention(executor.id)}（执行者）与 ${mention(reviewer.id)}（审查者）。`,
+    agentChanges: [
+      { action: 'assign_agent', agentId: executor.id },
+      { action: 'assign_agent', agentId: reviewer.id },
+      { action: 'assign_role', role: 'executor', toAgentId: executor.id },
+      { action: 'assign_role', role: 'reviewer', toAgentId: reviewer.id },
+    ],
   })
   const backlogTask = await client.createTask({
     repoId: repo.id,

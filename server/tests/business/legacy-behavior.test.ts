@@ -293,7 +293,7 @@ describe('legacy center API behavior', () => {
     }
   })
 
-  it('filters task lists and projects only Markdown AST credential/repo mentions on create', async () => {
+  it('filters task lists and authorizes description credential mentions at create', async () => {
     const repo = await createGitRepo('repo')
     await target.client.query(
       `INSERT INTO "teams" ("id","ownerUserId","name","isSystem","createdAt","updatedAt") VALUES (100,1,'systemtest',true,1,1) ON CONFLICT DO NOTHING`,
@@ -323,20 +323,24 @@ describe('legacy center API behavior', () => {
       ].join('\n'),
       isRecurring: false,
     })
+    const computerId = (await rpc('computer/create', { name: 'C' })).body.computerId as number
+    const agentId = (await rpc('agent/create', { name: 'A', computerId, runtimeType: 'claude' }))
+      .body.id as number
     const recurring = await rpc('task/create', {
       repoId: repo.id,
       title: 'Recurring',
       isRecurring: true,
       recurrenceRule: 'FREQ=DAILY',
       dtstart: Date.now() + 60_000,
+      agentChanges: [{ action: 'assign_agent', agentId }],
     })
     await target.client.query(
       `INSERT INTO "tasks" ("id","repoId","teamId","title","description","status","createdAt","updatedAt","isRecurring","recurringAgentIds","credentialIds","referencedRepoIds") VALUES (999,100,100,'Hidden','','open',1,1,false,'[]'::jsonb,'[]'::jsonb,'[]'::jsonb)`,
     )
 
-    // 描述里的凭证 mention 不再声明（忽略、当普通文本）；repo mention 仍投影 referencedRepoIds。
+    // 人类创建时描述里 @ 凭证即授权；repo mention 仍投影 referencedRepoIds。
     expect(normal.body).toMatchObject({
-      credentialIds: [],
+      credentialIds: [2],
       referencedRepoIds: [3],
     })
     expect(

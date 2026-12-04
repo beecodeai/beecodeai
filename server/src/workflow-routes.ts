@@ -14,7 +14,7 @@ import { type CommittedChangeSet, recordTaskChange } from './committed-changes.j
 import { repos, sessions, taskEvents, tasks } from './db/schema.js'
 import { assertMarkdownOrThrow } from './markdown-gate.js'
 import { extractMentions } from './markdown-mentions.js'
-import { recurringCursor } from './recurrence.js'
+import { assertRecurringAgentSelection, recurringCursor } from './recurrence.js'
 import { closeTaskAndChainRecurring, triggerRecurringOccurrence } from './recurring-task.js'
 import {
   canReadTeam,
@@ -489,6 +489,12 @@ const taskUpdate: RpcHandler = async (ctx, raw) => {
           }
         : null
       if (recurring) {
+        // 只在显式改默认智能体 / 首次打开重复时要求 1—2 个；已暂停的空系列不挡住改文案。
+        if (
+          input.recurringAgentIds !== undefined ||
+          (input.isRecurring === true && !current.isRecurring)
+        )
+          assertRecurringAgentSelection(recurring.recurringAgentIds)
         await assertActiveAgentIds(tx, recurring.recurringAgentIds)
         await assertAllowedTaskAgentIds(tx, {
           actor,

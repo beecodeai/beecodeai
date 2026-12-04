@@ -241,14 +241,12 @@ describe('TaskCredentialCard', () => {
   it('关闭态与无权限态只读，不出现添加入口', async () => {
     const view = renderCard({ closed: true })
     await screen.findByText('部署上传凭证')
-    expect(screen.getByText('任务已关闭，任务凭证只读。')).toBeInTheDocument()
     expect(screen.queryAllByText('移除')).toHaveLength(0)
     expect(screen.queryByText('+ 添加凭证')).toBeNull()
     view.unmount()
 
     renderCard({ canEdit: false })
     await screen.findByText('部署上传凭证')
-    expect(screen.getByText('你没有管理任务凭证的权限。')).toBeInTheDocument()
     expect(screen.queryByText('+ 添加凭证')).toBeNull()
   })
 
@@ -303,15 +301,16 @@ describe('TaskCredentialCard', () => {
     expect(screen.getByText('+ 添加凭证')).toBeInTheDocument()
   })
 
-  it('空态：可添加时不再提示「在对话中引用凭证即可授权」', async () => {
+  it('空态：可添加时只保留添加入口；没有添加入口时整卡不渲染', async () => {
     mocks.getCredentials.mockResolvedValue({ items: [] })
     const view = renderCard()
-    expect(await screen.findByText('暂无生效凭证')).toBeInTheDocument()
+    expect(await screen.findByText('+ 添加凭证')).toBeInTheDocument()
+    expect(screen.queryByText('暂无生效凭证')).toBeNull()
     expect(screen.queryByText('在对话中引用凭证即可授权')).toBeNull()
     view.unmount()
 
     renderCard({ canAdd: false })
-    expect(await screen.findByText('暂无生效凭证')).toBeInTheDocument()
-    expect(screen.getByText('在对话中引用凭证即可授权')).toBeInTheDocument()
+    await waitFor(() => expect(screen.queryByText('任务凭证')).toBeNull())
+    expect(screen.queryByText('暂无生效凭证')).toBeNull()
   })
 })

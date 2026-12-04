@@ -42,6 +42,7 @@ import {
 import { TaskAgentSheet } from '@/components/tasks/task-agent-sheet.js'
 import { TaskInputQuickActions } from '@/components/tasks/task-input-quick-actions.js'
 import {
+  clearUploadCache,
   TaskMessageEditor,
   type TaskMessageEditorRef,
 } from '@/components/tasks/task-message-editor.js'
@@ -49,10 +50,16 @@ import { isTeamVisibleHuman } from '@/components/tasks/task-owner-sheet.js'
 import { PASTE_CREDENTIAL_NAME } from '@/components/tasks/temporary-credential-form.js'
 import { WorkflowSheet } from '@/components/tasks/workflow-sheet.js'
 import { Button } from '@/components/ui'
+import { useIsDesktop } from '@/hooks/use-media-query'
 import type { TaskConfig } from '@/lib/schemas/task-events.js'
 import { errorText } from '@/lib/sdk'
 import { ATTACHMENT_UPLOAD_MAX_BYTES } from '@/lib/sdk/modules/attachment.js'
 import type { TaskAgentChange } from '@/lib/sdk/modules/task.js'
+import {
+  mergeMentionedAgentChanges,
+  pruneOrphanRoleChanges,
+  sameAgentIds,
+} from '@/lib/task-agent-changes'
 import {
   agentChangeConflictsWith,
   agentChangesEqual,
@@ -161,12 +168,6 @@ function describeAgentChange(
   return { icon: X, label: `移除 ${getAgentName(change.agentId)}` }
 }
 
-function extractMentionedAgentIds(content: string): number[] {
-  const ids = new Set<number>()
-  for (const match of content.matchAll(/\]\(mention:\/\/agent\/(\d+)\)/g)) ids.add(Number(match[1]))
-  return [...ids]
-}
-
 export const TaskInputBar = forwardRef<TaskInputBarHandle, TaskInputBarProps>(function TaskInputBar(
   {
     taskId,
@@ -198,6 +199,7 @@ export const TaskInputBar = forwardRef<TaskInputBarHandle, TaskInputBarProps>(fu
   ref,
 ) {
   const runtime = useOptionalAppRuntime()
+  const isDesktop = useIsDesktop()
   const editorRef = useRef<TaskMessageEditorRef>(null)
   const annotationRef = useRef<ImageAnnotationHandle>(null)
   const cardRef = useRef<HTMLDivElement>(null)
@@ -362,10 +364,19 @@ export const TaskInputBar = forwardRef<TaskInputBarHandle, TaskInputBarProps>(fu
 
   // 草稿 store：真实 App 按「Server + 账号」建持久化 store；单测/独立预览没有 runtime 时退回内存 store
   const draftScope = runtime?.user ? getAccountScope(runtime.user.id) : null
+  const mountedRef = useRef(true)
+  useEffect(
+    () => () => {
+      mountedRef.current = false
+    },
+    [],
+  )
   const draftStore: TaskDraftStore = useMemo(
     () => (draftScope ? getTaskDraftStore(draftScope) : useTaskDraftStore),
     [draftScope],
   )
+  // 评论的上传缓存按「账号 + 任务」隔离：离开任务页后仍在后台传，回来能看到进度 / 失败。
+  const uploadCacheKey = `comment:${draftScope ?? 'anon'}:${taskId}`
   const draftData = useStore(draftStore, (s) => s.drafts[taskId])
   const input = draftData?.text ?? ''
   const attachments = draftData?.attachments ?? []
@@ -472,7 +483,8 @@ export const TaskInputBar = forwardRef<TaskInputBarHandle, TaskInputBarProps>(fu
     () => users.filter((user) => isTeamVisibleHuman(user, task?.teamMemberIds)),
     [users, task?.teamMemberIds],
   )
-  const mentionedAgentIds = useMemo(() => extractMentionedAgentIds(input), [input])
+  // 正文 @ 用编辑器的 mention 节点（AST），不从 Markdown 正则猜：代码块里的链接不算 @。
+  const [mentionedAgentIds, setMentionedAgentIds] = useState<number[]>([])
 
   // Refs for latest values (used in callbacks that depend on both text and attachments)
   const textRef = useRef(input)
@@ -480,19 +492,24 @@ export const TaskInputBar = forwardRef<TaskInputBarHandle, TaskInputBarProps>(fu
   textRef.current = input
   attachmentsRef.current = attachments
 
+  // 打开任务 / 文案变化（含草稿恢复）时，从编辑器 AST 同步一次已 @ 的智能体。
+  // biome-ignore lint/correctness/useExhaustiveDependencies: 依赖正文变化，重新读编辑器当前节点
+  useEffect(() => {
+    const next = editorRef.current?.getMentionedAgentIds?.() ?? []
+    setMentionedAgentIds((prev) => (sameAgentIds(prev, next) ? prev : next))
+  }, [taskId, input])
+
   const handleInputChange = useCallback(
     (value: string) => {
       setDraft(taskId, value, attachmentsRef.current)
+      const mentioned = editorRef.current?.getMentionedAgentIds?.() ?? []
+      setMentionedAgentIds((prev) => (sameAgentIds(prev, mentioned) ? prev : mentioned))
       if (!task) return
-      const mentioned = new Set(extractMentionedAgentIds(value))
-      const members = new Set([...task.agentIds, ...task.pausedAgentIds])
       const current = draftStore.getState().drafts[taskId]?.agentChanges ?? []
-      const next = current.filter(
-        (change) =>
-          change.action !== 'assign_role' ||
-          members.has(change.toAgentId) ||
-          mentioned.has(change.toAgentId),
-      )
+      const next = pruneOrphanRoleChanges(current, mentioned, [
+        ...task.agentIds,
+        ...task.pausedAgentIds,
+      ])
       if (next.length !== current.length) setDraftAgentChanges(taskId, next)
     },
     [taskId, task, draftStore, setDraft, setDraftAgentChanges],
@@ -600,14 +617,19 @@ export const TaskInputBar = forwardRef<TaskInputBarHandle, TaskInputBarProps>(fu
     const credentialMd = getCredentialMarkdown(createdCredentials)
     const content = [text, credentialMd].filter(Boolean).join('\n\n')
 
+    const mergedChanges = mergeMentionedAgentChanges(
+      editorRef.current?.getMentionedAgentIds?.() ?? [],
+      agentChanges,
+    )
     const sent =
-      agentChanges.length > 0
-        ? await onSend(content, selectedWorkflowAction ?? undefined, agentChanges)
+      mergedChanges.length > 0
+        ? await onSend(content, selectedWorkflowAction ?? undefined, mergedChanges)
         : selectedWorkflowAction
           ? await onSend(content, selectedWorkflowAction)
           : await onSend(content)
     if (sent) {
       clearDraft(taskId)
+      clearUploadCache(uploadCacheKey)
       setSelectedWorkflowAction(null)
       // 没圈画的标注页：发送后收起，改用标准图片预览（和点开一条已发送图片完全一样）
       if (annotation && annotationStrokes === 0) {
@@ -640,6 +662,7 @@ export const TaskInputBar = forwardRef<TaskInputBarHandle, TaskInputBarProps>(fu
     selectedWorkflowAction,
     onSend,
     clearDraft,
+    uploadCacheKey,
     isSendingTemporaryCredentials,
     setDraft,
     annotation,
@@ -779,6 +802,11 @@ export const TaskInputBar = forwardRef<TaskInputBarHandle, TaskInputBarProps>(fu
             sessionsLoaded={sessionsLoaded}
             hasSessions={hasSessions}
             isClosed={isClosed}
+            noDefaultAgents={
+              task?.isRecurring === true &&
+              task.agentIds.length === 0 &&
+              task.recurringAgentIds.length === 0
+            }
             triggering={triggering}
             sending={sending}
             closing={closing}
@@ -822,6 +850,22 @@ export const TaskInputBar = forwardRef<TaskInputBarHandle, TaskInputBarProps>(fu
             annotating={annotation !== null || screenshotBusy}
             onInlineImageAnnotate={openAnnotation}
             onAttachmentPreview={onAttachmentPreview}
+            persistUploads
+            uploadCacheKey={uploadCacheKey}
+            onUploaded={(attachment) => {
+              // 编辑器还在：节点已经插进正文；卸载后才需要把引用补进持久化草稿。
+              if (mountedRef.current || attachment.status !== 'ready') return
+              const current = draftStore.getState().drafts[taskId]
+              const snippet =
+                attachment.type === 'image'
+                  ? `
+
+![${attachment.name}](${attachment.contentRef})`
+                  : ` [${attachment.name}](${attachment.contentRef})`
+              draftStore
+                .getState()
+                .setDraft(taskId, (current?.text ?? '') + snippet, current?.attachments ?? [])
+            }}
             draftStore={draftStore}
             belowAttachments={
               agentChanges.length > 0 ? (
@@ -853,8 +897,10 @@ export const TaskInputBar = forwardRef<TaskInputBarHandle, TaskInputBarProps>(fu
           >
             <Button
               variant={canSend ? 'primary' : 'secondary'}
-              size="icon"
-              className="shrink-0 rounded-full h-10 w-10"
+              size={isDesktop ? 'lg' : 'icon'}
+              className={
+                isDesktop ? 'shrink-0 gap-1.5 rounded-full px-5' : 'shrink-0 rounded-full h-10 w-10'
+              }
               onClick={handleSend}
               disabled={
                 !canSend ||
@@ -872,6 +918,7 @@ export const TaskInputBar = forwardRef<TaskInputBarHandle, TaskInputBarProps>(fu
               ) : (
                 <Send size={16} />
               )}
+              {isDesktop && '发送'}
             </Button>
           </TaskMessageEditor>
         </div>

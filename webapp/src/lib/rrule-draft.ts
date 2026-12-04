@@ -13,6 +13,7 @@
 
 import { RRule, type Options as RRuleOptions, type Weekday as RRuleWeekday } from 'rrule'
 import type { LocalTime, Weekday } from './rrule-utils'
+import { describeRrule } from './rrule-utils'
 
 // ─── Types ───────────────────────────────────────────────────────────
 
@@ -372,70 +373,22 @@ function parseRRule(recurrenceRule: string, dtstart: number): RRule {
 // ─── Preview ─────────────────────────────────────────────────────────
 
 /** RRuleDraft → 中文预览（用于 UI 显示） */
-export function draftToPreview(draft: RRuleDraft): string {
+/**
+ * 草稿 → 人类可读摘要（全产品唯一实现）。
+ *
+ * 走和已保存任务同一个 describeRrule：short 给胶囊 / 详情行（只频率+时间），
+ * full 给弹层预览（追加结束条件）。三处共用同一措辞，不另写第二套。
+ */
+export function draftToSummary(draft: RRuleDraft, variant: 'short' | 'full' = 'short'): string {
   if (draft.kind === 'manual') return '手动触发'
-
-  const prefix = buildPrefix(draft)
-  const timeStr = 'time' in draft ? ` ${formatTime(draft.time)}` : ''
-  const endStr = buildEndPreview(draft.end)
-  return `${prefix}${timeStr}${endStr}`
-}
-
-const FREQ_UNIT: Record<FreqKind, string> = {
-  minutely: '分钟',
-  hourly: '小时',
-  daily: '天',
-  weekly: '周',
-  monthly: '月',
-}
-
-function intervalWord(interval: number, kind: FreqKind): string {
-  if (interval === 1) return ''
-  if (interval === 2 && (kind === 'weekly' || kind === 'monthly')) return '两'
-  return ` ${interval} `
-}
-
-function buildPrefix(draft: Exclude<RRuleDraft, { kind: 'manual' }>): string {
-  const word = intervalWord(draft.interval, draft.kind)
-  const unit = FREQ_UNIT[draft.kind]
-  const base = `每${word}${unit}`.replace(/\s+/g, ' ').trim()
-
-  if (draft.kind === 'weekly') {
-    if (draft.weekdays.length === 0) return base
-    const days = draft.weekdays.map((d) => `周${WEEKDAY_LABELS[d]}`).join('、')
-    return `${base}的${days}`
-  }
-  if (draft.kind === 'monthly') {
-    if (draft.daysOfMonth.length === 0) return base
-    const days = draft.daysOfMonth.slice().sort(sortDaysOfMonth).map(formatDayOfMonth).join('、')
-    return `${base}的 ${days}`
-  }
-  return base
-}
-
-function sortDaysOfMonth(a: number, b: number): number {
-  // 负数（最后几天）排在正数后面
-  if (a < 0 && b >= 0) return 1
-  if (a >= 0 && b < 0) return -1
-  return a - b
+  const { recurrenceRule, dtstart } = draftToRrule(draft)
+  return describeRrule(recurrenceRule, dtstart, variant)
 }
 
 function formatDayOfMonth(day: number): string {
   if (day === -1) return '最后一天'
   if (day < 0) return `倒数第 ${-day} 天`
   return `${day} 号`
-}
-
-function buildEndPreview(end: RecurrenceEnd): string {
-  if (end.kind === 'count') return `，重复 ${end.count} 次后结束`
-  if (end.kind === 'until') {
-    const d = new Date(end.date)
-    const y = d.getFullYear()
-    const m = String(d.getMonth() + 1).padStart(2, '0')
-    const dd = String(d.getDate()).padStart(2, '0')
-    return `，${y}-${m}-${dd} 后结束`
-  }
-  return ''
 }
 
 // ─── Validate ────────────────────────────────────────────────────────
@@ -467,12 +420,6 @@ export function validateDraft(draft: RRuleDraft): string | null {
 }
 
 // ─── Time helpers ────────────────────────────────────────────────────
-
-function formatTime(time: LocalTime): string {
-  const h = String(time.hour).padStart(2, '0')
-  const m = String(time.minute).padStart(2, '0')
-  return `${h}:${m}`
-}
 
 function dtstartToLocalTime(dtstart: number): LocalTime {
   const d = new Date(dtstart)

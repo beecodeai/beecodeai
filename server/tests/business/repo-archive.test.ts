@@ -129,16 +129,20 @@ beforeEach(async () => {
       updatedAt: 1,
     },
   ])
+  // 重复任务必须有 1—2 个默认智能体，归档调度用例才走得到「前移 nextRunAt」。
+  await target.client.query(
+    'INSERT INTO "agents" ("id","name","computerId","runtimeType","createdAt","updatedAt") VALUES (1,$$A$$,1,$$claude$$,1,1)',
+  )
   // 任务 1：alpha 上，用于换库负例和「已在归档库上的任务」；任务 2/3：gamma 上的重复任务。
   await target.client.query(
     'INSERT INTO "tasks" ("id","repoId","teamId","title","status","createdAt","updatedAt") VALUES (1,1,1,\'alpha task\',\'open\',1,1)',
   )
   await target.client.query(
-    'INSERT INTO "tasks" ("id","repoId","teamId","title","status","isRecurring","recurrenceRule","dtstart","nextRunAt","recurringAgentIds","createdAt","updatedAt") VALUES (2,3,1,\'gamma recurring\',\'open\',true,\'FREQ=DAILY;INTERVAL=1\',1000,$1,\'[]\'::jsonb,1,1)',
+    'INSERT INTO "tasks" ("id","repoId","teamId","title","status","isRecurring","recurrenceRule","dtstart","nextRunAt","recurringAgentIds","createdAt","updatedAt") VALUES (2,3,1,\'gamma recurring\',\'open\',true,\'FREQ=DAILY;INTERVAL=1\',1000,$1,\'[1]\'::jsonb,1,1)',
     [Date.now() - 1000],
   )
   await target.client.query(
-    'INSERT INTO "tasks" ("id","repoId","teamId","title","status","isRecurring","recurrenceRule","dtstart","nextRunAt","recurringAgentIds","createdAt","updatedAt") VALUES (3,3,1,\'gamma chain\',\'open\',true,\'FREQ=DAILY;INTERVAL=1\',1000,NULL,\'[]\'::jsonb,1,1)',
+    'INSERT INTO "tasks" ("id","repoId","teamId","title","status","isRecurring","recurrenceRule","dtstart","nextRunAt","recurringAgentIds","createdAt","updatedAt") VALUES (3,3,1,\'gamma chain\',\'open\',true,\'FREQ=DAILY;INTERVAL=1\',1000,NULL,\'[1]\'::jsonb,1,1)',
   )
   await target.syncIdentities()
   deps = createServerDependencies(db, {

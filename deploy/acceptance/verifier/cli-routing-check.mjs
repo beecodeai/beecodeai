@@ -36,6 +36,7 @@ export async function runCliRoutingCheck({
   await client.createComment({
     taskId: task.id,
     content: `[@agent ${agentId}](mention://agent/${agentId}) 路由探针（无需处理）`,
+    agentChanges: [{ action: 'assign_agent', agentId }],
   })
   const sessionId = await waitForSession(client, task.id, agentId, timeoutMs)
 

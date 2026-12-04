@@ -89,7 +89,7 @@ vi.mock('@/components/tasks/task-owner-sheet.js', () => ({
 }))
 vi.mock('@/components/tasks/recurring-settings.js', async (importOriginal) => {
   const original = await importOriginal<typeof import('@/components/tasks/recurring-settings.js')>()
-  return { ...original, RecurringSettings: () => <div data-testid="recurring" /> }
+  return original
 })
 
 const REPOS = [
@@ -348,9 +348,8 @@ describe('TaskDetailSettings', () => {
     expect(screen.getByText('库一#5')).toBeInTheDocument()
     expect(screen.queryByText('任务引用')).toBeNull()
 
-    const description = screen.getByText('任务描述')
-    expect(description).toHaveClass('max-h-[40vh]')
-    expect(description).toHaveClass('overflow-y-auto')
+    const scroll = document.querySelector('[class*="max-h-[40vh]"][class*="overflow-y-auto"]')
+    expect(scroll).not.toBeNull()
   })
 
   it('待办：标题输入框下标识行显示待办与编号，编号全页只一处', () => {
@@ -376,11 +375,11 @@ describe('TaskDetailSettings', () => {
       recurrenceRule: 'FREQ=DAILY',
       dtstart: 1000,
     })
-    expect(screen.getByText('重复任务配置')).toBeInTheDocument()
+    expect(screen.getByText('重复设置')).toBeInTheDocument()
     unmount()
 
     renderSettings({ agentIds: [1], isRecurring: false })
-    expect(screen.queryByText('重复任务配置')).toBeNull()
+    expect(screen.queryByText('重复设置')).toBeNull()
   })
 
   it('已关闭：全只读，关注 / 置顶仍可操作，无重新打开按钮', () => {

@@ -202,6 +202,8 @@ export interface MentionEditorRef {
   focus: () => void
   /** Remove the just-typed @ that opened the external agent sheet. */
   consumeMentionTrigger: () => void
+  /** 正文里出现的智能体 mention，按出现顺序、去重。 */
+  getMentionedAgentIds: () => number[]
   /** 在光标处插入若干个上传占位项，光标落在最后一项之后（focus: false 时不抢焦点，截图进标注页用） */
   insertAttachmentPlaceholders: (
     items: Array<{ key: string; name: string; type: 'image' | 'file'; preview?: string | null }>,
@@ -604,6 +606,20 @@ export const MentionEditor = forwardRef<MentionEditorRef, MentionEditorProps>(
 
     // Expose editor methods
     useImperativeHandle(ref, () => ({
+      getMentionedAgentIds: () => {
+        const ids: number[] = []
+        const walk = (nodes: TipTapNode[] | undefined) => {
+          for (const node of nodes ?? []) {
+            if (node.type === 'mention' && String(node.attrs?.category ?? 'agent') === 'agent') {
+              const id = Number(node.attrs?.id)
+              if (Number.isFinite(id) && !ids.includes(id)) ids.push(id)
+            }
+            walk(node.content)
+          }
+        }
+        walk(editor.getJSON().content as TipTapNode[] | undefined)
+        return ids
+      },
       insertMention: (agentId: number, label?: string) => {
         insertMentionNode(editor, String(agentId), 'agent', label || `已删除智能体`)
       },

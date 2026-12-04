@@ -18,6 +18,7 @@ const task = {
   title: 'State task',
   agentIds: [1],
   isRecurring: true,
+  recurringAgentIds: [1],
 }
 
 const session = {

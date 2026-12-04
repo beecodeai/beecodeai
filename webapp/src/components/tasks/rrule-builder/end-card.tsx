@@ -86,8 +86,8 @@ function EndButton({
       className={cn(
         'h-9 rounded-lg text-[13px] font-medium transition-all active:scale-95',
         active
-          ? 'bg-primary text-primary-foreground shadow-sm'
-          : 'bg-background text-muted-foreground border border-border',
+          ? 'border border-[#1976D2] bg-[#EAF3FE] text-[#1976D2]'
+          : 'border border-border bg-background text-muted-foreground',
       )}
     >
       {label}

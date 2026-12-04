@@ -365,61 +365,38 @@ describe('task-scoped credentials', () => {
     expect(revealed.body.files).toHaveLength(1)
   })
 
-  it('ignores description credential mentions while human comments declare them', async () => {
+  it('description credential mentions authorize at create; edit does not; comments add incrementally', async () => {
     const repoId = await createRepo(tokenA)
     const taskA = await createTask(tokenA, repoId, 'A')
     const taskB = await createTask(tokenA, repoId, 'B')
     const other = await createTemporary(tokenA, taskB, 'other.env', 'B=1')
     const otherId = other.body.credentialId as number
 
-    // 跨任务 mention：在任务 A 引用任务 B 的凭证 → 拒绝整条评论
-    const cross = await rpc(
-      'comment/create',
-      { taskId: taskA, content: `请用 [other](mention://credential/${otherId})` },
-      tokenA,
-    )
-    expect(cross.response.status).toBe(400)
-    expect(cross.body.code).toBe('InvalidParams')
-
-    // 已删持久凭证 mention → 整条评论失败
-    const persistent = await rpc(
-      'credential/create',
-      { scope: 'personal', name: 'Deleted' },
-      tokenA,
-    )
-    const persistentId = persistent.body.id as number
-    await rpc('credential/delete', { id: persistentId }, tokenA)
-    const deletedMention = await rpc(
-      'comment/create',
-      { taskId: taskA, content: `[gone](mention://credential/${persistentId})` },
-      tokenA,
-    )
-    expect(deletedMention.response.status).toBe(400)
-    expect(deletedMention.body.code).toBe('InvalidParams')
-
-    // 不存在的凭证 id → 拒绝
-    const missing = await rpc(
-      'comment/create',
-      { taskId: taskA, content: '[x](mention://credential/999999)' },
-      tokenA,
-    )
-    expect(missing.response.status).toBe(400)
-    expect(missing.body.code).toBe('InvalidParams')
-
-    // task/create description 引用其他任务凭证 → 描述不声明，任务仍可创建
-    const taskCreate = await rpc(
+    // 跨任务凭证不能经创建描述授权：整条创建失败，不留任务。
+    const crossCreate = await rpc(
       'task/create',
-      { repoId, title: 'C', description: `[other](mention://credential/${otherId})` },
+      { repoId, title: 'C', description: `请用 [other](mention://credential/${otherId})` },
       tokenA,
     )
-    expect(taskCreate.response.status).toBe(200)
+    expect(crossCreate.response.status).toBe(400)
+    expect(crossCreate.body.code).toBe('InvalidParams')
+
+    // 自己的凭证写在描述里 → 创建即授权。
+    const own = await rpc('credential/create', { scope: 'personal', name: 'Create target' }, tokenA)
+    const ownId = own.body.id as number
+    const created = await rpc(
+      'task/create',
+      { repoId, title: 'D', description: `[own](mention://credential/${ownId})` },
+      tokenA,
+    )
+    expect(created.response.status).toBe(200)
     const createdRow = await target.one<{ credentialIds: number[] }>(
       'SELECT "credentialIds" FROM "tasks" WHERE "id"=$1',
-      [taskCreate.body.id as number],
+      [created.body.id as number],
     )
-    expect(createdRow?.credentialIds).toEqual([])
+    expect(createdRow?.credentialIds).toContain(ownId)
 
-    // 描述引用凭证 → 不声明；human 评论 @ 才声明
+    // 编辑描述不授权；评论 @ 才增量并入。
     const mentionTarget = await rpc(
       'credential/create',
       { scope: 'personal', name: 'Descriptor target' },

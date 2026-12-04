@@ -5,6 +5,7 @@ import { useIsDesktop } from '@/hooks/use-media-query'
 import { cn } from '@/lib/utils'
 import { pushOverlayBackHandler } from '@/navigation/overlay-back'
 import { Drawer, DrawerContent, DrawerDescription, DrawerHeader, DrawerTitle } from './drawer'
+import { useTopLayer } from './layer-stack'
 
 /**
  * 弹层外壳：一个组件、两种平台外壳。
@@ -87,6 +88,22 @@ interface ModalProps {
    */
   fitContent?: boolean
   /**
+   * 键盘弹出时是否让 vaul 重新定位输入区（vaul 默认 true）。
+   *
+   * vaul 在键盘弹出时把抽屉高度写死成当时的高度、收起后再写回；这期间底部安全区
+   * 从 0 变回 16px，写死的高度就比内容少 16px——内容区出现内部滚动、底部工具栏被裁。
+   * 高度随内容自适应的弹层（创建任务）传 false：键盘交给 WebView 自身的 resize，
+   * 抽屉按内容高度重新贴到键盘上沿。
+   */
+  repositionInputs?: boolean
+  /**
+   * 手机上也用居中对话框，而不是底部抽屉。
+   *
+   * 只给「叠在底部抽屉之上」的确认用：再叠一层抽屉会切掉下层标题，
+   * 用户看到的像是界面被裁掉了。普通确认仍走手机抽屉。
+   */
+  forceDialog?: boolean
+  /**
    * 不渲染可见标题：标题与说明只留给屏幕阅读器，弹层仍有可访问名称。
    *
    * 只给「tabs / 首行控件本身就是头部」的弹层用（如 @ 成员选择器），让内容从顶部开始：
@@ -115,6 +132,8 @@ export function Modal({
   className,
   bodyClassName,
   fitContent = false,
+  repositionInputs,
+  forceDialog = false,
   titleHidden = false,
   onCloseAutoFocus,
 }: ModalProps) {
@@ -131,7 +150,10 @@ export function Modal({
 
   // 桌面对话框与手机整页都不在 vaul 里，Android 返回键要在这里补：
   // 关闭路径与「取消」完全一致，busy 时忽略。
-  const dialogShell = desktop || variant === 'edit'
+  const dialogShell = desktop || variant === 'edit' || forceDialog
+  // 桌面对话框自己入栈；手机端由 Drawer 根节点入栈，这里不要重复。
+  // 必须带 open：Modal 外壳一直渲染，关闭时入栈会占着栈顶。
+  const isTopLayer = useTopLayer(open && Boolean(dialogShell), contentRef)
   React.useEffect(() => {
     if (!open || !dialogShell) return
     return pushOverlayBackHandler(() => {
@@ -258,11 +280,16 @@ export function Modal({
             // 桌面 content 点遮罩关闭（有草稿的调用点传 maskClosable={false}）；
             // confirm / edit / busy 保持不关。
             onPointerDownOutside={(event) => {
-              if (!desktopMaskDismiss) event.preventDefault()
+              // 子层（子弹层）开着时父层不响应外点：这次点击属于子层。
+              if (!desktopMaskDismiss || !isTopLayer()) event.preventDefault()
             }}
             onInteractOutside={(event) => {
               // 只放行鼠标 / 触摸点遮罩；焦点移出（切到别的窗口）不关闭。
-              if (!desktopMaskDismiss || event.detail.originalEvent.type !== 'pointerdown') {
+              if (
+                !desktopMaskDismiss ||
+                !isTopLayer() ||
+                event.detail.originalEvent.type !== 'pointerdown'
+              ) {
                 event.preventDefault()
               }
             }}
@@ -319,6 +346,7 @@ export function Modal({
       open={open}
       onOpenChange={(next) => (busy ? undefined : onOpenChange(next))}
       dismissible={!busy}
+      repositionInputs={repositionInputs}
     >
       <DrawerContent
         ref={contentRef}

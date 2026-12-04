@@ -12,6 +12,7 @@ import { createRef } from 'react'
 import { toast } from 'sonner'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { TaskInputBar, type TaskInputBarHandle } from '@/components/tasks/task-input-bar.js'
+import { clearUploadCache } from '@/components/tasks/task-message-editor.js'
 import { useAgentStore } from '@/services/agent-store.js'
 import { useComputerStore } from '@/services/computer-store.js'
 import { useRepoStore } from '@/services/repo-store.js'
@@ -62,6 +63,8 @@ vi.mock('@/components/mention-editor.js', () => {
     }: Record<string, unknown>,
     ref: any,
   ) {
+    const latestContent = React.useRef(content)
+    latestContent.current = content
     React.useImperativeHandle(ref, () => ({
       insertMention: editorMethods.insertMention,
       insertCredentialMention: () => {},
@@ -71,6 +74,14 @@ vi.mock('@/components/mention-editor.js', () => {
       consumeMentionTrigger: editorMethods.consumeMentionTrigger,
       insertAttachmentPlaceholders: editorMethods.insertAttachmentPlaceholders,
       updateAttachment: editorMethods.updateAttachment,
+      getMentionedAgentIds: () => {
+        const ids: number[] = []
+        for (const match of String(latestContent.current ?? '').matchAll(
+          /\]\(mention:\/\/agent\/(\d+)\)/g,
+        ))
+          ids.push(Number(match[1]))
+        return [...new Set(ids)]
+      },
     }))
     return React.createElement(
       'div',
@@ -92,7 +103,10 @@ vi.mock('@/components/mention-editor.js', () => {
         defaultValue: content,
         placeholder,
         disabled,
-        onChange: (e: any) => (onChange as (v: string) => void)?.(e.target.value),
+        onChange: (e: any) => {
+          latestContent.current = e.target.value
+          ;(onChange as (v: string) => void)?.(e.target.value)
+        },
         onKeyDown: (e: KeyboardEvent) => {
           if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
             e.preventDefault()
@@ -239,6 +253,11 @@ beforeEach(() => {
     ],
   })
 })
+// 后台上传缓存是模块级的：每个用例开始都清空，避免失败卡从上一个用例漏进来。
+beforeEach(() => {
+  clearUploadCache()
+})
+
 const EDITOR = '[data-testid="task-message-editor-container"]'
 const SEND_TITLE = '发送（Ctrl/⌘Enter）'
 const fn = (name: string, type: string) => new File(['x'], name, { type })
@@ -721,6 +740,33 @@ describe('TaskInputBar — 回归测试', () => {
     mockUpload.mockImplementation(({ file }) => Promise.resolve(uploaded(file)))
   })
 
+  it('离开任务后回来，恢复的失败卡会继续挡住发送', async () => {
+    mockUpload.mockRejectedValue(new Error('Upload failed'))
+    act(() => {
+      useTaskDraftStore.getState().setDraft(1, '这张图要传上去', [])
+    })
+    const first = render(<TaskInputBar {...PROPS} {...AGENT_PROPS} />)
+    const file = new File(['x'], 'lost.png', { type: 'image/png' })
+    selectFiles(first.container, [file], 'image/*')
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith('lost.png 上传失败'))
+    expect((document.querySelector(`[title="${SEND_TITLE}"]`) as HTMLButtonElement).disabled).toBe(
+      true,
+    )
+
+    // 切走再回来：模块级缓存里的失败重新变成 64px 卡，发送仍必须禁用。
+    first.unmount()
+    const second = render(<TaskInputBar {...PROPS} {...AGENT_PROPS} />)
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: '查看上传：lost.png' })).toBeInTheDocument(),
+    )
+    expect((document.querySelector(`[title="${SEND_TITLE}"]`) as HTMLButtonElement).disabled).toBe(
+      true,
+    )
+    // 清掉模块级缓存，别把失败状态带给后面的用例。
+    second.unmount()
+    clearUploadCache()
+  })
+
   // ═══ B1: onTriggerMention 回调透传 → Agent picker 打开 ═══
 
   it('键入 @ 时消费触发字符并打开统一 Agent Sheet', () => {
@@ -1132,6 +1178,7 @@ describe('TaskInputBar — 回归测试', () => {
     fireEvent.click(document.querySelector('[title="发送（Ctrl/⌘Enter）"]')!)
     await waitFor(() =>
       expect(onSend).toHaveBeenCalledWith(content, undefined, [
+        { action: 'assign_agent', agentId: 2 },
         { action: 'assign_role', role: 'executor', toAgentId: 2 },
         { action: 'assign_role', role: 'reviewer', toAgentId: 2 },
       ]),

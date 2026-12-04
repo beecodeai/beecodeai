@@ -12,7 +12,7 @@
  * - children slot 用于右侧操作按钮（如 Send）
  */
 
-import { ImagePlus, KeyRound, Library, Loader2, Paperclip, RefreshCw, X } from 'lucide-react'
+import { ImagePlus, KeyRound, Library, Loader2, Paperclip, X } from 'lucide-react'
 import {
   forwardRef,
   useCallback,
@@ -50,11 +50,15 @@ import {
   PASTE_CREDENTIAL_NAME,
   TemporaryCredentialForm,
 } from '@/components/tasks/temporary-credential-form.js'
+import { Button } from '@/components/ui/button'
+import { Modal } from '@/components/ui/modal'
 import type { RepoListResponse } from '@/lib/schemas/repos-api.js'
+import { errorText } from '@/lib/sdk'
 import {
   ATTACHMENT_UPLOAD_MAX_BYTES,
   attachmentTooLargeMessage,
 } from '@/lib/sdk/modules/attachment.js'
+import { cn } from '@/lib/utils'
 import { getClient } from '@/services/agent-client.js'
 import {
   registerLargeFileDraftInserter,
@@ -95,6 +99,8 @@ export interface TaskMessageEditorRef {
   /** Insert a human member mention chip at the current cursor position */
   insertUserMention: (userId: number, label?: string) => void
   consumeMentionTrigger: () => void
+  /** 正文里出现的智能体 mention，按出现顺序、去重（提交时译成 assign_agent）。 */
+  getMentionedAgentIds: () => number[]
   focus: () => void
 }
 
@@ -110,9 +116,35 @@ interface UploadingAttachment {
 interface FailedUploadAttachment {
   id: number
   file: File
+  error?: string
+  /** 图片的本地预览；失败卡上直接显示缩略图，点开再给详情 */
+  preview?: string
 }
 
 const MAX_IMAGE_PREVIEW_BYTES = 8 * 1024 * 1024
+
+/**
+ * 后台上传缓存：离开页面后请求继续，状态（含失败原因与 File）留在这里。
+ * key 由调用方给（创建层用账号级草稿 key）；只在内存里，刷新即失效。
+ */
+const uploadStateCache = new Map<
+  string,
+  { uploading: UploadingAttachment[]; failed: FailedUploadAttachment[] }
+>()
+
+/** 后台请求的控制器：按缓存键登记，取消草稿时能一起中止。 */
+const backgroundControllers = new Map<string, Set<AbortController>>()
+
+/** 创建成功 / 不保留草稿时清掉后台缓存，并中止还在传的请求；不传 key 时清空全部。 */
+export function clearUploadCache(key?: string): void {
+  const keys =
+    key === undefined ? [...backgroundControllers.keys(), ...uploadStateCache.keys()] : [key]
+  for (const item of keys) {
+    for (const controller of backgroundControllers.get(item) ?? []) controller.abort()
+    backgroundControllers.delete(item)
+    uploadStateCache.delete(item)
+  }
+}
 
 function readImagePreview(file: File): Promise<string> {
   return new Promise((resolve) => {
@@ -170,6 +202,18 @@ export interface TaskMessageEditorProps {
   onAttachmentPreview?: AttachmentPreviewRequestHandler
   /** 大文件上传完成后没有挂载编辑器时，把引用写进这个任务的持久化草稿 */
   draftStore?: TaskDraftStore
+  /** 工具栏最左侧的自定义动作（创建层的 @ 成员） */
+  leadingActions?: React.ReactNode
+  /** 编辑器与工具栏之间的自定义行（创建层的成员摘要 / 状态提示） */
+  aboveToolbar?: React.ReactNode
+  /** 撑满父容器高度（桌面右栏整页的创建层用）；默认随内容高度 */
+  fillHeight?: boolean
+  /** 卸载时不让上传中止：创建层 / 任务评论离开页面后仍在后台传 */
+  persistUploads?: boolean
+  /** 后台上传状态的缓存键（创建层传草稿 key）：回来时恢复上传中 / 失败卡 */
+  uploadCacheKey?: string
+  /** 后台上传完成时回调（用于写进持久化草稿，回来时恢复成已完成附件） */
+  onUploaded?: (attachment: TaskDraftAttachment) => void
 }
 
 export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEditorProps>(
@@ -198,6 +242,12 @@ export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEdi
       inlineAttachments = false,
       onAttachmentPreview,
       draftStore,
+      leadingActions,
+      aboveToolbar,
+      fillHeight = false,
+      persistUploads = false,
+      uploadCacheKey,
+      onUploaded,
     },
     ref,
   ) {
@@ -215,6 +265,59 @@ export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEdi
 
     const [uploadingAttachments, setUploadingAttachments] = useState<UploadingAttachment[]>([])
     const [failedUploads, setFailedUploads] = useState<FailedUploadAttachment[]>([])
+    const uploadingRef = useRef(uploadingAttachments)
+    const failedRef = useRef(failedUploads)
+    const mountedRef = useRef(true)
+    const cacheUploading = useCallback(
+      (update: (current: UploadingAttachment[]) => UploadingAttachment[]) => {
+        const next = update(uploadingRef.current)
+        uploadingRef.current = next
+        setUploadingAttachments(next)
+        if (uploadCacheKey)
+          uploadStateCache.set(uploadCacheKey, { uploading: next, failed: failedRef.current })
+      },
+      [uploadCacheKey],
+    )
+    const cacheFailed = useCallback(
+      (update: (current: FailedUploadAttachment[]) => FailedUploadAttachment[]) => {
+        const next = update(failedRef.current)
+        failedRef.current = next
+        setFailedUploads(next)
+        if (uploadCacheKey)
+          uploadStateCache.set(uploadCacheKey, { uploading: uploadingRef.current, failed: next })
+      },
+      [uploadCacheKey],
+    )
+    useEffect(() => {
+      if (!uploadCacheKey) return
+      // 重新挂载后，仍在后台传的进度由缓存继续刷新。
+      const timer = window.setInterval(() => {
+        const saved = uploadStateCache.get(uploadCacheKey)
+        if (!saved) return
+        if (JSON.stringify(saved.uploading) !== JSON.stringify(uploadingRef.current)) {
+          uploadingRef.current = saved.uploading
+          setUploadingAttachments(saved.uploading)
+        }
+        if (JSON.stringify(saved.failed) !== JSON.stringify(failedRef.current)) {
+          failedRef.current = saved.failed
+          setFailedUploads(saved.failed)
+        }
+      }, 500)
+      return () => window.clearInterval(timer)
+    }, [uploadCacheKey])
+    useEffect(() => {
+      mountedRef.current = true
+      if (!uploadCacheKey) return
+      const saved = uploadStateCache.get(uploadCacheKey)
+      if (!saved) return
+      uploadingRef.current = saved.uploading
+      failedRef.current = saved.failed
+      setUploadingAttachments(saved.uploading)
+      setFailedUploads(saved.failed)
+      return () => {
+        mountedRef.current = false
+      }
+    }, [uploadCacheKey])
     // 选中的图片里有 >1MiB 的 JPEG/PNG 时，先弹 sheet；确认前不插入、不上传
     const [pendingUpload, setPendingUpload] = useState<File[] | null>(null)
     const sheetSubmittingRef = useRef(false)
@@ -223,6 +326,8 @@ export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEdi
     /** 同一次选择里小图先弹压缩确认时，大文件等这个抽屉关掉再确认，避免两层抽屉叠着 */
     const deferredLargeFilesRef = useRef<File[]>([])
     const [largeSheetJobId, setLargeSheetJobId] = useState<string | null>(null)
+    // 失败附件点开后的详情层：重试 / 移除都在层里，卡片上不放操作
+    const [failedSheetId, setFailedSheetId] = useState<number | null>(null)
     // 分类 / 解码探测是 async 的：占位还没插进去前也要算「上传中」，否则发送快捷键会抢跑。
     const [inlinePreparing, setInlinePreparing] = useState(0)
 
@@ -258,6 +363,7 @@ export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEdi
       [inlineAttachments, largeFileJobs, taskId],
     )
     const largeSheetJob = largeSheetJobId ? largeFileJobs[largeSheetJobId] : undefined
+    const failedSheetJob = failedUploads.find((item) => item.id === failedSheetId) ?? null
 
     // 挂载期间登记「完成后追加到编辑器末尾」；卸载后回落到持久化草稿。
     useEffect(() => {
@@ -294,12 +400,12 @@ export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEdi
     const uploading = uploadingAttachments.length > 0
 
     useEffect(() => {
+      // failedUploads 里既有附件条的失败，也有「离开页面后回来」恢复的失败卡：
+      // 两种都要挡住发送，否则一发送就把失败的文件连同草稿一起清掉。
+      const hasFailed = inlineCounts.failed > 0 || failedUploads.length > 0
       const blocked = inlineAttachments
-        ? inlineCounts.uploading > 0 ||
-          inlineCounts.failed > 0 ||
-          inlinePreparing > 0 ||
-          pendingUpload !== null
-        : uploading || (blockOnFailedUpload && failedUploads.length > 0)
+        ? inlineCounts.uploading > 0 || hasFailed || inlinePreparing > 0 || pendingUpload !== null
+        : uploading || (blockOnFailedUpload && hasFailed)
       onUploadingChange?.(blocked)
     }, [
       blockOnFailedUpload,
@@ -378,9 +484,8 @@ export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEdi
           size: file.size,
           loaded: 0,
         }))
-        const failedNames: string[] = []
 
-        setUploadingAttachments((current) => [...current, ...pendingAttachments])
+        cacheUploading((current) => [...current, ...pendingAttachments])
 
         await Promise.all(
           files.map(async (file, index) => {
@@ -388,7 +493,7 @@ export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEdi
             const previewData =
               pendingAttachment.type === 'image'
                 ? readImagePreview(file).then((preview) => {
-                    setUploadingAttachments((current) =>
+                    cacheUploading((current) =>
                       current.map((attachment) =>
                         attachment.id === pendingAttachment.id
                           ? { ...attachment, previewData: preview }
@@ -400,6 +505,11 @@ export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEdi
                 : Promise.resolve('')
             const controller = new AbortController()
             uploadControllersRef.current.set(pendingAttachment.id, controller)
+            if (persistUploads && uploadCacheKey) {
+              const active = backgroundControllers.get(uploadCacheKey) ?? new Set()
+              active.add(controller)
+              backgroundControllers.set(uploadCacheKey, active)
+            }
             try {
               const [result, resolvedPreviewData] = await Promise.all([
                 client.attachment.upload({
@@ -407,7 +517,7 @@ export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEdi
                   file,
                   signal: controller.signal,
                   onProgress: (loaded) => {
-                    setUploadingAttachments((current) =>
+                    cacheUploading((current) =>
                       current.map((attachment) =>
                         attachment.id === pendingAttachment.id
                           ? { ...attachment, loaded }
@@ -430,44 +540,58 @@ export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEdi
               const nextAttachments = [...attachmentsRef.current, completedAttachment]
               attachmentsRef.current = nextAttachments
               onAttachmentsChange(nextAttachments)
-              setUploadingAttachments((current) =>
+              onUploaded?.(completedAttachment)
+              cacheUploading((current) =>
                 current.filter((attachment) => attachment.id !== pendingAttachment.id),
               )
             } catch (err) {
               // 只读账号的上传由全局弹窗提示：不留失败占位、不再叠「上传失败」toast。
+              // 失败要留在缓存里：离开页面后失败不会弹 toast，回来仍要看到失败卡。
               if (
                 (err as { code?: string }).code !== 'ReadOnlyAccount' &&
                 !controller.signal.aborted
               ) {
-                console.error('[TaskMessageEditor] Upload failed:', err)
-                failedNames.push(file.name)
-                setFailedUploads((current) => [...current, { id: pendingAttachment.id, file }])
+                if (mountedRef.current) console.error('[TaskMessageEditor] Upload failed:', err)
+                const preview = isImageFile(file) ? await readImagePreview(file) : undefined
+                cacheFailed((current) => [
+                  ...current,
+                  {
+                    id: pendingAttachment.id,
+                    file,
+                    error: errorText(err),
+                    ...(preview ? { preview } : {}),
+                  },
+                ])
               }
-              setUploadingAttachments((current) =>
+              cacheUploading((current) =>
                 current.filter((attachment) => attachment.id !== pendingAttachment.id),
               )
             } finally {
               uploadControllersRef.current.delete(pendingAttachment.id)
+              if (uploadCacheKey) backgroundControllers.get(uploadCacheKey)?.delete(controller)
             }
           }),
         )
-
-        if (failedNames.length > 0) {
-          toast.error(
-            failedNames.length === 1
-              ? `${failedNames[0]} 上传失败`
-              : `${failedNames.length} 个文件上传失败`,
-          )
-        }
       },
-      [onAttachmentsChange, taskId],
+      [
+        onAttachmentsChange,
+        taskId,
+        cacheUploading,
+        cacheFailed,
+        onUploaded,
+        persistUploads,
+        uploadCacheKey,
+      ],
     )
 
-    const cancelUpload = useCallback((id: number) => {
-      uploadControllersRef.current.get(id)?.abort()
-      uploadControllersRef.current.delete(id)
-      setUploadingAttachments((current) => current.filter((attachment) => attachment.id !== id))
-    }, [])
+    const cancelUpload = useCallback(
+      (id: number) => {
+        uploadControllersRef.current.get(id)?.abort()
+        uploadControllersRef.current.delete(id)
+        cacheUploading((current) => current.filter((attachment) => attachment.id !== id))
+      },
+      [cacheUploading],
+    )
 
     const uploadInlineOne = useCallback(
       async (key: string) => {
@@ -506,6 +630,15 @@ export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEdi
             src: result.attachmentRef,
             name: result.filename,
           })
+          onUploaded?.({
+            id: result.id,
+            contentRef: result.attachmentRef,
+            name: result.filename,
+            size: result.sizeBytes,
+            type: file.type.startsWith('image/') ? 'image' : 'file',
+            previewData: '',
+            status: 'ready',
+          })
         } catch (err) {
           // 已被标注图替换：原图晚到的失败不能把标注图的 ready 覆盖成 failed
           if (replacedKeysRef.current.has(key)) return
@@ -520,14 +653,31 @@ export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEdi
           console.error('[TaskMessageEditor] Inline upload failed:', err)
           editorRef.current?.updateAttachment(key, { status: 'failed' })
           inlineFailedRef.current.add(key)
-          toast.error(`${file.name} 上传失败`)
+          if (mountedRef.current) toast.error(`${file.name} 上传失败`)
+          // 离开页面后内联节点会随正文一起丢：把文件留在缓存里，回来是失败卡，可以重传。
+          if (persistUploads && uploadCacheKey) {
+            const preview = isImageFile(file) ? await readImagePreview(file) : undefined
+            cacheFailed((current) =>
+              current.some((item) => item.file === file)
+                ? current
+                : [
+                    ...current,
+                    {
+                      id: -Date.now() - Math.floor(Math.random() * 1000),
+                      file,
+                      error: errorText(err),
+                      ...(preview ? { preview } : {}),
+                    },
+                  ],
+            )
+          }
         } finally {
           inlineControllersRef.current.delete(key)
           inlineActiveRef.current.delete(key)
           syncInlineCounts()
         }
       },
-      [syncInlineCounts, taskId],
+      [syncInlineCounts, taskId, onUploaded, persistUploads, uploadCacheKey, cacheFailed],
     )
 
     const uploadInline = useCallback(
@@ -630,14 +780,16 @@ export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEdi
 
     useEffect(
       () => () => {
-        for (const controller of uploadControllersRef.current.values()) controller.abort()
-        uploadControllersRef.current.clear()
-        // 内联上传同理：离开页面就中止，别让请求挂着、File 一直留在内存里
-        for (const controller of inlineControllersRef.current.values()) controller.abort()
-        inlineControllersRef.current.clear()
-        inlineActiveRef.current.clear()
+        if (!persistUploads) {
+          for (const controller of uploadControllersRef.current.values()) controller.abort()
+          uploadControllersRef.current.clear()
+          // 内联上传同理：离开页面就中止，别让请求挂着、File 一直留在内存里
+          for (const controller of inlineControllersRef.current.values()) controller.abort()
+          inlineControllersRef.current.clear()
+          inlineActiveRef.current.clear()
+        }
       },
-      [],
+      [persistUploads],
     )
 
     /** 插入一张图片占位并后台上传；返回 key，失败返回 null */
@@ -779,14 +931,16 @@ export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEdi
       async (failed: FailedUploadAttachment) => {
         if (retryingRef.current) return
         retryingRef.current = true
-        setFailedUploads((current) => current.filter((item) => item.id !== failed.id))
+        cacheFailed((current) => current.filter((item) => item.id !== failed.id))
         try {
-          await uploadFiles([failed.file])
+          // 评论的内联附件回到正文里；创建层 / 附件条走普通上传。
+          if (inlineAttachments) await uploadInline([failed.file], { original: true })
+          else await uploadFiles([failed.file])
         } finally {
           retryingRef.current = false
         }
       },
-      [uploadFiles],
+      [uploadFiles, uploadInline, inlineAttachments, cacheFailed],
     )
 
     const handlePickImage = useCallback(() => {
@@ -1163,6 +1317,7 @@ export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEdi
       consumeMentionTrigger: () => {
         editorRef.current?.consumeMentionTrigger?.()
       },
+      getMentionedAgentIds: () => editorRef.current?.getMentionedAgentIds?.() ?? [],
       focus: () => {
         editorRef.current?.focus()
       },
@@ -1183,7 +1338,7 @@ export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEdi
 
     return (
       <div
-        className="relative"
+        className={cn('relative', fillHeight && 'flex h-full min-h-0 flex-col')}
         data-testid="task-message-editor-container"
         onPaste={handlePaste}
         onDragOver={handleDragOver}
@@ -1343,19 +1498,33 @@ export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEdi
                 </div>
               ),
             )}
-            {failedUploads.map((failed) => (
-              <button
-                key={failed.id}
-                type="button"
-                onClick={() => void retryUpload(failed)}
-                disabled={disabled}
-                className="relative shrink-0 w-16 h-16 rounded-xl border border-red-300 bg-red-50 text-[10px] text-red-700 flex flex-col items-center justify-center gap-1"
-                title={`重试 ${failed.file.name}`}
-              >
-                <RefreshCw size={16} />
-                <span className="truncate w-full px-1">重试</span>
-              </button>
-            ))}
+            {failedUploads.map((failed) => {
+              // 和大文件上传卡同一模式：只报状态，操作都在点开后的详情层里。
+              const Icon = getFileIcon(failed.file.name)
+              return (
+                <button
+                  key={failed.id}
+                  type="button"
+                  onClick={() => setFailedSheetId(failed.id)}
+                  disabled={disabled}
+                  aria-label={`查看上传：${failed.file.name}`}
+                  className="relative flex h-16 w-16 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-red-200 bg-red-50"
+                >
+                  {failed.preview ? (
+                    <img
+                      src={failed.preview}
+                      alt=""
+                      className="absolute inset-0 h-full w-full object-cover"
+                    />
+                  ) : (
+                    <Icon size={22} className="text-red-400" aria-hidden />
+                  )}
+                  <span className="absolute inset-x-0 bottom-0 bg-white/90 py-0.5 text-center text-[9px] leading-[11px] text-[#9f2d24]">
+                    失败
+                  </span>
+                </button>
+              )
+            })}
             {taskLargeFiles.map((job) => (
               <LargeFileUploadCard
                 key={job.id}
@@ -1368,7 +1537,13 @@ export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEdi
         {belowAttachments}
 
         {/* Editor */}
-        <div className="pt-1 pb-1">
+        <div
+          className={cn(
+            'pt-1 pb-1',
+            fillHeight &&
+              'min-h-0 flex-1 overflow-hidden [&_.mention-editor-wrapper]:h-full [&_.mention-editor-wrapper>div]:h-full [&_.mention-editor-content]:h-full [&_.mention-editor-content]:max-h-none',
+          )}
+        >
           <MentionEditor
             ref={editorRef}
             content={text}
@@ -1382,9 +1557,12 @@ export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEdi
           />
         </div>
 
+        {aboveToolbar}
+
         {/* Action bar */}
         <div className="flex items-center justify-between pt-1 pb-1">
           <div className="flex items-center gap-3">
+            {leadingActions}
             <button
               type="button"
               onClick={handlePickImage}
@@ -1506,6 +1684,62 @@ export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEdi
             onResume={() => resumeLargeFile(largeSheetJob.id)}
             onRetry={() => retryLargeFile(largeSheetJob.id)}
           />
+        )}
+
+        {failedSheetJob && (
+          <Modal
+            open
+            onOpenChange={(next) => {
+              if (!next) setFailedSheetId(null)
+            }}
+            variant="content"
+            title="上传附件"
+            bodyClassName="px-6 pt-4 pb-6"
+            footer={
+              <>
+                <Button
+                  size="lg"
+                  onClick={() => {
+                    void retryUpload(failedSheetJob)
+                    setFailedSheetId(null)
+                  }}
+                >
+                  重新上传
+                </Button>
+                <Button
+                  variant="secondary"
+                  size="lg"
+                  onClick={() => {
+                    cacheFailed((current) =>
+                      current.filter((item) => item.id !== failedSheetJob.id),
+                    )
+                    setFailedSheetId(null)
+                  }}
+                >
+                  移除
+                </Button>
+              </>
+            }
+          >
+            <div className="rounded-lg bg-[#F8F8F8] px-3 py-2.5">
+              <div className="break-all text-[13px] leading-5 text-[#1f2937]">
+                {failedSheetJob.file.name}
+              </div>
+              <div className="mt-0.5 text-[12px] leading-5 text-[#667085]">
+                {formatBytes(failedSheetJob.file.size)}
+              </div>
+              <div className="mt-1 break-all text-[12px] leading-5 text-[#9f2d24]">
+                上传失败：{failedSheetJob.error ?? '未知错误'}
+              </div>
+            </div>
+            {failedSheetJob.preview && (
+              <img
+                src={failedSheetJob.preview}
+                alt=""
+                className="mt-3 max-h-40 rounded-lg object-contain"
+              />
+            )}
+          </Modal>
         )}
 
         {/* Repo Picker */}

@@ -2,7 +2,15 @@ import { and, asc, eq, inArray, isNotNull, isNull, or } from 'drizzle-orm'
 import { RRule } from 'rrule'
 import { assertActiveAgentIds } from './active-agents.js'
 import { type CommittedChangeSet, recordTaskChange } from './committed-changes.js'
-import { credentials, repos, sessions, taskEvents, tasks, taskUserStates } from './db/schema.js'
+import {
+  agents,
+  credentials,
+  repos,
+  sessions,
+  taskEvents,
+  tasks,
+  taskUserStates,
+} from './db/schema.js'
 import { RpcError } from './rpc.js'
 import { enqueueSearchRefresh } from './search/search-outbox.js'
 import { planAgentChanges } from './task-agent-changes.js'
@@ -173,7 +181,13 @@ export async function closeTaskAndChainRecurring(
       createdByUserId: task.createdByUserId,
       recurrenceRule: task.recurrenceRule,
       dtstart: task.dtstart,
-      recurringAgentIds: task.recurringAgentIds,
+      recurringAgentIds: (() => {
+        // 继任只继承有角色的执行者 / 审查者；两者都没有（例如刚被移至待办）才沿用旧系列。
+        const roles = [task.executorAgentId, task.reviewerAgentId].filter(
+          (id): id is number => id !== null,
+        )
+        return roles.length > 0 ? [...new Set(roles)] : task.recurringAgentIds
+      })(),
       nextRunAt: task.nextRunAt,
       credentialIds: task.credentialIds.filter((id) => liveCredentialIds.has(Number(id))),
       referencedRepoIds: task.referencedRepoIds,
@@ -371,6 +385,81 @@ export async function triggerRecurringOccurrence(
   if (!task) throw new RpcError('ObjectNotFound', '任务不存在')
   if (!task.isRecurring) throw new RpcError('InvalidParams', '任务不是重复任务')
   if (task.status !== 'open') throw new RpcError('InvalidParams', '任务已关闭')
+  // 系列为空 / 执行者已删：系统触发一次「暂停 + 可见事件」，之后不再到点；人工触发明确报错。
+  // 只删审查者：去掉审查者，执行者兼任，本轮照常触发。
+  const liveSeries = new Set(
+    (
+      await tx
+        .select({ id: agents.id })
+        .from(agents)
+        .where(and(inArray(agents.id, task.recurringAgentIds), isNull(agents.deletedAt)))
+    ).map((row) => Number(row.id)),
+  )
+  const seriesExecutor = task.recurringAgentIds[0]
+  const seriesReviewer = task.recurringAgentIds[1]
+  const executorMissing =
+    task.recurringAgentIds.length === 0 ||
+    (seriesExecutor !== undefined && !liveSeries.has(seriesExecutor))
+  if (executorMissing) {
+    if (author.type !== 'system') throw new RpcError('InvalidParams', '执行者不可用')
+    const [paused] = await tx
+      .update(tasks)
+      .set({ recurringAgentIds: [], nextRunAt: null, updatedAt: at })
+      .where(eq(tasks.id, taskId))
+      .returning()
+    if (!paused) throw new Error('TaskNotFound')
+    recordTaskChange(changes, 'updated', paused)
+    await recordTaskEvent(
+      tx,
+      {
+        taskId,
+        type: 'agents_updated',
+        author: { type: 'system', id: null, taskId: null },
+        changes: [],
+        task: {
+          agentIds: task.agentIds,
+          pausedAgentIds: task.pausedAgentIds,
+          executorAgentId: task.executorAgentId,
+          reviewerAgentId: task.reviewerAgentId,
+        },
+        content: '执行者已删除，重复已暂停',
+        at,
+      },
+      changes,
+    )
+    return null
+  }
+  if (
+    seriesExecutor !== undefined &&
+    seriesReviewer !== undefined &&
+    !liveSeries.has(seriesReviewer)
+  ) {
+    const [updated] = await tx
+      .update(tasks)
+      .set({ recurringAgentIds: [seriesExecutor], updatedAt: at })
+      .where(eq(tasks.id, taskId))
+      .returning()
+    if (!updated) throw new Error('TaskNotFound')
+    recordTaskChange(changes, 'updated', updated)
+    await recordTaskEvent(
+      tx,
+      {
+        taskId,
+        type: 'agents_updated',
+        author: { type: 'system', id: null, taskId: null },
+        changes: [],
+        task: {
+          agentIds: task.agentIds,
+          pausedAgentIds: task.pausedAgentIds,
+          executorAgentId: task.executorAgentId,
+          reviewerAgentId: task.reviewerAgentId,
+        },
+        content: '审查者已删除，执行者兼任审查',
+        at,
+      },
+      changes,
+    )
+  }
   // 归档库不产生新任务：系统触发只把下次时间点前移（不堆积、不补发），人工触发明确报错。
   if (await repoIsArchived(tx, Number(task.repoId))) {
     if (author.type !== 'system')

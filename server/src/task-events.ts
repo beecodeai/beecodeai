@@ -39,6 +39,8 @@ export type TaskEventInput =
       author: Author
       changes: AppliedTaskAgentChange[]
       task: TaskAgentSnapshot
+      /** 用户可见的一句话（删除 / 暂停的固定文案）；存在时时间线只渲染这一行。 */
+      content?: string
       endReason?: 'agent_paused' | 'abandon' | 'computer_deleted'
     })
   | (Base & { type: 'task_closed' | 'task_reopened'; author: Author })
@@ -410,10 +412,7 @@ export async function recordTaskEvent(
       now: at,
     })
     // 仅 user 作者的评论/流程动作声明凭证（D3）：Agent 作者的 mention 不并入声明集。
-    if (
-      (input.author.type === 'user' || input.credentialMentionAllowed === true) &&
-      mentions.credentialIds.length > 0
-    ) {
+    if (input.credentialMentionAllowed === true && mentions.credentialIds.length > 0) {
       if (!input.referencedRepoActor)
         throw new RpcError('PermissionDenied', '无法解析评论发起人身份')
       const resolvedCredentialIds = await resolveAuthorizableCredentialIds(tx, {

@@ -1,14 +1,14 @@
 /**
  * rrule-draft.test.ts — RRuleDraft 数据层单元测试
  *
- * 覆盖：draftToRrule、rruleToDraft、draftToPreview、validateDraft、switchFreq、createDefaultDraft
+ * 覆盖：draftToRrule、rruleToDraft、draftToSummary、validateDraft、switchFreq、createDefaultDraft
  */
 
 import { describe, expect, it } from 'vitest'
 import {
   createDefaultDraft,
-  draftToPreview,
   draftToRrule,
+  draftToSummary,
   FREQ_CONFIG,
   type RRuleDraft,
   rruleToDraft,
@@ -262,81 +262,77 @@ describe('rruleToDraft', () => {
   })
 })
 
-// ─── draftToPreview ──────────────────────────────────────────────────
+// ─── draftToSummary ──────────────────────────────────────────────────
 
-describe('draftToPreview', () => {
+describe('draftToSummary', () => {
   it('manual → 手动触发', () => {
-    expect(draftToPreview({ kind: 'manual' })).toBe('手动触发')
+    expect(draftToSummary({ kind: 'manual' })).toBe('手动触发')
   })
 
   it('minutely → 每 30 分钟', () => {
-    const draft: RRuleDraft = {
-      kind: 'minutely',
-      interval: 30,
-      end: { kind: 'never' },
-    }
-    expect(draftToPreview(draft)).toBe('每 30 分钟')
+    expect(draftToSummary({ kind: 'minutely', interval: 30, end: { kind: 'never' } })).toBe(
+      '每 30 分钟',
+    )
   })
 
   it('hourly interval=1 → 每小时', () => {
-    const draft: RRuleDraft = {
-      kind: 'hourly',
-      interval: 1,
-      end: { kind: 'never' },
-    }
-    expect(draftToPreview(draft)).toBe('每小时')
+    expect(draftToSummary({ kind: 'hourly', interval: 1, end: { kind: 'never' } })).toBe('每小时')
   })
 
   it('daily interval=1 time=09:00 → 每天 09:00', () => {
-    const draft: RRuleDraft = {
-      kind: 'daily',
-      interval: 1,
-      time: { hour: 9, minute: 0 },
-      end: { kind: 'never' },
-    }
-    expect(draftToPreview(draft)).toBe('每天 09:00')
+    expect(
+      draftToSummary({
+        kind: 'daily',
+        interval: 1,
+        time: { hour: 9, minute: 0 },
+        end: { kind: 'never' },
+      }),
+    ).toBe('每天 09:00')
   })
 
-  it('weekly interval=2 weekdays=[MO,WE] → 每两周的周一、周三 09:00', () => {
-    const draft: RRuleDraft = {
-      kind: 'weekly',
-      interval: 2,
-      weekdays: ['MO', 'WE'],
-      time: { hour: 9, minute: 0 },
-      end: { kind: 'never' },
-    }
-    expect(draftToPreview(draft)).toBe('每两周的周一、周三 09:00')
+  it('weekly interval=2 weekdays=[MO,WE] → 每 2 周的周一、周三 09:00', () => {
+    expect(
+      draftToSummary({
+        kind: 'weekly',
+        interval: 2,
+        weekdays: ['MO', 'WE'],
+        time: { hour: 9, minute: 0 },
+        end: { kind: 'never' },
+      }),
+    ).toBe('每 2 周的周一、周三 09:00')
   })
 
-  it('monthly interval=1 daysOfMonth=[1,-1] → 每月的 1 号、最后一天 09:00', () => {
-    const draft: RRuleDraft = {
-      kind: 'monthly',
-      interval: 1,
-      daysOfMonth: [1, -1],
-      time: { hour: 9, minute: 0 },
-      end: { kind: 'never' },
-    }
-    expect(draftToPreview(draft)).toBe('每月的 1 号、最后一天 09:00')
+  it('monthly interval=1 daysOfMonth=[1,-1] → 每月 1、-1 号 09:00', () => {
+    expect(
+      draftToSummary({
+        kind: 'monthly',
+        interval: 1,
+        daysOfMonth: [1, -1],
+        time: { hour: 9, minute: 0 },
+        end: { kind: 'never' },
+      }),
+    ).toBe('每月 1、-1 号 09:00')
   })
 
-  it('daily count=10 → 每天 09:00，重复 10 次后结束', () => {
+  it('daily count=10：short 只给频率，full 追加结束条件', () => {
     const draft: RRuleDraft = {
       kind: 'daily',
       interval: 1,
       time: { hour: 9, minute: 0 },
       end: { kind: 'count', count: 10 },
     }
-    expect(draftToPreview(draft)).toBe('每天 09:00，重复 10 次后结束')
+    expect(draftToSummary(draft)).toBe('每天 09:00')
+    expect(draftToSummary(draft, 'full')).toBe('每天 09:00，重复 10 次后结束')
   })
 
-  it('daily until → 每天 09:00，YYYY-MM-DD 后结束', () => {
+  it('daily until：full 给出结束日期', () => {
     const draft: RRuleDraft = {
       kind: 'daily',
       interval: 1,
       time: { hour: 9, minute: 0 },
       end: { kind: 'until', date: Date.parse('2026-12-31T00:00:00Z') },
     }
-    expect(draftToPreview(draft)).toMatch(/每天 09:00，.+后结束/)
+    expect(draftToSummary(draft, 'full')).toMatch(/每天 09:00，.+后结束/)
   })
 })
 

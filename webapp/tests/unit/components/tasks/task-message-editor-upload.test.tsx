@@ -220,9 +220,10 @@ describe('TaskMessageEditor canonical Attachment upload', () => {
     renderEditor('task-1', blocked, true)
 
     choose([file])
-    await screen.findByTitle('重试 retry.bin')
+    const card = await screen.findByRole('button', { name: '查看上传：retry.bin' })
     await waitFor(() => expect(blocked).toHaveBeenLastCalledWith(true))
-    fireEvent.click(screen.getByTitle('重试 retry.bin'))
+    fireEvent.click(card)
+    fireEvent.click(await screen.findByRole('button', { name: '重新上传' }))
     await waitFor(() => expect(upload).toHaveBeenCalledTimes(2))
     retry.resolve(attachment(file, 'att-retry'))
 
@@ -240,7 +241,11 @@ describe('TaskMessageEditor canonical Attachment upload', () => {
 
     choose([file])
 
-    await screen.findByText('9.0 MB')
+    // 附件条用 Server 返回的 sizeBytes，不在客户端读 base64 预览。
+    await waitFor(() => {
+      const last = attachmentsChanged.mock.calls.at(-1)?.[0]
+      expect(last?.[0]?.size).toBe(9 * 1024 * 1024)
+    })
     expect(reader).not.toHaveBeenCalled()
     reader.mockRestore()
   })
