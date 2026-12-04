@@ -375,6 +375,24 @@ function isInlineAttachmentNode(node: PMNode): boolean {
   return isInlineAttachmentType(node.type.name)
 }
 
+/**
+ * 把「节点前的内容长度」规整到空白边界：向左吃掉紧邻的空格 / 制表符。
+ *
+ * 序列化正文时会裁掉图片前后的行尾空格，如果直接按字符数存位置，回来插回时就会
+ * 偏一个空格。两侧都用「上一个非空白字符之后」这个边界，偏移就一致了。
+ */
+function offsetAtWordBoundary(doc: PMNode, pos: number, offset: number): number {
+  let nextPos = pos
+  let nextOffset = offset
+  while (nextPos > 0) {
+    const before = doc.textBetween(nextPos - 1, nextPos, '')
+    if (before !== ' ' && before !== '\t') break
+    nextPos -= 1
+    nextOffset -= 1
+  }
+  return nextOffset
+}
+
 /** 文档里所有内联附件的 key */
 function collectKeys(doc: PMNode): Set<string> {
   const keys = new Set<string>()
@@ -422,7 +440,11 @@ function createReconcilePlugin(runtime: InlineAttachmentRuntime) {
         if (node.isInline) {
           if (isInlineAttachmentNode(node)) {
             const attrs = node.attrs as InlineAttachmentAttrs
-            if (typeof attrs.key === 'string' && attrs.key) actions?.onAnchored?.(attrs.key, offset)
+            // 落在空白边界上：正文序列化会裁掉图片前后的行尾空格，按字符数存的位置
+            // 回来时会偏一个空格。规整到「上一个非空白字符之后」，两次计算就一致了。
+            if (typeof attrs.key === 'string' && attrs.key) {
+              actions?.onAnchored?.(attrs.key, offsetAtWordBoundary(newState.doc, pos, offset))
+            }
             if (attrs.status === 'uploading' && !actions?.isLiveUpload(attrs.key ?? '')) {
               stale.push({ pos, attrs })
             }

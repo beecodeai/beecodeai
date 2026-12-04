@@ -239,29 +239,6 @@ export function registerInlineUpload(
   return entry
 }
 
-/** 直接登记一条已就绪的条目（标注图这类先传完再插的） */
-export function registerReadyInlineUpload(
-  key: string,
-  item: {
-    name: string
-    type: 'image' | 'file'
-    src: string
-    preview?: string | null
-    size?: number
-  },
-): InlineUploadEntry {
-  const entry = registerInlineUpload(key, {
-    name: item.name,
-    type: item.type,
-    file: null,
-    preview: item.preview ?? null,
-  })
-  entry.status = 'ready'
-  entry.src = item.src
-  entry.size = item.size ?? 0
-  return entry
-}
-
 /** 对账插件每次事务后写回 anchor（只认还在登记表里的 key） */
 export function setInlineAnchor(key: string, entryKey: string, anchor: number): void {
   const group = getGroup(key)
@@ -467,12 +444,4 @@ export function resetInlineUploadsForTest(): void {
     for (const controller of groups.get(key)?.controllers.values() ?? []) controller.abort()
     groups.delete(key)
   }
-}
-
-/** 丢弃一组（连监听一起清掉），账号 / 任务切换后用 */
-export function disposeInlineGroup(key: string): void {
-  const group = getGroup(key)
-  if (!group) return
-  clearInlineGroup(key)
-  groups.delete(key)
 }
