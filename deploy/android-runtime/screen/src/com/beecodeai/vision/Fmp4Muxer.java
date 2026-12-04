@@ -69,7 +69,9 @@ public final class Fmp4Muxer {
         samples.add(avcc.toByteArray());
         durations.add(duration);
         keyframes.add(key);
-        if (samples.size() >= FPS * 2) flushFragment();
+        // 关键帧立即出片：静止画面可能只有这一帧，等到攒满就没有查看器能看到的画面了。
+        if (key) flushFragment();
+        else if (samples.size() >= FPS * 2) flushFragment();
     }
 
     private void flushFragment() {

@@ -222,6 +222,13 @@ public final class ScreenService {
             pipeline.start();
             display.setSurface(codecSurface);
             viewerOn = true;
+            // 画面静止时 SurfaceFlinger 不会主动合成，编码器一帧都收不到。切到取帧面再切回来，
+            // 逼一次合成，让查看器打开时立刻有首帧；之后界面变化会照常出帧。
+            if (raw != null) {
+                display.setSurface(raw.getSurface());
+                try { Thread.sleep(60); } catch (InterruptedException ignored) { }
+                display.setSurface(codecSurface);
+            }
         }
         ticket = StreamServer.randomToken();
         stream.setTicket(ticket);
