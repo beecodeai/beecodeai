@@ -426,6 +426,19 @@ public final class ScreenController {
         serviceProcess = process;
         servicePort = port;
         serviceToken = token;
+        // 拿到端口和 token 后继续把服务的 stdout 读到日志里：出片帧数、异常都从这里出来，
+        // 不读的话管道写满后服务会被阻塞，也看不到任何诊断信息。
+        final BufferedReader tail = reader;
+        Thread pump = new Thread(() -> {
+            try {
+                String line;
+                while ((line = tail.readLine()) != null) Log.i(TAG, "service: " + line);
+            } catch (Throwable ignored) {
+                // 服务退出，管道关闭
+            }
+        }, "screen-service-log");
+        pump.setDaemon(true);
+        pump.start();
     }
 
     private void pushJar() throws Exception {
