@@ -183,6 +183,37 @@ export function bindInlineEditor(key: string, binding: InlineUploadEditorBinding
   }
 }
 
+/**
+ * 补插文档里还没有的条目（编辑器重新挂载、正文异步到位后内容被重设时会用到）。
+ * 只插缺的，已经在文档里的不重复插；ready 的插完立刻接走。
+ */
+export function restoreMissingInlineEntries(
+  key: string,
+  binding: InlineUploadEditorBinding,
+  isPresent: (entryKey: string) => boolean,
+): void {
+  const group = getGroup(key)
+  if (!group) return
+  const anchorOf = (entry: InlineUploadEntry) =>
+    entry.anchor >= 0 ? entry.anchor : Number.MAX_SAFE_INTEGER
+  const missing = group.entries
+    .filter((entry) => !isPresent(entry.key))
+    .sort((a, b) => (anchorOf(a) === anchorOf(b) ? a.seq - b.seq : anchorOf(a) - anchorOf(b)))
+  for (const entry of missing) {
+    binding.insertPlaceholders([entry], { atAnchor: anchorOf(entry) })
+    if (entry.status === 'ready' && entry.src) {
+      binding.updateAttachment(entry.key, {
+        status: 'ready',
+        src: entry.src,
+        name: entry.name,
+        preview: entry.preview,
+      })
+      dropEntry(group, entry.key)
+    }
+  }
+  if (missing.length > 0) emit(group)
+}
+
 /** 新登记一项（还没插进文档，anchor=-1；插进去后由对账插件写回 anchor） */
 export function registerInlineUpload(
   key: string,

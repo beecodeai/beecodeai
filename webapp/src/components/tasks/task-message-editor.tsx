@@ -51,6 +51,7 @@ import {
   readInlineGroup,
   registerInlineUpload,
   releaseInlineGroupEditor,
+  restoreMissingInlineEntries,
   setInlineAnchor,
   setInlineFile,
   setInlinePreview,
@@ -342,6 +343,41 @@ export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEdi
         releaseInlineGroupEditor(inlineGroupKey)
       }
     }, [inlineGroupKey])
+
+    // 正文异步到位（草稿水合 / 切换任务）时编辑器会重设内容，占位会跟着消失：
+    // 这里把登记表里还缺的条目补回去，不会重复插已经存在的。
+    // biome-ignore lint/correctness/useExhaustiveDependencies: text 只当「正文被重设过」的触发信号，补插逻辑本身不读它
+    useEffect(() => {
+      const editor = editorRef.current
+      if (!editor) return
+      // 编辑器实现没有查询能力时不补插：宁可少插一次，也不能重复插
+      if (typeof editor.getAttachment !== 'function') return
+      restoreMissingInlineEntries(
+        inlineGroupKey,
+        {
+          insertPlaceholders: (entries, options) => {
+            for (const entry of entries) {
+              editor.insertAttachmentPlaceholders(
+                [
+                  {
+                    key: entry.key,
+                    name: entry.name,
+                    type: entry.type,
+                    preview: entry.preview,
+                    status: entry.status,
+                    src: entry.src,
+                  },
+                ],
+                options,
+              )
+            }
+          },
+          updateAttachment: (key, patch) => editor.updateAttachment(key, patch),
+          removeAttachment: (key) => editor.removeAttachment?.(key),
+        },
+        (entryKey) => editor.getAttachment(entryKey) !== null,
+      )
+    }, [text, inlineGroupKey])
 
     useEffect(() => {
       // 上传中 / 失败都挡住发送：失败没处理就发出去，附件会静默丢。
