@@ -40,7 +40,7 @@
 
 - **服务器**：一台常开的 Linux（常见发行版）、macOS 13+，或 Windows 上的 WSL2 Ubuntu。默认装法需要 Docker：受支持的 Linux 发行版由安装器自动安装；macOS 需要先装好并启动 Docker Desktop 或 OrbStack。也可以直接用 Android 主机版，把手机当服务器（不需要 Docker）。
 - **客户端**：Android 8.0+；Windows 桌面客户端；iPhone / iPad 用浏览器访问服务器。
-- **从源码开发**：Node.js 24 与 Bun 1.4.4（版本见 `.mise.toml`），另需 PostgreSQL 18。安装和使用不需要这些工具。
+- **从源码开发**：Node.js 26 与 Bun 1.4.5（版本见 `.mise.toml`），另需 PostgreSQL 18。安装和使用不需要这些工具。
 
 ## 快速开始
 

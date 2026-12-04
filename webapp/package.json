@@ -4,7 +4,7 @@
   "license": "Apache-2.0",
   "type": "module",
   "engines": {
-    "node": ">=24 <25"
+    "node": ">=26 <27"
   },
   "scripts": {
     "predev": "node scripts/assemble-pdfjs-viewer.mjs",
@@ -135,7 +135,7 @@
     "@testing-library/jest-dom": "^6.9.1",
     "@testing-library/react": "^16.3.2",
     "@types/babel__core": "^7.20.5",
-    "@types/node": "^24.13.1",
+    "@types/node": "^26.6.11",
     "@types/react": "^19.2.14",
     "@types/react-dom": "^19.2.3",
     "@types/ws": "^8.18.1",

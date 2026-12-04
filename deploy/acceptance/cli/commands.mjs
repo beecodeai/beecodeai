@@ -212,7 +212,7 @@ export async function doctorCommand(
   } = {},
 ) {
   await loadProvider(options.envFile, options.runtimeType)
-  if (Number(process.versions.node.split('.')[0]) < 24) throw new Error('Node.js 24 is required')
+  if (Number(process.versions.node.split('.')[0]) < 26) throw new Error('Node.js 26 is required')
   if (!options.manifestPath) {
     if (!process.env.PG_DATABASE_URL || !process.env.PG_APP_DATABASE_URL) {
       throw new Error('PG_DATABASE_URL and PG_APP_DATABASE_URL are required for local mode')

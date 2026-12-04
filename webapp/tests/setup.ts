@@ -1,3 +1,4 @@
+import { JSDOM } from 'jsdom'
 import '@testing-library/jest-dom'
 import { enableMapSet } from 'immer'
 
@@ -81,34 +82,24 @@ if (typeof globalThis.ResizeObserver === 'undefined') {
   })
 }
 
-// Node 22+ 启用了实验性 globalThis.localStorage，未启用 --localstorage-file 时为
-// undefined，会遮蔽 jsdom 注入的 localStorage，导致测试中 localStorage.getItem 抛
-// "Cannot read properties of undefined (reading 'getItem')"。
-// 在 jsdom 的 localStorage 缺失时，提供一个等价的内存实现。
-if (typeof globalThis.localStorage === 'undefined' || !globalThis.localStorage) {
-  const store = new Map<string, string>()
+// Node 26 默认暴露 Web Storage 全局（未传 --localstorage-file 时 localStorage 是
+// undefined，Storage 是 Node 自己的类），会遮蔽 jsdom 注入的实现：直接用会抛
+// "Cannot read properties of undefined (reading 'getItem')"，spy Storage.prototype
+// 也拦不到应用写入。这里换成 jsdom 自己的 Storage 实例与类，测试在所有 Node 版本上
+// 行为一致。
+if (!(globalThis.localStorage instanceof globalThis.Storage)) {
+  const dom = new JSDOM('', { url: 'http://localhost' })
+  Object.defineProperty(globalThis, 'Storage', {
+    value: dom.window.Storage,
+    configurable: true,
+    writable: true,
+  })
   Object.defineProperty(globalThis, 'localStorage', {
-    value: {
-      getItem: (key: string): string | null => (store.has(key) ? store.get(key)! : null),
-      setItem: (key: string, value: string): void => {
-        store.set(key, String(value))
-      },
-      removeItem: (key: string): void => {
-        store.delete(key)
-      },
-      clear: (): void => {
-        store.clear()
-      },
-      key: (index: number): string | null => Array.from(store.keys())[index] ?? null,
-      get length(): number {
-        return store.size
-      },
-    } satisfies Storage,
+    value: dom.window.localStorage,
     configurable: true,
     writable: true,
   })
 }
-
 // jsdom 不实现 document.elementFromPoint，而 TipTap Placeholder 的视口追踪会经
 // ProseMirror 的 posAtCoords → elementFromPoint。补一个空实现让其降级，不影响断言。
 if (typeof document !== 'undefined' && typeof document.elementFromPoint !== 'function') {

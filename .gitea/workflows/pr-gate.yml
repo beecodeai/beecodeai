@@ -17,6 +17,10 @@ jobs:
         with:
           fetch-depth: 0
 
+      # .mise.toml 是 Node/Bun 版本的唯一来源；漂移在 PR 阶段就红，不等夜间 full-gate。
+      - name: 版本单一来源检查
+        run: node deploy/tool-versions.mjs --check
+
       - name: 安装依赖
         run: |
           (cd server && bun install --frozen-lockfile)

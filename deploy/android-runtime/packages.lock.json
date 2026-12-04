@@ -64,11 +64,11 @@
       },
       {
         "package": "bun",
-        "version": "1.4.4-2",
+        "version": "1.4.5",
         "arch": "aarch64",
-        "file": "bun_1.4.4-2_aarch64.deb",
-        "size": 25617108,
-        "sha256": "426bcd628ee2e57d01874312ad6697e55b8ed1623ee9c0c72d8cc92ef71e3902"
+        "file": "bun_1.4.5_aarch64.deb",
+        "size": 25622208,
+        "sha256": "ebc12e294c3ee6dde21f8a78c1dd42f3304a599b68ebd074333838cff2d0e880"
       },
       {
         "package": "bzip2",
@@ -456,11 +456,11 @@
       },
       {
         "package": "libffi",
-        "version": "3.8.0",
+        "version": "3.8.2",
         "arch": "aarch64",
-        "file": "libffi_3.8.0_aarch64.deb",
-        "size": 37592,
-        "sha256": "4f255badf74cd31f6a2801c17fa1444199c84c834b517b7c843e2fe9ebe91d77"
+        "file": "libffi_3.8.2_aarch64.deb",
+        "size": 36100,
+        "sha256": "24e32ef321a2c8969cece066422d94928b1062f8fb4ed44b2e3d55bd85903863"
       },
       {
         "package": "libgmp",
@@ -488,11 +488,11 @@
       },
       {
         "package": "libicu",
-        "version": "78.3",
+        "version": "79.1",
         "arch": "aarch64",
-        "file": "libicu_78.3_aarch64.deb",
-        "size": 10210396,
-        "sha256": "f536403f65a08fe0df6e7304184e902d54def77d5c3bd5edfd9109d57601d276"
+        "file": "libicu_79.1_aarch64.deb",
+        "size": 10312036,
+        "sha256": "83c980a010e957738e3567127801d66a1b9bd7e404a4fda98788048ee57d606c"
       },
       {
         "package": "libimagequant",
@@ -807,20 +807,20 @@
         "sha256": "b52ecb34560f25963595d82c288151c8479dfd6fe1eedcd68de1412b2e39558d"
       },
       {
-        "package": "nodejs-lts",
-        "version": "24.22.1",
+        "package": "nodejs",
+        "version": "26.14.0",
         "arch": "aarch64",
-        "file": "nodejs-lts_24.22.1_aarch64.deb",
-        "size": 9997704,
-        "sha256": "c4aae57009e4398613807d77ff395026455fe03b6d9d8a29f929212b04f74719"
+        "file": "nodejs_26.14.0_aarch64.deb",
+        "size": 10598752,
+        "sha256": "04d8939b6fc4ff3d7c42d46c9700a214813e51e1385451eb2d52725bf269618c"
       },
       {
         "package": "npm",
-        "version": "12.2.1",
+        "version": "12.2.3",
         "arch": "all",
-        "file": "npm_12.2.1_all.deb",
-        "size": 2065420,
-        "sha256": "2898344f7f54a44ead5926f0e03e958bee00e839c6fd84a47d54278ecb4a13e6"
+        "file": "npm_12.2.3_all.deb",
+        "size": 2072908,
+        "sha256": "b867b6d931c1e6e44e3d038332dd85a0cb7b181690bc82b7f63b5f91e2b95e17"
       },
       {
         "package": "oniguruma",
@@ -888,11 +888,11 @@
       },
       {
         "package": "postgresql",
-        "version": "18.6",
+        "version": "18.7",
         "arch": "aarch64",
-        "file": "postgresql_18.6_aarch64.deb",
-        "size": 6265324,
-        "sha256": "1e6fe85a9722ea625113f032e33b4ffa796904a51b73e701cc310ac60f11bb6e"
+        "file": "postgresql_18.7_aarch64.deb",
+        "size": 6287868,
+        "sha256": "3f7c40878e2bc197736099d8e0a69508169485a37cda7a6b668127197b7415b6"
       },
       {
         "package": "procps",

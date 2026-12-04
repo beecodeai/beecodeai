@@ -1,9 +1,11 @@
 #!/usr/bin/env node
 /**
- * Bun 版本的唯一来源是仓库根的 .mise.toml。
+ * Node 与 Bun 版本的唯一来源都是仓库根的 .mise.toml。
  *
- * Dockerfile 用 ARG BUN_VERSION 由构建脚本传入；package.json / provision 默认值
- * 没有 include/变量语法，只能由这里同步。新增消费方时加到 FILES，别再手写版本。
+ * Dockerfile 用 ARG BUN_VERSION 由构建脚本传入；package.json / provision / 安装器常量
+ * 没有 include/变量语法，只能由这里同步。新增消费方时加进对应列表，别再手写版本。
+ *
+ * 能自动改的走 --write；engines、验收门槛与文档只做 --check，措辞由人确认。
  *
  *   node deploy/tool-versions.mjs --check
  *   node deploy/tool-versions.mjs --write
@@ -22,11 +24,33 @@ const TEXT_FILES = [
   ['deploy/provision/provision.example.yaml', 'bun-list'],
 ]
 
+/** 写死 Node 版本、由 --write 同步的文件。 */
+const NODE_CONST_FILES = ['daemon/src/services/tool-installer.ts']
+
+/** --check 校验的 Node 版本声明；这些需要人确认，只报错不改写。 */
+const NODE_ENGINE_FILES = ['webapp/package.json', 'deploy/acceptance/package.json']
+const NODE_ACCEPTANCE_CLI = 'deploy/acceptance/cli/commands.mjs'
+const NODE_DOCS = [
+  'README.md',
+  'CONTRIBUTING.md',
+  'server/README.md',
+  'deploy/acceptance/README.md',
+  'webapp/scripts/appium-ios/README.md',
+]
+
 /** @param {string} repoRoot */
 export function readBunVersion(repoRoot = REPO_ROOT) {
   const text = readFileSync(join(repoRoot, '.mise.toml'), 'utf8')
   const match = /^bun\s*=\s*"([^"]+)"/m.exec(text)
   if (!match?.[1]) throw new Error('无法从 .mise.toml 读取 bun 版本')
+  return match[1]
+}
+
+/** @param {string} repoRoot */
+export function readNodeVersion(repoRoot = REPO_ROOT) {
+  const text = readFileSync(join(repoRoot, '.mise.toml'), 'utf8')
+  const match = /^node\s*=\s*"([^"]+)"/m.exec(text)
+  if (!match?.[1]) throw new Error('无法从 .mise.toml 读取 node 版本')
   return match[1]
 }
 
@@ -52,6 +76,16 @@ function rewrite(file, kind, version) {
   return { text, next }
 }
 
+/** @param {string} file @param {string} version */
+function rewriteNodeConst(file, version) {
+  const text = readFileSync(file, 'utf8')
+  const next = text.replace(/(export const NODE_VERSION = ')[^']+(')/, `$1${version}$2`)
+  if (next === text && !text.includes(`NODE_VERSION = '${version}'`)) {
+    throw new Error(`${file} 里找不到 NODE_VERSION`)
+  }
+  return { text, next }
+}
+
 /**
  * 检查所有生成物是否与 .mise.toml 一致；返回问题列表，不改文件。
  * @param {string} [repoRoot]
@@ -71,6 +105,74 @@ export function checkBunVersion(repoRoot = REPO_ROOT) {
   return problems
 }
 
+/**
+ * 检查 --write 负责同步的 Node 常量。
+ * @param {string} [repoRoot]
+ */
+export function checkNodeSynced(repoRoot = REPO_ROOT) {
+  const version = readNodeVersion(repoRoot)
+  const problems = []
+  for (const relative of NODE_CONST_FILES) {
+    try {
+      const { text, next } = rewriteNodeConst(join(repoRoot, relative), version)
+      if (next !== text) problems.push(`${relative} 不是 .mise.toml 的 node ${version}`)
+    } catch (error) {
+      problems.push(`${relative}: ${error instanceof Error ? error.message : String(error)}`)
+    }
+  }
+  return problems
+}
+
+/**
+ * 检查 engines、验收门槛与文档里的 Node 版本表述。
+ * @param {string} [repoRoot]
+ */
+export function checkNodePins(repoRoot = REPO_ROOT) {
+  const version = readNodeVersion(repoRoot)
+  const major = Number(version.split('.')[0])
+  const problems = []
+  const expectedEngines = new Map([
+    ['webapp/package.json', `>=${major} <${major + 1}`],
+    ['deploy/acceptance/package.json', `>=${major}`],
+  ])
+  for (const [relative, expected] of expectedEngines) {
+    try {
+      const pkg = JSON.parse(readFileSync(join(repoRoot, relative), 'utf8'))
+      if (pkg.engines?.node !== expected) problems.push(`${relative} engines.node 应为 ${expected}`)
+    } catch (error) {
+      problems.push(`${relative}: ${error instanceof Error ? error.message : String(error)}`)
+    }
+  }
+  try {
+    const text = readFileSync(join(repoRoot, NODE_ACCEPTANCE_CLI), 'utf8')
+    const expected = `< ${major}) throw new Error('Node.js ${major} is required')`
+    if (!text.includes(expected)) problems.push(`${NODE_ACCEPTANCE_CLI} 的版本门槛应为 ${major}`)
+  } catch (error) {
+    problems.push(`${NODE_ACCEPTANCE_CLI}: ${error instanceof Error ? error.message : String(error)}`)
+  }
+  for (const relative of NODE_DOCS) {
+    try {
+      const text = readFileSync(join(repoRoot, relative), 'utf8')
+      if (!text.includes(`Node.js ${major}`)) problems.push(`${relative} 未写 Node.js ${major}`)
+    } catch (error) {
+      problems.push(`${relative}: ${error instanceof Error ? error.message : String(error)}`)
+    }
+  }
+  try {
+    const readme = readFileSync(join(repoRoot, 'README.md'), 'utf8')
+    const bunVersion = readBunVersion(repoRoot)
+    if (!readme.includes(`Bun ${bunVersion}`)) problems.push(`README.md 未写 Bun ${bunVersion}`)
+  } catch (error) {
+    problems.push(`README.md: ${error instanceof Error ? error.message : String(error)}`)
+  }
+  return problems
+}
+
+/** @param {string} [repoRoot] */
+export function checkNodeVersion(repoRoot = REPO_ROOT) {
+  return [...checkNodeSynced(repoRoot), ...checkNodePins(repoRoot)]
+}
+
 /** @param {string} [repoRoot] */
 export function writeBunVersion(repoRoot = REPO_ROOT) {
   const version = readBunVersion(repoRoot)
@@ -82,16 +184,28 @@ export function writeBunVersion(repoRoot = REPO_ROOT) {
   return version
 }
 
+/** @param {string} [repoRoot] */
+export function writeNodeVersion(repoRoot = REPO_ROOT) {
+  const version = readNodeVersion(repoRoot)
+  for (const relative of NODE_CONST_FILES) {
+    const file = join(repoRoot, relative)
+    const { text, next } = rewriteNodeConst(file, version)
+    if (next !== text) writeFileSync(file, next)
+  }
+  return version
+}
+
 function main(argv) {
   const write = argv.includes('--write')
   const check = argv.includes('--check')
   if (write === check) throw new Error('需要且只能指定 --check 或 --write')
   if (write) {
-    const version = writeBunVersion()
-    console.log(`已同步 Bun ${version}`)
+    const bunVersion = writeBunVersion()
+    const nodeVersion = writeNodeVersion()
+    console.log(`已同步 Bun ${bunVersion} / Node ${nodeVersion}`)
     return
   }
-  const problems = checkBunVersion()
+  const problems = [...checkBunVersion(), ...checkNodeVersion()]
   if (problems.length > 0) throw new Error(problems.join('\n'))
 }
 

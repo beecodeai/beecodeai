@@ -4,8 +4,8 @@ export interface DaemonProcess {
 }
 
 export interface ProcessLike {
-  on(event: string, listener: (...args: never[]) => void): unknown
-  exit(code: number): never | undefined
+  on: NodeJS.Process['on']
+  exit: NodeJS.Process['exit']
 }
 
 export function scheduleAbnormalExit(

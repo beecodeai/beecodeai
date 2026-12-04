@@ -5,8 +5,12 @@ import { join } from 'node:path'
 import test from 'node:test'
 import {
   checkBunVersion,
+  checkNodeSynced,
+  checkNodeVersion,
   readBunVersion,
+  readNodeVersion,
   writeBunVersion,
+  writeNodeVersion,
 } from './tool-versions.mjs'
 
 const root = new URL('..', import.meta.url).pathname
@@ -15,6 +19,34 @@ test('Bun version files are generated from .mise.toml', () => {
   const version = readBunVersion()
   assert.match(version, /^\d+\.\d+\.\d+$/)
   assert.deepEqual(checkBunVersion(), [])
+})
+
+test('Node version files, engines, acceptance gate and docs match .mise.toml', () => {
+  const version = readNodeVersion()
+  assert.match(version, /^\d+\.\d+\.\d+$/)
+  assert.deepEqual(checkNodeVersion(), [])
+})
+
+test('checks and syncs a drifted NODE_VERSION copy', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'node-version-'))
+  try {
+    mkdirSync(join(dir, 'daemon/src/services'), { recursive: true })
+    for (const relative of ['.mise.toml', 'daemon/src/services/tool-installer.ts']) {
+      copyFileSync(join(root, relative), join(dir, relative))
+    }
+    const installerPath = join(dir, 'daemon/src/services/tool-installer.ts')
+    const drifted = readFileSync(installerPath, 'utf8').replace(
+      "export const NODE_VERSION = '" + readNodeVersion() + "'",
+      "export const NODE_VERSION = '0.0.0'",
+    )
+    writeFileSync(installerPath, drifted)
+    assert.match(checkNodeSynced(dir).join('\n'), /tool-installer/)
+
+    writeNodeVersion(dir)
+    assert.deepEqual(checkNodeSynced(dir), [])
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
 })
 
 test('server Dockerfile takes Bun version from a required build arg', () => {
