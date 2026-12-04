@@ -101,6 +101,22 @@ describe('画面查看器', () => {
     expect(await screen.findByText('画面没有连上')).toBeInTheDocument()
   })
 
+  it('断流后状态读不到：按源已关闭回空态，不报错', async () => {
+    mocks.viewerStatus.mockResolvedValueOnce(available).mockRejectedValue(new Error('boom'))
+    const { container } = render(<ScreenViewer source="browser" onClose={() => undefined} />)
+
+    const video = await waitFor(() => {
+      const element = container.querySelector('video')
+      expect(element).not.toBeNull()
+      return element as HTMLVideoElement
+    })
+    fireEvent.playing(video)
+    fireEvent.ended(video)
+
+    expect(await screen.findByText('现在没有画面')).toBeInTheDocument()
+    expect(screen.queryByText('画面没有连上')).toBeNull()
+  })
+
   it('关闭时停掉编码并回调关闭', async () => {
     mocks.viewerStatus.mockResolvedValue(available)
     const onClose = vi.fn()

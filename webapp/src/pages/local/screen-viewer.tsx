@@ -209,11 +209,19 @@ export function ScreenViewer({
   /** 流断了先看源还在不在：源关了回空态（不是错误），源还在才给错误和重试。 */
   const recheck = useCallback(async () => {
     const runId = runIdRef.current
-    let status: LocalViewerStatus | null = null
-    try {
-      status = await localRuntime.viewerStatus()
-    } catch {
-      // 读不到状态：按源还在处理，给错误态和重试。
+    const readStatus = async (): Promise<LocalViewerStatus | null> => {
+      try {
+        return await localRuntime.viewerStatus()
+      } catch {
+        return null
+      }
+    }
+    let status = await readStatus()
+    if (status === null) {
+      // close 的瞬间服务可能正关到一半读不到状态：等一下再读一次，别把「刚关掉」显示成故障。
+      await new Promise((resolve) => setTimeout(resolve, 400))
+      if (runId !== runIdRef.current) return
+      status = await readStatus()
     }
     if (runId !== runIdRef.current) return
     const available =
@@ -224,7 +232,7 @@ export function ScreenViewer({
     stop()
     setStreamUrl(null)
     setPlaying(false)
-    if (!available) {
+    if (!available || status === null) {
       const deviceState = status?.deviceState ?? 'connected'
       const text =
         source === 'screen'
