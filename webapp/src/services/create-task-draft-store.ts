@@ -45,6 +45,26 @@ export interface CreateTaskDraftState extends CreateTaskDraftSnapshot {
   reset: () => void
 }
 
+/**
+ * 草稿是否有内容（正文 / 附件 / 成员变更 / 重复设置）。
+ *
+ * 一个定义两处用：关闭时要不要弹「保留当前内容」；重开时落点要不要跟着草稿一起恢复。
+ * 落点本身不算内容——只换了团队 / 代码库就关闭，下次打开跟随当前团队，不恢复这次的选择。
+ */
+export function draftHasContent(draft: {
+  description: string
+  attachments: ReadonlyArray<unknown>
+  agentChanges: ReadonlyArray<unknown>
+  recurring: Pick<RecurringFormState, 'isRecurring'>
+}): boolean {
+  return (
+    draft.description.trim().length > 0 ||
+    draft.attachments.length > 0 ||
+    draft.agentChanges.length > 0 ||
+    draft.recurring.isRecurring
+  )
+}
+
 const EMPTY_SNAPSHOT: CreateTaskDraftSnapshot = {
   description: '',
   teamId: null,

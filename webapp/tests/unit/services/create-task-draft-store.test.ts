@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   clearCreateTaskDraft,
   DRAFT_VERSION,
+  draftHasContent,
   getCreateTaskDraftStore,
   resetCreateTaskDraftStoresForTest,
 } from '@/services/create-task-draft-store.js'
@@ -228,5 +229,26 @@ describe('create-task-draft-store', () => {
     expect(stored().state.description).toBe('ok')
 
     setItem.mockRestore()
+  })
+})
+
+describe('draftHasContent', () => {
+  const empty = {
+    description: '',
+    attachments: [],
+    agentChanges: [],
+    recurring: { isRecurring: false },
+  }
+
+  it('只有团队 / 代码库不算内容：重开不恢复落点', () => {
+    expect(draftHasContent(empty)).toBe(false)
+    expect(draftHasContent({ ...empty, description: '   \n  ' })).toBe(false)
+  })
+
+  it('正文、附件、成员变更、重复设置任一存在就算内容', () => {
+    expect(draftHasContent({ ...empty, description: '修一下登录' })).toBe(true)
+    expect(draftHasContent({ ...empty, attachments: [{}] })).toBe(true)
+    expect(draftHasContent({ ...empty, agentChanges: [{}] })).toBe(true)
+    expect(draftHasContent({ ...empty, recurring: { isRecurring: true } })).toBe(true)
   })
 })

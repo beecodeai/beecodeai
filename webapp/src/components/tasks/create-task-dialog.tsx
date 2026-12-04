@@ -55,7 +55,12 @@ import { sortTeamsByOpenTaskCount } from '@/lib/team-order'
 import { getAccountScope } from '@/services/account-scope'
 import { getClient } from '@/services/agent-client'
 import { useAgentStore } from '@/services/agent-store'
-import { clearCreateTaskDraft, getCreateTaskDraftStore } from '@/services/create-task-draft-store'
+import {
+  type CreateTaskDraftSnapshot,
+  clearCreateTaskDraft,
+  draftHasContent,
+  getCreateTaskDraftStore,
+} from '@/services/create-task-draft-store'
 import { useCreateTaskStore } from '@/services/create-task-store'
 import { useRepoStore } from '@/services/repo-store'
 import type { TaskDraftAttachment } from '@/services/task-draft-store'
@@ -129,9 +134,11 @@ export function CreateTaskDialog() {
       setHydrated(false)
       return
     }
+    // 落点只在草稿有内容时跟着恢复：只换了团队 / 库就关闭，不把这个选择带进下一次。
+    const restoreLanding = draftHasContent(savedDraft)
     setText(savedDraft.description)
-    setTeamId(savedDraft.teamId)
-    setRepoId(savedDraft.repoId)
+    setTeamId(restoreLanding ? savedDraft.teamId : null)
+    setRepoId(restoreLanding ? savedDraft.repoId : null)
     setAttachments(savedDraft.attachments.map((att) => ({ ...att, previewData: '' })))
     setRecurring(savedDraft.recurring)
     setAgentChanges(savedDraft.agentChanges)
@@ -163,30 +170,54 @@ export function CreateTaskDialog() {
     if (first !== undefined) setRepoId(first)
   }, [open, repoId, teamId, allSelectableRepos])
 
-  // 自动保存草稿：任何变化都写回；没有内容时由 store 清空。
+  // 恢复的落点可能已经不可用（团队删了、库归档 / 删除 / 移团队）：不把它恢复成一个选不了的落点，
+  // 清空后由上面两段推导回当前团队的默认。
+  useEffect(() => {
+    if (!open || teamId === null || teams.length === 0) return
+    if (!teams.some((team) => team.id === teamId)) setTeamId(null)
+  }, [open, teamId, teams])
+
+  useEffect(() => {
+    if (!open || repoId === null || reposLoading || repos.length === 0) return
+    const target = repos.find((item) => item.id === repoId)
+    if (!target || !isRepoSelectable(target) || target.teamId !== teamId) {
+      setRepoId(null)
+    }
+  }, [open, repoId, repos, reposLoading, teamId])
+
+  const draftSnapshot = useMemo<CreateTaskDraftSnapshot>(
+    () => ({
+      description: text,
+      teamId,
+      repoId,
+      attachments: attachments
+        .filter((att) => att.status === 'ready')
+        .map((att) => ({
+          id: att.id,
+          contentRef: att.contentRef,
+          name: att.name,
+          size: att.size,
+          type: att.type,
+          status: 'ready' as const,
+        })),
+      recurring,
+      agentChanges,
+    }),
+    [text, teamId, repoId, attachments, recurring, agentChanges],
+  )
+
+  // 自动保存草稿：任何变化都写回（防抖）。
   useEffect(() => {
     if (!open || !hydrated) return
-    const timer = window.setTimeout(() => {
-      draftStore.getState().setDraft({
-        description: text,
-        teamId,
-        repoId,
-        attachments: attachments
-          .filter((att) => att.status === 'ready')
-          .map((att) => ({
-            id: att.id,
-            contentRef: att.contentRef,
-            name: att.name,
-            size: att.size,
-            type: att.type,
-            status: 'ready' as const,
-          })),
-        recurring,
-        agentChanges,
-      })
-    }, 200)
+    const timer = window.setTimeout(() => draftStore.getState().setDraft(draftSnapshot), 200)
     return () => window.clearTimeout(timer)
-  }, [open, hydrated, draftStore, text, teamId, repoId, attachments, recurring, agentChanges])
+  }, [open, hydrated, draftStore, draftSnapshot])
+
+  // 关闭前同步落盘：防抖计时器可能还没跑就被关掉，最后一段输入 / 附件不能丢。
+  const saveDraftNow = () => {
+    if (!hydrated) return
+    draftStore.getState().setDraft(draftSnapshot)
+  }
 
   // 桌面：打开时记住原焦点、焦点进输入区；关闭回原元素。
   useEffect(() => {
@@ -199,13 +230,10 @@ export function CreateTaskDialog() {
     }
   }, [open, isDesktop])
 
-  const hasContent =
-    text.trim().length > 0 ||
-    attachments.length > 0 ||
-    agentChanges.length > 0 ||
-    recurring.isRecurring
+  const hasContent = draftHasContent({ description: text, attachments, agentChanges, recurring })
 
   const requestClose = () => {
+    saveDraftNow()
     if (!hasContent) {
       closeCreateTask()
       return
@@ -215,7 +243,9 @@ export function CreateTaskDialog() {
 
   const closeWithDraft = (keep: boolean) => {
     setCloseConfirmOpen(false)
-    if (!keep) {
+    if (keep) {
+      saveDraftNow()
+    } else {
       clearCreateTaskDraft(draftStore)
       clearUploadCache(`create:${currentUserId ?? 'anon'}`)
       setText('')
@@ -583,6 +613,8 @@ export function CreateTaskDialog() {
           title="创建任务"
           titleHidden
           bodyClassName="px-0 py-0"
+          fitContent
+          repositionInputs={false}
         >
           {composer}
         </Modal>

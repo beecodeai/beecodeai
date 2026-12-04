@@ -87,6 +87,15 @@ interface ModalProps {
    */
   fitContent?: boolean
   /**
+   * 键盘弹出时是否让 vaul 重新定位输入区（vaul 默认 true）。
+   *
+   * vaul 在键盘弹出时把抽屉高度写死成当时的高度、收起后再写回；这期间底部安全区
+   * 从 0 变回 16px，写死的高度就比内容少 16px——内容区出现内部滚动、底部工具栏被裁。
+   * 高度随内容自适应的弹层（创建任务）传 false：键盘交给 WebView 自身的 resize，
+   * 抽屉按内容高度重新贴到键盘上沿。
+   */
+  repositionInputs?: boolean
+  /**
    * 手机上也用居中对话框，而不是底部抽屉。
    *
    * 只给「叠在底部抽屉之上」的确认用：再叠一层抽屉会切掉下层标题，
@@ -122,6 +131,7 @@ export function Modal({
   className,
   bodyClassName,
   fitContent = false,
+  repositionInputs,
   forceDialog = false,
   titleHidden = false,
   onCloseAutoFocus,
@@ -134,6 +144,25 @@ export function Modal({
   busyRef.current = busy
   // 有输入/草稿的弹层不能靠点遮罩丢掉内容。
   const canDismissByMask = maskClosable && variant !== 'edit'
+  /**
+   * 这次按下是不是发生在另一层弹层里（同级子弹层 / 另一层对话框）。
+   *
+   * 子弹层各自 portal，Radix 不把它们当成本层的嵌套分支；触摸时外点事件还会晚到——
+   * 等它到达时子弹层已经关闭、DOM 也卸载了，event.target 上查不到祖先。
+   * 所以在 pointerdown 捕获阶段先记下来，外点事件用它判断，不用 DOM 祖先。
+   */
+  const outsideStartedInLayerRef = React.useRef(false)
+  React.useEffect(() => {
+    if (!open) return
+    const onPointerDown = (event: PointerEvent) => {
+      const target = event.target as Element | null
+      outsideStartedInLayerRef.current = Boolean(
+        target?.closest?.('[data-vaul-drawer], [role="dialog"]'),
+      )
+    }
+    document.addEventListener('pointerdown', onPointerDown, true)
+    return () => document.removeEventListener('pointerdown', onPointerDown, true)
+  }, [open])
   // 桌面只有 content 参与点遮罩关闭：confirm 是有后果的决定，要明确选。
   const desktopMaskDismiss = canDismissByMask && variant === 'content' && !busy
 
@@ -266,11 +295,19 @@ export function Modal({
             // 桌面 content 点遮罩关闭（有草稿的调用点传 maskClosable={false}）；
             // confirm / edit / busy 保持不关。
             onPointerDownOutside={(event) => {
-              if (!desktopMaskDismiss) event.preventDefault()
+              const startedInLayer = outsideStartedInLayerRef.current
+              outsideStartedInLayerRef.current = false
+              if (!desktopMaskDismiss || startedInLayer) event.preventDefault()
             }}
             onInteractOutside={(event) => {
               // 只放行鼠标 / 触摸点遮罩；焦点移出（切到别的窗口）不关闭。
-              if (!desktopMaskDismiss || event.detail.originalEvent.type !== 'pointerdown') {
+              // 按在另一层弹层里（子弹层）的点击不算「点外面」。
+              const startedInLayer = outsideStartedInLayerRef.current
+              if (
+                !desktopMaskDismiss ||
+                startedInLayer ||
+                event.detail.originalEvent.type !== 'pointerdown'
+              ) {
                 event.preventDefault()
               }
             }}
@@ -327,6 +364,7 @@ export function Modal({
       open={open}
       onOpenChange={(next) => (busy ? undefined : onOpenChange(next))}
       dismissible={!busy}
+      repositionInputs={repositionInputs}
     >
       <DrawerContent
         ref={contentRef}
@@ -341,7 +379,9 @@ export function Modal({
         // 只拦「点遮罩」：有草稿的弹层（canDismissByMask=false）不能靠点外面丢内容；
         // 拖拽 / 把手仍然走 vaul 的 dismissible，保持可下滑关闭。
         onPointerDownOutside={(event) => {
-          if (busy || !canDismissByMask) event.preventDefault()
+          const startedInLayer = outsideStartedInLayerRef.current
+          outsideStartedInLayerRef.current = false
+          if (busy || !canDismissByMask || startedInLayer) event.preventDefault()
         }}
         className="max-h-[85vh]"
       >
