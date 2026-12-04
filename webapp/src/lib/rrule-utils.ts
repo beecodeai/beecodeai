@@ -6,6 +6,7 @@
  */
 
 import { RRule, type Weekday as RRuleWeekday } from 'rrule'
+import { deviceTimeZone, wallPartsInZone } from './timezone'
 
 // ─── Types ───────────────────────────────────────────────────────────
 
@@ -70,20 +71,44 @@ export function describeRrule(
   recurrenceRule: string | null,
   dtstart: number | null,
   variant: 'short' | 'full' = 'short',
+  timeZone: string = deviceTimeZone(),
 ): string {
   if (recurrenceRule === null || dtstart === null) {
     return '手动触发'
   }
 
-  const time = dtstartToLocalTime(dtstart)
-  const timeStr = formatTime(time)
+  // 描述里的时间按任务时区显示，与触发口径一致（存量任务时区是 UTC）。
+  const wall = wallPartsInZone(timeZone, dtstart)
+  const timeStr = formatTime({ hour: wall.hour, minute: wall.minute })
 
   try {
     const rule = parseRRule(recurrenceRule, dtstart)
-    return formatRuleDescription(rule, timeStr, variant)
+    return formatRuleDescription(rule, timeStr, variant, timeZone)
   } catch {
     return '自定义规则'
   }
+}
+
+/**
+ * 这条规则能否被 describeRrule 忠实描述。
+ *
+ * 只认它会渲染的字段（FREQ / INTERVAL / COUNT / UNTIL / BYDAY / BYMONTHDAY，BYDAY 不带序号）；
+ * 含 BYHOUR、BYMINUTE、BYMONTH 等字段或序数 BYDAY 时，规则的时间不是 dtstart 的时间，
+ * 不能拿 dtstart 冒充（那是任务 45440 的原始症状），统一显示「自定义规则」。
+ */
+export function canDescribeRule(recurrenceRule: string | null): boolean {
+  if (recurrenceRule === null) return false
+  try {
+    return isDescribable(parseRRule(recurrenceRule, 0))
+  } catch {
+    return false
+  }
+}
+
+/** 任务时区和当前设备不同时，摘要后追加「 · 时区」。 */
+export function timeZoneSuffix(timeZone: string | null | undefined): string {
+  if (!timeZone) return ''
+  return timeZone === deviceTimeZone() ? '' : ` · ${timeZone}`
 }
 
 /** 规则类型 — 用于 UI 图标和配色区分 */
@@ -165,14 +190,6 @@ export function localToDtstart(date: Date, time: LocalTime): number {
   const local = new Date(date)
   local.setHours(time.hour, time.minute, 0, 0)
   return local.getTime()
-}
-
-/**
- * UTC epoch ms → 本地时间显示（hour:minute）
- */
-export function dtstartToLocalTime(dtstart: number): LocalTime {
-  const d = new Date(dtstart)
-  return { hour: d.getHours(), minute: d.getMinutes() }
 }
 
 // ─── Internal helpers ────────────────────────────────────────────────
@@ -269,7 +286,38 @@ function weekdayToCN(w: unknown): string {
  *
  * @param variant - 'short'（卡片用，只显示频率+时间）或 'full'（详情用，显示结束条件）
  */
-function formatRuleDescription(rule: RRule, timeStr: string, variant: 'short' | 'full'): string {
+const DESCRIBABLE_OPTION_KEYS = new Set([
+  'dtstart',
+  'freq',
+  'interval',
+  'count',
+  'until',
+  'byweekday',
+  'bymonthday',
+])
+
+function isDescribable(rule: RRule): boolean {
+  const options = rule.origOptions as Record<string, unknown>
+  for (const key of Object.keys(options)) {
+    if (!DESCRIBABLE_OPTION_KEYS.has(key)) return false
+  }
+  const byweekday = options.byweekday
+  if (byweekday === undefined || byweekday === null) return true
+  const items = Array.isArray(byweekday) ? byweekday : [byweekday]
+  // 带序数的 BYDAY（1MO、-1FR）不是「每周一」，描述不出来。
+  return items.every(
+    (item) =>
+      typeof item !== 'object' || item === null || (item as { n?: number | null }).n == null,
+  )
+}
+
+function formatRuleDescription(
+  rule: RRule,
+  timeStr: string,
+  variant: 'short' | 'full',
+  timeZone: string,
+): string {
+  if (!isDescribable(rule)) return '自定义规则'
   const options = rule.origOptions
   const interval = typeof options.interval === 'number' ? options.interval : 1
 
@@ -310,23 +358,26 @@ function formatRuleDescription(rule: RRule, timeStr: string, variant: 'short' | 
   }
 
   // full 模式追加结束条件
-  const endDesc = buildEndDescription(options)
+  const endDesc = buildEndDescription(options, timeZone)
   return endDesc ? `${freqDesc}，${endDesc}` : freqDesc
 }
 
 /**
  * 构建结束条件描述（用于 full 模式）
  */
-function buildEndDescription(options: { count?: number | null; until?: Date | null }): string {
+function buildEndDescription(
+  options: { count?: number | null; until?: Date | null },
+  timeZone: string,
+): string {
   if (typeof options.count === 'number') {
     return `重复 ${options.count} 次后结束`
   }
   if (options.until instanceof Date) {
-    const d = options.until
-    const y = d.getFullYear()
-    const m = String(d.getMonth() + 1).padStart(2, '0')
-    const dd = String(d.getDate()).padStart(2, '0')
-    return `${y}-${m}-${dd} 后结束`
+    // 结束日期按任务时区显示（UNTIL 存的是任务时区当天 23:59:59）。
+    const wall = wallPartsInZone(timeZone, options.until.getTime())
+    const m = String(wall.month).padStart(2, '0')
+    const d = String(wall.day).padStart(2, '0')
+    return `${wall.year}-${m}-${d} 后结束`
   }
   return ''
 }

@@ -1,18 +1,12 @@
 /**
  * rrule-utils.test.ts — RRULE 工具库单元测试
  *
- * 覆盖：buildRrule、describeRrule、localToDtstart、dtstartToLocalTime
+ * 覆盖：buildRrule、describeRrule、localToDtstart、classifyRrule
  */
 
 import { describe, expect, it } from 'vitest'
 import type { LocalTime } from '@/lib/rrule-utils'
-import {
-  buildRrule,
-  classifyRrule,
-  describeRrule,
-  dtstartToLocalTime,
-  localToDtstart,
-} from '@/lib/rrule-utils'
+import { buildRrule, classifyRrule, describeRrule, localToDtstart } from '@/lib/rrule-utils'
 
 // ─── buildRrule ──────────────────────────────────────────────────────
 
@@ -266,7 +260,7 @@ describe('describeRrule', () => {
   })
 })
 
-// ─── localToDtstart / dtstartToLocalTime ─────────────────────────────
+// ─── localToDtstart ──────────────────────────────────────────────────
 
 describe('localToDtstart', () => {
   it('正确转换本地时间到 UTC epoch ms', () => {
@@ -300,24 +294,6 @@ describe('localToDtstart', () => {
     const d = new Date(result)
     expect(d.getHours()).toBe(23)
     expect(d.getMinutes()).toBe(59)
-  })
-})
-
-describe('dtstartToLocalTime', () => {
-  it('正确转换 UTC epoch ms 到本地时间', () => {
-    const local = new Date('2026-06-20T09:30:00')
-    const result = dtstartToLocalTime(local.getTime())
-
-    expect(result.hour).toBe(9)
-    expect(result.minute).toBe(30)
-  })
-
-  it('午夜时间', () => {
-    const local = new Date('2026-06-20T00:00:00')
-    const result = dtstartToLocalTime(local.getTime())
-
-    expect(result.hour).toBe(0)
-    expect(result.minute).toBe(0)
   })
 })
 
@@ -377,34 +353,5 @@ describe('classifyRrule', () => {
 
   it('非法 RRULE → "custom"', () => {
     expect(classifyRrule('INVALID_RULE', Date.now())).toBe('custom')
-  })
-})
-
-describe('localToDtstart ↔ dtstartToLocalTime 往返一致性', () => {
-  it('往返后还原原 time', () => {
-    const date = new Date('2026-06-20')
-    const original: LocalTime = { hour: 14, minute: 30 }
-
-    const dtstart = localToDtstart(date, original)
-    const restored = dtstartToLocalTime(dtstart)
-
-    expect(restored).toEqual(original)
-  })
-
-  it('多组时间往返一致', () => {
-    const times: LocalTime[] = [
-      { hour: 0, minute: 0 },
-      { hour: 6, minute: 15 },
-      { hour: 12, minute: 0 },
-      { hour: 18, minute: 45 },
-      { hour: 23, minute: 59 },
-    ]
-
-    const date = new Date('2026-06-20')
-    for (const time of times) {
-      const dtstart = localToDtstart(date, time)
-      const restored = dtstartToLocalTime(dtstart)
-      expect(restored).toEqual(time)
-    }
   })
 })

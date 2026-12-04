@@ -1195,7 +1195,7 @@ describe('task collaboration (S1)', () => {
 
     const ruleOnly = await rpcAs(userA.token, 'task/update', {
       id: task.id,
-      recurrenceRule: 'FREQ=WEEKLY',
+      recurrenceRule: 'FREQ=WEEKLY;BYDAY=MO',
       dtstart: Date.now(),
     })
     expect(ruleOnly.response.status).toBe(200)

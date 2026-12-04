@@ -20,6 +20,7 @@ import {
   validateDraft,
 } from '@/lib/rrule-draft'
 import type { LocalTime } from '@/lib/rrule-utils'
+import { deviceTimeZone } from '@/lib/timezone'
 
 // ─── fast-check arbitraries ────────────────────────────────────────────
 
@@ -86,8 +87,14 @@ function endsEqual(a: RecurrenceEnd, b: RecurrenceEnd): boolean {
   if (a.kind !== b.kind) return false
   if (a.kind === 'count' && b.kind === 'count') return a.count === b.count
   if (a.kind === 'until' && b.kind === 'until') {
-    // UNTIL 精度只到秒（ISO8601），允许 1 秒误差
-    return Math.abs(a.date - b.date) < 1000
+    // UNTIL 是「结束日期当天 23:59:59」，按日历日比较（回填到日期选择器是当天正午）。
+    const left = new Date(a.date)
+    const right = new Date(b.date)
+    return (
+      left.getFullYear() === right.getFullYear() &&
+      left.getMonth() === right.getMonth() &&
+      left.getDate() === right.getDate()
+    )
   }
   return true
 }
@@ -136,13 +143,18 @@ describe('rrule-draft — PBT', () => {
           if (validateDraft(draft)) return true // 跳过不合法的 draft
 
           // round-trip
-          const built = draftToRrule(draft, fixedNow)
+          const built = draftToRrule(draft, deviceTimeZone(), fixedNow)
           if (!built.recurrenceRule || built.dtstart === null) {
             // 合法 draft（非 manual）应始终生成有效的 rrule
             return false
           }
 
-          const restored = rruleToDraft(built.recurrenceRule, built.dtstart, fixedNow)
+          const restored = rruleToDraft(
+            built.recurrenceRule,
+            built.dtstart,
+            deviceTimeZone(),
+            fixedNow,
+          )
 
           // 验证语义等价
           if (restored.kind !== draft.kind) return false
@@ -200,8 +212,8 @@ describe('rrule-draft — PBT', () => {
             break
         }
 
-        const r1 = draftToRrule(draft, fixedNow)
-        const r2 = draftToRrule(draft, fixedNow)
+        const r1 = draftToRrule(draft, deviceTimeZone(), fixedNow)
+        const r2 = draftToRrule(draft, deviceTimeZone(), fixedNow)
 
         return r1.recurrenceRule === r2.recurrenceRule && r1.dtstart === r2.dtstart
       }),
@@ -240,7 +252,7 @@ describe('rrule-draft — PBT', () => {
           }
 
           try {
-            draftToRrule(draft, fixedNow)
+            draftToRrule(draft, deviceTimeZone(), fixedNow)
             return true
           } catch {
             return false
@@ -288,9 +300,9 @@ describe('rrule-draft — PBT', () => {
   // 属性 6: createDefaultDraft 始终有效
   it('createDefaultDraft 的 round-trip 一致', () => {
     const draft = createDefaultDraft()
-    const built = draftToRrule(draft, fixedNow)
+    const built = draftToRrule(draft, deviceTimeZone(), fixedNow)
     expect(built.recurrenceRule).not.toBeNull()
-    const restored = rruleToDraft(built.recurrenceRule, built.dtstart, fixedNow)
+    const restored = rruleToDraft(built.recurrenceRule, built.dtstart, deviceTimeZone(), fixedNow)
     expect(restored.kind).toBe('hourly')
     if (restored.kind !== 'hourly') return
     expect(restored.interval).toBe(1)

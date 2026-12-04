@@ -597,7 +597,8 @@ describe('task recurring options', () => {
     )
 
     expect(result.exitCode).toBe(0)
-    expect(requests[0]?.body).toMatchObject({
+    const createRequest = requests.find((entry) => entry.request.url.endsWith('/api/task/create'))
+    expect(createRequest?.body).toMatchObject({
       isRecurring: true,
       recurrenceRule: 'FREQ=DAILY;INTERVAL=1',
       dtstart: 1792285200000,
@@ -629,7 +630,8 @@ describe('task recurring options', () => {
     )
 
     expect(result.exitCode).toBe(0)
-    expect(requests[0]?.body).toMatchObject({ dtstart: 1756512345678 })
+    const createRequest = requests.find((entry) => entry.request.url.endsWith('/api/task/create'))
+    expect(createRequest?.body).toMatchObject({ dtstart: 1756512345678 })
   })
 
   it('update --no-recurring 只透传 isRecurring=false', async () => {
@@ -707,6 +709,97 @@ describe('task recurring options', () => {
     expect(result.exitCode).toBe(1)
     expect(result.stderr).toContain('--dtstart 需要 ISO 8601 日期时间')
     expect(requests).toEqual([])
+  })
+
+  it('create 重复任务显式 --timezone 原样透传', async () => {
+    const { result, requests } = await runWithJsonResponse(
+      [
+        ...createBase,
+        '--is-recurring',
+        '--recurrence-rule',
+        'FREQ=DAILY',
+        '--dtstart',
+        '2026-10-18T09:00:00+08:00',
+        '--timezone',
+        'Europe/London',
+      ],
+      { id: 9 },
+    )
+
+    expect(result.exitCode).toBe(0)
+    const createRequest = requests.find((entry) => entry.request.url.endsWith('/api/task/create'))
+    expect(createRequest?.body).toMatchObject({ timezone: 'Europe/London' })
+  })
+
+  it('create 重复任务不传 --timezone 时继承当前任务时区', async () => {
+    const { result, requests } = await runWithJsonResponse(
+      [
+        ...createBase,
+        '--is-recurring',
+        '--recurrence-rule',
+        'FREQ=DAILY',
+        '--dtstart',
+        '2026-10-18T09:00:00+08:00',
+      ],
+      { id: 9, timezone: 'Asia/Shanghai' },
+    )
+
+    expect(result.exitCode).toBe(0)
+    const createRequest = requests.find((entry) => entry.request.url.endsWith('/api/task/create'))
+    expect(createRequest?.body).toMatchObject({ timezone: 'Asia/Shanghai' })
+  })
+
+  it('create --timezone 没有规则时在 HTTP 前失败', async () => {
+    const { result, requests } = await runWithJsonResponse([...createBase, '--timezone', 'UTC'], {
+      id: 9,
+    })
+
+    expect(result.exitCode).toBe(1)
+    expect(result.stderr).toContain('--timezone 需要与 --recurrence-rule 和 --dtstart 一起使用')
+    expect(requests).toEqual([])
+  })
+
+  it('update 不传 --timezone 时不提交时区（保留任务原值）', async () => {
+    const { result, requests } = await runWithJsonResponse(
+      [
+        'task',
+        'update',
+        '--id',
+        '9',
+        '--recurrence-rule',
+        'FREQ=DAILY',
+        '--dtstart',
+        '1756512345678',
+      ],
+      { id: 9 },
+    )
+
+    expect(result.exitCode).toBe(0)
+    const updateRequest = requests.find((entry) => entry.request.url.endsWith('/api/task/update'))
+    expect(updateRequest?.body).toMatchObject({ id: 9, recurrenceRule: 'FREQ=DAILY' })
+    expect(updateRequest?.body).not.toHaveProperty('timezone')
+  })
+
+  it('update 显式 --timezone 随规则一起提交', async () => {
+    const { result, requests } = await runWithJsonResponse(
+      [
+        'task',
+        'update',
+        '--id',
+        '9',
+        '--recurrence-rule',
+        'FREQ=DAILY',
+        '--dtstart',
+        '1756512345678',
+        '--timezone',
+        'UTC',
+      ],
+      { id: 9 },
+    )
+
+    expect(result.exitCode).toBe(0)
+    const updateRequest = requests.find((entry) => entry.request.url.endsWith('/api/task/update'))
+    expect(updateRequest?.body).toMatchObject({ timezone: 'UTC' })
   })
 
   it('task get 默认输出读回重复设置并把时间归一为 ISO', async () => {

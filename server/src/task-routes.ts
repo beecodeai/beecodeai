@@ -54,7 +54,13 @@ import {
 } from './page-cursor.js'
 import { isPrivilegedExecutorByTask, isPrivilegedExecutorTask } from './privileged-executor.js'
 import { enrichPullRequestLinks } from './pull-request-links.js'
-import { assertRecurringAgentSelection, recurringCursor } from './recurrence.js'
+import {
+  assertRecurringAgentSelection,
+  assertSchedule,
+  assertTimeZone,
+  normalizeRecurrenceRule,
+  recurringCursor,
+} from './recurrence.js'
 import {
   canReadTeam,
   isTaskOwnerCandidate,
@@ -201,6 +207,7 @@ const taskCreate: RpcHandler = async (ctx, raw) => {
       isRecurring: z.boolean().optional(),
       recurrenceRule: z.string().nullable().optional(),
       dtstart: z.number().int().nullable().optional(),
+      timezone: z.string().min(1).optional(),
       recurringAgentIds: z.array(IdSchema).optional(),
       // 外部对象键（幂等 + 来源）：不一定是 URL，原样存。
       externalSourceKey: z.string().min(1).optional(),
@@ -226,8 +233,19 @@ const taskCreate: RpcHandler = async (ctx, raw) => {
     .sort((a, b) => a.id - b.id)
   const attachmentIds = attachmentRefs.map((item) => item.id)
   const isRecurring = input.isRecurring ?? false
-  const recurrenceRule = isRecurring ? (input.recurrenceRule ?? null) : null
+  const recurrenceRule = isRecurring
+    ? input.recurrenceRule == null
+      ? null
+      : normalizeRecurrenceRule(input.recurrenceRule)
+    : null
   const dtstart = isRecurring ? (input.dtstart ?? null) : null
+  const timezone = input.timezone ?? 'UTC'
+  // 新任务只有客户端知道用户时区；API 不传按 UTC（与改动前完全一致）。
+  if (isRecurring && input.replaceTaskId === undefined) {
+    assertSchedule({ recurrenceRule, dtstart, timezone })
+  } else if (!isRecurring) {
+    assertTimeZone(timezone)
+  }
   const sourceEventId = input.sourceEventId ?? null
   const task = await ctx.deps.committedChanges.transaction(ctx.deps.db.orm, async (tx, changes) => {
     // 替代：先读到被替代任务的仓库，按它的仓库做创建权限校验（与 task/update 的锁序一致：先库后任务）。
@@ -448,13 +466,15 @@ const taskCreate: RpcHandler = async (ctx, raw) => {
             isRecurring,
             recurrenceRule,
             dtstart,
+            timezone,
             recurringAgentIds: isRecurring ? (seriesColumns ?? []) : [],
-            nextRunAt: recurringCursor({ enabled: isRecurring, recurrenceRule, dtstart }),
+            nextRunAt: recurringCursor({ enabled: isRecurring, recurrenceRule, dtstart, timezone }),
           }
         : {
             isRecurring: true,
             recurrenceRule: replaceTarget.recurrenceRule,
             dtstart: replaceTarget.dtstart,
+            timezone: replaceTarget.timezone,
             recurringAgentIds: replaceTarget.recurringAgentIds,
             nextRunAt: replaceTarget.nextRunAt,
           }

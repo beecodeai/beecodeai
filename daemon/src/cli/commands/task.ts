@@ -126,6 +126,7 @@ const TASK_VIEW_FIELDS = [
   'recurringSeriesId',
   'recurrenceRule',
   'dtstart',
+  'timezone',
   'recurringAgents',
   'nextRunAt',
   'createdAt',
@@ -150,6 +151,7 @@ interface RecurringCliOptions {
   recurring?: boolean
   recurrenceRule?: string
   dtstart?: string
+  timezone?: string
   recurringAgent: string[]
   clearRecurrenceRule?: boolean
 }
@@ -196,12 +198,38 @@ function recurringParams(opts: RecurringCliOptions): Record<string, unknown> {
   }
   if (opts.recurrenceRule !== undefined) params.recurrenceRule = opts.recurrenceRule
   if (opts.dtstart !== undefined) params.dtstart = parseDtstart(opts.dtstart)
+  if (opts.timezone !== undefined) params.timezone = opts.timezone
   if (hasAgent) params.recurringAgentIds = opts.recurringAgent.map(parsePositiveId)
   if (clear) {
     params.recurrenceRule = null
     params.dtstart = null
   }
   return params
+}
+
+/**
+ * 创建重复任务时的时区：--timezone > 当前任务时区 > daemon 本机时区 > UTC。
+ *
+ * Agent 常常不知道用户在哪个时区，所以不给必传；取值确定，task get 可核对。
+ */
+async function createTimezone(
+  services: CliCommandServices,
+  explicit: string | undefined,
+): Promise<string> {
+  if (explicit !== undefined) return explicit
+  if (!services.runtime.programMode()) {
+    try {
+      const context = (await services.serverApiCall('task/get', {
+        id: services.requireTaskId(),
+      })) as { timezone?: unknown }
+      if (typeof context.timezone === 'string' && context.timezone.length > 0)
+        return context.timezone
+    } catch {
+      // 没有任务上下文（或读不到）时按本机时区。
+    }
+  }
+  const host = Intl.DateTimeFormat().resolvedOptions().timeZone
+  return host && host.length > 0 ? host : 'UTC'
 }
 
 function parseRepoIds(values: string[]): number[] {
@@ -292,11 +320,15 @@ export function registerTaskCommands(program: Command, services: CliCommandServi
     .option('--no-recurring', '设为普通任务（默认）')
     .option(
       '--recurrence-rule <rrule>',
-      '定时重复规则（RRULE），如 FREQ=DAILY;INTERVAL=1；与 --dtstart 成对',
+      '定时重复规则（RRULE），如 FREQ=DAILY;INTERVAL=1；与 --dtstart 成对；只支持 MINUTELY、HOURLY、DAILY、WEEKLY、MONTHLY，可选 INTERVAL、COUNT、UNTIL；周规则需要 BYDAY，月规则需要 BYMONTHDAY；不接受 BYHOUR、BYMINUTE 等字段',
     )
     .option(
       '--dtstart <time>',
       '定时重复首次触发时间：ISO 8601 日期时间或 13 位 epoch 毫秒；与 --recurrence-rule 成对',
+    )
+    .option(
+      '--timezone <iana>',
+      '任务时区（IANA 名称，如 Asia/Shanghai）；创建重复任务时不传则依次取当前任务时区、本机时区，都取不到用 UTC',
     )
     .option(
       '--recurring-agent <id>',
@@ -335,13 +367,22 @@ export function registerTaskCommands(program: Command, services: CliCommandServi
           const description = opts.descriptionFile
             ? readFileSync(opts.descriptionFile, 'utf8')
             : opts.description
+          const recurring = recurringParams(opts)
+          if (opts.timezone !== undefined && recurring.recurrenceRule === undefined)
+            throw invalidParams('--timezone 需要与 --recurrence-rule 和 --dtstart 一起使用')
+          if (
+            opts.replace === undefined &&
+            typeof recurring.recurrenceRule === 'string' &&
+            recurring.recurrenceRule.length > 0
+          )
+            recurring.timezone = await createTimezone(services, opts.timezone)
           const params: Record<string, unknown> = {
             ...(opts.teamId === undefined ? {} : { teamId: opts.teamId }),
             ...(opts.repoId === undefined ? {} : { repoId: opts.repoId }),
             ...(opts.title === undefined ? {} : { title: opts.title }),
             ...(opts.replace === undefined ? {} : { replaceTaskId: opts.replace }),
             ...currentAuthor(),
-            ...recurringParams(opts),
+            ...recurring,
             ...(opts.externalSourceKey === undefined
               ? {}
               : { externalSourceKey: opts.externalSourceKey }),
@@ -481,11 +522,15 @@ export function registerTaskCommands(program: Command, services: CliCommandServi
     .option('--no-recurring', '取消重复任务')
     .option(
       '--recurrence-rule <rrule>',
-      '定时重复规则（RRULE），如 FREQ=DAILY;INTERVAL=1；与 --dtstart 成对',
+      '定时重复规则（RRULE），如 FREQ=DAILY;INTERVAL=1；与 --dtstart 成对；只支持 MINUTELY、HOURLY、DAILY、WEEKLY、MONTHLY，可选 INTERVAL、COUNT、UNTIL；周规则需要 BYDAY，月规则需要 BYMONTHDAY；不接受 BYHOUR、BYMINUTE 等字段',
     )
     .option(
       '--dtstart <time>',
       '定时重复首次触发时间：ISO 8601 日期时间或 13 位 epoch 毫秒；与 --recurrence-rule 成对',
+    )
+    .option(
+      '--timezone <iana>',
+      '任务时区（IANA 名称，如 Asia/Shanghai）；只在同时提交 --recurrence-rule 和 --dtstart 时生效，不传保留任务原时区',
     )
     .option(
       '--recurring-agent <id>',

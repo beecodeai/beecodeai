@@ -549,6 +549,8 @@ export const tasks = pgTable(
     recurringSeriesId: integer('recurringSeriesId'),
     recurrenceRule: text('recurrenceRule'),
     dtstart: timestamp('dtstart'),
+    // 任务时区（IANA）：规则里的周几/几号/几点按这个时区的墙上时间解释；dtstart/nextRunAt 仍是 UTC。
+    timezone: text('timezone').notNull().default('UTC'),
     lastTriggeredAt: timestamp('lastTriggeredAt'),
     recurringAgentIds: jsonb('recurringAgentIds').$type<number[]>().notNull().default([]),
     nextRunAt: timestamp('nextRunAt'),

@@ -1,0 +1,1 @@
+ALTER TABLE "tasks" ADD COLUMN "timezone" text DEFAULT 'UTC' NOT NULL;

@@ -1,5 +1,4 @@
 import { and, asc, eq, inArray, isNotNull, isNull, or } from 'drizzle-orm'
-import { RRule } from 'rrule'
 import { assertActiveAgentIds } from './active-agents.js'
 import { type CommittedChangeSet, recordTaskChange } from './committed-changes.js'
 import {
@@ -11,6 +10,7 @@ import {
   tasks,
   taskUserStates,
 } from './db/schema.js'
+import { nextOccurrence } from './recurrence.js'
 import { RpcError } from './rpc.js'
 import { enqueueSearchRefresh } from './search/search-outbox.js'
 import { planAgentChanges } from './task-agent-changes.js'
@@ -181,6 +181,7 @@ export async function closeTaskAndChainRecurring(
       createdByUserId: task.createdByUserId,
       recurrenceRule: task.recurrenceRule,
       dtstart: task.dtstart,
+      timezone: task.timezone,
       recurringAgentIds: (() => {
         // 继任只继承有角色的执行者 / 审查者；两者都没有（例如刚被移至待办）才沿用旧系列。
         const roles = [task.executorAgentId, task.reviewerAgentId].filter(
@@ -258,22 +259,14 @@ async function repoIsArchived(tx: TaskTransaction, repoId: number): Promise<bool
 
 /** 下一次触发时间；手动重复任务（无规则）为 null。 */
 function nextRunAtOf(
-  task: { recurrenceRule: string | null; dtstart: number | null },
+  task: { recurrenceRule: string | null; dtstart: number | null; timezone: string },
   at: number,
 ): number | null {
   if (task.recurrenceRule === null) return null
-  try {
-    return (
-      new RRule({
-        ...RRule.parseString(task.recurrenceRule),
-        dtstart: new Date(task.dtstart as number),
-      })
-        .after(new Date(at), false)
-        ?.getTime() ?? null
-    )
-  } catch {
-    throw new RpcError('InvalidParams', 'RRULE 无效')
-  }
+  return nextOccurrence(
+    { recurrenceRule: task.recurrenceRule, dtstart: task.dtstart, timezone: task.timezone },
+    at,
+  )
 }
 
 async function hasActiveRun(tx: TaskTransaction, taskId: number): Promise<boolean> {

@@ -673,6 +673,7 @@ export const useTaskStore = create<TaskState & TaskActions>((set, get) => ({
           isRecurring: updates.isRecurring,
           recurrenceRule: updates.recurrenceRule,
           dtstart: updates.dtstart,
+          timezone: updates.timezone,
           recurringAgentIds: updates.recurringAgentIds,
           teamId: updates.teamId,
           repoId: updates.repoId,
