@@ -204,6 +204,23 @@ final class RuntimePorts {
         return new RuntimePorts(server, postgres, meilisearch, preferred.adb);
     }
 
+    /**
+     * 接管上一轮自己的 Server 时重新确认内部端口：PG / Meili 还活着就沿用，
+     * adb 必须重新扫（旧接入器可能还占着上一轮的端口）；新 adb 与旧记录不同时由服务重启接入器。
+     */
+    static RuntimePorts adopt(RuntimePorts saved) {
+        String deployment = BuildConfig.DEPLOYMENT;
+        RuntimePorts preferred = preferred(deployment);
+        int postgres = portOpen(saved.postgres)
+                ? saved.postgres
+                : selectPort(preferred.postgres, postgresRange(deployment), true);
+        int meilisearch = portOpen(saved.meilisearch)
+                ? saved.meilisearch
+                : selectPort(preferred.meilisearch, meilisearchRange(deployment), true);
+        int adb = selectPort(preferred.adb, adbRange(deployment), true);
+        return new RuntimePorts(saved.server, postgres, meilisearch, adb);
+    }
+
     static void use(RuntimePorts ports) {
         resolved = ports;
     }

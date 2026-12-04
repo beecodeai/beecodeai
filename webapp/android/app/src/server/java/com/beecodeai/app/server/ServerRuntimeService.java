@@ -880,6 +880,7 @@ public class ServerRuntimeService extends Service {
             }
             if (adopted != null) {
                 if (saved != null && adopted.server != saved.server) RuntimePorts.discardSaved(dataRoot);
+                adopted = RuntimePorts.adopt(adopted);
                 ports = adopted;
                 RuntimePorts.use(adopted);
                 state = STATE_RUNNING;
