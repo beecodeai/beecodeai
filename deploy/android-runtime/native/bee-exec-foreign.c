@@ -1251,7 +1251,22 @@ static bool beeRunProotRemap(BeeKind kind, const char *path, char *const argv[],
 		return false;
 	}
 	char pathValue[PATH_MAX * 2 + 32], loaderEnv[PATH_MAX + 16], prootTmp[PATH_MAX + 16];
-	snprintf(pathValue, sizeof(pathValue), "%s/bin:%s/bin:/system/bin", user, core);
+	/*
+	 * remap 会重写 guest 的 PATH，用户显式选择的 $HOME/.local/linux/bin 也得在 guest 里可见：
+	 * 这个目录挂在 HOME 下，进 proot 后宿主路径仍然可达（root = /），直接用宿主路径。
+	 * 否则 Agent shell 里按名字调不到放进去的程序，「同名优先」也就无从谈起。
+	 */
+	char linuxBin[PATH_MAX];
+	if (hostHome != NULL && hostHome[0] != '\0') {
+		snprintf(linuxBin, sizeof(linuxBin), "%s/.local/linux/bin", hostHome);
+	} else {
+		linuxBin[0] = '\0';
+	}
+	if (linuxBin[0] != '\0') {
+		snprintf(pathValue, sizeof(pathValue), "%s:%s/bin:%s/bin:/system/bin", linuxBin, user, core);
+	} else {
+		snprintf(pathValue, sizeof(pathValue), "%s/bin:%s/bin:/system/bin", user, core);
+	}
 	snprintf(loaderEnv, sizeof(loaderEnv), "%s", loader);
 	char prootTmpDir[PATH_MAX];
 	if (!beeProotTempDir(prootTmpDir, sizeof(prootTmpDir))) {
