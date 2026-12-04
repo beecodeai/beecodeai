@@ -48,8 +48,8 @@ public final class LocalAddresses {
         public final String url;
         public final String type;
 
-        Address(String host, String type) {
-            this.url = "http://" + host + ":9630";
+        Address(String host, int port, String type) {
+            this.url = "http://" + host + ":" + port;
             this.type = type;
         }
     }
@@ -80,7 +80,7 @@ public final class LocalAddresses {
     }
 
     /** 所有可连地址；取不到返回空列表（界面显示「仅本机」）。 */
-    public static List<Address> list(Context context) {
+    public static List<Address> list(Context context, int port) {
         List<Candidate> candidates = new ArrayList<>();
         Set<String> coveredInterfaces = new HashSet<>();
         ConnectivityManager manager =
@@ -121,17 +121,17 @@ public final class LocalAddresses {
             }
         } catch (Exception ignored) {
         }
-        return from(candidates);
+        return from(candidates, port);
     }
 
     /** 首选地址（有线优先）；没有返回 null。 */
-    public static String primary(Context context) {
-        List<Address> all = list(context);
+    public static String primary(Context context, int port) {
+        List<Address> all = list(context, port);
         return all.isEmpty() ? null : all.get(0).url;
     }
 
     /** 分类、去重（同一地址只留第一次出现的类型）、排序。纯逻辑，单测入口。 */
-    static List<Address> from(List<Candidate> candidates) {
+    static List<Address> from(List<Candidate> candidates, int port) {
         Map<String, String> byHost = new LinkedHashMap<>();
         for (Candidate candidate : candidates) {
             if (candidate.fallbackType == null && isCellularOnly(candidate)) continue;
@@ -143,7 +143,7 @@ public final class LocalAddresses {
         }
         List<Address> result = new ArrayList<>();
         for (Map.Entry<String, String> entry : byHost.entrySet()) {
-            result.add(new Address(entry.getKey(), entry.getValue()));
+            result.add(new Address(entry.getKey(), port, entry.getValue()));
         }
         result.sort(Comparator.comparingInt(address -> {
             int index = ORDER.indexOf(address.type);

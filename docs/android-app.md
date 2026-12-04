@@ -14,6 +14,21 @@
 
 主机版启动本机 Server 与 Daemon，需要前台服务、通知与唤醒锁；这部分见 `ServerRuntimeService` 与「本机服务器」页的「后台运行」卡。两版差异由 edition 决定，不是用户设置。
 
+## 主机版：多个构建并存
+
+同一台手机可以同时装多个非 prod 主机版（qa、任务构建等），每个构建跑自己的 Server、PostgreSQL、Meilisearch 和 adb server。
+
+- prod 固定 Server 9630、PostgreSQL 5432、Meilisearch 7700、adb 5037，行为不变。
+- qa 固定 9640 / 9641 / 9642 / 9643。
+- 其它 deployment 用部署代号哈希到 12000–31996 的 4 连段：Server、PG、Meili、adb 依次 +0/+1/+2/+3。首选段被占时顺延到下一个空闲段，把结果写进 `files/data/ports.json`，之后复用；正常情况不写文件。prod/qa 固定段被占时直接报端口失败，不自动搬。
+- `dev` 不是可用的部署代号（打包脚本保留给本地运行时身份），所以没有固定 dev 段；开发构建用稳定的有效代号（例如 `debug`）就会得到稳定的派生段。
+- adb server 端口通过 `ANDROID_ADB_SERVER_PORT` 注入运行环境，daemon 和 Agent shell 共用；每个构建的 adb server 和密钥独立。设备控制仍需每个构建各自配对。
+- 本机页显示的地址、传给 Server 的 PUBLIC_URL、健康检查和接入器配置都跟随本构建的 Server 端口；Web 侧从原生状态的 `server.loopbackUrl` 读取回环地址，不再写死 9630。
+- 数据、运行环境、服务端密钥、接入器配置仍在各自 App 私有目录，卸载/备份互不影响。`ports.json` 只是端口后备记录，不进备份清单。
+- 从旧版升级：旧版写死 9630，非 prod 第一次升级后地址会变一次、App 内需要重登一次；之后同一 deployment 的升级/重装稳定。回滚到旧版地址回到 9630，非 prod 接入器连不上时按「退出后重新接入」处理。
+- 设备级边界：adbd / 无线调试目标是设备共享的，多个构建各自配对；物理屏幕同一时刻只有一个 App 在前台；同一 App 在工作资料/多用户里会算到同一段，不支持两个用户同时运行同一主机版。
+- 代码：`RuntimePorts`（固定段/哈希/后备）、`LocalAddresses`（带端口的地址）、`LocalRuntimePlugin`（`loopbackUrl`/地址）、`ServerRuntimeService.runtimeEnvironment`（adb 端口）、`daemon/src/services/login-shell.ts`（Agent shell 透传）、`webapp/src/services/local-runtime.ts`（动态回环地址）。
+
 ## 主机版：开机自启
 
 「本机」页的「后台运行」卡有「开机自启」开关（默认关）。开启后，系统在手机重启（解锁后）或应用更新时把本机服务/接入器拉起来，不用再打开 App 点启动。

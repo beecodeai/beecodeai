@@ -29,7 +29,8 @@ vi.mock('@/services/control-plane', () => ({
 }))
 vi.mock('@/services/local-runtime', () => ({
   hasLocalRuntime: mocks.hasLocalRuntime,
-  LOCAL_SERVER_URL: 'http://127.0.0.1:9630',
+  resolveLocalServerUrl: (server: { loopbackUrl?: string }) =>
+    server.loopbackUrl ?? 'http://127.0.0.1:9630',
   localRuntime: {
     status: mocks.localStatus,
     connectDaemon: mocks.connectDaemon,
@@ -136,6 +137,7 @@ describe('ensureLocalComputerAccess', () => {
     mocks.localStatus.mockResolvedValue({
       server: {
         state: 'running',
+        loopbackUrl: 'http://127.0.0.1:9630',
         addresses: [{ url: 'http://192.168.1.10:9630', type: 'wifi' }],
       },
       daemon: { state: 'running', computerId: 3, serverUrl: 'http://192.168.1.10:9630' },
@@ -155,6 +157,7 @@ describe('ensureLocalComputerAccess', () => {
     mocks.localStatus.mockResolvedValue({
       server: {
         state: 'running',
+        loopbackUrl: 'http://127.0.0.1:9630',
         addresses: [{ url: 'http://192.168.1.10:9630', type: 'wifi' }],
       },
       daemon: { state: 'unconfigured', computerId: null, serverUrl: null },

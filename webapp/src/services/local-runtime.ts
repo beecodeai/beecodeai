@@ -46,7 +46,7 @@ export type LocalStoragePermissionState = 'granted' | 'prompt' | 'denied'
 export type LocalAddressType = 'wifi' | 'ethernet' | 'usb' | 'hotspot' | 'vpn' | 'unknown'
 
 export interface LocalAddress {
-  /** 形如 http://192.168.1.10:9630 */
+  /** 形如 http://192.168.1.10:23104，端口由构建决定 */
   url: string
   type: LocalAddressType
 }
@@ -60,6 +60,8 @@ export interface LocalRuntimeStatus {
     installed: boolean
     /** 准备中的当前步骤或失败原因，直接展示给用户。 */
     detail: string
+    /** 本机回环地址，带本构建的 Server 端口（例如 http://127.0.0.1:23104）。 */
+    loopbackUrl?: string
     /** 其他设备可能连上的地址；空数组 = 仅本机。运行中才有。 */
     addresses: LocalAddress[]
     /** 服务端未初始化时的部署引导码。 */
@@ -167,8 +169,20 @@ const BackupEvents = LocalRuntime as unknown as {
   ): Promise<{ remove(): Promise<void> }>
 }
 
-/** 本机服务端的固定地址（与 ServerRuntimeService 的 9630 端口对应）。 */
-export const LOCAL_SERVER_URL = 'http://127.0.0.1:9630'
+/** 旧 native 没有 loopbackUrl 时的回退地址；新版本由原生按构建端口上报。 */
+const LEGACY_LOCAL_SERVER_URL = 'http://127.0.0.1:9630'
+/** 最近一次 status() 读到的本机回环地址；启动对账/错误页在没有 status 时也能判断。 */
+let knownLocalServerUrl: string | null = null
+
+/** 把原生状态里的本机回环地址规范化；旧 native 缺字段时退回旧固定地址。 */
+export function resolveLocalServerUrl(server: { loopbackUrl?: string }): string {
+  return server.loopbackUrl || LEGACY_LOCAL_SERVER_URL
+}
+
+/** 当前已读到的本机回环地址；还没读过时返回 null。 */
+export function currentLocalServerUrl(): string | null {
+  return knownLocalServerUrl
+}
 
 /** 当前设备是否具备本机服务端/接入器能力（只有 Android server 版有）。 */
 export function hasLocalRuntime(): boolean {
@@ -186,9 +200,11 @@ export function hasLocalRuntime(): boolean {
 export function isLocalServerUrl(
   url: string | null | undefined,
   addresses?: LocalAddress[] | null,
+  loopbackUrl?: string | null,
 ): boolean {
   if (!url) return false
-  if (sameLocalServer(url, LOCAL_SERVER_URL)) return true
+  if (sameLocalServer(url, loopbackUrl ?? knownLocalServerUrl ?? LEGACY_LOCAL_SERVER_URL))
+    return true
   return (addresses ?? []).some((address) => sameLocalServer(url, address.url))
 }
 
@@ -199,7 +215,9 @@ function ensureAvailable(): void {
 export const localRuntime = {
   status: async (): Promise<LocalRuntimeStatus> => {
     ensureAvailable()
-    return LocalRuntime.getStatus()
+    const status = await LocalRuntime.getStatus()
+    knownLocalServerUrl = resolveLocalServerUrl(status.server)
+    return status
   },
   startServer: async (): Promise<void> => {
     ensureAvailable()

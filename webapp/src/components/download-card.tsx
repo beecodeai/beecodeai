@@ -4,7 +4,7 @@ import { useAppRuntime } from '@/app/app-controller'
 import { DownloadRow } from '@/components/download-row'
 import { useLocalRuntimeStatus } from '@/hooks/use-local-runtime'
 import { getServerUrl } from '@/services/agent-client'
-import { hasLocalRuntime, LOCAL_SERVER_URL } from '@/services/local-runtime'
+import { hasLocalRuntime, resolveLocalServerUrl } from '@/services/local-runtime'
 
 type EmptyState = 'loading' | 'unavailable' | 'ready'
 
@@ -49,7 +49,7 @@ export function DownloadCard() {
   const hostServerMode = localStatus?.mode === 'server'
   const localBase =
     localStatus?.server.state === 'running'
-      ? (localStatus.server.addresses[0]?.url ?? LOCAL_SERVER_URL)
+      ? (localStatus.server.addresses[0]?.url ?? resolveLocalServerUrl(localStatus.server))
       : null
   const base = localReadFailed
     ? ''

@@ -1,5 +1,7 @@
 package com.beecodeai.app.server;
 
+import com.beecodeai.app.BuildConfig;
+
 import android.app.Notification;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
@@ -47,8 +49,6 @@ public class ServerRuntimeService extends Service {
     private static final String TAG = "BeeServerRuntime";
     private static final String CHANNEL_ID = "beecodeai-server";
     private static final int NOTIFICATION_ID = 44509;
-    /** 内置 Meilisearch 的端口；只监听环回，Server 通过环境变量连过来。 */
-    private static final int MEILISEARCH_PORT = 7700;
     private static final String ACTION_START = "com.beecodeai.app.server.START";
     /** 只起接入器，不启动 PG / Server。 */
     private static final String ACTION_START_DAEMON = "com.beecodeai.app.server.START_DAEMON";
@@ -80,6 +80,8 @@ public class ServerRuntimeService extends Service {
     /** 控制面读取的运行状态；只在主进程内使用。 */
     public static volatile String state = STATE_IDLE;
     private RuntimeDns runtimeDns;
+    /** 本次运行解析出的四端口段；prod/qa 固定，其它 deployment 优先/后备。 */
+    private volatile RuntimePorts ports = RuntimePorts.current();
     public static volatile String detail = "";
 
     /** 安装阶段「连续多久没有任何新文件」才判卡死：不是总时长，慢机不会被误杀。 */
@@ -278,6 +280,17 @@ public class ServerRuntimeService extends Service {
             }
             daemonDetail = "正在接入服务器…";
             refreshNotification();
+            // 接入器模式也要固定本次使用的 adb server 端口；不启动 Server，但端口段仍要先解析，
+            // 避免两次启动之间 adb 端口跟着 preferred 漂移。
+            try {
+                ports = RuntimePorts.resolve(dataRoot);
+            } catch (Throwable error) {
+                writeLog(log, "daemon-only ports resolve failed: " + error);
+                daemonState = DAEMON_STOPPED;
+                daemonDetail = "没有可用的本机端口段";
+                refreshNotification();
+                return;
+            }
             // 已经有接入器配置：不再走「用配置码换令牌」那段（本机服务器没跑，接口不可达）。
             startDaemon(root, dataRoot, log, false);
         } catch (Throwable error) {
@@ -336,16 +349,16 @@ public class ServerRuntimeService extends Service {
     static void startDatabaseForBackup() throws Exception {
         ServerRuntimeService service = instance;
         if (service == null) throw new IllegalStateException("本机服务没有运行");
-        // 先把上一次导出可能残留的 PG 收掉，等端口真空出来再起，避免两个 postmaster 抢 5432。
+        // 先把上一次导出可能残留的 PG 收掉，等端口真空出来再起，避免两个 postmaster 抢同一个端口。
         killChildren();
-        service.waitForPortClosed(5432, 10_000);
+        service.waitForPortClosed(service.ports.postgres, 10_000);
         File root = RuntimeInstaller.runtimeDir(service);
         File dataRoot = new File(service.getFilesDir(), "data");
         try (FileOutputStream log = new FileOutputStream(new File(dataRoot, "backup.log"), true)) {
             writeLog(log, "$ postgres for backup");
             service.startPostgres(root, dataRoot, log);
         }
-        if (!service.waitForPort("127.0.0.1", 5432, 60_000)) {
+        if (!service.waitForPort("127.0.0.1", service.ports.postgres, 60_000)) {
             throw new java.io.IOException("数据库启动超时");
         }
     }
@@ -353,7 +366,7 @@ public class ServerRuntimeService extends Service {
     static void stopDatabaseForBackup() {
         killChildren();
         ServerRuntimeService service = instance;
-        if (service != null) service.waitForPortClosed(5432, 10_000);
+        if (service != null) service.waitForPortClosed(service.ports.postgres, 10_000);
     }
 
     /** 导出中把前台通知换成导出文案；渠道和 ID 与正常运行时相同。 */
@@ -817,8 +830,6 @@ public class ServerRuntimeService extends Service {
             } catch (Throwable skillsError) {
                 writeLog(log, "skills copy failed: " + skillsError);
             }
-            // 9630 已经在监听，说明有进程（上一轮遗留的 server，或另一个 App）占着端口：
-            // 直接判失败，不能把「别人在应答」当成「我们的服务已就绪」，也不再空等 90 秒。
             // 安装阶段用户仍可以点停止：已取消就不要再把「未启动」改写成失败。
             if (cancelled) return;
             // App 进程被系统回收后，上一轮的运行环境进程不会跟着退出：不清掉的话，遗留 server
@@ -826,25 +837,57 @@ public class ServerRuntimeService extends Service {
             reclaimRuntime(dataRoot, log);
             // 清理最多等 3 秒，期间用户可能点停止：同样不要把「未启动」改写成失败。
             if (cancelled) return;
-            if (isPortOpen(9630)) {
-                String existingServerId = probeServerId(9630);
-                if (existingServerId != null && existingServerId.equals(serverId)) {
-                    // 上一轮自己的 server 还在跑：接管，不再启动第二个进程。
-                    writeLog(log, "server port 9630 already in use by this app, adopt");
-                    state = STATE_RUNNING;
-                    detail = "服务已启动";
-                    updateNotification("服务已启动");
-                    return;
-                }
-                writeLog(log, "server port 9630 already in use by "
-                        + (existingServerId == null ? "unknown" : existingServerId));
+
+            // 先接管上一轮自己的 Server：它可能跑在首选段，也可能跑在后备段；
+            // 只有 serverId 一致才算自己的，不能把「别人在应答」当成「我们的服务已就绪」。
+            RuntimePorts preferred = RuntimePorts.preferred(BuildConfig.DEPLOYMENT);
+            RuntimePorts saved = RuntimePorts.saved(dataRoot);
+            RuntimePorts adopted = null;
+            if (saved != null && isPortOpen(saved.server)) {
+                adopted = adoptOwnServer(saved, serverId, log);
+            }
+            if (adopted == null && (saved == null || saved.server != preferred.server)
+                    && isPortOpen(preferred.server)) {
+                adopted = adoptOwnServer(preferred, serverId, log);
+            }
+            if (adopted != null) {
+                if (saved != null && adopted.server != saved.server) RuntimePorts.discardSaved(dataRoot);
+                ports = adopted;
+                RuntimePorts.use(adopted);
+                state = STATE_RUNNING;
+                detail = "服务已启动";
+                updateNotification("服务已启动");
+                return;
+            }
+
+            try {
+                ports = RuntimePorts.resolve(dataRoot);
+            } catch (Throwable error) {
+                writeLog(log, "ports resolve failed: " + error);
+                fail(log, "server.start_failed", "没有可用的本机端口段", "服务启动失败：端口不可用");
+                return;
+            }
+            writeLog(log, "ports: server=" + ports.server + " postgres=" + ports.postgres
+                    + " meilisearch=" + ports.meilisearch + " adb=" + ports.adb
+                    + " uid=" + android.os.Process.myUid());
+            // 首选段被占时 resolve 已经跳过；这里再确认一遍，拦住解析后到 bind 前的竞态。
+            if (isPortOpen(ports.server)) {
+                String existingServerId = probeServerId(ports.server);
                 if (existingServerId == null) {
-                    fail(log, "server.start_failed", "端口 9630 被其它应用占用", "服务启动失败：端口被占用");
+                    fail(log, "server.start_failed", "端口 " + ports.server + " 被其它应用占用",
+                            "服务启动失败：端口被占用");
                 } else {
                     fail(log, "server.start_failed", "另一个艺爪编程版本正在使用本机服务",
                             "服务启动失败：另一个艺爪编程版本正在使用本机服务，先停掉它再试");
                 }
                 return;
+            }
+            for (int port : new int[]{ports.postgres, ports.meilisearch}) {
+                if (isPortOpen(port)) {
+                    fail(log, "server.start_failed", "端口 " + port + " 被其它应用占用",
+                            "服务启动失败：端口被占用");
+                    return;
+                }
             }
             updateNotification("运行环境已就绪，正在自检…");
 
@@ -930,14 +973,14 @@ public class ServerRuntimeService extends Service {
             updateNotification("正在启动数据库…");
             detail = "正在启动数据库…";
             startPostgres(root, dataRoot, log);
-            if (!waitForPort("127.0.0.1", 5432, 60_000)) {
+            if (!waitForPort("127.0.0.1", ports.postgres, 60_000)) {
                 // 同一约定：停止会让 waitForPort 提前返回，别把「未启动」改写成超时失败。
                 if (cancelled) return;
                 fail(log, "database.ready_timeout", "数据库启动超时", "数据库启动超时");
                 return;
             }
             if (cancelled) return;
-            writeLog(log, "postgres ready on 127.0.0.1:5432");
+            writeLog(log, "postgres ready on 127.0.0.1:" + ports.postgres);
 
             phase = "search";
             searchDown = false;
@@ -958,7 +1001,7 @@ public class ServerRuntimeService extends Service {
             detail = "正在启动服务…";
             bootstrapCode = bootstrapCode(dataRoot);
             Process server = startServer(root, dataRoot, bootstrapCode, serverId, log);
-            if (!waitForHealth(server, 9630, 90_000)) {
+            if (!waitForHealth(server, ports.server, 90_000)) {
                 if (cancelled) return;
                 boolean alive = server.isAlive();
                 fail(log, alive ? "server.ready_timeout" : "server.start_failed",
@@ -971,7 +1014,7 @@ public class ServerRuntimeService extends Service {
             state = STATE_RUNNING;
             BackupJob.onServerRunning(this);
             detail = "服务已启动" + (searchReady && !searchDown ? "" : " · 搜索不可用");
-            writeLog(log, "server ready on 127.0.0.1:9630, bootstrap code " + bootstrapCode);
+            writeLog(log, "server ready on 127.0.0.1:" + ports.server + ", bootstrap code " + bootstrapCode);
             updateNotification("服务已启动");
             // 放在最后：server 若在此前退出，watcher 已把状态和 detail 改成失败，
             // 这里再判一次，避免出现「启动失败」+「服务已启动 · 首次登录码 X」的自相矛盾。
@@ -1010,7 +1053,7 @@ public class ServerRuntimeService extends Service {
         ProcessBuilder builder = new ProcessBuilder(recorded(dataRoot, root,
                 new File(root, "usr/bin/postgres").getAbsolutePath(),
                 "-D", pgData.getAbsolutePath(),
-                "-p", "5432",
+                "-p", String.valueOf(ports.postgres),
                 "-c", "listen_addresses=127.0.0.1",
                 "-c", "unix_socket_directories="));
         builder.directory(root);
@@ -1043,7 +1086,7 @@ public class ServerRuntimeService extends Service {
             builder.redirectOutput(ProcessBuilder.Redirect.appendTo(new File(dataRoot, "meilisearch.log")));
             java.util.Map<String, String> env = runtimeEnvironment(root, dataRoot);
             env.put("MEILI_ENV", "production");
-            env.put("MEILI_HTTP_ADDR", "127.0.0.1:" + MEILISEARCH_PORT);
+            env.put("MEILI_HTTP_ADDR", "127.0.0.1:" + ports.meilisearch);
             env.put("MEILI_DB_PATH", dbPath.getAbsolutePath());
             env.put("MEILI_MASTER_KEY", secret);
             env.put("MEILI_NO_ANALYTICS", "true");
@@ -1065,11 +1108,11 @@ public class ServerRuntimeService extends Service {
             watcher.setDaemon(true);
             watcher.start();
             writeLog(log, "meilisearch started");
-            if (!waitForPort("127.0.0.1", MEILISEARCH_PORT, 30_000)) {
-                writeLog(log, "meilisearch not ready on 127.0.0.1:" + MEILISEARCH_PORT + " within 30s");
+            if (!waitForPort("127.0.0.1", ports.meilisearch, 30_000)) {
+                writeLog(log, "meilisearch not ready on 127.0.0.1:" + ports.meilisearch + " within 30s");
                 return false;
             }
-            writeLog(log, "meilisearch ready on 127.0.0.1:" + MEILISEARCH_PORT);
+            writeLog(log, "meilisearch ready on 127.0.0.1:" + ports.meilisearch);
             return true;
         } catch (Exception error) {
             writeLog(log, "meilisearch failed: " + error);
@@ -1093,11 +1136,11 @@ public class ServerRuntimeService extends Service {
         builder.redirectErrorStream(true);
         builder.redirectOutput(ProcessBuilder.Redirect.appendTo(new File(dataRoot, "server.log")));
         java.util.Map<String, String> env = runtimeEnvironment(root, dataRoot);
-        env.put("BEECODEAI_SERVER_DATABASE_URL", "postgresql://bee@127.0.0.1:5432/postgres");
+        env.put("BEECODEAI_SERVER_DATABASE_URL", "postgresql://bee@127.0.0.1:" + ports.postgres + "/postgres");
         env.put("BEECODEAI_SERVER_HOST", "0.0.0.0");
-        env.put("BEECODEAI_SERVER_PORT", "9630");
+        env.put("BEECODEAI_SERVER_PORT", String.valueOf(ports.server));
         env.put("BEECODEAI_SERVER_PUBLIC_URL", publicUrl());
-        env.put("BEECODEAI_SERVER_INTERNAL_URL", "http://127.0.0.1:9630");
+        env.put("BEECODEAI_SERVER_INTERNAL_URL", "http://127.0.0.1:" + ports.server);
         env.put("BEECODEAI_SERVER_WEB_ROOT", new File(root, "web").getAbsolutePath());
         env.put("BEECODEAI_SERVER_SECRET_KEY", secret);
         env.put("BEECODEAI_SERVER_ATTACHMENT_DIR", attachments.getAbsolutePath());
@@ -1113,7 +1156,7 @@ public class ServerRuntimeService extends Service {
         env.put("BEECODEAI_SERVER_ARTIFACTS_DIR", new File(root, "server-artifacts").getAbsolutePath());
         env.put("BEECODEAI_SERVER_ARTIFACTS_CACHE_DIR", new File(dataRoot, "artifacts-cache").getAbsolutePath());
         // 内置 Meilisearch：始终注入，进程没起来时 Server 自己把搜索标成不可用，不影响主流程。
-        env.put("BEECODEAI_SERVER_MEILISEARCH_URL", "http://127.0.0.1:" + MEILISEARCH_PORT);
+        env.put("BEECODEAI_SERVER_MEILISEARCH_URL", "http://127.0.0.1:" + ports.meilisearch);
         env.put("BEECODEAI_SERVER_MEILISEARCH_API_KEY", secret);
         env.put("BEECODEAI_SERVER_MEILISEARCH_INDEX", "tasks");
         builder.environment().putAll(env);
@@ -1235,7 +1278,7 @@ public class ServerRuntimeService extends Service {
         if (code == null) return null;
         try {
             HttpURLConnection connection = (HttpURLConnection) new URL(
-                    "http://127.0.0.1:9630/api/bootstrap/daemonInstallConfig").openConnection();
+                    "http://127.0.0.1:" + ports.server + "/api/bootstrap/daemonInstallConfig").openConnection();
             connection.setRequestMethod("POST");
             connection.setDoOutput(true);
             connection.setConnectTimeout(5_000);
@@ -1508,8 +1551,8 @@ public class ServerRuntimeService extends Service {
      * 和本机页的控制面共用 {@link LocalAddresses}：两处各选一个地址会选出不同结果。
      */
     private String publicUrl() {
-        String url = LocalAddresses.primary(this);
-        return url == null ? "http://127.0.0.1:9630" : url;
+        String url = LocalAddresses.primary(this, ports.server);
+        return url == null ? "http://127.0.0.1:" + ports.server : url;
     }
 
     /** 等端口真正释放：destroyForcibly 返回时系统还要回收进程，立刻重起会撞端口。 */
@@ -1544,7 +1587,19 @@ public class ServerRuntimeService extends Service {
         return false;
     }
 
-    /** 读已有 9630 服务的 serverId；拿不到返回 null，不能把「有响应」当成「自己的服务」。 */
+    /** 端口上是我们自己的 Server（serverId 一致）就返回 candidate，否则 null。 */
+    private RuntimePorts adoptOwnServer(RuntimePorts candidate, String serverId, FileOutputStream log) {
+        String existing = probeServerId(candidate.server);
+        if (existing == null || !existing.equals(serverId)) {
+            writeLog(log, "server port " + candidate.server + " already in use by "
+                    + (existing == null ? "unknown" : existing));
+            return null;
+        }
+        writeLog(log, "server port " + candidate.server + " already in use by this app, adopt");
+        return candidate;
+    }
+
+    /** 读已有服务的 serverId；拿不到返回 null，不能把「有响应」当成「自己的服务」。 */
     private String probeServerId(int port) {
         HttpURLConnection connection = null;
         try {
@@ -1645,18 +1700,22 @@ public class ServerRuntimeService extends Service {
             if (pid == self) continue;
             android.os.Process.killProcess(pid);
         }
-        // 等端口真正释放（最多 1 秒），否则紧接着的预检会读到清理前的状态。
+        // 上一轮可能跑在首选段，也可能跑在后备段；等它实际占用的 Server 端口释放。
+        RuntimePorts previous = RuntimePorts.saved(dataRoot);
+        if (previous == null) previous = RuntimePorts.preferred(BuildConfig.DEPLOYMENT);
         long deadline = System.currentTimeMillis() + 1000;
-        while (System.currentTimeMillis() < deadline && isPortOpen(9630)) {
+        while (System.currentTimeMillis() < deadline && isPortOpen(previous.server)) {
             try {
                 Thread.sleep(50);
             } catch (InterruptedException ignored) {
                 return;
             }
         }
-        // kill 是静默的（native 不看返回值）：日志放到等端口之后、并带上 9630 的实际状态，才不会骗人。
+        // kill 是静默的（native 不看返回值）：日志放到等端口之后、并带上实际端口的状态，才不会骗人。
         writeLog(log, "stale runtime processes killed: " + stale
-                + (isPortOpen(9630) ? ", port 9630 still busy" : ", port 9630 released"));
+                + (isPortOpen(previous.server)
+                ? ", port " + previous.server + " still busy"
+                : ", port " + previous.server + " released"));
     }
 
     /** 运行环境子进程的 pid 记录，供下一次启动清理遗留进程。 */
@@ -1681,12 +1740,7 @@ public class ServerRuntimeService extends Service {
 
     /** 环回端口上是否已有人在监听。 */
     private boolean isPortOpen(int port) {
-        try (Socket socket = new Socket()) {
-            socket.connect(new InetSocketAddress("127.0.0.1", port), 1000);
-            return true;
-        } catch (Exception ignored) {
-            return false;
-        }
+        return RuntimePorts.portOpen(port);
     }
 
     private int run(String[] command, File root, FileOutputStream log) throws Exception {
@@ -1736,6 +1790,9 @@ public class ServerRuntimeService extends Service {
         // App 沙箱没有可写的 /tmp；不显式设 TMPDIR，子进程写临时文件会 Permission denied (os error 13)。
         // adb shell 自带 TMPDIR，所以只在 shell 里测是发现不了的（Meilisearch POC 实测踩到）。
         env.put("TMPDIR", new File(dataRoot, "tmp").getAbsolutePath());
+        // 每个构建自己的 adb server 端口：App、daemon 和 Agent shell 共用同一个值，
+        // 避免两个构建的 adb 都去连默认端口、互相重启 server。
+        env.put("ANDROID_ADB_SERVER_PORT", String.valueOf(RuntimePorts.current().adb));
         // SysV shim 的 keyed segment 落盘目录；不设会退回 /tmp，App 沙箱里不存在。
         env.put("SYSVSHM_DIR", new File(dataRoot, "tmp").getAbsolutePath());
         env.put("PGDATA", new File(dataRoot, "home/pgdata").getAbsolutePath());

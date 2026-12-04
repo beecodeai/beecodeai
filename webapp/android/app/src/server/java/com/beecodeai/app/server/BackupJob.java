@@ -237,13 +237,13 @@ final class BackupJob {
         try {
             updatePhase(context, PHASE_STOPPING);
             ServerRuntimeService.prepareForBackup();
-            waitPortClosed(5432, 15_000);
+            waitPortClosed(RuntimePorts.current().postgres, 15_000);
 
             updatePhase(context, PHASE_DUMPING);
             ServerRuntimeService.startDatabaseForBackup();
             dumpDatabase(context, dump);
             ServerRuntimeService.stopDatabaseForBackup();
-            waitPortClosed(5432, 15_000);
+            waitPortClosed(RuntimePorts.current().postgres, 15_000);
 
             buildStage(dataRoot, stage);
             updatePhase(context, PHASE_WRITING);
@@ -316,7 +316,9 @@ final class BackupJob {
         File dataRoot = new File(context.getFilesDir(), "data");
         List<String> command = Arrays.asList(
                 new File(root, "usr/bin/pg_dump").getAbsolutePath(),
-                "-Fc", "-w", "-h", "127.0.0.1", "-p", "5432", "-U", "bee", "-d", "postgres");
+                "-Fc", "-w", "-h", "127.0.0.1",
+                "-p", String.valueOf(RuntimePorts.current().postgres),
+                "-U", "bee", "-d", "postgres");
         ProcessBuilder builder = new ProcessBuilder(command);
         builder.directory(root);
         builder.environment().putAll(ServerRuntimeService.runtimeEnvironment(root, dataRoot));
