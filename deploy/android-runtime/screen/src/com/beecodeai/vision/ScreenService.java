@@ -36,12 +36,13 @@ import java.net.Socket;
  */
 public final class ScreenService {
     /**
-     * PUBLIC(1) | PRESENTATION(2) | DESTROY_CONTENT_ON_REMOVAL(256) | TRUSTED(1024)。
+     * PUBLIC(1) | PRESENTATION(2) | OWN_CONTENT_ONLY(8) | DESTROY_CONTENT_ON_REMOVAL(256) | TRUSTED(1024)。
      *
-     * 不加 AUTO_MIRROR(16)：没有 App 落在这块屏上时，镜像会让查看器显示用户自己的屏幕
-     * （查看器开在自己的屏幕上时还会镜像套镜像），看起来像智能体在操作用户的手机。
+     * 必须带 OWN_CONTENT_ONLY：只是去掉 AUTO_MIRROR 不够——Android 14 起这块标志位已经不起作用，
+     * 没有自己内容的虚拟屏仍然会镜像默认屏，查看器里看到的是用户自己的手机（开在物理屏上还会镜像套镜像）。
+     * 带上 OWN_CONTENT_ONLY 后，没有 App 落在这块屏上时是黑屏，不会冒充用户的屏幕。
      */
-    private static final int DISPLAY_FLAGS = 0x503;
+    private static final int DISPLAY_FLAGS = 0x50B;
     private static final int FPS = 30;
     private static final int BITRATE = 2_000_000;
 
