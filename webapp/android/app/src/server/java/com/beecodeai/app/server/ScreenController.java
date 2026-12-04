@@ -145,10 +145,24 @@ public final class ScreenController {
         }
     }
 
-    /** 有没有虚拟屏（用于 display-id 返回 null）。 */
+    /**
+     * 有没有虚拟屏（用于 display-id 返回 null）。
+     *
+     * 屏归服务进程所有：服务被系统杀了，屏也就没了。这里顺手把残留收掉，不让页面和 CLI
+     * 拿到一个已经失效的 displayId（否则查看器一直报「画面没有连上」，包装器把命令发到不存在的屏）。
+     */
     public boolean isOpen() {
         synchronized (lock) {
-            return displayId > 0;
+            if (displayId <= 0) return false;
+            if (serviceProcess == null || !serviceProcess.isAlive()) {
+                displayId = -1;
+                holder = null;
+                expiresAt = 0;
+                servicePort = 0;
+                serviceToken = null;
+                return false;
+            }
+            return true;
         }
     }
 
