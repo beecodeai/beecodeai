@@ -131,11 +131,8 @@ export function TaskDetail() {
       return { ...current, entries: current.entries.slice(0, -1) }
     })
   }, [])
-  const annotatePreviewImage = useCallback((item: { src: string; name: string }) => {
-    inputBarRef.current?.annotatePreviewImage({
-      ...item,
-      onInserted: () => setPreview(null),
-    })
+  const annotatePreviewImage = useCallback((item: { src: string; name: string; ref?: string }) => {
+    inputBarRef.current?.annotatePreviewImage(item)
   }, [])
   const handlePreviewRequest = useCallback(
     (target: AttachmentPreviewTarget, context?: { gallery?: ImageGalleryItem[] }) => {

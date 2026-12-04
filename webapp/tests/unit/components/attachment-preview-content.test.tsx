@@ -900,6 +900,7 @@ describe('ImagePreviewContent fallback state', () => {
     expect(onAnnotateImage).toHaveBeenCalledWith({
       src: expect.stringContaining('https://server.test/api/attachment/2.png'),
       name: '图.png',
+      ref: 'mention://attachment/2.png',
     })
   })
 
@@ -925,6 +926,7 @@ describe('ImagePreviewContent fallback state', () => {
     expect(onAnnotateImage).toHaveBeenCalledWith({
       src: expect.stringContaining('https://server.test/api/attachment/2.png'),
       name: '图片',
+      ref: 'mention://attachment/2.png',
     })
   })
 

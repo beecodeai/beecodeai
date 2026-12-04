@@ -19,7 +19,7 @@ interface TaskAttachmentPreviewProps {
     onNext: () => void
   }
   /** 任务页传入时，App 托管图片可进标注 */
-  onAnnotateImage?: (item: { src: string; name: string }) => void
+  onAnnotateImage?: (item: { src: string; name: string; ref?: string }) => void
 }
 
 export function TaskAttachmentPreview({

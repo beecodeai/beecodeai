@@ -204,13 +204,26 @@ export interface MentionEditorRef {
   consumeMentionTrigger: () => void
   /** 正文里出现的智能体 mention，按出现顺序、去重。 */
   getMentionedAgentIds: () => number[]
-  /** 在光标处插入若干个上传占位项，光标落在最后一项之后（focus: false 时不抢焦点，截图进标注页用） */
+  /** 插入若干个上传占位项；默认在光标处，atEnd 时追加到末尾（focus: false 时不抢焦点） */
   insertAttachmentPlaceholders: (
-    items: Array<{ key: string; name: string; type: 'image' | 'file'; preview?: string | null }>,
-    options?: { focus?: boolean },
+    items: Array<{
+      key: string
+      name: string
+      type: 'image' | 'file'
+      preview?: string | null
+      /** 上传中（默认）/ 仅本地预览，等完成标注再上传 / 已就绪 */
+      status?: 'uploading' | 'pending' | 'ready'
+      src?: string | null
+      sourceRef?: string | null
+    }>,
+    options?: { focus?: boolean; atEnd?: boolean },
   ) => void
   /** 按 key 改节点 attrs（进度 / 就绪 / 失败）；找不到节点就什么都不做 */
   updateAttachment: (key: string, patch: Partial<InlineAttachmentAttrs>) => void
+  /** 按 key 删除节点；找不到节点就什么都不做。删除会触发 onRemoved 清理上传状态。 */
+  removeAttachment: (key: string) => void
+  /** 按 canonical 引用找已就绪的图片节点 key；找不到返回 null */
+  findAttachmentKeyBySrc: (src: string) => string | null
   /**
    * 把一条已完成的大文件引用追加到文档末尾（最后一段末尾）。
    * 不改变当前 selection、不抢焦点；插入后 onUpdate 会回调 onChange。
@@ -360,7 +373,7 @@ export function parseMarkdownToNodes(
       } else {
         const parts = workfileRefParts(`mention://workfile/${id}`)
         nodes.push({
-          type: INLINE_ATTACHMENT_FILE,
+          type: bang ? INLINE_ATTACHMENT_IMAGE : INLINE_ATTACHMENT_FILE,
           attrs: {
             // 稳定 key：草稿重开、上传完成插入用同一套定位方式
             key: parts ? `workfile-${parts.computerId}-${parts.id}` : `workfile-draft-${id}`,
@@ -662,8 +675,18 @@ export const MentionEditor = forwardRef<MentionEditorRef, MentionEditorProps>(
       },
       insertAttachmentPlaceholders: (items, options) => {
         if (!editor || !inlineAttachments || items.length === 0) return
-        const { $from } = editor.state.selection
-        const textBefore = $from.parent.textContent.slice(0, $from.parentOffset)
+        const { doc } = editor.state
+        const last = doc.lastChild
+        const atEnd = options?.atEnd === true
+        const insertPos = last?.isTextblock ? doc.content.size - 1 : doc.content.size
+        const textBefore = atEnd
+          ? last?.isTextblock
+            ? last.textContent
+            : ''
+          : editor.state.selection.$from.parent.textContent.slice(
+              0,
+              editor.state.selection.$from.parentOffset,
+            )
         const nodes: Array<Record<string, unknown>> = []
         if (textBefore && !/\s$/.test(textBefore)) nodes.push({ type: 'text', text: ' ' })
         for (const item of items) {
@@ -672,9 +695,10 @@ export const MentionEditor = forwardRef<MentionEditorRef, MentionEditorProps>(
             attrs: {
               key: item.key,
               name: item.name,
-              src: null,
-              status: 'uploading',
+              src: item.src ?? null,
+              status: item.status ?? 'uploading',
               preview: item.preview ?? null,
+              sourceRef: item.sourceRef ?? null,
             },
           })
           // 每项后面留一个空格，接着打字不会贴在一起
@@ -682,7 +706,8 @@ export const MentionEditor = forwardRef<MentionEditorRef, MentionEditorProps>(
         }
         const chain = editor.chain()
         const withFocus = options?.focus === false ? chain : chain.focus()
-        withFocus.insertContent(nodes).run()
+        if (atEnd) withFocus.insertContentAt(insertPos, nodes, { updateSelection: false }).run()
+        else withFocus.insertContent(nodes).run()
       },
       appendText: (text) => {
         if (!editor || !text) return
@@ -741,6 +766,32 @@ export const MentionEditor = forwardRef<MentionEditorRef, MentionEditorProps>(
         // 状态更新不进撤销栈：撤销不该把已传完的图翻回「上传中」
         tr.setMeta('addToHistory', false)
         editor.view.dispatch(tr)
+      },
+      findAttachmentKeyBySrc: (src) => {
+        if (!editor) return null
+        let key: string | null = null
+        editor.state.doc.descendants((node) => {
+          // 只复用图片节点；文件条即使引用相同，也不能把标注结果写回文件节点
+          if (node.type.name !== INLINE_ATTACHMENT_IMAGE) return
+          if (node.attrs.status !== 'ready') return
+          if (node.attrs.src !== src && node.attrs.sourceRef !== src) return
+          key = (node.attrs.key as string | null) ?? null
+          return false
+        })
+        return key
+      },
+      removeAttachment: (key) => {
+        if (!editor) return
+        let target: { pos: number; size: number } | null = null
+        editor.state.doc.descendants((node, pos) => {
+          if (!isInlineAttachmentType(node.type.name)) return
+          if (node.attrs.key !== key) return
+          target = { pos, size: node.nodeSize }
+          return false
+        })
+        if (!target) return
+        const { pos, size } = target as { pos: number; size: number }
+        editor.view.dispatch(editor.state.tr.delete(pos, pos + size))
       },
     }))
 
