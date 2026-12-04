@@ -354,16 +354,19 @@ ${errorDetail || '无详细信息'}`
       {/* 标题栏 */}
       <div className="sticky top-0 z-10 bg-background px-4 py-3 border-b border-border">
         <div className="flex items-center justify-between">
-          <div className="flex items-center gap-2">
+          <div className="flex min-w-0 items-center gap-2">
             {desktop ? (
               <Popover open={drawerOpen} onOpenChange={setDrawerOpen}>
                 <PopoverTrigger asChild>
                   <button
                     type="button"
-                    className="flex items-center gap-1 hover:opacity-80 transition-opacity"
+                    title={activeTeamName}
+                    className="flex min-w-0 items-center gap-1 hover:opacity-80 transition-opacity"
                   >
-                    <h1 className="text-[18px] font-bold text-foreground">{activeTeamName}</h1>
-                    <ChevronDown size={18} className="text-muted-foreground" />
+                    <h1 className="min-w-0 truncate text-[18px] font-bold text-foreground">
+                      {activeTeamName}
+                    </h1>
+                    <ChevronDown size={18} className="shrink-0 text-muted-foreground" />
                   </button>
                 </PopoverTrigger>
                 {/* 列表只保留一个滚动区（外壳已撑到可用高度、上限 512），创建团队固定底部。 */}
@@ -391,10 +394,12 @@ ${errorDetail || '无详细信息'}`
                 <DrawerTrigger asChild>
                   <button
                     type="button"
-                    className="flex items-center gap-1 hover:opacity-80 transition-opacity"
+                    className="flex min-w-0 items-center gap-1 hover:opacity-80 transition-opacity"
                   >
-                    <h1 className="text-[18px] font-bold text-foreground">{activeTeamName}</h1>
-                    <ChevronDown size={18} className="text-muted-foreground" />
+                    <h1 className="min-w-0 truncate text-[18px] font-bold text-foreground">
+                      {activeTeamName}
+                    </h1>
+                    <ChevronDown size={18} className="shrink-0 text-muted-foreground" />
                   </button>
                 </DrawerTrigger>
                 <DrawerContent>
@@ -441,7 +446,7 @@ ${errorDetail || '无详细信息'}`
               </button>
             )}
           </div>
-          <div className="flex items-center gap-1">
+          <div className="flex shrink-0 items-center gap-2">
             {repos.length > 0 && (
               <Button
                 variant="ghost"
