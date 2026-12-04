@@ -102,6 +102,37 @@ export function ScreenViewer({
     setPhase('live')
   }, [source, stop])
 
+  /** 流断了先看源还在不在：源关了回空态（不是错误），源还在才给错误和重试。 */
+  const recheck = useCallback(async () => {
+    const runId = runIdRef.current
+    let status: LocalViewerStatus | null = null
+    try {
+      status = await localRuntime.viewerStatus()
+    } catch {
+      // 读不到状态：按源还在处理，给错误态和重试。
+    }
+    if (runId !== runIdRef.current) return
+    const available =
+      status === null ||
+      (source === 'screen'
+        ? status.screenState === 'on' && status.deviceState === 'connected'
+        : status.browserState === 'running')
+    stop()
+    setStreamUrl(null)
+    setPlaying(false)
+    if (!available) {
+      const deviceState = status?.deviceState ?? 'connected'
+      const text =
+        source === 'screen'
+          ? screenInfo(status?.screenState ?? 'off', deviceState)
+          : browserInfo(status?.browserState ?? 'idle')
+      setReason(text.hint || FALLBACK_HINT[source])
+      setPhase('empty')
+      return
+    }
+    setPhase('error')
+  }, [source, stop])
+
   useEffect(() => {
     void load()
     return () => {
@@ -154,11 +185,9 @@ export function ScreenViewer({
               muted
               playsInline
               onPlaying={() => setPlaying(true)}
-              onError={() => {
-                stop()
-                setStreamUrl(null)
-                setPhase('error')
-              }}
+              onEnded={() => void recheck()}
+              onStalled={() => void recheck()}
+              onError={() => void recheck()}
             />
             {playing ? null : loading}
           </>

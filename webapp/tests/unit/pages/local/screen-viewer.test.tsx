@@ -68,6 +68,37 @@ describe('画面查看器', () => {
     await waitFor(() => expect(mocks.startViewer).toHaveBeenCalledTimes(2))
   })
 
+  it('流断了但源已关闭：回空态，不显示错误', async () => {
+    mocks.viewerStatus
+      .mockResolvedValueOnce(available)
+      .mockResolvedValue({ deviceState: 'connected', screenState: 'off', browserState: 'idle' })
+    const { container } = render(<ScreenViewer source="screen" onClose={() => undefined} />)
+
+    const video = await waitFor(() => {
+      const element = container.querySelector('video')
+      expect(element).not.toBeNull()
+      return element as HTMLVideoElement
+    })
+    fireEvent.ended(video)
+
+    expect(await screen.findByText('现在没有画面')).toBeInTheDocument()
+    expect(screen.queryByText('画面没有连上')).toBeNull()
+  })
+
+  it('流断了但源还在：显示错误和重试', async () => {
+    mocks.viewerStatus.mockResolvedValue(available)
+    const { container } = render(<ScreenViewer source="screen" onClose={() => undefined} />)
+
+    const video = await waitFor(() => {
+      const element = container.querySelector('video')
+      expect(element).not.toBeNull()
+      return element as HTMLVideoElement
+    })
+    fireEvent.ended(video)
+
+    expect(await screen.findByText('画面没有连上')).toBeInTheDocument()
+  })
+
   it('关闭时停掉编码并回调关闭', async () => {
     mocks.viewerStatus.mockResolvedValue(available)
     const onClose = vi.fn()
