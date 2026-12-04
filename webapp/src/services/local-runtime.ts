@@ -179,11 +179,6 @@ export function resolveLocalServerUrl(server: { loopbackUrl?: string }): string 
   return server.loopbackUrl || LEGACY_LOCAL_SERVER_URL
 }
 
-/** 当前已读到的本机回环地址；还没读过时返回 null。 */
-export function currentLocalServerUrl(): string | null {
-  return knownLocalServerUrl
-}
-
 /** 当前设备是否具备本机服务端/接入器能力（只有 Android server 版有）。 */
 export function hasLocalRuntime(): boolean {
   if (!Capacitor.isNativePlatform()) return false
