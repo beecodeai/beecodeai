@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter } from 'react-router'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { firstComment } from '@/pages/onboarding/first-comment'
 import { shouldShowOnboarding } from '@/pages/onboarding/first-run'
 import {
   completeHostOnboardingRun,
@@ -666,5 +667,65 @@ describe('OnboardingPage', () => {
     renderPage()
 
     await waitFor(() => expect(navigateMock).toHaveBeenCalledWith('/home/tasks'))
+  })
+
+  it('手机主机版首跑的首条评论与成员指令由共用函数生成', async () => {
+    hostState.enabled = true
+    mockClient.computer.runtimeInfo.mockResolvedValue({
+      items: [runtimeItem('pi', 'configured')],
+    })
+    mockClient.computer.runtimeCredential.mockResolvedValue({
+      credential: {
+        state: 'configured',
+        origin: 'config',
+        modelId: 'deepseek-v4-flash',
+        modelApi: 'anthropic.messages',
+        baseUrl: null,
+        apiKey: 'sk-test',
+        canFetchKey: true,
+      },
+    })
+    mockClient.modelProvider.list.mockResolvedValue([])
+    mockClient.modelProvider.create.mockResolvedValue({ id: 1 })
+    mockClient.modelProvider.selfTest.mockResolvedValue({
+      results: [{ modelApi: 'anthropic.messages', status: 'success' }],
+    })
+    mockClient.agent.create.mockResolvedValue({ id: 7 })
+    mockClient.agent.list.mockResolvedValue([{ id: 7, name: '小爪' }])
+    mockClient.task.listPage.mockResolvedValue({ items: [], total: 0 })
+    mockClient.task.create.mockResolvedValue({ id: 99 })
+    renderPage()
+
+    await waitFor(() => expect(mockClient.comment.create).toHaveBeenCalledTimes(1), {
+      timeout: 5000,
+    })
+    // 断言用共用函数的输出：正文与成员指令同源，不在这里再写一份字面量。
+    expect(mockClient.comment.create).toHaveBeenCalledWith({ taskId: 99, ...firstComment(7) })
+  })
+
+  it('标准版首跑的首条评论与成员指令由共用函数生成', async () => {
+    mockClient.computer.runtimeInfo.mockResolvedValue({
+      items: [runtimeItem('deepseekharness')],
+    })
+    mockClient.modelProvider.list.mockResolvedValue([])
+    mockClient.modelProvider.create.mockResolvedValue({ id: 1 })
+    mockClient.modelProvider.selfTest.mockResolvedValue({
+      results: [{ modelApi: 'anthropic.messages', status: 'success' }],
+    })
+    mockClient.agent.create.mockResolvedValue({ id: 7 })
+    mockClient.agent.list.mockResolvedValue([{ id: 7, name: '小爪' }])
+    mockClient.task.listPage.mockResolvedValue({ items: [], total: 0 })
+    mockClient.task.create.mockResolvedValue({ id: 99 })
+    renderPage()
+
+    fireEvent.click(await screen.findByTestId('onboarding-row-deepseekharness'))
+    const start = await screen.findByRole('button', { name: '开始使用' })
+    fireEvent.change(screen.getByLabelText('API Key'), { target: { value: 'sk-test' } })
+    fireEvent.click(start)
+
+    await waitFor(() => expect(mockClient.comment.create).toHaveBeenCalledTimes(1), {
+      timeout: 5000,
+    })
+    expect(mockClient.comment.create).toHaveBeenCalledWith({ taskId: 99, ...firstComment(7) })
   })
 })

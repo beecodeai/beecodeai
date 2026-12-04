@@ -29,6 +29,7 @@ import { useProviderStore } from '@/services/provider-store'
 import { useReadOnlyNoticeStore } from '@/services/read-only-notice-store'
 import { useRepoStore } from '@/services/repo-store'
 import { useTaskStore } from '@/services/task-store'
+import { firstComment } from './first-comment'
 import { HostConfigPage, HostStartingPage } from './host-config-page'
 import {
   beginHostOnboardingHandoff,
@@ -49,7 +50,6 @@ const DEEPSEEK_ANTHROPIC_URL = 'https://api.deepseek.com/anthropic'
 const DEEPSEEK_OPENAI_URL = 'https://api.deepseek.com'
 const DEEPSEEK_MODEL = 'deepseek-flash'
 const FIRST_TASK_TITLE = '欢迎使用艺爪编程！'
-const FIRST_COMMENT = '你好，我是你的负责人。简单介绍一下你自己，再说说你能帮我做什么。'
 const ADMIN_COMPUTER_NAME = '管理员电脑'
 const TEMP_REPO_NAME = '临时目录'
 
@@ -520,6 +520,16 @@ export function OnboardingPage({ className }: { className?: string }) {
     [],
   )
 
+  // 首跑问候的唯一发送入口：两处分支都调它，正文与成员指令由 firstComment 一次生成。
+  const sendFirstComment = useCallback(
+    async (client: NonNullable<ReturnType<typeof getClient>>, taskId: number, agentId: number) => {
+      if (commentSentRef.current) return
+      await client.comment.create({ taskId, ...firstComment(agentId) })
+      commentSentRef.current = true
+    },
+    [],
+  )
+
   const finish = useCallback(
     async (
       client: NonNullable<ReturnType<typeof getClient>>,
@@ -614,13 +624,7 @@ export function OnboardingPage({ className }: { className?: string }) {
             taskIdRef.current = task.id
             useTaskStore.getState().addTaskFromApi(task)
           }
-          if (!commentSentRef.current) {
-            await client.comment.create({
-              taskId: taskIdRef.current,
-              content: '[@小爪](mention://agent/' + agentId + ') ' + FIRST_COMMENT,
-            })
-            commentSentRef.current = true
-          }
+          await sendFirstComment(client, taskIdRef.current, agentId)
           targetId = taskIdRef.current
         }
         resetHostOnboardingDraft()
@@ -636,16 +640,10 @@ export function OnboardingPage({ className }: { className?: string }) {
         const task = await client.task.create({ repoId: repo.id, title: FIRST_TASK_TITLE })
         taskIdRef.current = task.id
       }
-      if (!commentSentRef.current) {
-        await client.comment.create({
-          taskId: taskIdRef.current,
-          content: '[@小爪](mention://agent/' + agentId + ') ' + FIRST_COMMENT,
-        })
-        commentSentRef.current = true
-      }
+      await sendFirstComment(client, taskIdRef.current, agentId)
       navigate('/home/tasks/' + taskIdRef.current)
     },
-    [computer, fetchAgents, host, navigate, repo],
+    [computer, fetchAgents, host, navigate, repo, sendFirstComment],
   )
 
   const fail = useCallback(
