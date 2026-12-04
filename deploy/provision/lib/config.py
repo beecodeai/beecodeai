@@ -33,8 +33,8 @@ DEFAULTS = {
     },
     "remote": {"tailscale": "install-only", "mihomo": "install-only"},
     "toolchain": {
-        "node": "24.21.0",
-        # bun 版本由仓库根 .mise.toml 同步：node deploy/tool-versions.mjs --write。
+        "node": "26.14.0",
+        # node/bun 版本由仓库根 .mise.toml 同步：node deploy/tool-versions.mjs --write。
         "mise": ["go@1.25.7", "python@3.12.13", "bun@1.4.5"],
         "runtimes": [
             "deepseekharness", "pi", "claude", "codex", "codebuddy",

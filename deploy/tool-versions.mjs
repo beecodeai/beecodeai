@@ -25,10 +25,17 @@ const TEXT_FILES = [
 ]
 
 /** 写死 Node 版本、由 --write 同步的文件。 */
-const NODE_CONST_FILES = ['daemon/src/services/tool-installer.ts']
+const NODE_CONST_FILES = [
+  ['daemon/src/services/tool-installer.ts', 'node-const'],
+  ['deploy/provision/lib/config.py', 'node-json'],
+  ['deploy/provision/provision.example.yaml', 'node-yaml'],
+]
 
-/** --check 校验的 Node 版本声明；这些需要人确认，只报错不改写。 */
-const NODE_ENGINE_FILES = ['webapp/package.json', 'deploy/acceptance/package.json']
+/** --check 校验的 Node engines：文件与期望的约束写法。这些只报错，不改写。 */
+const NODE_ENGINE_FILES = [
+  ['webapp/package.json', (major) => `>=${major} <${major + 1}`],
+  ['deploy/acceptance/package.json', (major) => `>=${major}`],
+]
 const NODE_ACCEPTANCE_CLI = 'deploy/acceptance/cli/commands.mjs'
 const NODE_DOCS = [
   'README.md',
@@ -76,12 +83,18 @@ function rewrite(file, kind, version) {
   return { text, next }
 }
 
-/** @param {string} file @param {string} version */
-function rewriteNodeConst(file, version) {
+/** @param {string} file @param {string} kind @param {string} version */
+function rewriteNodeConst(file, kind, version) {
   const text = readFileSync(file, 'utf8')
-  const next = text.replace(/(export const NODE_VERSION = ')[^']+(')/, `$1${version}$2`)
-  if (next === text && !text.includes(`NODE_VERSION = '${version}'`)) {
-    throw new Error(`${file} 里找不到 NODE_VERSION`)
+  const pattern = {
+    'node-const': /(export const NODE_VERSION = ')[^']+(')/,
+    'node-json': /("node":\s*")[^"]+(")/,
+    'node-yaml': /(^\s*node:\s*")[^"]+(")/m,
+  }[kind]
+  if (!pattern) throw new Error(`未知的 Node 同步类型：${kind}`)
+  const next = text.replace(pattern, `$1${version}$2`)
+  if (next === text && !text.includes(version)) {
+    throw new Error(`${file} 里找不到 Node 版本声明`)
   }
   return { text, next }
 }
@@ -112,9 +125,9 @@ export function checkBunVersion(repoRoot = REPO_ROOT) {
 export function checkNodeSynced(repoRoot = REPO_ROOT) {
   const version = readNodeVersion(repoRoot)
   const problems = []
-  for (const relative of NODE_CONST_FILES) {
+  for (const [relative, kind] of NODE_CONST_FILES) {
     try {
-      const { text, next } = rewriteNodeConst(join(repoRoot, relative), version)
+      const { text, next } = rewriteNodeConst(join(repoRoot, relative), kind, version)
       if (next !== text) problems.push(`${relative} 不是 .mise.toml 的 node ${version}`)
     } catch (error) {
       problems.push(`${relative}: ${error instanceof Error ? error.message : String(error)}`)
@@ -131,11 +144,8 @@ export function checkNodePins(repoRoot = REPO_ROOT) {
   const version = readNodeVersion(repoRoot)
   const major = Number(version.split('.')[0])
   const problems = []
-  const expectedEngines = new Map([
-    ['webapp/package.json', `>=${major} <${major + 1}`],
-    ['deploy/acceptance/package.json', `>=${major}`],
-  ])
-  for (const [relative, expected] of expectedEngines) {
+  for (const [relative, expectedFor] of NODE_ENGINE_FILES) {
+    const expected = expectedFor(major)
     try {
       const pkg = JSON.parse(readFileSync(join(repoRoot, relative), 'utf8'))
       if (pkg.engines?.node !== expected) problems.push(`${relative} engines.node 应为 ${expected}`)
@@ -187,9 +197,9 @@ export function writeBunVersion(repoRoot = REPO_ROOT) {
 /** @param {string} [repoRoot] */
 export function writeNodeVersion(repoRoot = REPO_ROOT) {
   const version = readNodeVersion(repoRoot)
-  for (const relative of NODE_CONST_FILES) {
+  for (const [relative, kind] of NODE_CONST_FILES) {
     const file = join(repoRoot, relative)
-    const { text, next } = rewriteNodeConst(file, version)
+    const { text, next } = rewriteNodeConst(file, kind, version)
     if (next !== text) writeFileSync(file, next)
   }
   return version

@@ -27,22 +27,31 @@ test('Node version files, engines, acceptance gate and docs match .mise.toml', (
   assert.deepEqual(checkNodeVersion(), [])
 })
 
-test('checks and syncs a drifted NODE_VERSION copy', () => {
+test('checks and syncs drifted NODE_VERSION and provision copies', () => {
   const dir = mkdtempSync(join(tmpdir(), 'node-version-'))
   try {
     mkdirSync(join(dir, 'daemon/src/services'), { recursive: true })
-    for (const relative of ['.mise.toml', 'daemon/src/services/tool-installer.ts']) {
+    mkdirSync(join(dir, 'deploy/provision/lib'), { recursive: true })
+    const nodeVersion = readNodeVersion()
+    const nodeFiles = [
+      'daemon/src/services/tool-installer.ts',
+      'deploy/provision/lib/config.py',
+      'deploy/provision/provision.example.yaml',
+    ]
+    for (const relative of ['.mise.toml', ...nodeFiles]) {
       copyFileSync(join(root, relative), join(dir, relative))
     }
-    const installerPath = join(dir, 'daemon/src/services/tool-installer.ts')
-    const drifted = readFileSync(installerPath, 'utf8').replace(
-      "export const NODE_VERSION = '" + readNodeVersion() + "'",
-      "export const NODE_VERSION = '0.0.0'",
-    )
-    writeFileSync(installerPath, drifted)
-    assert.match(checkNodeSynced(dir).join('\n'), /tool-installer/)
+    for (const relative of nodeFiles) {
+      const file = join(dir, relative)
+      writeFileSync(file, readFileSync(file, 'utf8').replaceAll(nodeVersion, '0.0.0'))
+    }
+    const drifted = checkNodeSynced(dir).join('\n')
+    assert.match(drifted, /tool-installer/)
+    assert.match(drifted, /config\.py/)
+    assert.match(drifted, /provision\.example\.yaml/)
 
-    writeNodeVersion(dir)
+    const written = writeNodeVersion(dir)
+    assert.equal(written, nodeVersion)
     assert.deepEqual(checkNodeSynced(dir), [])
   } finally {
     rmSync(dir, { recursive: true, force: true })
