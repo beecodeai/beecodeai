@@ -1,12 +1,12 @@
 import { execFile } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { chmod, mkdir, readFile, rename, writeFile } from 'node:fs/promises'
-import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { promisify } from 'node:util'
 import { parse as parseYaml, stringify as stringifyYaml } from 'yaml'
 import { getBeecodeaiDir } from '../env-config'
 import { RpcError } from '../rpc'
+import { resolveHomeDir } from './home-dir'
 import { getLoginEnvironment, productBinDir } from './login-shell'
 import { resolveRealBin } from './real-bin'
 import {
@@ -114,17 +114,7 @@ function logGiteaFailure(scene: string, error: unknown, secret?: string): void {
   console.warn(`[gitea] ${scene}: ${secret ? detail.replaceAll(secret, '[REDACTED]') : detail}`)
 }
 
-/** HOME 缺失时按 daemon 现有 Windows 口径回退 USERPROFILE / HOMEDRIVE+HOMEPATH。 */
-export function resolveHomeDir(environment: Readonly<Record<string, string>>): string | null {
-  const home = environment.HOME?.trim()
-  if (home) return home
-  const userProfile = environment.USERPROFILE?.trim()
-  if (userProfile) return userProfile
-  const drive = environment.HOMEDRIVE?.trim()
-  const path = environment.HOMEPATH?.trim()
-  if (drive && path) return drive + path
-  return homedir() || null
-}
+export { resolveHomeDir } from './home-dir'
 
 // ── .netrc（唯一格式真源，纯函数可单测） ──
 

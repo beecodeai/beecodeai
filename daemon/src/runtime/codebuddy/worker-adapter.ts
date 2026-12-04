@@ -2,6 +2,7 @@ import { existsSync, realpathSync } from 'node:fs'
 import { join } from 'node:path'
 import type { Effort, Options } from '@tencent-ai/agent-sdk'
 import { v7 } from 'uuid'
+import { codebuddySessionSkillDirs } from '../../services/agent-skill-dirs'
 import { sessionLeadingBinDir } from '../../services/session-environment'
 import { resolveCodeBuddyAutoCompactWindow } from '../compaction-capability'
 import {
@@ -55,6 +56,10 @@ export async function createCodeBuddyWorkerSession(
     stripCodeBuddyProviderEnv(config.runtimeEnv),
     config.codebuddyIdentityEnv,
   )
+  // 技能主目录以 ~/.agents/skills 为唯一来源；CodeBuddy 用它支持的技能根参数追加，不写它的配置目录。
+  // 该参数未公开文档，验收锁一条“加载生效”的实测；失效时切文档化的 --plugin-dir 桥接。
+  const sessionSkillDirs = codebuddySessionSkillDirs(runtimeEnv)
+  if (sessionSkillDirs) runtimeEnv.CODEBUDDY_SESSION_SKILL_DIRS = sessionSkillDirs
   // CodeBuddy 的 Bash/PowerShell 工具先 source 登录 shell 快照，快照里的 export PATH
   // 会把 Worker PATH 的首位挤掉；官方 seam 是 CODEBUDDY_SHELL_PREPEND_PATH，它在快照
   // 之后把该目录放到 PATH 最前，beecodeai 才会命中当前会话的 guard wrapper。
