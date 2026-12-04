@@ -1196,7 +1196,8 @@ public class AgentBrowserService extends Service {
                             configured.countDown();
                         } else {
                             boolean key = (info.flags & MediaCodec.BUFFER_FLAG_KEY_FRAME) != 0;
-                            muxer.addSample(data, info.presentationTimeUs, key);
+                            // 同虚拟屏：时间戳取单调时钟，不依赖编码器给的 PTS。
+                            muxer.addSample(data, SystemClock.elapsedRealtimeNanos() / 1000L, key);
                             // 有的编码器把 SPS/PPS 内联在关键帧里，muxer 在这条样本里建 init。
                             if (key) configured.countDown();
                         }

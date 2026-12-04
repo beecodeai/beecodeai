@@ -354,7 +354,9 @@ public final class ScreenService {
                         if (config) {
                             muxer.setCodecConfig(data);
                         } else {
-                            muxer.addSample(data, info.presentationTimeUs, key);
+                            // 用单调时钟当时间戳：虚拟屏的 Surface 输入不保证给编码器递增的 PTS，
+                            // 拿它做分片时长会让播放器把整段画面挤成几帧。
+                            muxer.addSample(data, SystemClock.elapsedRealtimeNanos() / 1000L, key);
                             // 每秒打一行编码器实际出片帧数：画面卡顿时用它区分「编码器没出片」和「播放端解码/追加跟不上」。
                             windowFrames++;
                             long now = SystemClock.elapsedRealtime();
