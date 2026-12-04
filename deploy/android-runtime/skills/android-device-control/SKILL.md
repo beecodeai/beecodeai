@@ -89,13 +89,12 @@ sh ~/.agents/skills/android-device-control/scripts/type-text.sh '你好，世界
 ## 启动应用
 
 ```bash
-# 不知道入口 Activity 时，按包名打开桌面入口
-sh ~/.agents/skills/android-device-control/scripts/adb-device.sh shell monkey -p <包名> -c android.intent.category.LAUNCHER 1
-
-# 需要打开指定页面时
+# 先查入口 Activity，再用 am start 打开（--display 由脚本自动带）
 sh ~/.agents/skills/android-device-control/scripts/adb-device.sh shell cmd package resolve-activity --brief <包名>
 sh ~/.agents/skills/android-device-control/scripts/adb-device.sh shell am start -n <包名>/<Activity>
 ```
+
+不要用 `monkey` 启动：它没有选择 display 的参数，会把 App 开到用户正在用的屏幕上。
 
 `am` 是 Android 的 Activity Manager，只能通过 `adb shell` 调用；在 App 里直接跑会没有权限。不要用 `am broadcast`、`am startservice` 绕过正常界面操作。
 
@@ -114,10 +113,11 @@ sh ~/.agents/skills/android-device-control/scripts/adb-install.sh <apk>
 
 不要自己写 `sleep 3 && input tap x y`：坐标随机型/语言/分辨率变化，而且确认框有时间窗，盲点很容易点空。
 
-装完按名字启动：
+装完先查入口 Activity，再用 `am start` 打开：
 
 ```bash
-sh ~/.agents/skills/android-device-control/scripts/adb-device.sh shell monkey -p <包名> -c android.intent.category.LAUNCHER 1
+sh ~/.agents/skills/android-device-control/scripts/adb-device.sh shell cmd package resolve-activity --brief <包名>
+sh ~/.agents/skills/android-device-control/scripts/adb-device.sh shell am start -n <包名>/<Activity>
 ```
 
 ## 边界

@@ -558,6 +558,10 @@ public class ServerRuntimeService extends Service {
         screenController.setBrowserCoordinator(browserCoordinator);
         localControlServer = new LocalControlServer(this, screenController, browserCoordinator);
         localControlServer.start();
+        // 上次进程被系统直接杀掉时没走 onDestroy：清掉 shell 侧的虚拟屏幕服务和 jar，别让旧屏一直活着。
+        Thread cleanup = new Thread(screenController::cleanupStale, "screen-stale-cleanup");
+        cleanup.setDaemon(true);
+        cleanup.start();
     }
 
     @Override
@@ -1977,6 +1981,12 @@ public class ServerRuntimeService extends Service {
         // 先在同一把锁里置销毁标志并停 DNS：之后再走到启动路径的 worker 不会创建实例。
         shutdownRuntimeDns();
         stopBrowser();
+        // 控制面先关：不再接新命令；屏和 shell 侧的屏幕服务按包名一起收掉。
+        if (localControlServer != null) localControlServer.stop();
+        if (screenController != null) {
+            Thread cleanup = new Thread(screenController::shutdown, "screen-shutdown");
+            cleanup.start();
+        }
         mainHandler.removeCallbacksAndMessages(null);
         if (instance == this) instance = null;
         // 服务销毁时子进程随之被 killChildren 清掉；把 RUNNING 收回未启动，

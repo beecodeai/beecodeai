@@ -40,9 +40,9 @@ public final class BrowserCoordinator {
     public String state() {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return "unsupported";
         if (bindFailed && !bound) return "unavailable";
-        String body = tryForward("GET", "/api/browser/status", null);
-        if (body == null) return "starting";
-        String status = json(body, "state");
+        Forward forward = tryForward("GET", "/api/browser/status", null);
+        if (forward == null || forward.status >= 400) return "starting";
+        String status = json(forward.body, "state");
         if (status == null) return "starting";
         return status;
     }
@@ -52,12 +52,20 @@ public final class BrowserCoordinator {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) {
             throw new ScreenController.ScreenException("BrowserUnsupported", "需要 Android 9 及以上");
         }
-        String response = tryForward(method, path, body);
+        Forward response = tryForward(method, path, body);
         if (response == null) {
             throw new ScreenController.ScreenException("BrowserUnavailable",
                     "浏览器没有启动。智能体使用时会自动启动。");
         }
-        return response;
+        // 4xx 的 code / message 原样带给 CLI：占用要退出码 2，不支持要 3，别统一成「不可用」。
+        if (response.status >= 400) {
+            String code = json(response.body, "code");
+            String message = json(response.body, "message");
+            throw new ScreenController.ScreenException(
+                    code == null || code.isEmpty() ? "BrowserUnavailable" : code,
+                    message == null || message.isEmpty() ? "浏览器命令失败（HTTP " + response.status + "）" : message);
+        }
+        return response.body;
     }
 
     /** 打开浏览器查看器：返回带票据的流地址。 */
@@ -74,7 +82,18 @@ public final class BrowserCoordinator {
         tryForward("POST", "/api/browser/viewer/off", "{}");
     }
 
-    private String tryForward(String method, String path, String body) {
+    /** 转发的原始结果：4xx 也要带回 status 和 body，调用方才能按 code 映射退出码。 */
+    private static final class Forward {
+        final int status;
+        final String body;
+
+        Forward(int status, String body) {
+            this.status = status;
+            this.body = body;
+        }
+    }
+
+    private Forward tryForward(String method, String path, String body) {
         File file = new File(context.getFilesDir(), "browser-internal.json");
         if (!file.isFile()) return null;
         try {
@@ -96,8 +115,8 @@ public final class BrowserCoordinator {
             }
             int status = connection.getResponseCode();
             try (InputStream in = status >= 400 ? connection.getErrorStream() : connection.getInputStream()) {
-                if (status >= 400) return null;
-                return in == null ? "" : new String(readAll(in), StandardCharsets.UTF_8);
+                String text = in == null ? "" : new String(readAll(in), StandardCharsets.UTF_8);
+                return new Forward(status, text);
             }
         } catch (Throwable error) {
             Log.w(TAG, "forward failed " + path, error);

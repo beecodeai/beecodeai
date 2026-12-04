@@ -302,19 +302,51 @@ public final class ScreenController {
             serviceProcess.destroy();
             serviceProcess = null;
         }
-        try {
-            List<String> command = new ArrayList<>();
-            command.add(adbBinary.getAbsolutePath());
-            String target = readAdbTarget();
-            if (target != null) {
-                command.add("-s");
-                command.add(target);
+        killStaleService();
+    }
+
+    /** 本机服务停止：把屏、shell 侧的屏幕服务进程和推进去的 jar 一起收掉，状态回到没开过。 */
+    public void shutdown() {
+        synchronized (lock) {
+            displayId = -1;
+            holder = null;
+            expiresAt = 0;
+            servicePort = 0;
+            serviceToken = null;
+            if (serviceProcess != null) {
+                serviceProcess.destroy();
+                serviceProcess = null;
             }
-            command.add("shell");
-            command.add("pkill -f 'screen-service-" + applicationId + "$'");
-            adb(command).waitFor();
+        }
+        killStaleService();
+    }
+
+    /** 启动时清一次上次没走 onDestroy 的残留（App 进程被系统直接杀掉）。 */
+    public void cleanupStale() {
+        killStaleService();
+    }
+
+    /** 按包名锚定，只清本构建的进程和目录；另一个构建的屏不受影响。 */
+    private void killStaleService() {
+        String target = readAdbTarget();
+        runShell(target, "pkill -f 'screen-service-" + applicationId + "$'");
+        runShell(target, "rm -rf /data/local/tmp/beecodeai/" + applicationId);
+    }
+
+    private void runShell(String target, String command) {
+        try {
+            List<String> args = new ArrayList<>();
+            args.add(adbBinary.getAbsolutePath());
+            if (target != null) {
+                args.add("-s");
+                args.add(target);
+            }
+            args.add("shell");
+            args.add(command);
+            Process process = adb(args);
+            if (!process.waitFor(5, java.util.concurrent.TimeUnit.SECONDS)) process.destroyForcibly();
         } catch (Throwable error) {
-            Log.w(TAG, "cleanup failed", error);
+            Log.w(TAG, "adb shell failed: " + command, error);
         }
     }
 
@@ -359,9 +391,9 @@ public final class ScreenController {
             if (line == null) break;
             Log.i(TAG, "service: " + line);
             int portAt = line.indexOf("SCREEN_SERVICE_PORT=");
-            if (portAt >= 0) port = Integer.parseInt(line.substring(portAt + 19).trim());
+            if (portAt >= 0) port = Integer.parseInt(line.substring(portAt + "SCREEN_SERVICE_PORT=".length()).trim());
             int tokenAt = line.indexOf("SCREEN_SERVICE_TOKEN=");
-            if (tokenAt >= 0) token = line.substring(tokenAt + 20).trim();
+            if (tokenAt >= 0) token = line.substring(tokenAt + "SCREEN_SERVICE_TOKEN=".length()).trim();
             if (port > 0 && token != null) break;
         }
         if (port <= 0 || token == null) {

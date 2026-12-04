@@ -63,6 +63,17 @@ public final class LocalControlServer {
         java.nio.file.Files.write(file.toPath(), json.getBytes(StandardCharsets.UTF_8));
     }
 
+    /** 服务停止：关掉 accept 线程、删发现文件，别让环境里的 CLI 还能连到旧端口。 */
+    public void stop() {
+        try {
+            if (server != null) server.close();
+        } catch (Throwable error) {
+            Log.w(TAG, "close local control failed", error);
+        }
+        File file = new File(new File(new File(context.getFilesDir(), "data/home"), ".beecodeai"), "local-control.json");
+        if (file.isFile() && !file.delete()) Log.w(TAG, "cannot delete " + file);
+    }
+
     private void handle(Socket socket) {
         try (Socket client = socket) {
             InputStream in = client.getInputStream();
@@ -96,8 +107,13 @@ public final class LocalControlServer {
             return;
         }
         if (path.startsWith("/api/browser/")) {
-            String response = browser.forward(method, path, body);
-            StreamServer.respondJson(socket, "200 OK", response);
+            try {
+                String response = browser.forward(method, path, body);
+                StreamServer.respondJson(socket, "200 OK", response);
+            } catch (ScreenController.ScreenException error) {
+                StreamServer.respondJson(socket, "400 Bad Request",
+                        "{\"code\":\"" + error.code + "\",\"message\":\"" + escape(error.getMessage()) + "\"}");
+            }
             return;
         }
         StreamServer.respondJson(socket, "404 Not Found",
