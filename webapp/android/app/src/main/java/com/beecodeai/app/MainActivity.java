@@ -31,6 +31,12 @@ public class MainActivity extends BridgeActivity {
 
         super.onCreate(savedInstanceState);
 
+        // 画面查看器用 muted + autoplay 播 fMP4；WebView 默认要用户手势才允许播放，
+        // 会让查看器卡在首帧、显示一个播放按钮，打开就应该直接出画面。
+        if (getBridge() != null && getBridge().getWebView() != null) {
+            getBridge().getWebView().getSettings().setMediaPlaybackRequiresUserGesture(false);
+        }
+
         // 插件在 super.onCreate 里实例化；这里是冷启动拿到分享的第一个可投递点。
         deliverPendingShare();
 

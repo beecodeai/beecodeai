@@ -39,6 +39,8 @@ const transportPattern =
 const transportAllow = new Set([
   'src/lib/sdk/http-transport.ts',
   'src/lib/sdk/ws-transport.ts',
+  // 本机画面流（fMP4）：取的是 App 插件给的一次性流地址，不是 Server RPC / daemon 通道。
+  'src/lib/sdk/local-stream.ts',
   // PDF 导出把 <img> 资源 fetch 成 blob 再降采样：canvas 直绘远程图会污染画布，toDataURL 抛 SecurityError。
   // URL 可能是 Server 签名文件地址，也可能是 Markdown 里的外部图片；这是资源取回，不是 Server RPC / daemon transport。
   'src/components/attachment-preview/export-markdown-pdf.ts',
