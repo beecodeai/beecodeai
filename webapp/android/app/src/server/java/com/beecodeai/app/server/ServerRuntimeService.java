@@ -1010,6 +1010,9 @@ public class ServerRuntimeService extends Service {
                 return;
             }
             if (cancelled || failIfServerExited(server)) return;
+            // 端口段可能从首选段切到后备段（或旧版 9630 升级）：host=server 模式下
+            // daemon 配置的 serverUrl 要跟着当前 PUBLIC_URL 走，否则接入器连的是旧端口。
+            syncDaemonServerUrl(dataRoot, log);
             startDaemon(root, dataRoot, log, true);
             state = STATE_RUNNING;
             BackupJob.onServerRunning(this);
@@ -1176,6 +1179,45 @@ public class ServerRuntimeService extends Service {
         watcher.setDaemon(true);
         watcher.start();
         return process;
+    }
+
+    /**
+     * host=server 模式下，把 daemon 配置的 serverUrl 对齐到当前 PUBLIC_URL。
+     *
+     * 只改 serverUrl，computerId / computerToken 原样保留；改完停掉旧接入器，
+     * 让 startDaemon() 用新地址重新拉起。daemon 模式（接已有服务器）不碰配置。
+     */
+    private void syncDaemonServerUrl(File dataRoot, FileOutputStream log) {
+        if (!HostMode.SERVER.equals(HostMode.read(this))) return;
+        File configFile = new File(new File(dataRoot, "daemon"), "daemon-config.json");
+        if (!isDaemonConfigUsable(configFile)) return;
+        try {
+            JSONObject config = new JSONObject(new String(
+                    java.nio.file.Files.readAllBytes(configFile.toPath()), StandardCharsets.UTF_8));
+            String current = config.optString("serverUrl", "");
+            String expected = publicUrl();
+            if (expected.equals(current)) return;
+            config.put("serverUrl", expected);
+            File temp = new File(configFile.getPath() + ".tmp");
+            java.nio.file.Files.write(temp.toPath(), config.toString().getBytes(StandardCharsets.UTF_8));
+            temp.setReadable(true, true);
+            temp.setWritable(true, true);
+            try {
+                java.nio.file.Files.move(temp.toPath(), configFile.toPath(),
+                        java.nio.file.StandardCopyOption.REPLACE_EXISTING,
+                        java.nio.file.StandardCopyOption.ATOMIC_MOVE);
+            } catch (java.nio.file.AtomicMoveNotSupportedException unsupported) {
+                java.nio.file.Files.move(temp.toPath(), configFile.toPath(),
+                        java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+            }
+            writeLog(log, "daemon: serverUrl " + current + " -> " + expected);
+            // 旧接入器可能是上一轮 App 留下的、还没被本进程接管；先按 runtime 文件认领再杀，
+            // 否则 startDaemon() 的 launchDaemon() 会把它当成可接管实例，继续连旧地址。
+            adoptRunningDaemon(this, new File(dataRoot, "daemon"), log);
+            stopDaemonProcess(this);
+        } catch (Throwable error) {
+            writeLog(log, "daemon: sync serverUrl failed " + error);
+        }
     }
 
     /** 读取控制面粘贴的配置码，换 computerToken 后拉起 daemon。失败只记日志，不阻断 Server。 */
