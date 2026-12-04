@@ -18,6 +18,9 @@ export function useVisualViewportHeight(): void {
   useEffect(() => {
     const update = () => {
       const height = window.visualViewport?.height ?? window.innerHeight
+      // 0 / NaN 不写：保留上一次正常值；从未写过时由 CSS 的 var(--app-height, 100%) 兜底。
+      // 平台在键盘动画、进程暂停等时机会报 0，写进去会让 html/body/#root 高度变 0、整页空白且不自恢复。
+      if (!(height > 0)) return
       document.documentElement.style.setProperty('--app-height', `${height}px`)
     }
 

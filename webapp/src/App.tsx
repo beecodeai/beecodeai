@@ -3,6 +3,7 @@ import { AppController, useAppRuntime } from './app/app-controller'
 import { BootstrapGate } from './app/bootstrap-gate'
 import { DesktopShell, readDesktopInitialRoute } from './app/desktop-shell'
 import { PlatformShell } from './app/platform-shell'
+import { ErrorBoundary } from './components/error-boundary'
 import { AboutPage } from './pages/about'
 import { AccountDetail } from './pages/account-detail'
 import { AccountManagement } from './pages/account-management'
@@ -245,24 +246,30 @@ export function AppRoutes() {
 }
 
 export default function App() {
+  // 边界放在最外层：AppController / PlatformShell 自身和全局弹层都在它里面。
+  // 之前只包路由 children，边界外一抛错就是 uncaught，React 19 会卸载整棵树 → 白屏。
   if (!isTauri()) {
     return (
       <BrowserRouter>
-        <AppController>
-          <PlatformShell>
-            <AppRoutes />
-          </PlatformShell>
-        </AppController>
+        <ErrorBoundary>
+          <AppController>
+            <PlatformShell>
+              <AppRoutes />
+            </PlatformShell>
+          </AppController>
+        </ErrorBoundary>
       </BrowserRouter>
     )
   }
   return (
     <MemoryRouter initialEntries={[readDesktopInitialRoute()]}>
-      <AppController>
-        <PlatformShell>
-          <AppRoutes />
-        </PlatformShell>
-      </AppController>
+      <ErrorBoundary>
+        <AppController>
+          <PlatformShell>
+            <AppRoutes />
+          </PlatformShell>
+        </AppController>
+      </ErrorBoundary>
     </MemoryRouter>
   )
 }
