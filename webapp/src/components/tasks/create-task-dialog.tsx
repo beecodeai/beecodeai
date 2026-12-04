@@ -162,10 +162,12 @@ export function CreateTaskDialog() {
 
   useEffect(() => {
     if (!open || repoId !== null) return
-    const first =
-      allSelectableRepos.find((repo) => repo.teamId === teamId)?.id ?? allSelectableRepos[0]?.id
+    // 只从当前团队的库里挑默认值。以前会回落到 allSelectableRepos[0]（可能是别的团队的库），
+    // 下面那段校验又因为「库不属于当前团队」把 repoId 清回 null，两者互相触发 → #185。
+    // 当前团队没有库时保持 null，由空态引导用户去代码库页，不跨团队预选。
+    const first = teamRepos[0]?.id
     if (first !== undefined) setRepoId(first)
-  }, [open, repoId, teamId, allSelectableRepos])
+  }, [open, repoId, teamRepos])
 
   // 恢复的落点可能已经不可用（团队删了、库归档 / 删除 / 移团队）：不把它恢复成一个选不了的落点，
   // 清空后由上面两段推导回当前团队的默认。
@@ -264,7 +266,8 @@ export function CreateTaskDialog() {
   }, [repo, repos, teams])
 
   const loading = reposLoading && allSelectableRepos.length === 0
-  const noRepo = !loading && allSelectableRepos.length === 0
+  // 空态按「当前团队有没有可选库」判断：别的团队有库不等于这个团队能选。
+  const noRepo = !loading && teamRepos.length === 0
   const title = splitTaskInput(text).title
   const canSend =
     Boolean(title) && repoId !== null && !loading && !noRepo && !uploading && !submitting
