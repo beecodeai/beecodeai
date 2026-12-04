@@ -1,11 +1,14 @@
 {
   "schemaVersion": 1,
   "termuxBootstrap": {
-    "version": "2026.11.15-r1+apt.android-7",
+    "version": "2026.11.29-r1+apt.android-7",
     "file": "bootstrap-aarch64.zip",
-    "size": 33148806,
-    "sha256": "388acf91cc247e7062d80cd8aa791fe72f360515fb78dc54ff45742120facae7",
-    "unpackedSize": 91268161
+    "size": 33095803,
+    "sha256": "a8f258ab7f34d004c58d82c816040c8829e274ca1d22bcb2dec4b0beaade5be1",
+    "unpackedSize": 91119903,
+    "zstdFile": "bootstrap-aarch64.zip.zst",
+    "zstdSize": 23899315,
+    "zstdSha256": "509eb617ce00322b4265cef8da799015bdeb8305a18411aa5f005761a4f3d8ab"
   },
   "termux": {
     "source": "https://packages.termux.dev/apt/termux-main",

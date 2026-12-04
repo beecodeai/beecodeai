@@ -31,6 +31,7 @@ export function expectedAssets(lock) {
 	)
 	for (const model of lock.vision.models) add('vision/' + model.file, model.size, model.sha256)
 	add('bootstrap/' + lock.termuxBootstrap.file, lock.termuxBootstrap.size, lock.termuxBootstrap.sha256)
+	add('bootstrap/' + lock.termuxBootstrap.zstdFile, lock.termuxBootstrap.zstdSize, lock.termuxBootstrap.zstdSha256)
 	return assets
 }
 

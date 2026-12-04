@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 
 const runtime = 'assets/runtime/'
+const termuxAsset = 'assets/termux-bootstrap.zip.zst'
 
 function unzip(apk, ...args) {
   return execFileSync('unzip', ['-p', apk, ...args], { encoding: 'utf8' })
@@ -45,6 +46,23 @@ export function checkApkRuntimeAssets(apkPath) {
     )
     if (archived.size > 0)
       throw new Error(`APK 运行时归档包含清单外文件：${[...archived].slice(0, 5).join(', ')}`)
+    // Termux 首装资产必须存在且是 Stored：运行时用 AssetManager.openFd 顺序读，
+    // 被 aapt 二次压缩时 openFd 会直接失败（只有首启才暴露）。
+    if (!entries.has(termuxAsset)) {
+      missing.push(termuxAsset)
+    } else {
+      const listing = execFileSync('unzip', ['-lv', apk], {
+        encoding: 'utf8',
+        maxBuffer: 64 * 1024 * 1024,
+      })
+      const line = listing.split('\n').find((row) => row.trimEnd().endsWith(' ' + termuxAsset))
+      if (!line) missing.push(termuxAsset + '（unzip -lv 里没有这一条）')
+      else if (!/\bStored\b/.test(line)) {
+        throw new Error(
+          `Termux 首装资产在 APK 里不是 Stored（运行时 openFd 会失败）：${termuxAsset}`,
+        )
+      }
+    }
     return { checked: manifest.length, missing }
   } finally {
     rmSync(dir, { recursive: true, force: true })
