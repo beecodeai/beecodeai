@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { Button, Input } from '@/components/ui'
 import { errorText } from '@/lib/sdk'
 import { pushOverlayBackHandler } from '@/navigation/overlay-back'
+import { onForeground } from '@/services/app-lifecycle'
 import { type LocalAdbState, localRuntime } from '@/services/local-runtime'
 
 /** 等配对服务出现的上限：超时不代表失败，给用户「重新查找」而不是一直转。 */
@@ -92,11 +93,9 @@ export function DeviceControlSheet({ open, adb, onClose }: DeviceControlSheetPro
   // 从系统设置切回来：配对弹窗可能刚打开，重新找一次端口，别拿着旧状态让用户空等。
   useEffect(() => {
     if (!open) return
-    const onVisible = () => {
-      if (!document.hidden) setSearchKey((key) => key + 1)
-    }
-    document.addEventListener('visibilitychange', onVisible)
-    return () => document.removeEventListener('visibilitychange', onVisible)
+    return onForeground(() => {
+      setSearchKey((key) => key + 1)
+    })
   }, [open])
 
   const pair = useCallback(() => {

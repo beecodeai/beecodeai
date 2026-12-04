@@ -6,6 +6,7 @@
  *
  * 使用方式：
  *   initAppLifecycle({ onForeground: () => { ... }, onNetworkRecovery: () => { ... } })
+ *   const off = onForeground(() => { ... })   // 页面订阅「回到前台」，卸载时 off()
  *
  * 内部保证只注册一次 listener（模块级 _initialized 标志）。
  *
@@ -27,6 +28,13 @@ let _listenerHandle: PluginListenerHandle | null = null
 let _listenerPromise: Promise<PluginListenerHandle> | null = null
 let _networkListenerHandle: PluginListenerHandle | null = null
 let _networkListenerPromise: Promise<PluginListenerHandle> | null = null
+
+/** 「回到前台」订阅者：页面和 initAppLifecycle 都走这里，来源只有一个。 */
+const _foregroundListeners = new Set<() => void>()
+let _foregroundSourcePromise: Promise<void> | null = null
+let _foregroundSourceReady = false
+/** initAppLifecycle 挂上的前台回调，dispose 时摘掉。 */
+let _initForegroundOff: (() => void) | null = null
 
 /** 事件监听器引用，用于清理。 */
 let _visibilitychangeHandler: (() => void) | null = null
@@ -55,6 +63,96 @@ export interface AppLifecycleCallbacks {
   onNetworkRecovery?: () => void
 }
 
+/** 派发「回到前台」：所有订阅者各自读状态，一个抛错不影响其它。 */
+function dispatchForeground(): void {
+  for (const listener of _foregroundListeners) {
+    try {
+      listener()
+    } catch (err) {
+      console.warn('[AppLifecycle] foreground listener error:', err)
+    }
+  }
+}
+
+function removeVisibilityHandlers(): void {
+  if (_visibilitychangeHandler) {
+    window.removeEventListener('visibilitychange', _visibilitychangeHandler)
+    _visibilitychangeHandler = null
+  }
+  if (_pagehideHandler) {
+    window.removeEventListener('pagehide', _pagehideHandler)
+    _pagehideHandler = null
+  }
+  if (_pageshowHandler) {
+    window.removeEventListener('pageshow', _pageshowHandler)
+    _pageshowHandler = null
+  }
+}
+
+/**
+ * 注册「回到前台」来源，模块内只注册一次：Capacitor 走原生 resume，Web 走 visibilitychange。
+ * 页面订阅和 initAppLifecycle 共用这一份来源，同一事件不会派发两次。
+ */
+function registerForegroundSource(): Promise<void> {
+  if (_foregroundSourcePromise) return _foregroundSourcePromise
+
+  _foregroundSourcePromise = (async () => {
+    // ── 可见性打点（Web / Capacitor 都注册，全局一次）──
+    // Web 的前台恢复由 visibilitychange 派发；Capacitor 的前台恢复走 resume，
+    // 这里只记录时序，避免同一次回前台重复派发。
+    _visibilitychangeHandler = () => {
+      console.info(`[lifecycle] visibilitychange hidden=${document.hidden}`)
+      if (!isCapacitor() && !document.hidden) dispatchForeground()
+    }
+    _pagehideHandler = () => console.info('[lifecycle] pagehide')
+    _pageshowHandler = () => console.info('[lifecycle] pageshow')
+    window.addEventListener('visibilitychange', _visibilitychangeHandler)
+    window.addEventListener('pagehide', _pagehideHandler)
+    window.addEventListener('pageshow', _pageshowHandler)
+
+    if (!isCapacitor()) {
+      _foregroundSourceReady = true
+      return
+    }
+
+    try {
+      // Android 的 appStateChange(false) 绑定 onStop，锁屏可能只经历 onPause/onResume。
+      // resume 直接绑定 onResume，并由 Capacitor 保证仅在至少一次 pause 后触发。
+      const { App } = await import('@capacitor/app')
+      _listenerPromise = App.addListener('resume', dispatchForeground)
+      _listenerHandle = await _listenerPromise
+      _foregroundSourceReady = true
+    } catch (err) {
+      // 可见性打点已注册：注册失败重试前必须摘掉，否则重试会重复挂载、旧 handler 泄漏。
+      removeVisibilityHandlers()
+      _listenerPromise = null
+      _listenerHandle = null
+      console.warn('[AppLifecycle] failed to register resume listener:', err)
+      throw err
+    }
+  })().catch((err) => {
+    _foregroundSourcePromise = null
+    throw err
+  })
+
+  return _foregroundSourcePromise
+}
+
+/**
+ * 订阅「回到前台」。可多处订阅、互不影响；返回退订函数，组件卸载时调用。
+ *
+ * 来源与 initAppLifecycle 共用；页面先于客户端初始化挂载时，这里自己确保来源已注册。
+ */
+export function onForeground(listener: () => void): () => void {
+  _foregroundListeners.add(listener)
+  void registerForegroundSource().catch(() => {
+    // 注册失败由 initAppLifecycle 记录日志并在下次初始化时重试；页面订阅不额外抛错。
+  })
+  return () => {
+    _foregroundListeners.delete(listener)
+  }
+}
+
 /**
  * 初始化 APP 生命周期监听。重复调用安全（幂等）。
  *
@@ -76,64 +174,23 @@ export async function initAppLifecycle(callbacks: AppLifecycleCallbacks): Promis
   }
   window.addEventListener('online', _onlineHandler)
 
-  // ── 可见性打点（Web / Capacitor 都注册，全局一次）──
-  // Web 的前台恢复仍由 visibilitychange 触发；Capacitor 的前台恢复走 resume，
-  // 这里只记录时序，避免同一次回前台重复重连。
-  _visibilitychangeHandler = () => {
-    console.info(`[lifecycle] visibilitychange hidden=${document.hidden}`)
-    if (!isCapacitor() && !document.hidden) {
-      try {
-        callbacks.onForeground?.()
-      } catch (err) {
-        console.warn('[AppLifecycle] onForeground callback error:', err)
-      }
-    }
-  }
-  _pagehideHandler = () => console.info('[lifecycle] pagehide')
-  _pageshowHandler = () => console.info('[lifecycle] pageshow')
-  window.addEventListener('visibilitychange', _visibilitychangeHandler)
-  window.addEventListener('pagehide', _pagehideHandler)
-  window.addEventListener('pageshow', _pageshowHandler)
-
-  if (!isCapacitor()) return
+  // 前台回调也走同一个派发点，和页面订阅共享一份来源。
+  if (callbacks.onForeground) _initForegroundOff = onForeground(callbacks.onForeground)
 
   try {
-    // Android 的 appStateChange(false) 绑定 onStop，锁屏可能只经历 onPause/onResume。
-    // resume 直接绑定 onResume，并由 Capacitor 保证仅在至少一次 pause 后触发。
-    const { App } = await import('@capacitor/app')
-
-    _listenerPromise = App.addListener('resume', () => {
-      try {
-        callbacks.onForeground?.()
-      } catch (err) {
-        console.warn('[AppLifecycle] onForeground callback error:', err)
-      }
-    })
-    _listenerHandle = await _listenerPromise
+    await registerForegroundSource()
   } catch (err) {
+    _initForegroundOff?.()
+    _initForegroundOff = null
     if (_onlineHandler) {
       window.removeEventListener('online', _onlineHandler)
       _onlineHandler = null
     }
-    // 可见性打点已注册：注册失败重试前必须摘掉，否则重试会重复挂载、旧 handler 泄漏。
-    if (_visibilitychangeHandler) {
-      window.removeEventListener('visibilitychange', _visibilitychangeHandler)
-      _visibilitychangeHandler = null
-    }
-    if (_pagehideHandler) {
-      window.removeEventListener('pagehide', _pagehideHandler)
-      _pagehideHandler = null
-    }
-    if (_pageshowHandler) {
-      window.removeEventListener('pageshow', _pageshowHandler)
-      _pageshowHandler = null
-    }
-    _listenerPromise = null
-    _listenerHandle = null
     _initialized = false
-    console.warn('[AppLifecycle] failed to register resume listener:', err)
     throw err
   }
+
+  if (!isCapacitor()) return
 
   try {
     // Android WebView 在部分真机上切换 Wi-Fi 时不会派发 window online，
@@ -186,9 +243,7 @@ export async function initAppLifecycle(callbacks: AppLifecycleCallbacks): Promis
   }
 }
 
-/** 清理 listener（用于测试或 HMR）。 */
-export function disposeAppLifecycle(): void {
-  // 清理 Capacitor 监听器
+function removeForegroundSource(): void {
   if (_listenerHandle) {
     _listenerHandle.remove()
   } else if (_listenerPromise) {
@@ -201,6 +256,30 @@ export function disposeAppLifecycle(): void {
   }
   _listenerHandle = null
   _listenerPromise = null
+  removeVisibilityHandlers()
+}
+
+/** 清理 listener（用于测试或 HMR）。 */
+export function disposeAppLifecycle(): void {
+  _initForegroundOff?.()
+  _initForegroundOff = null
+
+  // 清理前台来源：已注册就同步摘掉；仍在注册中则等它完成后再摘。
+  if (_foregroundSourceReady) {
+    _foregroundSourceReady = false
+    _foregroundSourcePromise = null
+    removeForegroundSource()
+  } else if (_foregroundSourcePromise) {
+    _foregroundSourcePromise
+      .then(() => {
+        _foregroundSourceReady = false
+        removeForegroundSource()
+      })
+      .catch(() => {
+        /* ignore cleanup error */
+      })
+    _foregroundSourcePromise = null
+  }
 
   // 清理 Capacitor 网络监听器
   if (_networkListenerHandle) {
@@ -216,18 +295,6 @@ export function disposeAppLifecycle(): void {
   _networkListenerPromise = null
 
   // 清理 Web 环境事件监听器
-  if (_visibilitychangeHandler) {
-    window.removeEventListener('visibilitychange', _visibilitychangeHandler)
-    _visibilitychangeHandler = null
-  }
-  if (_pagehideHandler) {
-    window.removeEventListener('pagehide', _pagehideHandler)
-    _pagehideHandler = null
-  }
-  if (_pageshowHandler) {
-    window.removeEventListener('pageshow', _pageshowHandler)
-    _pageshowHandler = null
-  }
   if (_onlineHandler) {
     window.removeEventListener('online', _onlineHandler)
     _onlineHandler = null
