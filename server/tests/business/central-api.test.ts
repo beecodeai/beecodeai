@@ -282,7 +282,9 @@ describe('central business HTTP API', () => {
         gitUrl: 'git@example/reaction.git',
       })
     ).body
-    const task = (await rpc('task/create', { repoId: repo.id, title: 'Reaction' })).body
+    const task = (
+      await rpc('task/create', { repoId: repo.id, title: 'Reaction', description: '任务描述' })
+    ).body
     const other = (await rpc('task/create', { repoId: repo.id, title: 'Other' })).body
     const comment = (await rpc('comment/create', { taskId: task.id, content: 'target' })).body
     const wakeTask = vi.spyOn(deps.coordinator, 'wakeTask')
@@ -365,7 +367,7 @@ describe('central business HTTP API', () => {
     expect(missing.response.status).toBe(400)
     expect(missing.body.code).toBe('InvalidParams')
 
-    // 目标类型限制：不能回复轻回复或任务创建事件（这两类在展示层没有卡片）
+    // 目标类型限制：轻回复没有独立卡片，不能回复；任务创建是任务描述卡，可以回复。
     const reactionToReaction = await rpc('comment/create', {
       taskId: task.id,
       content: '👍',
@@ -373,16 +375,32 @@ describe('central business HTTP API', () => {
     })
     expect(reactionToReaction.response.status).toBe(400)
     expect(reactionToReaction.body.code).toBe('InvalidParams')
-    expect(String(reactionToReaction.body.message)).toContain('不能回复轻回复或任务创建事件')
+    expect(String(reactionToReaction.body.message)).toContain('不能回复轻回复')
     const taskCreated = events.find((event) => event.type === 'task_created')
     if (!taskCreated) throw new Error('task_created event missing')
+    // 任务创建事件就是任务描述，可以回复；轻回复与回复评论都保留指针。
     const reactionToTaskCreated = await rpc('comment/create', {
       taskId: task.id,
       content: '👍',
       reactionToEventId: taskCreated.id,
     })
-    expect(reactionToTaskCreated.response.status).toBe(400)
-    expect(reactionToTaskCreated.body.code).toBe('InvalidParams')
+    expect(reactionToTaskCreated.response.status).toBe(200)
+    expect(reactionToTaskCreated.body).toMatchObject({ reactionToEventId: taskCreated.id })
+    const replyToTaskCreated = await rpc('comment/create', {
+      taskId: task.id,
+      content: '回复任务创建',
+      reactionToEventId: taskCreated.id,
+    })
+    expect(replyToTaskCreated.response.status).toBe(200)
+    expect(replyToTaskCreated.body).toMatchObject({ reactionToEventId: taskCreated.id })
+    const createdReplyEvents = (await rpc('task/getEvents', { taskId: task.id })).body
+      .items as Array<Record<string, unknown>>
+    expect(
+      createdReplyEvents.find((event) => event.id === reactionToTaskCreated.body.id),
+    ).toMatchObject({ type: 'reaction', reactionToEventId: taskCreated.id })
+    expect(
+      createdReplyEvents.find((event) => event.id === replyToTaskCreated.body.id),
+    ).toMatchObject({ type: 'comment', reactionToEventId: taskCreated.id })
 
     // 与流程动作 / 成员指令互斥（附件不再互斥：回复可以带附件）
     for (const extra of [

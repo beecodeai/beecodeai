@@ -340,15 +340,35 @@ describe('briefing authorization gate', () => {
     }
   })
 
-  it('任务创建事件和轻回复不能当指针目标', async () => {
+  it('任务创建事件可以回复，但仍不能当 @ 用户锚点；轻回复不能当目标', async () => {
     const created = await insertEvent({ taskId: 1, type: 'task_created', content: '任务描述' })
-    const toCreated = await agentRpc('comment/create', {
-      taskId: 1,
-      content: '[@boss](mention://user/1) 回复创建',
-      reactionToEventId: created,
-    })
-    expect(toCreated.response.status).toBe(400)
 
+    // 审查者回复任务创建但不 @ 用户：只是线程回复，放行。
+    const reviewerThreadReply = await agentRpc(
+      'comment/create',
+      { taskId: 1, content: '内部说明', reactionToEventId: created },
+      2,
+    )
+    expect(reviewerThreadReply.response.status).toBe(200)
+
+    // 审查者带 @ 用户：任务创建仍不是门禁锚点。
+    const reviewerBriefing = await agentRpc(
+      'comment/create',
+      { taskId: 1, content: '[@boss](mention://user/1) 回复创建', reactionToEventId: created },
+      2,
+    )
+    expect(reviewerBriefing.response.status).toBe(403)
+    expect(reviewerBriefing.body.code).toBe('BRIEFING_NOT_ALLOWED')
+
+    // 执行者免锚点，带 @ 用户也放行。
+    const executorBriefing = await agentRpc(
+      'comment/create',
+      { taskId: 1, content: '[@boss](mention://user/1) 回复创建', reactionToEventId: created },
+      1,
+    )
+    expect(executorBriefing.response.status).toBe(200)
+
+    // 轻回复仍不能当目标。
     const reaction = await insertEvent({
       taskId: 1,
       type: 'reaction',
@@ -357,11 +377,11 @@ describe('briefing authorization gate', () => {
       authorTaskId: 1,
       content: '👍',
     })
-    const toReaction = await agentRpc('comment/create', {
-      taskId: 1,
-      content: '[@boss](mention://user/1) 回复轻回复',
-      reactionToEventId: reaction,
-    })
+    const toReaction = await agentRpc(
+      'comment/create',
+      { taskId: 1, content: '[@boss](mention://user/1) 回复轻回复', reactionToEventId: reaction },
+      1,
+    )
     expect(toReaction.response.status).toBe(400)
   })
 
