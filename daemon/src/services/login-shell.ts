@@ -9,9 +9,9 @@ export const SYSTEM_LOGIN_PATH = '/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/
 /**
  * Android 没有 FHS 目录，登录环境的 PATH 必须指向运行时自带的 bin。
  *
- * 末尾追加 $HOME/.local/linux/bin：用户把「明确要按 Linux 方式跑」的程序放这里，
+ * 最前面是 $HOME/.local/linux/bin：用户把「明确要按 Linux 方式跑」的程序放这里，
  * 兼容层按目录判定（登录 shell 拿不到 Java 侧的 PATH，必须在真正生效的这里加）。
- * 顺序上原生在前：同名命令仍然走内置 / 系统版本，不会因为放了个 Linux 版就换掉。
+ * 用户显式放进去的程序优先于内置同名命令——这个目录的语义就是「用户明确选择」。
  */
 function systemLoginPath(platform: NodeJS.Platform): string {
   if (platform === 'android') {
@@ -21,10 +21,10 @@ function systemLoginPath(platform: NodeJS.Platform): string {
     const userPrefix = process.env.BEE_TERMUX_USER_PREFIX
     const linuxBin = join(homedir(), '.local/linux/bin')
     const parts = [
+      linuxBin,
       userPrefix ? `${userPrefix}/bin` : '',
       prefix ? `${prefix}/bin` : '',
       '/system/bin',
-      linuxBin,
     ].filter(Boolean)
     return parts.join(':')
   }
@@ -79,6 +79,9 @@ export function mergeProductPath(
   env.PATH = [
     ...new Set([
       productBinDir(platform),
+      // Android 的 ~/.local/linux/bin 紧跟产品 bin：登录 shell 的 rc 可能重排 PATH，
+      // 不能只靠 seed 的顺序；它排在用户前缀之前，用户显式选择的程序优先。
+      ...(platform === 'android' ? [join(homedir(), '.local/linux/bin')] : []),
       ...gitDirs,
       ...windowsEngineDirs(platform),
       ...existing,

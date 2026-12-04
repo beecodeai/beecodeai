@@ -520,6 +520,34 @@ test('verifyRuntime 不受 prefix 影响：目标被裁掉就失败', (t) => {
 	)
 })
 
+test('verifyRuntime 要求 Pi 入口是清单里的软链', (t) => {
+	const { runtimeRoot } = makeRuntime(t, (root) => {
+		const manifest = readFileSync(join(root, 'manifest.txt'), 'utf8')
+		writeFileSync(join(root, 'manifest.txt'), manifest.replace(/^LINK:usr\/bin\/pi.*\n/m, ''))
+	})
+	assert.throws(
+		() => verifyRuntime({ runtimeRoot, lock: EMPTY_VISION_LOCK }),
+		/清单缺少 LINK:usr\/bin\/pi/,
+	)
+})
+
+test('verifyRuntime 要求 Pi 入口软链指向 cli.js', (t) => {
+	const { runtimeRoot } = makeRuntime(t, (root) => {
+		const manifest = readFileSync(join(root, 'manifest.txt'), 'utf8')
+		writeFileSync(
+			join(root, 'manifest.txt'),
+			manifest.replace(
+				'LINK:usr/bin/pi\t../../pi/node_modules/@earendil-works/pi-coding-agent/dist/bundle/cli.js',
+				'LINK:usr/bin/pi\t../bin/node',
+			),
+		)
+	})
+	assert.throws(
+		() => verifyRuntime({ runtimeRoot, lock: EMPTY_VISION_LOCK }),
+		/Pi 入口软链没有指向 cli\.js/,
+	)
+})
+
 test('verifyRuntime 通过：迁移齐全、可执行位一致、链接可解析', (t) => {
 	const { runtimeRoot } = makeRuntime(t, () => {})
 	assert.doesNotThrow(() => verifyRuntime({ runtimeRoot, lock: EMPTY_VISION_LOCK }))
@@ -558,7 +586,6 @@ function makeRuntime(t, mutate) {
 		'usr/bin/bun',
 		'usr/bin/adb',
 		'usr/bin/meilisearch',
-		'usr/bin/pi',
 		'usr/bin/ccusage',
 		'usr/bin/vision',
 		'usr/bin/ssh',
@@ -569,6 +596,7 @@ function makeRuntime(t, mutate) {
 		'usr/bin/browser',
 		'usr/bin/screen',
 		'usr/lib/node_modules/npm/bin/npm-cli.js',
+		'pi/node_modules/@earendil-works/pi-coding-agent/dist/bundle/cli.js',
 		'usr/bin/linux-run',
 		'usr/bin/proot',
 		'usr/libexec/proot/loader',
@@ -687,7 +715,7 @@ function manifestLines(root, options = {}) {
 		'usr/bin/bun\t1',
 		'usr/bin/adb\t1',
 		'usr/bin/meilisearch\t1',
-		'usr/bin/pi\t1',
+		'LINK:usr/bin/pi\t../../pi/node_modules/@earendil-works/pi-coding-agent/dist/bundle/cli.js',
 		'usr/bin/ccusage\t1',
 		'usr/bin/vision\t1',
 		'usr/bin/browser\t1',
