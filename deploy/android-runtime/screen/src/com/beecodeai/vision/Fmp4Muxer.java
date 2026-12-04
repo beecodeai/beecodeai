@@ -22,6 +22,10 @@ public final class Fmp4Muxer {
      */
     private static final long MIN_SAMPLE_GAP_US = 1_000_000L / FPS;
     private long lastPublishedUs = -1;
+    private long lastLogAt = 0;
+    private int publishedSamples = 0;
+    private int fragmentsInWindow = 0;
+    private long publishedBytes = 0;
 
     private final int width;
     private final int height;
@@ -95,6 +99,20 @@ public final class Fmp4Muxer {
         byte[] fragment = Nal.concat(moof, mdatBox);
         for (int index = 0; index < count; index++) decodeTime += durations.get(index);
         sequence++;
+        publishedSamples += count;
+        long now = android.os.SystemClock.elapsedRealtime();
+        if (lastLogAt == 0) lastLogAt = now;
+        if (now - lastLogAt >= 1000) {
+            System.out.println("SCREEN_PUBLISH_FPS=" + publishedSamples
+                    + " samples/s, fragments=" + fragmentsInWindow + ", bytes=" + publishedBytes);
+            System.out.flush();
+            publishedSamples = 0;
+            fragmentsInWindow = 0;
+            publishedBytes = 0;
+            lastLogAt = now;
+        }
+        fragmentsInWindow++;
+        publishedBytes += fragment.length;
         stream.publishFragment(fragment);
         samples.clear();
         durations.clear();
