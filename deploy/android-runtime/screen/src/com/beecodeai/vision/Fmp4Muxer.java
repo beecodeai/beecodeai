@@ -22,6 +22,7 @@ public final class Fmp4Muxer {
      */
     private static final long MIN_SAMPLE_GAP_US = 1_000_000L / FPS;
     private long lastPublishedUs = -1;
+    private boolean started = false;
     private long lastLogAt = 0;
     private int publishedSamples = 0;
     private int fragmentsInWindow = 0;
@@ -70,7 +71,12 @@ public final class Fmp4Muxer {
         }
         ensureInit();
         if (init == null) return;
-        if (samples.isEmpty() && !key) return;
+        // 第一帧必须是关键帧，之后每帧都要（不能因为刚发过关键帧、缓冲区空了就把后续帧丢掉：
+        // 那样每片只剩一帧，播放器一秒只有四五帧）。
+        if (!started) {
+            if (!key) return;
+            started = true;
+        }
         // 按 30 fps 抽帧：关键帧必留（它决定分片起点），其余帧离上一帧太近就丢掉。
         if (!key && lastPublishedUs >= 0 && ptsUs - lastPublishedUs < MIN_SAMPLE_GAP_US) return;
         if (key && !samples.isEmpty()) flushFragment();
