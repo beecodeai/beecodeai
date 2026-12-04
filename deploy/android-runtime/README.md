@@ -285,8 +285,9 @@ done
 ## 打包
 
 ```bash
-node deploy/build-app-server.mjs --deployment prod                    # 默认读全局缓存
-node deploy/build-app-server.mjs --deployment prod --assets-dir ~/android-runtime
+# 默认读全局缓存；要内嵌桌面安装入口的发布包，见 docs/release-build.md 的 --artifacts 用法
+node deploy/build-app-server.mjs --deployment prod --without-artifacts
+node deploy/build-app-server.mjs --deployment prod --without-artifacts --assets-dir ~/android-runtime
 ```
 
 产物：`build/app-server/beecodeai-app-android-server.apk`。

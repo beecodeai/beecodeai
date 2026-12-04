@@ -69,7 +69,8 @@ dist/release/
 手机服务端版（内置 Server 的 APK）是**独立入口**，不进 `build-all`：
 
 ```bash
-node deploy/build-app-server.mjs --deployment prod
+# 独立开发包（不含桌面安装入口）；带桌面安装入口的发布包见 docs/release-build.md
+node deploy/build-app-server.mjs --deployment prod --without-artifacts
 ```
 
 它需要一份离线运行时资产（Termux 包、Pi 归档、Meilisearch 产物，约 162.5 MiB），默认读本机全局缓存
