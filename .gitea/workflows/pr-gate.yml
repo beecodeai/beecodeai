@@ -18,8 +18,12 @@ jobs:
           fetch-depth: 0
 
       # .mise.toml 是 Node/Bun 版本的唯一来源；漂移在 PR 阶段就红，不等夜间 full-gate。
+      # 顺带打印实际版本，门禁日志本身就是"这次跑在哪个 Node/Bun 上"的证据。
       - name: 版本单一来源检查
-        run: node deploy/tool-versions.mjs --check
+        run: |
+          node -v
+          bun -v
+          node deploy/tool-versions.mjs --check
 
       - name: 安装依赖
         run: |
