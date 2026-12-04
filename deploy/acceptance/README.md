@@ -81,8 +81,8 @@ HOME，使 Runtime 原生状态和宿主平台 CLI 登录态与正式运行环�
 全量矩阵必须串行：一个 runtime 跑完再跑下一个；不得与 L2 `verify-runtime` 或其它 verifier 并发，
 避免 CPU / Provider 竞争把慢回包污染成超时。
 
-需要让同一局域网内的 APP/浏览器连接本地环境时，可显式指定控制机 LAN 地址；Server 会绑定
-`0.0.0.0`，Daemon 仍只在 loopback 提供回连端口：
+需要让同一局域网内的 APP/浏览器连接本地环境时，可显式指定控制机 LAN 地址（或 Tailscale
+MagicDNS 域名）；Server 和 Daemon 都绑定 `0.0.0.0`，Webapp 绑定该地址：
 
 ```bash
 node deploy/acceptance/bin/beecodeai-runtime-test.mjs run --local \
@@ -116,7 +116,7 @@ readiness 完成后会输出 Webapp、Server、Daemon、manifest 路径，以及
 node deploy/acceptance/bin/manual-acceptance.mjs --env-file=/secure/acceptance.env
 ```
 
-`--env-file` 必填（相对路径会被拒绝）。`--host` 可指定对外的访问地址，默认 `127.0.0.1`；传非回环地址时 Server / Webapp 监听 `0.0.0.0`，输出的登录链接也会使用该地址，便于给别人一台可达的验收环境。
+`--env-file` 必填（相对路径会被拒绝）。`--host` 可指定对外的访问地址，默认 `127.0.0.1`；传非回环地址时 Server / Daemon 监听 `0.0.0.0`、Webapp 绑定该地址，输出的登录链接也会使用该地址，便于给别人一台可达的验收环境。
 
 ## 正式制品模式
 
