@@ -15,6 +15,13 @@ public final class Fmp4Muxer {
     private static final String TAG = "Fmp4Muxer";
     private static final int TIMESCALE = 90_000;
     private static final int FPS = 30;
+    /**
+     * 推流帧率上限。编码器会按屏幕刷新出片（这块屏实测 100+ fps），全推给查看器时
+     * WebView 的 MSE 解码跟不上，播放端只剩 3～4 fps。按 30 fps 抽帧后解码负载降到 1/4，
+     * 时间戳仍用真实 PTS，播放速度不受影响。
+     */
+    private static final long MIN_SAMPLE_GAP_US = 1_000_000L / FPS;
+    private long lastPublishedUs = -1;
 
     private final int width;
     private final int height;
@@ -60,12 +67,15 @@ public final class Fmp4Muxer {
         ensureInit();
         if (init == null) return;
         if (samples.isEmpty() && !key) return;
+        // 按 30 fps 抽帧：关键帧必留（它决定分片起点），其余帧离上一帧太近就丢掉。
+        if (!key && lastPublishedUs >= 0 && ptsUs - lastPublishedUs < MIN_SAMPLE_GAP_US) return;
         if (key && !samples.isEmpty()) flushFragment();
         int duration = TIMESCALE / FPS;
         if (lastPtsUs >= 0 && ptsUs > lastPtsUs) {
             duration = (int) Math.max(1, Math.min(TIMESCALE, (ptsUs - lastPtsUs) * TIMESCALE / 1_000_000L));
         }
         lastPtsUs = ptsUs;
+        lastPublishedUs = ptsUs;
         samples.add(avcc.toByteArray());
         durations.add(duration);
         keyframes.add(key);
