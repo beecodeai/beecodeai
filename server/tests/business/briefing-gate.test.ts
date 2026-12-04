@@ -340,15 +340,68 @@ describe('briefing authorization gate', () => {
     }
   })
 
-  it('任务创建事件和轻回复不能当指针目标', async () => {
+  it('用户创建的任务描述可以当 @ 用户锚点（描述 @ 了审查者）；Agent 创建的不行', async () => {
     const created = await insertEvent({ taskId: 1, type: 'task_created', content: '任务描述' })
-    const toCreated = await agentRpc('comment/create', {
-      taskId: 1,
-      content: '[@boss](mention://user/1) 回复创建',
-      reactionToEventId: created,
-    })
-    expect(toCreated.response.status).toBe(400)
+    // task_created 的正文是任务行当前描述的读时投影；门禁不能只读事件行的空 content。
+    await target.client.query('UPDATE "tasks" SET "description"=$1 WHERE "id"=1', [
+      '[@Agent One](mention://agent/1) [@Agent Two](mention://agent/2) 请处理',
+    ])
 
+    // 审查者回复任务创建但不 @ 用户：只是线程回复，放行。
+    const reviewerThreadReply = await agentRpc(
+      'comment/create',
+      { taskId: 1, content: '内部说明', reactionToEventId: created },
+      2,
+    )
+    expect(reviewerThreadReply.response.status).toBe(200)
+
+    // 描述 @ 了审查者：可以回复任务创建并 @ 用户。
+    const reviewerBriefing = await agentRpc(
+      'comment/create',
+      { taskId: 1, content: '[@boss](mention://user/1) 回复创建', reactionToEventId: created },
+      2,
+    )
+    expect(reviewerBriefing.response.status).toBe(200)
+
+    // 描述没 @ 审查者：仍 403。
+    await target.client.query('UPDATE "tasks" SET "description"=$1 WHERE "id"=1', ['任务描述'])
+    const reviewerNotAddressed = await agentRpc(
+      'comment/create',
+      { taskId: 1, content: '[@boss](mention://user/1) 回复创建', reactionToEventId: created },
+      2,
+    )
+    expect(reviewerNotAddressed.response.status).toBe(403)
+    expect(reviewerNotAddressed.body.code).toBe('BRIEFING_NOT_ALLOWED')
+
+    // 执行者免锚点：带 @ 用户也放行。
+    const executorBriefing = await agentRpc(
+      'comment/create',
+      { taskId: 1, content: '[@boss](mention://user/1) 回复创建', reactionToEventId: created },
+      1,
+    )
+    expect(executorBriefing.response.status).toBe(200)
+
+    // Agent 创建的任务描述：作者不是用户，不能当锚点。
+    await target.client.query('UPDATE "tasks" SET "description"=$1 WHERE "id"=1', [
+      '[@Agent Two](mention://agent/2) 请处理',
+    ])
+    const agentCreated = await insertEvent({
+      taskId: 1,
+      type: 'task_created',
+      authorType: 'agent',
+      authorId: 1,
+      authorTaskId: 1,
+      content: '任务描述',
+    })
+    const reviewerAgentCreated = await agentRpc(
+      'comment/create',
+      { taskId: 1, content: '[@boss](mention://user/1) 回复创建', reactionToEventId: agentCreated },
+      2,
+    )
+    expect(reviewerAgentCreated.response.status).toBe(403)
+    expect(reviewerAgentCreated.body.code).toBe('BRIEFING_NOT_ALLOWED')
+
+    // 轻回复仍不能当目标。
     const reaction = await insertEvent({
       taskId: 1,
       type: 'reaction',
@@ -357,11 +410,11 @@ describe('briefing authorization gate', () => {
       authorTaskId: 1,
       content: '👍',
     })
-    const toReaction = await agentRpc('comment/create', {
-      taskId: 1,
-      content: '[@boss](mention://user/1) 回复轻回复',
-      reactionToEventId: reaction,
-    })
+    const toReaction = await agentRpc(
+      'comment/create',
+      { taskId: 1, content: '[@boss](mention://user/1) 回复轻回复', reactionToEventId: reaction },
+      1,
+    )
     expect(toReaction.response.status).toBe(400)
   })
 

@@ -23,6 +23,7 @@ App 首装流式解包，单文件修复不打开归档。Termux 初始化包仍
 | `daemon/` | 本仓库 daemon 的 JS bundle（由 `usr/bin/bun` 执行） |
 | `skills/` | 内置技能（`deploy/android-runtime/skills/`），启动时复制到 `data/home/.agents/skills` |
 | `usr/bin/browser` | 隐藏浏览器管理命令（`deploy/android-runtime/browser/`，Node，无依赖） |
+| `usr/bin/screen` | 虚拟屏幕管理命令（`deploy/android-runtime/screen/`，Node，无依赖） |
 | `server-artifacts/<buildId>/metadata.json` | 本 build 的制品清单（只有 JSON，几 KB；二进制按需从 CDN 拉） |
 | `manifest.txt` | 安装清单：文件、可执行位、符号链接 |
 | `termux-bootstrap.zip.zst` / `termux-bootstrap.version` | Termux 官方 bootstrap（逐项 Stored + 整体 zstd）与版本标记（放在 assets 根，不进 `usr/`，由 App 首次安装或对齐时解压到用户前缀） |
@@ -161,7 +162,7 @@ Android 没有 `/etc/resolv.conf`，静态 Go 会回退到 `127.0.0.1:53` 直接
 | 4 | `PT_INTERP` = `/lib/ld-musl-aarch64.so.1` | musl 动态：sysroot + DNS |
 | 5 | `.go.buildinfo` 含 `GOOS=linux / GOARCH=arm64 / CGO_ENABLED=0` | Go 静态：只补 DNS |
 | 6 | 无解释器、无 Android 标记、`.rodata` 含 `/etc/resolv.conf` | 静态 Linux：只补 DNS |
-| 7 | `$HOME/.local/linux/bin` 下、无 Android 标记的 aarch64 程序 | 用户显式选择 |
+| 7 | `$HOME/.local/linux/bin` 下、无 Android 标记的 aarch64 程序 | 用户显式选择（同名时优先于内置） |
 | 8 | 其它 | 原样 |
 
 
@@ -383,7 +384,7 @@ release（记 `version` 和 GitHub 上的 asset digest）即可。
   要等真机首启才炸）；
 - 清单里标可执行的文件在盘上必须带 `+x`；
 - 清单里每条 `LINK:` 的目标必须能解析（断链在打包阶段就失败，不留到真机）；
-- `usr/bin/{node,bun,adb,meilisearch,pi}` 必须存在，且 `adb` 的动态依赖库在 `usr/lib`
+- `usr/bin/{node,bun,adb,meilisearch,pi,screen}` 必须存在，且 `adb` 的动态依赖库在 `usr/lib`
   或清单链接里（44540 只补了 adb 一个文件、缺 6 个依赖库，真机执行才失败）；
 - `LINK:cli/index.js` 必须在清单里（daemon 的 `resolveSelfInvocation` 依赖它）；
 - Termux bootstrap 官方 ZIP 和 `.zip.zst` 都必须在资产目录里，大小/sha256 对得上；官方 ZIP 的必需条目

@@ -956,6 +956,13 @@ static bool beeRunProot(BeeKind kind, const char *path, char *const argv[], char
 	snprintf(tmpEnv, sizeof(tmpEnv), "%s", tmpDir);
 	beeGuestEnvSet(nextEnv, &envCount, 96, "PROOT_LOADER", loaderEnv);
 	beeGuestEnvSet(nextEnv, &envCount, 96, "PROOT_TMP_DIR", tmpEnv);
+	/*
+	 * glue 的建立条件不能依赖宿主根目录 mkdir 的 errno：安卓 SELinux 让 stat 别的应用的
+	 * data 目录返回 EACCES、同路径 mkdir 返回 EEXIST，proot 把「已存在」当成有 glue，
+	 * 绑定装上但占位目录没建，运行时落回被拒目录（not found）。该变量让 proot 直接用
+	 * 自己的 glue 目录，不再往宿主根造占位。
+	 */
+	beeGuestEnvSet(nextEnv, &envCount, 96, "PROOT_DONT_POLLUTE_ROOTFS", "1");
 	nextEnv[envCount] = NULL;
 
 	beeDebug("exec proot: target=%s kind=%d", path, (int)kind);
@@ -1244,7 +1251,22 @@ static bool beeRunProotRemap(BeeKind kind, const char *path, char *const argv[],
 		return false;
 	}
 	char pathValue[PATH_MAX * 2 + 32], loaderEnv[PATH_MAX + 16], prootTmp[PATH_MAX + 16];
-	snprintf(pathValue, sizeof(pathValue), "%s/bin:%s/bin:/system/bin", user, core);
+	/*
+	 * remap 会重写 guest 的 PATH，HOME 下的两个目录也得在 guest 里可见：产品 bin
+	 * （npm i -g 装的引擎）与用户显式选择的 .local/linux/bin。它们都挂在 HOME 下，
+	 * 进 proot 后宿主路径仍然可达（root = /），直接用宿主路径，顺序与登录 PATH 一致。
+	 */
+	char homeBin[PATH_MAX * 2];
+	if (hostHome != NULL && hostHome[0] != '\0') {
+		snprintf(homeBin, sizeof(homeBin), "%s/.local/bin:%s/.local/linux/bin", hostHome, hostHome);
+	} else {
+		homeBin[0] = '\0';
+	}
+	if (homeBin[0] != '\0') {
+		snprintf(pathValue, sizeof(pathValue), "%s:%s/bin:%s/bin:/system/bin", homeBin, user, core);
+	} else {
+		snprintf(pathValue, sizeof(pathValue), "%s/bin:%s/bin:/system/bin", user, core);
+	}
 	snprintf(loaderEnv, sizeof(loaderEnv), "%s", loader);
 	char prootTmpDir[PATH_MAX];
 	if (!beeProotTempDir(prootTmpDir, sizeof(prootTmpDir))) {
@@ -1258,6 +1280,8 @@ static bool beeRunProotRemap(BeeKind kind, const char *path, char *const argv[],
 	beeGuestEnvSet(nextEnv, &envCount, 96, "PATH", pathValue);
 	beeGuestEnvSet(nextEnv, &envCount, 96, "PROOT_LOADER", loaderEnv);
 	beeGuestEnvSet(nextEnv, &envCount, 96, "PROOT_TMP_DIR", prootTmpDir);
+	/* 同 beeRunProot：remap 的假前缀也走 glue，不能依赖宿主根目录 mkdir 的 errno。 */
+	beeGuestEnvSet(nextEnv, &envCount, 96, "PROOT_DONT_POLLUTE_ROOTFS", "1");
 	nextEnv[envCount] = NULL;
 
 	beeDebug("exec proot(remap): target=%s kind=%d", guestPath, (int)kind);

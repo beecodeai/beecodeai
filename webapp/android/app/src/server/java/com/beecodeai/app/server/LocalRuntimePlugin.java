@@ -30,6 +30,12 @@ import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.ThreadFactory;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 
 /**
  * 手机服务端版的控制面桥：WebView 里的「本机」页通过它读取/操作本机服务端与接入器。
@@ -61,6 +67,11 @@ public class LocalRuntimePlugin extends Plugin {
      * 这段时间一律显示「接入中」，不把还在连误报成连不上。
      */
     private static final long CONNECT_GRACE_MS = 45_000;
+    /** 画面 RPC 的短超时：页面等不起，超时按不可用 / 空态返回，不留 pending 的调用。 */
+    private static final long VIEWER_STATUS_TIMEOUT_MS = 1_500;
+    private static final long VIEWER_CALL_TIMEOUT_MS = 2_000;
+    private static final String SOURCE_SCREEN = "screen";
+    private static final String SOURCE_BROWSER = "browser";
     /** 系统「自启动」引导的平台：只有确认华为手机管家可用才走厂商入口。 */
     private static final String PLATFORM_HUAWEI = "huawei";
     private static final String PLATFORM_DEFAULT = "default";
@@ -71,6 +82,23 @@ public class LocalRuntimePlugin extends Plugin {
     private static volatile String lastComputerName = null;
     private static volatile String lastLink = null;
     private static volatile String lastLinkDetail = null;
+
+    /**
+     * 画面状态和查看器操作各用后台线程：Capacitor 的插件线程不是 UI 线程，
+     * 这里再用超时兜住原生调用。查看器的 start / stop 串行，超时后的收尾才能排在 start 后面。
+     */
+    private final ExecutorService statusExecutor =
+            Executors.newFixedThreadPool(2, daemonThreads("screen-status"));
+    private final ExecutorService viewerExecutor =
+            Executors.newSingleThreadExecutor(daemonThreads("screen-viewer"));
+
+    private static ThreadFactory daemonThreads(String name) {
+        return runnable -> {
+            Thread thread = new Thread(runnable, "BeeLocalRuntime-" + name);
+            thread.setDaemon(true);
+            return thread;
+        };
+    }
 
     @PluginMethod
     public void getStatus(PluginCall call) {
@@ -144,6 +172,109 @@ public class LocalRuntimePlugin extends Plugin {
         result.put("version", com.beecodeai.app.BuildConfig.RUNTIME_BUILD_ID);
 
         call.resolve(result);
+    }
+
+    /**
+     * 虚拟屏幕 / 浏览器的状态。和 getStatus 分开：页面只在能显示两个入口时才调它，
+     * 读 ScreenController 的同一份内存状态，不把 holder / 端口 / token 下发页面。
+     */
+    @PluginMethod
+    public void status(PluginCall call) {
+        ScreenController.Snapshot snapshot = null;
+        try {
+            snapshot = statusExecutor
+                    .submit(() -> ScreenController.get().snapshot())
+                    .get(VIEWER_STATUS_TIMEOUT_MS, TimeUnit.MILLISECONDS);
+        } catch (TimeoutException timeout) {
+            Log.w(TAG, "read screen status timed out");
+        } catch (Exception error) {
+            Log.w(TAG, "read screen status failed", error);
+        }
+        if (snapshot == null) {
+            call.resolve(unavailableViewerStatus());
+            return;
+        }
+        JSObject result = new JSObject();
+        result.put("deviceState", snapshot.deviceState);
+        result.put("screenState", snapshot.screenState);
+        result.put("browserState", snapshot.browserState);
+        call.resolve(result);
+    }
+
+    /**
+     * 打开查看器：只读，没画面就返回 null，不创建屏幕、不启动浏览器。
+     * 超时按空态返回；如果 start 在超时后才完成，排在同一个线程里的收尾会立刻把流停掉。
+     */
+    @PluginMethod
+    public void startViewer(PluginCall call) {
+        String source = call.getString("source");
+        if (!isViewerSource(source)) {
+            call.reject("source 必须是 screen 或 browser", "InvalidSource");
+            return;
+        }
+        Future<String> future = viewerExecutor.submit(() -> ScreenController.get().startViewer(source));
+        String streamUrl;
+        try {
+            streamUrl = future.get(VIEWER_CALL_TIMEOUT_MS, TimeUnit.MILLISECONDS);
+        } catch (TimeoutException timeout) {
+            future.cancel(true);
+            // start 可能还在原生侧跑：等它结束后立刻收尾，别让编码器一直开着。
+            viewerExecutor.execute(() -> {
+                try {
+                    ScreenController.get().stopViewer(source);
+                } catch (Exception error) {
+                    Log.w(TAG, "stop viewer after timeout failed", error);
+                }
+            });
+            Log.w(TAG, "start viewer timed out: " + source);
+            call.resolve(streamResult(null));
+            return;
+        } catch (Exception error) {
+            Log.w(TAG, "start viewer failed: " + source, error);
+            call.reject("读取画面失败，请重试。", "ViewerFailed", error);
+            return;
+        }
+        call.resolve(streamResult(streamUrl));
+    }
+
+    /** 关闭查看器：停编码、释放浏览器查看标志；幂等，页面关闭时不因为失败卡住。 */
+    @PluginMethod
+    public void stopViewer(PluginCall call) {
+        String source = call.getString("source");
+        if (!isViewerSource(source)) {
+            call.reject("source 必须是 screen 或 browser", "InvalidSource");
+            return;
+        }
+        Future<?> future = viewerExecutor.submit(() -> ScreenController.get().stopViewer(source));
+        try {
+            future.get(VIEWER_CALL_TIMEOUT_MS, TimeUnit.MILLISECONDS);
+        } catch (TimeoutException timeout) {
+            future.cancel(true);
+            Log.w(TAG, "stop viewer timed out: " + source);
+        } catch (Exception error) {
+            Log.w(TAG, "stop viewer failed: " + source, error);
+        }
+        call.resolve();
+    }
+
+    private boolean isViewerSource(String source) {
+        return SOURCE_SCREEN.equals(source) || SOURCE_BROWSER.equals(source);
+    }
+
+    /** 显式 null：JSONObject.put(key, null) 会删掉键，页面就分不清「没有流」和「没返回」。 */
+    private JSObject streamResult(String streamUrl) {
+        JSObject result = new JSObject();
+        result.put("streamUrl", streamUrl == null ? JSONObject.NULL : streamUrl);
+        return result;
+    }
+
+    /** 状态读不到时按空态返回：设备控制仍取第一行的真源，屏幕未打开、浏览器不可用。 */
+    private JSObject unavailableViewerStatus() {
+        JSObject result = new JSObject();
+        result.put("deviceState", AdbController.state);
+        result.put("screenState", "off");
+        result.put("browserState", "unavailable");
+        return result;
     }
 
     @PluginMethod
@@ -566,6 +697,9 @@ public class LocalRuntimePlugin extends Plugin {
     @Override
     protected void handleOnDestroy() {
         BackupJob.setListener(null);
+        // 桥销毁后这些线程不再有人用；留着会跟着 WebView 重建一次次累积。
+        statusExecutor.shutdownNow();
+        viewerExecutor.shutdownNow();
         super.handleOnDestroy();
     }
 

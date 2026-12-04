@@ -1,6 +1,9 @@
 """vision: 手机端读屏幕的三条独立命令（screenshot / tree / ocr）。
 
 stdout 只输出一行紧凑 JSON；诊断信息走 stderr；退出码见 README。
+
+screenshot / tree 默认跟随当前任务持有的虚拟屏（第二块屏幕）：没有虚拟屏读物理屏，
+被别的会话占用时报占用（退出码 2），不静默读物理屏；--physical 直接读物理屏。
 """
 
 import argparse
@@ -13,6 +16,7 @@ import numpy as np
 from PIL import Image
 
 import annotate
+import control
 import icons
 import ocr
 import screenshot
@@ -44,16 +48,31 @@ def _models_dir():
 def command_screenshot(args):
     out_path = args.out or os.path.join(".", "tmp", "screen.png")
     try:
-        path, width, height = screenshot.capture(out_path)
+        target = control.resolve_target(args.physical)
+        if target is None:
+            path, width, height = screenshot.capture(out_path)
+        else:
+            path, width, height = screenshot.capture_display(target, out_path)
+    except control.ControlError as error:
+        return _fail(error.exit_code, str(error))
     except Exception as error:  # noqa: BLE001
         return _fail(EXIT_ENV, str(error))
     _json({"path": path, "width": width, "height": height, "bytes": os.path.getsize(path)})
     return EXIT_OK
 
 
-def command_tree(_args):
+def command_tree(args):
     try:
-        nodes = tree.dump()
+        target = control.resolve_target(args.physical)
+        if target is None:
+            nodes = tree.dump()
+        else:
+            work_dir = target.get("workDir")
+            if not isinstance(work_dir, str) or not work_dir:
+                raise RuntimeError("控制面没有返回 workDir")
+            nodes = tree.dump_display(target.get("displayId"), work_dir)
+    except control.ControlError as error:
+        return _fail(error.exit_code, str(error))
     except PermissionError as error:
         return _fail(EXIT_ENV, str(error))
     except Exception as error:  # noqa: BLE001
@@ -105,10 +124,12 @@ def build_parser():
     sub = parser.add_subparsers(dest="command", required=True)
 
     shot = sub.add_parser("screenshot", help="截屏并保存 PNG")
+    shot.add_argument("--physical", action="store_true", help="读物理屏；默认读当前任务持有的虚拟屏")
     shot.add_argument("--out", help="输出路径，默认 ./tmp/screen.png")
     shot.set_defaults(func=command_screenshot)
 
     tree_parser = sub.add_parser("tree", help="元素树 JSON")
+    tree_parser.add_argument("--physical", action="store_true", help="读物理屏；默认读当前任务持有的虚拟屏")
     tree_parser.set_defaults(func=command_tree)
 
     ocr_parser = sub.add_parser("ocr", help="图片里的文字与图标候选")

@@ -79,12 +79,13 @@ node node_modules/.bin/cap sync android   # 约 1.5 秒，同步 web 产物与�
 ```sh
 sh ~/.agents/skills/android-device-control/scripts/adb-install.sh <apk>
 sh ~/.agents/skills/android-device-control/scripts/adb-device.sh shell monkey -p <包名> -c android.intent.category.LAUNCHER 1
-vision screenshot      # 存到 ./tmp/screen.png，交付时作为证据
+vision screenshot --physical  # 存到 ./tmp/screen.png，交付时作为证据（看物理屏）
 ```
 
 小米手机会弹「USB 安装提示」，约 10 秒不点自动拒绝；`adb-install.sh` 会自动点掉并保留点击前后截图。
 
 交付边界：
+- 交付证据看物理屏（`--physical`）：智能体可能在虚拟屏幕里操作，默认截图不一定是用户看到的屏幕。
 - 手工链和 Capacitor 的 debug 变体都是 **debug 签名**，只能自测/验收，不能对外分发。
 - 正式分发走仓库 `webapp/scripts/build-android.mjs`（需要签名 env），手机上不跑。
 - 手机上 **没有 zipalign**（Termux 源无此包）；debug 安装不需要，上架需要另外解决。

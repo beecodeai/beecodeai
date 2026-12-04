@@ -143,26 +143,39 @@ App 不自动发评论。
 - 调试用无 SIZE provider：`webapp/android/app/src/debug/java/com/beecodeai/app/NoSizeProvider.java`
 - 本地过滤：`webapp/src/lib/share-target.ts`
 
-## 主机版：隐藏浏览器（CDP）
+## 浏览器控制（CDP）
 
-主机版在独立 `:browser` 进程里跑一个系统 WebView，用应用私有虚拟显示器渲染，**不出现在屏幕上**，通过本机回环端口把标准 CDP 交给 App 环境里的程序。APK 不增加浏览器体积。
+独立 `:browser` 进程里跑一个系统 WebView，用应用私有虚拟显示器渲染，**不出现在屏幕上**，通过本机回环端口把标准 CDP 交给 App 环境里的程序。APK 不增加浏览器体积。主机版和接入器模式都绑定这个服务。
 
 - 命令：`browser start / acquire / release / close`（技能 `android-browser`）。只有管理动作，页面操作由调用方用标准 CDP 自己做。
 - 入口：`browser start` 输出的 ws 地址（浏览器级 CDP 端点，`?token=` 是实例凭证）。http 入口（`browserURL`）不可用：它拿到的是不带 token 的地址。
-- 占用：`acquire` 记 holder（`agent-<agentId>/task-<taskId>`），有 CDP 流量就续期；没人占用且没有流量 5 分钟后实例自动关闭。
+- 占用：`acquire` 记 holder（`agent-<agentId>/task-<taskId>`），有 CDP 流量就续期；没人占用且没有流量 5 分钟后实例自动关闭。被占用时可加 `--force` 强取。
 - 数据：cookie、localStorage、登录态持久化；实例关闭后重建是 `about:blank`。
 - 视口：`390×844 CSS @2x`（物理 780×1688、density 320，DPR=2），固定值、不跟随设备屏幕——跟随会让不同机型拿到不同宽度，Agent 行为不可复现。UA 保持移动端，与视口自洽（站点给移动版单列）。截图因此是 780×1688。
 - 边界：只有 Android 9+ 支持（进程隔离 API）；只有一个页面，不支持 `Target.createTarget`、下载、PDF、`file://`；page 级 `/devtools/page/<id>` 不可用（WebView 拒绝带 token 的 page 路径，`Target.*` 在那里返回 `Not allowed`），统一用浏览器级 ws 地址。
 - 与 App UI 的调试边界：隐藏浏览器的调试开关只在本进程内生效，App UI 的 WebView 不会出现在它的 CDP 页面列表里，也连不上。UI 自己是否可调试由既有构建配置 `webContentsDebuggingEnabled: APP_ENV !== 'prod'` 决定——prod 包关闭（本次未在 prod 签名包上复验），其它代号默认开启，与本功能无关。
 - 代价：桌面站点会被压成 390 宽（移动版单列布局）；需要桌面版页面时本轮不支持，也没有"按需切换视口"的口子——CDP `Emulation.setDeviceMetricsOverride` 在固定表面上硬切会出横向重复伪影，别用。
 - 客户端兼容性跟 WebView 版本走：WebView 150 上 Puppeteer 25.19.0 / Playwright 1.62.1 实测可用；WebView 114 上 Puppeteer 连接成功但拿不到页面（`pages()` 为空）、Playwright 报 `Browser context management is not supported`，这时用 raw CDP（`Target.getTargets` → `attachToTarget` → `Runtime.evaluate`）驱动。
-- 退出码：`0` 成功、`1` 用法错误、`2` 被占用、`3` 系统不支持、`4` 控制面不可达、`5` controlToken 不匹配、`6` 浏览器实例起不来（稍后重试或重启 App）。脚本按退出码分支，`--json` 输出控制面原始结果。
+- 退出码：`0` 成功、`1` 用法错误、`2` 被占用、`3` 系统不支持、`4` 控制面不可达、`5` controlToken 不匹配、`6` 浏览器实例起不来（稍后重试；App 会自动恢复）。脚本按退出码分支，`--json` 输出控制面原始结果。
+
+## 虚拟屏幕
+
+在独立 shell 进程里建一块 PUBLIC|TRUSTED 虚拟屏（displayId 不是主屏），承载钉钉、WPS、商城这类第三方 App；主屏不受影响。命令是 `screen acquire / release / close / display-id`，和浏览器共用同一个本机控制端口和发现文件 `~/.beecodeai/local-control.json`。
+
+- `acquire`：没屏就建、占住；支持 `--timeout` 和 `--force`。
+- `release`：只释放占用，屏留给下一个 Agent。
+- `close`：销毁屏。
+- 元素树按 displayId 取；`vision` 默认跟随当前任务持有的虚拟屏，没有虚拟屏时读物理屏，被别的任务占用时报占用，`--physical` 直接读物理屏。
+- 锁屏/熄屏时这块屏画面冻结、点按无效；解锁由独立任务处理。
+- 画面走硬件 H.264，本机页「查看屏幕」实时播放；浏览器的「查看画面」复用同一个查看器。
 
 ## 代码位置
 
 - 标准版生命周期与重连：`webapp/src/services/app-lifecycle.ts`、`webapp/src/services/agent-client.ts`
 - WebSocket 建连超时/退避：`webapp/src/lib/sdk/ws-transport.ts`
 - 标准版原生入口（无前台服务）：`webapp/android/app/src/main/java/com/beecodeai/app/MainActivity.java`
-- 主机版前台服务：`webapp/android/app/src/server/java/com/beecodeai/app/server/ServerRuntimeService.java`
+- 前台服务（主机版、接入器模式都跑它）：`webapp/android/app/src/server/java/com/beecodeai/app/server/ServerRuntimeService.java`
 - 隐藏浏览器服务（控制 API、CDP 桥、虚拟显示器）：`webapp/android/app/src/server/java/com/beecodeai/app/server/AgentBrowserService.java`
 - 隐藏浏览器命令：`deploy/android-runtime/browser/browser.mjs`；技能：`deploy/android-runtime/skills/android-browser/SKILL.md`
+- 虚拟屏幕服务与 vtree 源码：`deploy/android-runtime/screen/`、`deploy/android-runtime/vision/vtree/`；命令：`deploy/android-runtime/screen/screen.mjs`
+- 本机控制面：App 主进程 `LocalControlServer`（新建，唯一对环境的控制端口）；技能：`deploy/android-runtime/skills/android-device-control/SKILL.md`

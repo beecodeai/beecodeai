@@ -1,12 +1,5 @@
 import { createHash } from 'node:crypto'
-import {
-  chmodSync,
-  copyFileSync,
-  existsSync,
-  readdirSync,
-  readFileSync,
-  writeFileSync,
-} from 'node:fs'
+import { copyFileSync, existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -52,25 +45,32 @@ const sha256 = createHash('sha256').update(readFileSync(destination)).digest('he
 console.log(`libandroid-shmem.so -> ${destination}`)
 console.log(`sha256=${sha256}`)
 
-// Pi 启动器：runtime/pi 里只有 node_modules，没有 bin，daemon 的 command -v pi 找不到。
-const piLauncherSource = join(webappRoot, 'android/runtime/pi-launcher/pi')
-const piLauncherTarget = join(runtimeRoot, 'usr/bin/pi')
-copyFileSync(piLauncherSource, piLauncherTarget)
-chmodSync(piLauncherTarget, 0o755)
+// Pi 入口：runtime/pi 里只有 node_modules、没有 bin，daemon 按 $PREFIX/bin/pi 发现引擎并做版本检查。
+// APK 资产不保存链接，入口写成清单的 LINK 行、安装时创建软链——和 Linux 上 npm i -g 生成的
+// bin 软链同形（pi 的 package.json bin 就是 dist/bundle/cli.js）。
+const piLinkTarget = '../../pi/node_modules/@earendil-works/pi-coding-agent/dist/bundle/cli.js'
+const piLinkLine = `LINK:usr/bin/pi\t${piLinkTarget}`
 // 两个 manifest 条目一起改、只写一次；否则先后两次写入会互相覆盖（pi 条目曾因此丢失）。
-const needsPi = !manifest.split('\n').some((line) => line.startsWith('usr/bin/pi\t'))
+const manifestLines = manifest.split('\n')
+// 旧包里 usr/bin/pi 是普通文件；换成软链时不能留下文件条目，安装器会把它当资产解包。
+const stalePiLine = manifestLines.some((line) => line === 'usr/bin/pi\t1' || line === 'usr/bin/pi')
+const needsPiLink = !manifestLines.includes(piLinkLine)
 // daemon 的 resolveSelfInvocation 会找 ../cli/index.js；APK 不能带符号链接，
 // 用 manifest 的 LINK 条目在安装时创建。
-const needsCliLink = !manifest.includes('LINK:cli/index.js')
-if (needsPi || needsCliLink) {
-  let next = manifest
-  if (needsPi) next = next.replace(/\nLINK:/, '\nusr/bin/pi\t1\nLINK:')
-  if (needsCliLink) next = `LINK:cli/index.js\t../daemon/index.js\n${next}`
-  writeFileSync(manifestPath, next)
-  manifest = next
-  console.log(`manifest: pi=${needsPi} cli=${needsCliLink}`)
+const needsCliLink = !manifestLines.includes('LINK:cli/index.js')
+if (needsPiLink || needsCliLink || stalePiLine) {
+  const lines = manifestLines.filter((line) => line !== 'usr/bin/pi\t1' && line !== 'usr/bin/pi')
+  if (needsCliLink) lines.unshift('LINK:cli/index.js\t../daemon/index.js')
+  if (needsPiLink) {
+    const linkIndex = lines.findIndex((line) => line.startsWith('LINK:'))
+    if (linkIndex >= 0) lines.splice(linkIndex, 0, piLinkLine)
+    else lines.push(piLinkLine)
+  }
+  manifest = lines.join('\n')
+  writeFileSync(manifestPath, manifest)
+  console.log(`manifest: pi-link=${needsPiLink} cli=${needsCliLink}`)
 }
-console.log(`pi launcher -> ${piLauncherTarget}`)
+console.log(`pi entry -> ${piLinkTarget}`)
 
 // Termux 的 shell 启动文件写死了 /data/data/com.termux/files/{usr,home}；
 // 装进 App 私有目录后这些路径不存在，登录 shell 会丢 PATH。改成 $PREFIX/$HOME。

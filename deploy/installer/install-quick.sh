@@ -48,8 +48,10 @@ usage() {
 参数：
   --deployment <代号>   部署代号，默认 prod；目录 ~/deploy/beecodeai-<代号>/
                         本机只有一个已有部署时，省略会沿用它；有多个部署时必须写明
-  --port <端口>         服务端端口，默认 9630
-  --public-url <URL>    对外访问地址，默认自动探测
+  --port <端口>         服务端端口；不指定时新装自动选空闲端口（从 9630 起），
+                        重跑沿用配置；显式指定时严格使用
+  --public-url <URL>    对外访问地址；显式指定时不自动选端口，固定 9630
+                        （除非同时给 --port）
   --no-daemon           不安装也不升级本机接入器；PostgreSQL / Meilisearch / 服务端照常
   --only-server         不启动 PostgreSQL / Meilisearch，连接 config/server.env 里配置的现有服务；
                         也不安装本机接入器（隐含 --no-daemon）。外部数据库模式；重跑要继续用它，
@@ -772,14 +774,115 @@ BEECODEAI_SERVER_ID=$(env_get "$CONFIG_FILE" BEECODEAI_SERVER_ID)
 # 上次"完整成功"的版本（只在成功运行末尾写）；失败尝试不会覆盖它。
 INSTALLED_BUILD_ID=$(env_get "$CONFIG_FILE" INSTALLED_BUILD_ID)
 
-PORT=$(env_get "$CONFIG_FILE" PORT)
-[ -n "$PORT" ] || PORT=9630
+CONFIG_PORT=$(env_get "$CONFIG_FILE" PORT)
+PORT=${CONFIG_PORT:-9630}
 OLD_PORT=$PORT
 [ -n "$PORT_ARG" ] && PORT=$PORT_ARG
 case "$PORT" in
   ""|*[!0-9]*) fail config.invalid_port "非法的端口：$PORT" ;;
 esac
 [ "$PORT" -ge 1 ] && [ "$PORT" -le 65535 ] || fail config.invalid_port "端口超出范围：$PORT"
+
+# ---- 宿主端口选择 -----------------------------------------------------------
+# 只读一次系统监听表，候选端口在内存集合里比对；不按端口逐个执行命令，也不扫全部端口。
+# 命令缺失或读不到监听表时返回 1：调用方跳过检测，按默认/显式端口继续安装。
+PORT_START=9630
+PORT_SCAN_LIMIT=100
+LISTENING_PORTS=""
+
+port_of_address() {
+  local tail
+  case "$1" in
+    *:*)
+      tail=${1##*:}
+      case "$tail" in
+        *.*) printf '%s' "${1##*.}" ;;
+        *) printf '%s' "$tail" ;;
+      esac
+      ;;
+    *.*) printf '%s' "${1##*.}" ;;
+  esac
+}
+
+load_listening_ports() {
+  local output="" address port
+  command -v awk >/dev/null 2>&1 || return 1
+  LISTENING_PORTS=""
+  case "$OS" in
+    Darwin)
+      command -v netstat >/dev/null 2>&1 || return 1
+      output=$(netstat -an -p tcp 2>/dev/null || true)
+      [ -n "$output" ] || return 1
+      while IFS= read -r address; do
+        port=$(port_of_address "$address")
+        [ -n "$port" ] && LISTENING_PORTS+=" $port "
+      done < <(printf '%s\n' "$output" | awk '$1 ~ /^tcp/ && $NF == "LISTEN" { print $4 }')
+      ;;
+    *)
+      if command -v ss >/dev/null 2>&1; then
+        output=$(ss -ltn 2>/dev/null || true)
+      fi
+      if [ -z "$output" ] && command -v netstat >/dev/null 2>&1; then
+        output=$(netstat -an -p tcp 2>/dev/null || true)
+        [ -n "$output" ] || return 1
+        while IFS= read -r address; do
+          port=$(port_of_address "$address")
+          [ -n "$port" ] && LISTENING_PORTS+=" $port "
+        done < <(printf '%s\n' "$output" | awk '$1 ~ /^tcp/ && $NF == "LISTEN" { print $4 }')
+        return 0
+      fi
+      [ -n "$output" ] || return 1
+      while IFS= read -r address; do
+        port=$(port_of_address "$address")
+        [ -n "$port" ] && LISTENING_PORTS+=" $port "
+      done < <(printf '%s\n' "$output" | awk '$1 == "LISTEN" { print $4 }')
+      ;;
+  esac
+  return 0
+}
+
+port_listening() {
+  case "$LISTENING_PORTS" in
+    *" $1 "*) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
+select_free_port() {
+  local candidate=$PORT_START
+  local last=$((PORT_START + PORT_SCAN_LIMIT - 1))
+  while [ "$candidate" -le "$last" ]; do
+    if ! port_listening "$candidate"; then
+      printf '%s' "$candidate"
+      return 0
+    fi
+    candidate=$((candidate + 1))
+  done
+  return 1
+}
+
+# 规则：重跑沿用配置端口；新装显式 --port 严格校验；显式 --public-url 不自动选、固定 9630；
+# 其余新装从 9630 起找第一个没有监听的端口。监听表读不到时静默跳过，不阻断安装。
+if [ -z "$CONFIG_PORT" ] && [ -z "$PORT_ARG" ]; then
+  if [ -n "$PUBLIC_URL_ARG" ]; then
+    PORT=$PORT_START
+    if load_listening_ports && port_listening "$PORT"; then
+      fail config.invalid_port "端口 $PORT 已被占用；换一个 --port 或先释放 $PORT"
+    fi
+  elif load_listening_ports; then
+    SELECTED_PORT=$(select_free_port) || fail config.invalid_port "$PORT_START 起没有空闲端口；请用 --port 指定一个空闲端口"
+    if [ "$SELECTED_PORT" != "$PORT_START" ]; then
+      warn "端口 $PORT_START 已被占用，改用 $SELECTED_PORT"
+    fi
+    PORT=$SELECTED_PORT
+  else
+    PORT=$PORT_START
+  fi
+elif [ -n "$PORT_ARG" ] && [ "$PORT_ARG" != "$CONFIG_PORT" ]; then
+  if load_listening_ports && port_listening "$PORT"; then
+    fail config.invalid_port "端口 $PORT 已被占用；换一个 --port"
+  fi
+fi
 
 # 访问地址：显式 / 复用旧地址 / 自动探测；source 与地址一起持久化。
 PUBLIC_URL=$(env_get "$CONFIG_FILE" PUBLIC_URL)

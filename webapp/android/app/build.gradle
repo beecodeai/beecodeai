@@ -90,6 +90,10 @@ android {
         }
     }
 
+    // 虚拟屏幕服务与浏览器画面共用同一份 fMP4 封装 / 流服务（com.beecodeai.vision）。
+    // 放在 productFlavors 之后：flavor 定义之前 server sourceSet 还不存在。
+    sourceSets.getByName("server").java.srcDirs("../../../deploy/android-runtime/screen/src")
+
     buildTypes {
         debug {
             // 正式包不可调试：WebView 对 debuggable 应用强制开启远程调试，只有关掉 debuggable 才能关闭。

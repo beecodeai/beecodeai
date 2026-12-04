@@ -20,6 +20,13 @@ test('parseArguments defaults every service port to random loopback', () => {
   })
 })
 
+test('parseArguments treats a bare --host as automatic host detection', () => {
+  assert.equal(parseArguments(['--host']).host, undefined)
+  assert.equal(parseArguments(['--host=']).host, undefined)
+  assert.equal(parseArguments(['--host', '--keep-data']).host, undefined)
+  assert.equal(parseArguments(['--host', '192.0.2.15']).host, '192.0.2.15')
+})
+
 test('parseArguments accepts explicit host and independent service ports', () => {
   assert.deepEqual(
     parseArguments([
@@ -140,7 +147,7 @@ test('prepareComputerIdentity preserves default create and validates deferred Se
 
 test('parseArguments rejects unknown, repeated, missing, invalid and duplicate ports', () => {
   assert.throws(() => parseArguments(['--port', '1234']), /Unknown argument: --port/)
-  assert.throws(() => parseArguments(['--host']), /--host requires a value/)
+  assert.equal(parseArguments(['--host']).host, undefined)
   assert.throws(
     () => parseArguments(['--host', 'a', '--host', 'b']),
     /Host may be specified only once/,
