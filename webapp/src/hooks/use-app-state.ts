@@ -19,9 +19,9 @@ import { ensureLocalComputerAccess, isLocalBusinessUrl } from '@/services/local-
 import {
   hasLocalRuntime,
   isLocalServerUrl,
-  LOCAL_SERVER_URL,
   type LocalAddress,
   localRuntime,
+  resolveLocalServerUrl,
 } from '@/services/local-runtime'
 import { applyServerHealth } from '@/services/server-features-store'
 import { rememberServerId } from '@/services/server-identity'
@@ -214,7 +214,7 @@ export function useAppState(): AppState {
         const local = await localRuntime.status()
         // 实测：进程被杀时同 UID 的运行环境子进程一起结束（force-stop / kill 都一样），
         // 所以这里只看原生状态；没跑就交回本机页，让用户按自己的节奏启动。
-        url = local.server.state === 'running' ? LOCAL_SERVER_URL : null
+        url = local.server.state === 'running' ? resolveLocalServerUrl(local.server) : null
       }
     } catch {
       // 对账失败不阻断启动；页面/设置页仍可重试。

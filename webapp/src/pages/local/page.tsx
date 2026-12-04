@@ -25,11 +25,11 @@ import { errorText } from '@/lib/sdk'
 import { ensureLocalComputerAccess } from '@/services/local-computer'
 import {
   hasLocalRuntime,
-  LOCAL_SERVER_URL,
   type LocalAddress,
   type LocalServerState,
   type LocalViewerSource,
   localRuntime,
+  resolveLocalServerUrl,
 } from '@/services/local-runtime'
 import { getServerUrl } from '@/services/server-url'
 import { DaemonModePage } from './daemon-mode'
@@ -79,7 +79,7 @@ function Addresses({ addresses }: { addresses: LocalAddress[] }) {
       {addresses.map((address) => (
         <div key={address.url} className="flex items-start gap-3 px-4 py-3.5">
           <div className="min-w-0 flex-1">
-            <p className="text-scroll font-mono text-[16px] leading-6 text-foreground">
+            <p className="text-scroll font-mono text-[15px] leading-5 text-foreground">
               {address.url}
             </p>
             {addresses.length > 1 || addressHint(address.type) ? (
@@ -314,9 +314,11 @@ export function LocalPage({ standalone = false }: { standalone?: boolean }) {
     }
     if (!standalone || autoEnterRef.current) return
     if (runtime.status !== 'setup' && runtime.status !== 'error') return
+    const loopbackUrl = server ? resolveLocalServerUrl(server) : null
+    if (!loopbackUrl) return
     autoEnterRef.current = true
-    runtime.handleSetupComplete(LOCAL_SERVER_URL, server?.bootstrapCode ?? undefined)
-  }, [standalone, state, runtime, server?.bootstrapCode])
+    runtime.handleSetupComplete(loopbackUrl, server?.bootstrapCode ?? undefined)
+  }, [standalone, state, runtime, server, server?.loopbackUrl, server?.bootstrapCode])
 
   // 「重启服务」起来之后重新连一次：这条路和 standalone 无关（从「我的 → 本机」进来也会卡在连不上）。
   useEffect(() => {
@@ -560,6 +562,11 @@ export function LocalPage({ standalone = false }: { standalone?: boolean }) {
             <Section title="访问地址">
               <Card>
                 <Addresses addresses={server?.addresses ?? []} />
+                {server?.port && server?.preferredPort && server.port !== server.preferredPort ? (
+                  <p className="border-t border-border px-4 py-3 text-[14px] leading-5 text-muted-foreground">
+                    端口 {server.preferredPort} 被占用，已改用 {server.port}
+                  </p>
+                ) : null}
               </Card>
             </Section>
 

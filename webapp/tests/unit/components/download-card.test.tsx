@@ -10,6 +10,7 @@ interface LocalStatus {
   mode: 'server' | 'daemon'
   server: {
     state: 'idle' | 'installing' | 'running' | 'failed'
+    loopbackUrl?: string
     addresses: { url: string; type: string }[]
   }
 }
@@ -37,7 +38,8 @@ vi.mock('@/hooks/use-local-runtime', () => ({
 }))
 vi.mock('@/services/local-runtime', () => ({
   hasLocalRuntime: () => state.local,
-  LOCAL_SERVER_URL: 'http://127.0.0.1:9630',
+  resolveLocalServerUrl: (server: { loopbackUrl?: string }) =>
+    server.loopbackUrl ?? 'http://127.0.0.1:9630',
 }))
 vi.mock('@/services/agent-client', () => ({
   getServerUrl: () => state.url,
@@ -66,6 +68,7 @@ function localStatus(
     mode,
     server: {
       state: serverState,
+      loopbackUrl: 'http://127.0.0.1:9630',
       addresses: addresses.map((url) => ({ url, type: 'wifi' })),
     },
   }

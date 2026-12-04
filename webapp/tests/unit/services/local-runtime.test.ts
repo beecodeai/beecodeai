@@ -13,6 +13,15 @@ describe('本机服务地址判断', () => {
     expect(isLocalServerUrl('not a url')).toBe(false)
   })
 
+  it('uses the native loopback port when the plugin reports one', () => {
+    expect(isLocalServerUrl('http://127.0.0.1:23104', undefined, 'http://127.0.0.1:23104')).toBe(
+      true,
+    )
+    expect(isLocalServerUrl('http://127.0.0.1:9630', undefined, 'http://127.0.0.1:23104')).toBe(
+      false,
+    )
+  })
+
   it('accepts any address the plugin reports for this phone', () => {
     // 用户手填手机上显示的局域网 / 私有网络地址时，也要认成本机（否则不可达时不落本机页）。
     const addresses = [

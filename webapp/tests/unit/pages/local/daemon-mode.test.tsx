@@ -46,6 +46,7 @@ function status(daemon: Partial<LocalRuntimeStatus['daemon']>): LocalRuntimeStat
       state: 'idle',
       installed: true,
       detail: '',
+      loopbackUrl: 'http://127.0.0.1:9630',
       addresses: [],
       bootstrapCode: null,
       search: 'ok',

@@ -24,7 +24,8 @@ vi.mock('@/app/app-controller', () => ({
 }))
 vi.mock('@/services/local-runtime', () => ({
   hasLocalRuntime: () => true,
-  LOCAL_SERVER_URL: 'http://127.0.0.1:9630',
+  resolveLocalServerUrl: (server: { loopbackUrl?: string }) =>
+    server.loopbackUrl ?? 'http://127.0.0.1:9630',
   localRuntime: {
     status: mocks.status,
     enableAdb: mocks.enableAdb,
@@ -53,6 +54,7 @@ function localStatus(adbState: string) {
       state: 'running',
       installed: true,
       detail: '',
+      loopbackUrl: 'http://127.0.0.1:9630',
       addresses: [{ url: 'http://127.0.0.1:9630', type: 'wifi' }],
       bootstrapCode: null,
       search: 'ok',

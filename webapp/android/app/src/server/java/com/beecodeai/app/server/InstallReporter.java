@@ -109,7 +109,8 @@ final class InstallReporter {
 
     private static String publicUrlSource(Context context) {
         try {
-            return LocalAddresses.primary(context) == null ? "localhost" : "route";
+            return LocalAddresses.primary(context, RuntimePorts.current().server) == null
+                    ? "localhost" : "route";
         } catch (Exception error) {
             Log.w(TAG, "install report: cannot detect public url source", error);
             return "unknown";

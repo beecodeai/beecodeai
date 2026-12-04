@@ -140,6 +140,9 @@ const RUNTIME_ENV_KEYS = [
   'CURL_CA_BUNDLE',
   'GIT_SSL_CAINFO',
   'TMPDIR',
+  // 每个 Android 构建自己的 adb server 端口；不进 seed 时 Agent 里的 adb 会回到 5037，
+  // 和另一个构建的 adb server 抢同一个端口。
+  'ANDROID_ADB_SERVER_PORT',
   'TZDIR',
   'LD_LIBRARY_PATH',
   'npm_config_registry',

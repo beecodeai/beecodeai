@@ -105,12 +105,17 @@ public class LocalRuntimePlugin extends Plugin {
         // 先把上一轮遗留的接入器接上：App 被强停后子进程还在，不接管会报「已停止」，
         // 退出/重配也杀不掉它，手机会继续替旧服务器干活。
         ServerRuntimeService.adoptExisting(getContext());
+        // 服务没在跑时也要按上次使用的端口段显示回环地址，不能回落到首选段。
+        RuntimePorts.load(new File(getContext().getFilesDir(), "data"));
         JSObject result = new JSObject();
 
         JSObject server = new JSObject();
         server.put("state", ServerRuntimeService.state);
         server.put("installed", runtimeInstalled());
         server.put("detail", ServerRuntimeService.detail == null ? "" : ServerRuntimeService.detail);
+        server.put("loopbackUrl", "http://127.0.0.1:" + RuntimePorts.current().server);
+        server.put("port", RuntimePorts.current().server);
+        server.put("preferredPort", RuntimePorts.preferred(com.beecodeai.app.BuildConfig.DEPLOYMENT).server);
         server.put("addresses", addresses());
         server.put("bootstrapCode", ServerRuntimeService.bootstrapCode);
         server.put("search", ServerRuntimeService.searchDown() ? "degraded" : "ok");
@@ -788,7 +793,8 @@ public class LocalRuntimePlugin extends Plugin {
     private JSArray addresses() {
         JSArray result = new JSArray();
         if (!ServerRuntimeService.STATE_RUNNING.equals(ServerRuntimeService.state)) return result;
-        for (LocalAddresses.Address address : LocalAddresses.list(getContext())) {
+        for (LocalAddresses.Address address :
+                LocalAddresses.list(getContext(), RuntimePorts.current().server)) {
             JSObject item = new JSObject();
             item.put("url", address.url);
             item.put("type", address.type);

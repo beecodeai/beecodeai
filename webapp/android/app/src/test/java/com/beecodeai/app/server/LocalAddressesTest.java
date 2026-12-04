@@ -13,7 +13,7 @@ import org.junit.Test;
 /**
  * 地址分类 / 去重 / 排序的单测。
  *
- * 被测的是 {@link LocalAddresses#from(List)}：分类判据是网络类型而不是地址段
+ * 被测的是 {@link LocalAddresses#from(List, int)}：分类判据是网络类型而不是地址段
  * （蜂窝 10.x 要排除、Tailscale 100.64 要保留），这类规则最容易在改动里被改坏，
  * 用这里锁住；枚举部分（ConnectivityManager）在真机上验。
  */
@@ -77,7 +77,7 @@ public class LocalAddressesTest {
     @Test
     public void wifiIsListedAsWifi() throws Exception {
         List<LocalAddresses.Address> addresses =
-                LocalAddresses.from(Arrays.asList(wifi("wlan0", "192.168.0.20")));
+                LocalAddresses.from(Arrays.asList(wifi("wlan0", "192.168.0.20")), 9630);
         assertEquals(Arrays.asList("http://192.168.0.20:9630"), urls(addresses));
         assertEquals(Arrays.asList(LocalAddresses.WIFI), types(addresses));
     }
@@ -86,7 +86,7 @@ public class LocalAddressesTest {
     public void cellularOnlyIsExcluded() throws Exception {
         // 蜂窝的 10.x 也是私网段，但其他设备连不上，不能当可连地址。
         List<LocalAddresses.Address> addresses =
-                LocalAddresses.from(Arrays.asList(cellular("rmnet0", "10.1.2.3")));
+                LocalAddresses.from(Arrays.asList(cellular("rmnet0", "10.1.2.3")), 9630);
         assertTrue(addresses.isEmpty());
     }
 
@@ -95,14 +95,14 @@ public class LocalAddressesTest {
         LocalAddresses.Candidate candidate = candidate("wlan0", "192.168.0.20");
         candidate.cellular = true;
         candidate.wifi = true;
-        assertEquals(Arrays.asList(LocalAddresses.WIFI), types(LocalAddresses.from(Arrays.asList(candidate))));
+        assertEquals(Arrays.asList(LocalAddresses.WIFI), types(LocalAddresses.from(Arrays.asList(candidate), 9630)));
     }
 
     @Test
     public void tailscaleAddressIsKeptAsVpn() throws Exception {
         // 100.64/10 不是 site-local，但私有网络（Tailscale）里真能被连。
         List<LocalAddresses.Address> addresses =
-                LocalAddresses.from(Arrays.asList(vpn("tun0", "100.64.1.2")));
+                LocalAddresses.from(Arrays.asList(vpn("tun0", "100.64.1.2")), 9630);
         assertEquals(Arrays.asList("http://100.64.1.2:9630"), urls(addresses));
         assertEquals(Arrays.asList(LocalAddresses.VPN), types(addresses));
     }
@@ -111,14 +111,14 @@ public class LocalAddressesTest {
     public void usbIsListedAsUsb() throws Exception {
         LocalAddresses.Candidate candidate = candidate("usb0", "192.168.42.129");
         candidate.usb = true;
-        assertEquals(Arrays.asList(LocalAddresses.USB), types(LocalAddresses.from(Arrays.asList(candidate))));
+        assertEquals(Arrays.asList(LocalAddresses.USB), types(LocalAddresses.from(Arrays.asList(candidate), 9630)));
     }
 
     @Test
     public void hotspotInterfaceIsListedAsHotspot() throws Exception {
         // 热点不在 getAllNetworks 里，只能按接口名兜底。
         List<LocalAddresses.Address> addresses =
-                LocalAddresses.from(Arrays.asList(hotspot("ap0", "192.168.43.1")));
+                LocalAddresses.from(Arrays.asList(hotspot("ap0", "192.168.43.1")), 9630);
         assertEquals(Arrays.asList(LocalAddresses.HOTSPOT), types(addresses));
     }
 
@@ -126,7 +126,7 @@ public class LocalAddressesTest {
     public void usbTetheringInterfaceIsListedAsUsb() throws Exception {
         // USB 网络共享的 rndis0 也不在 getAllNetworks 里，按接口名兜底成 USB。
         List<LocalAddresses.Address> addresses =
-                LocalAddresses.from(Arrays.asList(fallback("rndis0", LocalAddresses.USB, "192.168.42.129")));
+                LocalAddresses.from(Arrays.asList(fallback("rndis0", LocalAddresses.USB, "192.168.42.129")), 9630);
         assertEquals(Arrays.asList("http://192.168.42.129:9630"), urls(addresses));
         assertEquals(Arrays.asList(LocalAddresses.USB), types(addresses));
     }
@@ -134,20 +134,20 @@ public class LocalAddressesTest {
     @Test
     public void wifiTransportOnHotspotInterfaceIsHotspot() throws Exception {
         LocalAddresses.Candidate candidate = wifi("swlan0", "192.168.43.1");
-        assertEquals(Arrays.asList(LocalAddresses.HOTSPOT), types(LocalAddresses.from(Arrays.asList(candidate))));
+        assertEquals(Arrays.asList(LocalAddresses.HOTSPOT), types(LocalAddresses.from(Arrays.asList(candidate), 9630)));
     }
 
     @Test
     public void ethernetIsListedAsEthernet() throws Exception {
         LocalAddresses.Candidate candidate = candidate("eth0", "192.168.1.20");
         candidate.ethernet = true;
-        assertEquals(Arrays.asList(LocalAddresses.ETHERNET), types(LocalAddresses.from(Arrays.asList(candidate))));
+        assertEquals(Arrays.asList(LocalAddresses.ETHERNET), types(LocalAddresses.from(Arrays.asList(candidate), 9630)));
     }
 
     @Test
     public void unknownTransportIsListedAsUnknown() throws Exception {
         List<LocalAddresses.Address> addresses =
-                LocalAddresses.from(Arrays.asList(candidate("dummy0", "10.0.0.9")));
+                LocalAddresses.from(Arrays.asList(candidate("dummy0", "10.0.0.9")), 9630);
         assertEquals(Arrays.asList(LocalAddresses.UNKNOWN), types(addresses));
     }
 
@@ -155,7 +155,7 @@ public class LocalAddressesTest {
     public void unusableAddressesAreSkipped() throws Exception {
         // 回环、链路本地、IPv6 都不是其他设备能连的地址。
         List<LocalAddresses.Address> addresses = LocalAddresses.from(
-                Arrays.asList(wifi("wlan0", "127.0.0.1", "169.254.1.1", "::1", "fe80::1", "192.168.0.20")));
+                Arrays.asList(wifi("wlan0", "127.0.0.1", "169.254.1.1", "::1", "fe80::1", "192.168.0.20")), 9630);
         assertEquals(Arrays.asList("http://192.168.0.20:9630"), urls(addresses));
     }
 
@@ -164,7 +164,7 @@ public class LocalAddressesTest {
         LocalAddresses.Candidate first = wifi("wlan0", "192.168.0.20");
         LocalAddresses.Candidate second = hotspot("ap0", "192.168.0.20");
         List<LocalAddresses.Address> addresses =
-                LocalAddresses.from(Arrays.asList(first, second));
+                LocalAddresses.from(Arrays.asList(first, second), 9630);
         assertEquals(1, addresses.size());
         assertEquals(LocalAddresses.WIFI, addresses.get(0).type);
     }
@@ -182,7 +182,7 @@ public class LocalAddressesTest {
                 hotspot("ap0", "192.168.43.1"),
                 usb,
                 wifi("wlan0", "192.168.0.20"),
-                ethernet));
+                ethernet), 9630);
         assertEquals(
                 Arrays.asList(
                         LocalAddresses.ETHERNET,

@@ -1,6 +1,6 @@
 import { getClient } from '@/services/agent-client'
 import { controlPlane, type LocalServerStatus } from '@/services/control-plane'
-import { hasLocalRuntime, LOCAL_SERVER_URL, localRuntime } from '@/services/local-runtime'
+import { hasLocalRuntime, localRuntime, resolveLocalServerUrl } from '@/services/local-runtime'
 import { isTauri } from '@/utils/platform'
 
 const CACHE_PREFIX = 'beecodeai.localComputerId:'
@@ -88,9 +88,10 @@ async function androidTarget(serverUrl: string): Promise<LocalDaemonTarget | nul
   const local = await localRuntime.status().catch(() => null)
   if (local?.server.state !== 'running') return null
   // 主机版只连本机：业务地址恒为回环，局域网地址只用于给其他设备展示。
-  if (!sameLocalServer(serverUrl, LOCAL_SERVER_URL)) return null
+  const loopbackUrl = resolveLocalServerUrl(local.server)
+  if (!sameLocalServer(serverUrl, loopbackUrl)) return null
   const configuredServerUrl = local.daemon.serverUrl
-  const serverUrls = [LOCAL_SERVER_URL, ...(local.server.addresses ?? []).map((item) => item.url)]
+  const serverUrls = [loopbackUrl, ...(local.server.addresses ?? []).map((item) => item.url)]
   return {
     computerId: local.daemon.computerId,
     configured: local.daemon.state !== 'unconfigured',

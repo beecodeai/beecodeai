@@ -14,6 +14,22 @@
 
 主机版启动本机 Server 与 Daemon，需要前台服务、通知与唤醒锁；这部分见 `ServerRuntimeService` 与「本机服务器」页的「后台运行」卡。两版差异由 edition 决定，不是用户设置。
 
+## 主机版：多个构建并存
+
+同一台手机可以同时装多个主机版（prod、qa、任务构建等），每个构建跑自己的 Server、PostgreSQL、Meilisearch 和 adb server。端口是设备级资源，靠下面三段 + 内部池分开。
+
+- prod 独占：Server 9630–9729、PostgreSQL 5432–5531、Meilisearch 7700–7799、adb 5037–5136；其他构建不得使用。
+- qa：Server 9730–9829；其它 deployment：Server 9830–10829（部署代号哈希到 1000 个槽位，9830+slot）。
+- 非 prod 内部端口统一在 prod 之上：PG 5532–5631、Meili 7800–7899、adb 5137–5236；每次启动从 5532 / 7800 / 5137 往后找空闲，不落盘。
+- 只有 Server 会持久化：首次启动在区间内选一个空闲端口；选定值与首选不同时写 `files/data/ports.json`（内容只有 deployment + server，原子替换）。之后优先沿用选定值，**即使首选空闲也不搬回**；选定端口被别人占时删掉文件，从首选重新选。
+- 端口只在服务启动时解析一次，运行中不重新绑定。地址变化时本机页显示「端口 X 被占用，已改用 Y」，接入器配置同步；地址变化可能需要重登一次（会话 token 未迁移）。
+- `ports.json` 不在备份白名单里；恢复备份后没有这个文件，走首选。写失败只记日志，本次仍用选中端口。
+- `dev` 不是可用部署代号；开发构建用稳定的有效代号（例如 `debug`）就会得到稳定的 Server 槽位。
+- adb server 端口通过 `ANDROID_ADB_SERVER_PORT` 注入运行环境，daemon 和 Agent shell 共用；接入器接管时如果 adb 端口变了会重启接入器，避免 Agent shell 用旧端口。
+- 本机页地址、PUBLIC_URL、健康检查、接入器配置都跟随 Server 端口；Web 侧从原生状态的 `server.loopbackUrl` 读取，不写死 9630。
+- 设备级边界：adbd / 无线调试目标是设备共享的，多个构建各自配对；物理屏幕同一时刻只有一个 App 在前台；同一 App 在工作资料/多用户里会算到同一段，不支持两个用户同时运行同一主机版。
+- 代码：`RuntimePorts`（区间/选定端口/内部扫描）、`LocalAddresses`（带端口的地址）、`LocalRuntimePlugin`（`loopbackUrl`/端口提示）、`ServerRuntimeService.runtimeEnvironment`（adb 端口）、`daemon/src/services/login-shell.ts`（Agent shell 透传）、`webapp/src/services/local-runtime.ts`（动态回环地址）。
+
 ## 主机版：开机自启
 
 「本机」页的「后台运行」卡有「开机自启」开关（默认关）。开启后，系统在手机重启（解锁后）或应用更新时把本机服务/接入器拉起来，不用再打开 App 点启动。
