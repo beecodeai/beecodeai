@@ -172,6 +172,15 @@ public final class ScreenController {
 
     /** acquire：没屏就建、有屏复用；同会话续期；别人占用要 --force。 */
     public int acquire(String who, long timeoutMs, boolean force) throws ScreenException {
+        // 公共 + TRUSTED 屏要 Android 13；更低版本建出来也不是可信屏，第三方 App 会被弹回主屏，
+        // 所以直接报不支持，让 Agent 改用物理屏，而不是起一个错的屏。
+        if (android.os.Build.VERSION.SDK_INT < 33) {
+            throw new ScreenException("ScreenUnsupported", "虚拟屏幕需要 Android 13 及以上");
+        }
+        // 没开设备控制时 adb 里没有这台设备；报「稍后重试」只会让 Agent 空转。
+        if (!"connected".equals(AdbController.state)) {
+            throw new ScreenException("DeviceNotConnected", "设备控制还没有连接");
+        }
         synchronized (lock) {
             // 服务被系统杀了 → 屏也没了：清状态，下面重建（只探一次，不是每条命令都探）。
             if (displayId > 0 && !probe(servicePort)) {
