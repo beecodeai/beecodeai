@@ -524,7 +524,7 @@ describe('comment create CLI output', () => {
 
   it('server 拒绝 @ 用户时透出门禁报文并非零退出', async () => {
     const message =
-      '要 @ 用户，请用 --reaction-to 锚定一条用户评论、流程动作或自动跟进；提案/验收呈报不用锚点。审查者和其他 Agent 还要求那条消息 @ 过自己。'
+      '要 @ 用户，请用 --reaction-to 锚定一条用户评论、用户创建的任务描述、流程动作或自动跟进；提案/验收呈报不用锚点。审查者和其他 Agent 还要求那条消息 @ 过自己。'
     const { result } = await runWithRoutedResponses(
       ['comment', 'create', '--task-id', '1019', '--content', '[@boss](mention://user/1) 进展'],
       (request) => {

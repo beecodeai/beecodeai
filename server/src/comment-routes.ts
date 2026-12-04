@@ -440,8 +440,8 @@ const commentCreate: RpcHandler = async (ctx, raw) => {
           .set({ ownerUserId: assignedOwnerUserId })
           .where(eq(tasks.id, input.taskId))
       const refreshedRoot = (await lockTaskRows(tx, [input.taskId]))[0] ?? current
-      // 谁能直接对用户说话：@ 用户必须锚定用户评论、流程动作或自动跟进。
-      // 可回复目标（上一处）与这门禁是两套规则：任务创建可以回复，但不能当这里的锚点。
+      // 谁能直接对用户说话：@ 用户必须锚定用户评论、用户创建的任务描述、流程动作或自动跟进。
+      // 可回复目标（上一处）与这门禁是两套规则：用户创建的任务描述可以当锚点，Agent 创建的不行。
       // 门禁入参用正文解析出的 user id 原样，不走 activeUserIdsInOrder 的过滤。
       await assertCanBriefUser(tx, refreshedRoot, author, input, mentions.userIds)
       const pureAgentOps =
