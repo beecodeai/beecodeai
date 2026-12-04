@@ -20,6 +20,10 @@ let target: OpenTestDatabase
 let humanToken: string
 const computerToken = '1.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA'
 const calls: Array<{ path: string; body: unknown }> = []
+// 合并成功会异步唤醒任务会话（额外的 session/ensure 及其失败重试），与本文件断言的合并决策
+// 序列无关；只比较合并路径的调用，避免断言与后台唤醒赛跑。
+const mergePathCalls = () =>
+  calls.map((c) => c.path).filter((p) => p.startsWith('/api/daemon/pullRequest/'))
 let baseLabel = 'feature/base'
 let mergeDelayMs = 0
 let merged = false
@@ -622,7 +626,7 @@ it('opens non-main merges to members and requires privilege for main', async () 
   calls.length = 0
   const memberMerge = await rpc('pullRequest/merge', { taskId: 1, url }, true)
   expect(memberMerge.response.status).toBe(200)
-  expect(calls.map((c) => c.path)).toEqual([
+  expect(mergePathCalls()).toEqual([
     '/api/daemon/pullRequest/status',
     '/api/daemon/pullRequest/merge',
   ])
@@ -635,9 +639,7 @@ it('opens non-main merges to members and requires privilege for main', async () 
   expect((await rpc('pullRequest/merge', { taskId: 1, url }, true)).body.code).toBe(
     'PermissionDenied',
   )
-  expect(calls.map((c) => c.path).filter((p) => p.startsWith('/api/daemon/pullRequest/'))).toEqual([
-    '/api/daemon/pullRequest/status',
-  ])
+  expect(mergePathCalls()).toEqual(['/api/daemon/pullRequest/status'])
 
   // 特权可合主干
   await target.client.query('UPDATE "tasks" SET "privilegedMode"=true WHERE "id"=1')
@@ -645,12 +647,10 @@ it('opens non-main merges to members and requires privilege for main', async () 
   calls.length = 0
   const mergedResult = await rpc('pullRequest/merge', { taskId: 1, url }, true)
   expect(mergedResult.response.status).toBe(200)
-  expect(
-    calls
-      .map((c) => c.path)
-      .filter((path) => path.startsWith('/api/daemon/pullRequest/'))
-      .slice(-2),
-  ).toEqual(['/api/daemon/pullRequest/status', '/api/daemon/pullRequest/merge'])
+  expect(mergePathCalls().slice(-2)).toEqual([
+    '/api/daemon/pullRequest/status',
+    '/api/daemon/pullRequest/merge',
+  ])
 })
 
 const DONE_PATCH_DENIED =
@@ -677,7 +677,7 @@ it('lets the done-stage reviewer merge a small main-branch patch', async () => {
 
   expect(result.response.status).toBe(200)
   expect(result.body.outcome).toBe('merged')
-  expect(calls.map((c) => c.path)).toEqual([
+  expect(mergePathCalls()).toEqual([
     '/api/daemon/pullRequest/status',
     '/api/daemon/pullRequest/view',
     '/api/daemon/pullRequest/merge',
@@ -702,7 +702,7 @@ it('lets the done-stage reviewer merge a patch whose deletions would exceed the 
 
   expect(result.response.status).toBe(200)
   expect(result.body.outcome).toBe('merged')
-  expect(calls.map((c) => c.path)).toEqual([
+  expect(mergePathCalls()).toEqual([
     '/api/daemon/pullRequest/status',
     '/api/daemon/pullRequest/view',
     '/api/daemon/pullRequest/merge',
@@ -722,7 +722,7 @@ it('lets the done-stage reviewer merge a patch at 30 added and 30 deleted lines'
 
   expect(result.response.status).toBe(200)
   expect(result.body.outcome).toBe('merged')
-  expect(calls.map((c) => c.path)).toEqual([
+  expect(mergePathCalls()).toEqual([
     '/api/daemon/pullRequest/status',
     '/api/daemon/pullRequest/view',
     '/api/daemon/pullRequest/merge',
