@@ -185,8 +185,13 @@ export function ScreenViewer({
               muted
               playsInline
               onPlaying={() => setPlaying(true)}
-              onEnded={() => void recheck()}
-              onStalled={() => void recheck()}
+              onEnded={() => {
+                if (playing) void recheck()
+              }}
+              onStalled={() => {
+                // 首帧还没到时也会 stall；只有已经播过才算真的断流。
+                if (playing) void recheck()
+              }}
               onError={() => void recheck()}
             />
             {playing ? null : loading}

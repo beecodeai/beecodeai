@@ -79,6 +79,7 @@ describe('画面查看器', () => {
       expect(element).not.toBeNull()
       return element as HTMLVideoElement
     })
+    fireEvent.playing(video)
     fireEvent.ended(video)
 
     expect(await screen.findByText('现在没有画面')).toBeInTheDocument()
@@ -94,6 +95,7 @@ describe('画面查看器', () => {
       expect(element).not.toBeNull()
       return element as HTMLVideoElement
     })
+    fireEvent.playing(video)
     fireEvent.ended(video)
 
     expect(await screen.findByText('画面没有连上')).toBeInTheDocument()
