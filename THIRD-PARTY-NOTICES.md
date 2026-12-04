@@ -198,9 +198,7 @@ cargo metadata --format-version 1 --manifest-path daemon/desktop/protocol/Cargo.
 - `@types/katex@0.16.8`
 - `@types/mdast@4.0.4`
 - `@types/ms@2.1.0`
-- `@types/node@22.19.19`
-- `@types/node@24.13.1`
-- `@types/node@24.13.3`
+- `@types/node@26.6.11`
 - `@types/pg@8.21.0`
 - `@types/react-dom@19.2.3`
 - `@types/react@19.2.17`
@@ -229,7 +227,7 @@ cargo metadata --format-version 1 --manifest-path daemon/desktop/protocol/Cargo.
 - `bplist-parser@0.3.2`
 - `brace-expansion@5.0.12`
 - `buffer-crc32@0.2.13`
-- `bun-types@1.4.4`
+- `bun-types@1.4.5`
 - `busboy@1.6.0`
 - `byte-codec@2.0.2`
 - `bytes@3.1.2`
@@ -1368,7 +1366,7 @@ Android 主机版运行时安装器使用 `com.github.luben:zstd-jni:1.5.7-12`�
 | `bash` | 5.3.20 | https://www.gnu.org/software/bash/ |
 | `bc` | 1.08.2-1 | https://www.gnu.org/software/bc/ |
 | `brotli` | 1.2.1 | https://github.com/google/brotli |
-| `bun` | 1.4.4-2 | https://bun.com |
+| `bun` | 1.4.5 | https://bun.com |
 | `bzip2` | 1.0.8-8 | http://www.bzip.org/ |
 | `c-ares` | 1.34.9 | https://c-ares.org/ |
 | `ca-certificates` | 1:2026.10.20-1 | https://curl.se/docs/caextract.html |
@@ -1417,11 +1415,11 @@ Android 主机版运行时安装器使用 `com.github.luben:zstd-jni:1.5.7-12`�
 | `libdb` | 18.1.40-6 | https://www.oracle.com/database/berkeley-db |
 | `libedit` | 20260512-3.1-0 | https://thrysoee.dk/editline/ |
 | `libexpat` | 2.9.0 | https://libexpat.github.io/ |
-| `libffi` | 3.8.0 | https://sourceware.org/libffi/ |
+| `libffi` | 3.8.2 | https://sourceware.org/libffi/ |
 | `libgmp` | 6.3.0-2 | https://gmplib.org/ |
 | `libgraphite` | 1.3.15 | https://github.com/silnrsi/graphite |
 | `libiconv` | 1.19 | https://www.gnu.org/software/libiconv/ |
-| `libicu` | 78.3 | http://site.icu-project.org/home |
+| `libicu` | 79.1 | http://site.icu-project.org/home |
 | `libimagequant` | 4.4.1 | https://pngquant.org/lib/ |
 | `libjpeg-turbo` | 3.2.1 | https://libjpeg-turbo.virtualgl.org |
 | `liblz4` | 1.10.0-1 | https://github.com/lz4/lz4 |
@@ -1461,8 +1459,8 @@ Android 主机版运行时安装器使用 `com.github.luben:zstd-jni:1.5.7-12`�
 | `ncurses` | 6.6.20260307+really6.5.20250830 | https://invisible-island.net/ncurses/ |
 | `ncurses-ui-libs` | 6.6.20260307+really6.5.20250830 | https://invisible-island.net/ncurses/ |
 | `netcat-openbsd` | 1.239-1-0 | https://packages.debian.org/sid/netcat-openbsd |
-| `nodejs-lts` | 24.22.1 | https://nodejs.org/ |
-| `npm` | 12.2.1 | https://docs.npmjs.com/cli/ |
+| `nodejs` | 26.14.0 | https://nodejs.org/ |
+| `npm` | 12.2.3 | https://docs.npmjs.com/cli/ |
 | `oniguruma` | 6.9.10-1 | https://github.com/kkos/oniguruma |
 | `onnxruntime` | 1.32.0 | https://onnxruntime.ai/ |
 | `openjpeg` | 2.5.4 | https://www.openjpeg.org/ |
@@ -1471,7 +1469,7 @@ Android 主机版运行时安装器使用 `com.github.luben:zstd-jni:1.5.7-12`�
 | `openssl` | 1:3.6.5 | https://www.openssl.org/ |
 | `patch` | 2.8.1 | https://savannah.gnu.org/projects/patch/ |
 | `pcre2` | 10.49 | https://pcre2project.github.io/pcre2/ |
-| `postgresql` | 18.6 | https://www.postgresql.org |
+| `postgresql` | 18.7 | https://www.postgresql.org |
 | `procps` | 4.0.7-2 | https://gitlab.com/procps-ng/procps |
 | `protobuf` | 2:36.2-1 | https://github.com/protocolbuffers/protobuf |
 | `proot` | 5.1.107.102 | https://github.com/termux/proot |

@@ -55,7 +55,7 @@ mimo），表现为 `comment deadline exceeded` 而不是 runtime 错误；先�
 
 ## 本地源码模式
 
-要求 Node.js 24、Bun、仓库依赖，以及 PostgreSQL 18 的管理连接和受限应用连接：
+要求 Node.js 26、Bun、仓库依赖，以及 PostgreSQL 18 的管理连接和受限应用连接：
 
 ```bash
 set -a; source /secure/postgres.env; set +a

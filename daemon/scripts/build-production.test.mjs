@@ -4,6 +4,7 @@ import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:f
 import { join, resolve } from 'node:path'
 import test from 'node:test'
 import { fileURLToPath } from 'node:url'
+import { readBunVersion } from '../../deploy/tool-versions.mjs'
 
 const daemonRoot = fileURLToPath(new URL('..', import.meta.url))
 const repositoryRoot = resolve(daemonRoot, '..')
@@ -36,5 +37,10 @@ test('rejects the retired Bun 1.3.14 production build runtime', (t) => {
   )
 
   assert.notEqual(result.status, 0)
-  assert.match(result.stderr, /Bun 1\.4\.4 is required, received 1\.3\.14/)
+  assert.match(
+    result.stderr,
+    new RegExp(
+      `Bun ${readBunVersion(repositoryRoot).replaceAll('.', '\\.')} is required, received 1\\.3\\.14`,
+    ),
+  )
 })

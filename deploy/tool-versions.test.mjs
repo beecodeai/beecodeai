@@ -5,8 +5,12 @@ import { join } from 'node:path'
 import test from 'node:test'
 import {
   checkBunVersion,
+  checkNodeSynced,
+  checkNodeVersion,
   readBunVersion,
+  readNodeVersion,
   writeBunVersion,
+  writeNodeVersion,
 } from './tool-versions.mjs'
 
 const root = new URL('..', import.meta.url).pathname
@@ -15,6 +19,43 @@ test('Bun version files are generated from .mise.toml', () => {
   const version = readBunVersion()
   assert.match(version, /^\d+\.\d+\.\d+$/)
   assert.deepEqual(checkBunVersion(), [])
+})
+
+test('Node version files, engines, acceptance gate and docs match .mise.toml', () => {
+  const version = readNodeVersion()
+  assert.match(version, /^\d+\.\d+\.\d+$/)
+  assert.deepEqual(checkNodeVersion(), [])
+})
+
+test('checks and syncs drifted NODE_VERSION and provision copies', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'node-version-'))
+  try {
+    mkdirSync(join(dir, 'daemon/src/services'), { recursive: true })
+    mkdirSync(join(dir, 'deploy/provision/lib'), { recursive: true })
+    const nodeVersion = readNodeVersion()
+    const nodeFiles = [
+      'daemon/src/services/tool-installer.ts',
+      'deploy/provision/lib/config.py',
+      'deploy/provision/provision.example.yaml',
+    ]
+    for (const relative of ['.mise.toml', ...nodeFiles]) {
+      copyFileSync(join(root, relative), join(dir, relative))
+    }
+    for (const relative of nodeFiles) {
+      const file = join(dir, relative)
+      writeFileSync(file, readFileSync(file, 'utf8').replaceAll(nodeVersion, '0.0.0'))
+    }
+    const drifted = checkNodeSynced(dir).join('\n')
+    assert.match(drifted, /tool-installer/)
+    assert.match(drifted, /config\.py/)
+    assert.match(drifted, /provision\.example\.yaml/)
+
+    const written = writeNodeVersion(dir)
+    assert.equal(written, nodeVersion)
+    assert.deepEqual(checkNodeSynced(dir), [])
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
 })
 
 test('server Dockerfile takes Bun version from a required build arg', () => {

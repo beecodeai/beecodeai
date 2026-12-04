@@ -241,7 +241,7 @@ export class DaemonTunnelClient {
       // B17：必须在同一 tick 内挂好 h2 读端；Server 的 h2 client 在升级后立即
       // 发 preface/SETTINGS，任何 await 都会丢掉这段早期字节并触发 Protocol error。
       h2.on('stream', (stream, headers) => {
-        void handleTunnelStream(stream, headers, options.app, markRegistered)
+        void handleTunnelStream(stream as ServerHttp2Stream, headers, options.app, markRegistered)
       })
       h2.on('error', (error) => {
         const failure = error instanceof Error ? error : new Error(String(error))

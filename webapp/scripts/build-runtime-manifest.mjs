@@ -138,13 +138,21 @@ export function collectManifestEntries({ runtimeRoot, prefixRoot }) {
 /**
  * 服务启动必需的运行时刻表（自愈只校验/恢复这些，不逐包全量恢复）：
  * bun、postgres、meilisearch + 它们依赖的库（含 soname 链接）+ server/daemon 的 JS 资产。
+ *
+ * libicu 的库名就是包版本（79.1 → libicuuc.so.79.1）、soname 链接取 major（→ .so.79），
+ * 从 lock 推导，升级时不用再改这里；libxml2/zlib 的 soname 与包版本不同，仍写死。
  */
+const libicuVersion = JSON.parse(
+  readFileSync(new URL('../../deploy/android-runtime/packages.lock.json', import.meta.url), 'utf8'),
+).termux.packages.find((pkg) => pkg.package === 'libicu')?.version
+if (!libicuVersion) throw new Error('packages.lock.json 里找不到 libicu')
+const libicuMajor = libicuVersion.split('.')[0]
 export const INTEGRITY_FILES = [
   'usr/bin/bun',
   'usr/bin/postgres',
   'usr/bin/meilisearch',
-  'usr/lib/libicuuc.so.78.3',
-  'usr/lib/libicui18n.so.78.3',
+  `usr/lib/libicuuc.so.${libicuVersion}`,
+  `usr/lib/libicui18n.so.${libicuVersion}`,
   'usr/lib/libcrypto.so.3',
   'usr/lib/libssl.so.3',
   'usr/lib/libxml2.so.16.1.4',
@@ -155,8 +163,8 @@ export const INTEGRITY_FILES = [
 
 /** 必需库的 soname 链接；只写 size/sha 恢复不了链接，必须显式登记 target。 */
 export const INTEGRITY_LINKS = [
-  'usr/lib/libicuuc.so.78',
-  'usr/lib/libicui18n.so.78',
+  `usr/lib/libicuuc.so.${libicuMajor}`,
+  `usr/lib/libicui18n.so.${libicuMajor}`,
   'usr/lib/libxml2.so.16',
   'usr/lib/libz.so.1',
 ]

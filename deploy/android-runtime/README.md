@@ -326,7 +326,7 @@ Pi 归档的结构是 `pi/node_modules`，版本与 sha256 固定在 lock 的 `p
 4. 先改 lock 的 `pi.version` / `pi.file`，再跑 `node deploy/android-runtime/update-lock.mjs` 填 `size` / `sha256`（它会沿用现有 `pi.file`）。
 5. 跑打包命令，校验不过会直接失败。
 
-Pi 的 Node 版本要求写在包的 `engines.node`；换版本时同时确认 `nodejs-lts` deb 满足要求。
+Pi 的 Node 版本要求写在包的 `engines.node`；换版本时同时确认 `nodejs` deb 满足要求。
 
 ### 升级 ccusage
 

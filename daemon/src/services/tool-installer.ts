@@ -40,8 +40,8 @@ export const INSTALLABLE_RUNTIME_TYPES = [
 export type InstallableRuntimeType = (typeof INSTALLABLE_RUNTIME_TYPES)[number]
 export type InstallableToolId = InstallableRuntimeType | 'ccusage'
 
-/** Pinned Node 24 patch shipped for runtime installs; bump with the daemon release. */
-export const NODE_VERSION = '24.21.0'
+/** Pinned Node patch shipped for runtime installs; bump with the daemon release. */
+export const NODE_VERSION = '26.14.0'
 const NODE_DIST_BASE = `https://registry.npmmirror.com/-/binary/node/v${NODE_VERSION}`
 
 const LATEST_VERSION_TTL_MS = 5 * 60 * 1000
@@ -155,7 +155,7 @@ export interface ToolInstallerDependencies {
 }
 
 /**
- * Install the pinned Node 24 into the single product bin directory.
+ * Install the pinned Node into the single product bin directory.
  *
  * POSIX extracts to ~/.local/lib/node and links node/npm/npx into ~/.local/bin.
  * Windows extracts the zip into the npm prefix root %USERPROFILE%\.local so
