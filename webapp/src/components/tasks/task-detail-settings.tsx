@@ -404,9 +404,8 @@ export function TaskDetailSettings({
   // 待办：默认智能体跟「重复设置」同属表单，保存时一起生效；进行中 / 已关闭只读展示本轮成员。
   // 值只占一行：位置即角色，第一个是执行者、第二个是审查者，不再重复写角色名。
   const roleLine = (executor: number | null, reviewer: number | null): string => {
-    // 空系列：卡里直接说清后果，别再让用户猜「未选择」意味着什么。
-    if (executor == null && reviewer == null)
-      return isPending ? '重复任务需要选择默认智能体' : '未选择'
+    // 空系列只说「未选择」；后果由下面的警示行讲，不在值里重复一遍。
+    if (executor == null && reviewer == null) return '未选择'
     const ids = [executor, reviewer].filter(
       (id, index, all): id is number => id != null && all.indexOf(id) === index,
     )

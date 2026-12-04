@@ -341,7 +341,9 @@ export const TaskAgentSheet = memo(function TaskAgentSheet({
                     className={cn(
                       'items-center gap-1 border-b border-slate-100 py-2 last:border-0',
                       canAssignRole
-                        ? 'grid grid-cols-[minmax(0,1fr)_2.75rem_2.75rem_2.75rem]'
+                        ? allowPause
+                          ? 'grid grid-cols-[minmax(0,1fr)_2.75rem_2.75rem_2.75rem]'
+                          : 'grid grid-cols-[minmax(0,1fr)_2.75rem_2.75rem]'
                         : 'flex',
                     )}
                   >
@@ -446,7 +448,7 @@ export const TaskAgentSheet = memo(function TaskAgentSheet({
                         )}
                       </>
                     )}
-                    {canAssignRole && !showPause && <span aria-hidden />}
+                    {canAssignRole && allowPause && !showPause && <span aria-hidden />}
                   </div>
                 )
               })}
