@@ -1,5 +1,5 @@
-import { render, screen } from '@testing-library/react'
-import { MemoryRouter } from 'react-router'
+import { fireEvent, render, screen } from '@testing-library/react'
+import { MemoryRouter, useLocation } from 'react-router'
 import { describe, expect, it, vi } from 'vitest'
 
 vi.mock('@/hooks/use-media-query', () => ({ useIsDesktop: () => false }))
@@ -87,9 +87,20 @@ function setup(teamId: number, repos: ReturnType<typeof repo>[]) {
   useCreateTaskStore.setState({ open: true })
 }
 
+let currentPath = ''
+function LocationProbe() {
+  currentPath = useLocation().pathname
+  return null
+}
+function testLocation() {
+  return currentPath
+}
+
 function renderDialog() {
+  currentPath = ''
   return render(
     <MemoryRouter>
+      <LocationProbe />
       <CreateTaskDialog />
     </MemoryRouter>,
   )
@@ -114,5 +125,20 @@ describe('创建任务层：选库回落不跨团队', () => {
     setup(2, [repo(10, 1), repo(12, 2)])
     renderDialog()
     expect(screen.getByText('R12')).toBeTruthy()
+  })
+
+  it('空库时不在底部再重复一遍提示（选择器已写「还没有代码库」）', () => {
+    setup(2, [repo(10, 1)])
+    renderDialog()
+    expect(screen.getByText('还没有代码库')).toBeTruthy()
+    expect(screen.queryByText(/先在代码库页添加或恢复一个代码库，再回来创建任务/)).toBeNull()
+  })
+
+  it('空库时点选择器给出路：跳到 /repos 代码库页，而不是卡在原地', () => {
+    setup(2, [repo(10, 1)])
+    renderDialog()
+    fireEvent.click(screen.getByText('还没有代码库'))
+    // MemoryRouter 下断言路由真的变了：路径写错（如曾经写的 /home/repos）会落到兜底 /home
+    expect(testLocation()).toBe('/repos')
   })
 })

@@ -330,13 +330,6 @@ export function CreateTaskDialog() {
     }
   }
 
-  const notice = noRepo ? (
-    <div className="flex items-center gap-1.5 px-4 pb-1 text-[13px] leading-5 text-amber-700">
-      <AlertCircle size={14} className="shrink-0" />
-      <span>先在代码库页添加或恢复一个代码库，再回来创建任务。</span>
-    </div>
-  ) : null
-
   const contextRow = (
     <div className="mx-4 flex h-11 items-center gap-1 border-b border-[#F0F1F3]">
       <button
@@ -344,24 +337,27 @@ export function CreateTaskDialog() {
         onClick={() => {
           if (noRepo) {
             closeCreateTask()
-            navigate('/home/repos')
+            navigate('/repos')
             return
           }
           setRepoPickerOpen(true)
         }}
         className="flex h-9 min-w-0 flex-1 items-center gap-2 rounded-lg text-left transition-opacity hover:opacity-70 active:opacity-60"
       >
-        {loading ? (
-          <Loader2 size={17} className="shrink-0 animate-spin text-[#5f6770]" />
-        ) : noRepo ? (
-          <AlertCircle size={17} className="shrink-0 text-[#B26A00]" />
-        ) : (
-          <span className="shrink-0 leading-none" style={{ color: '#5f6770' }}>
-            <RepoTypeIcon type={repo?.repoType ?? 'git'} size={17} />
-          </span>
-        )}
+        {/* 图标统一包一层定尺寸容器，配合文字的 leading-none，避免 SVG 与文本行高不一致导致视觉不居中 */}
+        <span className="flex size-4 shrink-0 items-center justify-center leading-none">
+          {loading ? (
+            <Loader2 size={16} className="animate-spin text-[#5f6770]" />
+          ) : noRepo ? (
+            <AlertCircle size={16} className="text-[#B26A00]" />
+          ) : (
+            <span style={{ color: '#5f6770' }}>
+              <RepoTypeIcon type={repo?.repoType ?? 'git'} size={16} />
+            </span>
+          )}
+        </span>
         <span
-          className={`truncate text-[15px] ${noRepo || loading ? 'text-[#8A9199]' : 'text-[#333]'}`}
+          className={`truncate text-[15px] leading-none ${noRepo || loading ? 'text-[#8A9199]' : 'text-[#333]'}`}
         >
           {loading ? '加载中…' : noRepo ? '还没有代码库' : repoLabel}
         </span>
@@ -514,7 +510,6 @@ export function CreateTaskDialog() {
             ) : undefined
           }
           onSubmitShortcut={() => void send()}
-          aboveToolbar={notice}
           leadingActions={
             <button
               type="button"
