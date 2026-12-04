@@ -207,7 +207,8 @@ export interface MentionEditorRef {
   getMentionedAgentIds: () => number[]
   /**
    * 插入若干个附件节点：
-   * - 不传 atAnchor：在光标处插入，光标落在最后一项之后（focus: false 时不抢焦点，截图进标注页用）；
+   * - 不传 atAnchor / atEnd：在光标处插入，光标落在最后一项之后（focus: false 时不抢焦点）；
+   * - 传 atEnd：追加到文档末尾；
    * - 传 atAnchor：按文档坐标插到指定位置，只插节点、不补空格（恢复占位用，不影响其它 anchor）。
    */
   insertAttachmentPlaceholders: (
@@ -216,10 +217,12 @@ export interface MentionEditorRef {
       name: string
       type: 'image' | 'file'
       preview?: string | null
+      /** 上传中（默认）/ 仅本地预览，等完成标注再上传 / 已就绪 */
       status?: InlineAttachmentAttrs['status']
       src?: string | null
+      sourceRef?: string | null
     }>,
-    options?: { focus?: boolean; atAnchor?: number },
+    options?: { focus?: boolean; atEnd?: boolean; atAnchor?: number },
   ) => void
   /** 按 key 改节点 attrs（进度 / 就绪 / 失败）；找不到节点就什么都不做 */
   updateAttachment: (key: string, patch: Partial<InlineAttachmentAttrs>) => void
@@ -227,6 +230,8 @@ export interface MentionEditorRef {
   removeAttachment: (key: string) => void
   /** 按 key 取节点当前展示名（详情层兜底：登记表里已经没有这一项时也要能显示 / 移除） */
   getAttachment: (key: string) => { name: string; status: InlineAttachmentAttrs['status'] } | null
+  /** 按 canonical 引用找已就绪的图片节点 key；找不到返回 null */
+  findAttachmentKeyBySrc: (src: string) => string | null
   /**
    * 把一条已完成的大文件引用追加到文档末尾（最后一段末尾）。
    * 不改变当前 selection、不抢焦点；插入后 onUpdate 会回调 onChange。
@@ -376,7 +381,7 @@ export function parseMarkdownToNodes(
       } else {
         const parts = workfileRefParts(`mention://workfile/${id}`)
         nodes.push({
-          type: INLINE_ATTACHMENT_FILE,
+          type: bang ? INLINE_ATTACHMENT_IMAGE : INLINE_ATTACHMENT_FILE,
           attrs: {
             // 稳定 key：草稿重开、上传完成插入用同一套定位方式
             key: parts ? `workfile-${parts.computerId}-${parts.id}` : `workfile-draft-${id}`,
@@ -719,6 +724,7 @@ export const MentionEditor = forwardRef<MentionEditorRef, MentionEditorProps>(
           src: item.src ?? null,
           status: item.status ?? 'uploading',
           preview: item.preview ?? null,
+          sourceRef: item.sourceRef ?? null,
         })
 
         // 恢复占位：按坐标插，只插节点不补空格——补空格会移动后面节点的坐标
@@ -735,8 +741,18 @@ export const MentionEditor = forwardRef<MentionEditorRef, MentionEditorProps>(
           return
         }
 
-        const { $from } = editor.state.selection
-        const textBefore = $from.parent.textContent.slice(0, $from.parentOffset)
+        const { doc } = editor.state
+        const last = doc.lastChild
+        const atEnd = options?.atEnd === true
+        const insertPos = last?.isTextblock ? doc.content.size - 1 : doc.content.size
+        const textBefore = atEnd
+          ? last?.isTextblock
+            ? last.textContent
+            : ''
+          : editor.state.selection.$from.parent.textContent.slice(
+              0,
+              editor.state.selection.$from.parentOffset,
+            )
         const nodes: Array<Record<string, unknown>> = []
         if (textBefore && !/\s$/.test(textBefore)) nodes.push({ type: 'text', text: ' ' })
         for (const item of items) {
@@ -749,7 +765,8 @@ export const MentionEditor = forwardRef<MentionEditorRef, MentionEditorProps>(
         }
         const chain = editor.chain()
         const withFocus = options?.focus === false ? chain : chain.focus()
-        withFocus.insertContent(nodes).run()
+        if (atEnd) withFocus.insertContentAt(insertPos, nodes, { updateSelection: false }).run()
+        else withFocus.insertContent(nodes).run()
       },
       getAttachment: (key) => {
         if (!editor) return null
@@ -840,6 +857,19 @@ export const MentionEditor = forwardRef<MentionEditorRef, MentionEditorProps>(
         // 状态更新不进撤销栈：撤销不该把已传完的图翻回「上传中」
         tr.setMeta('addToHistory', false)
         editor.view.dispatch(tr)
+      },
+      findAttachmentKeyBySrc: (src) => {
+        if (!editor) return null
+        let key: string | null = null
+        editor.state.doc.descendants((node) => {
+          // 只复用图片节点；文件条即使引用相同，也不能把标注结果写回文件节点
+          if (node.type.name !== INLINE_ATTACHMENT_IMAGE) return
+          if (node.attrs.status !== 'ready') return
+          if (node.attrs.src !== src && node.attrs.sourceRef !== src) return
+          key = (node.attrs.key as string | null) ?? null
+          return false
+        })
+        return key
       },
     }))
 

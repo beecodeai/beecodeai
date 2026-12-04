@@ -22,7 +22,7 @@ import { getFileResourceUrl } from '@/utils/file-resource-url'
 export const INLINE_ATTACHMENT_IMAGE = 'attachmentImage'
 export const INLINE_ATTACHMENT_FILE = 'attachmentFile'
 
-export type InlineAttachmentStatus = 'ready' | 'uploading' | 'failed'
+export type InlineAttachmentStatus = 'ready' | 'uploading' | 'failed' | 'pending'
 export type InlineAttachmentKind = 'image' | 'file'
 
 export interface InlineAttachmentAttrs {
@@ -35,6 +35,8 @@ export interface InlineAttachmentAttrs {
   status: InlineAttachmentStatus
   /** 本地缩略图 data URL，不落盘、不写进 Markdown */
   preview: string | null
+  /** 预览入口的来源 canonical 引用；标注替换后仍指向原图，用于复用同一节点 */
+  sourceRef?: string | null
 }
 
 export interface InlineAttachmentPreviewItem {
@@ -70,6 +72,8 @@ const attachmentAttributes = {
   src: { default: null },
   status: { default: 'ready' },
   preview: { default: null },
+  /** 预览入口的来源 canonical 引用；标注替换后不变 */
+  sourceRef: { default: null },
 }
 
 // ── 展示地址解析 ────────────────────────────────────────────────
@@ -430,6 +434,7 @@ function createReconcilePlugin(runtime: InlineAttachmentRuntime) {
       }
 
       const stale: Array<{ pos: number; attrs: InlineAttachmentAttrs }> = []
+      const stalePending: Array<{ pos: number; size: number }> = []
       // 一次走完：按文档顺序累计坐标，每个附件节点记下它前面的长度
       let offset = 0
       newState.doc.descendants((node, pos) => {
@@ -440,13 +445,19 @@ function createReconcilePlugin(runtime: InlineAttachmentRuntime) {
         if (node.isInline) {
           if (isInlineAttachmentNode(node)) {
             const attrs = node.attrs as InlineAttachmentAttrs
+            const key = typeof attrs.key === 'string' ? attrs.key : ''
             // 落在空白边界上：正文序列化会裁掉图片前后的行尾空格，按字符数存的位置
             // 回来时会偏一个空格。规整到「上一个非空白字符之后」，两次计算就一致了。
-            if (typeof attrs.key === 'string' && attrs.key) {
-              actions?.onAnchored?.(attrs.key, offsetAtWordBoundary(newState.doc, pos, offset))
+            if (key) {
+              actions?.onAnchored?.(key, offsetAtWordBoundary(newState.doc, pos, offset))
             }
-            if (attrs.status === 'uploading' && !actions?.isLiveUpload(attrs.key ?? '')) {
-              stale.push({ pos, attrs })
+            if (!actions?.isLiveUpload(key)) {
+              if (attrs.status === 'pending') {
+                // 撤销恢复的 pending 已经不在标注里，也不会再上传：直接收口，不能停在“可发送但会被丢掉”
+                stalePending.push({ pos, size: node.nodeSize })
+              } else if (attrs.status === 'uploading') {
+                stale.push({ pos, attrs })
+              }
             }
           }
           offset += 1
@@ -454,9 +465,12 @@ function createReconcilePlugin(runtime: InlineAttachmentRuntime) {
         }
         return true
       })
-      if (stale.length === 0) return null
+      if (stale.length === 0 && stalePending.length === 0) return null
 
       const tr = newState.tr
+      for (const { pos, size } of stalePending.sort((a, b) => b.pos - a.pos)) {
+        tr.delete(pos, pos + size)
+      }
       for (const { pos, attrs } of stale) {
         tr.setNodeMarkup(pos, undefined, { ...attrs, status: 'failed' })
       }

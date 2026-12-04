@@ -50,6 +50,37 @@ function insertUploading(editor: Editor) {
   })
 }
 
+function insertPending(editor: Editor) {
+  editor.commands.setContent({
+    type: 'doc',
+    content: [
+      {
+        type: 'paragraph',
+        content: [
+          {
+            type: INLINE_ATTACHMENT_IMAGE,
+            attrs: {
+              key: 'p1',
+              name: 'shot.png',
+              src: null,
+              status: 'pending',
+              preview: 'data:image/png;base64,x',
+            },
+          },
+        ],
+      },
+    ],
+  })
+}
+
+function hasImage(editor: Editor): boolean {
+  let found = false
+  editor.state.doc.descendants((node) => {
+    if (node.type.name === INLINE_ATTACHMENT_IMAGE) found = true
+  })
+  return found
+}
+
 /** 读文档里第一张内联图的状态；没有就抛，免得断言在空文档上假通过 */
 function firstStatus(editor: Editor): InlineAttachmentStatus {
   let status: InlineAttachmentStatus | null = null
@@ -94,6 +125,24 @@ describe('内联附件对账', () => {
       attrs: { key: 'k2', name: 'b.png', src: null, status: 'uploading', preview: null },
     })
     expect(anchors.at(-1)).toEqual(['k1', 3])
+    editor.destroy()
+  })
+
+  it('登记在途的 pending 截图不会被对账删掉', () => {
+    const editor = createEditor(() => true)
+    insertPending(editor)
+    editor.commands.insertContentAt(1, 'x')
+    expect(hasImage(editor)).toBe(true)
+    editor.destroy()
+  })
+
+  it('撤销恢复的 pending 没有在途上传，由对账直接删掉，不能停在可发送状态', () => {
+    let live = true
+    const editor = createEditor(() => live)
+    insertPending(editor)
+    live = false
+    editor.commands.insertContentAt(1, 'x')
+    expect(hasImage(editor)).toBe(false)
     editor.destroy()
   })
 

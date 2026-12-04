@@ -51,6 +51,7 @@ import {
   readInlineGroup,
   registerInlineUpload,
   releaseInlineGroupEditor,
+  removeInlineEntry,
   restoreMissingInlineEntries,
   setInlineAnchor,
   setInlineFile,
@@ -69,6 +70,7 @@ import {
   TemporaryCredentialForm,
 } from '@/components/tasks/temporary-credential-form.js'
 import type { RepoListResponse } from '@/lib/schemas/repos-api.js'
+import { errorText } from '@/lib/sdk'
 import {
   ATTACHMENT_UPLOAD_MAX_BYTES,
   attachmentTooLargeMessage,
@@ -103,10 +105,22 @@ export interface TaskMessageEditorRef {
   attachSharedFiles: (files: File[]) => Promise<void>
   /** 插入一张图片并后台上传；返回节点 key（上传中占位已插入） */
   insertImageAndUpload: (file: File, preview?: string) => string | null
+  /** 插入一张只显示本地预览的图片节点（暂不上传，等标注完成）；返回 key */
+  insertPendingImage: (file: File, preview?: string) => string | null
+  /** 按 canonical 引用插入一张已就绪的图片节点（预览入口，不上传）；返回 key */
+  insertReadyImage: (ref: string, name: string, preview?: string) => string | null
+  /** 预览入口：已有同一 canonical 引用的图就复用，否则插入；返回 key + 是否新建 */
+  ensureReadyImage: (
+    ref: string,
+    name: string,
+    preview?: string,
+  ) => { key: string; created: boolean } | null
+  /** 上传 pending 节点的原图（没画标注直接完成）；成功返回 true */
+  uploadPendingImage: (key: string, signal?: AbortSignal) => Promise<boolean>
   /** 用新图替换指定节点的图片（标注完成）；成功返回 true */
-  replaceInlineImage: (key: string, file: File) => Promise<boolean>
-  /** 上传标注图并在光标处插入一张新图片（预览图标注完成）；成功返回 true */
-  insertAnnotatedImage: (file: File) => Promise<boolean>
+  replaceInlineImage: (key: string, file: File, signal?: AbortSignal) => Promise<boolean>
+  /** 按 key 删除节点（取消本次新建的图） */
+  removeAttachment: (key: string) => void
   /** 主动收起输入焦点（截图后进标注页时用，避免键盘把内容区压小） */
   blur: () => void
   /** Insert an agent mention chip at the current cursor position */
@@ -172,6 +186,8 @@ export interface TaskMessageEditorProps {
   annotating?: boolean
   /** 点草稿里的内联图：交给标注页（不传则走普通预览） */
   onInlineImageAnnotate?: (item: { key: string; src: string; name: string }) => void
+  /** 输入框里正在标注的图被删除（退格 / ✕）：通知上层关闭标注 */
+  onInlineImageRemoved?: (key: string) => void
   /** 点内联项时打开预览（任务详情页传入现有 handlePreviewRequest） */
   onAttachmentPreview?: AttachmentPreviewRequestHandler
   /** 大文件上传完成后没有挂载编辑器时，把引用写进这个任务的持久化草稿 */
@@ -213,6 +229,7 @@ export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEdi
       onScreenshot,
       annotating = false,
       onInlineImageAnnotate,
+      onInlineImageRemoved,
       onAttachmentPreview,
       draftStore,
       leadingActions,
@@ -247,6 +264,9 @@ export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEdi
     const inlineActionsRef = useRef<InlineAttachmentActions | null>(null)
     // 标注替换期间：节点正在换图，别让对账插件把它判成「对不上上传表」
     const replacingKeysRef = useRef(new Set<string>())
+    // 只显示本地预览、还没上传的图（截图 → 标注期间）：File 留在这里，完成标注时才上传
+    const pendingFilesRef = useRef(new Map<string, File>())
+    const [pendingRenderCount, setPendingRenderCount] = useState(0)
     const inlineGroupKey = uploadCacheKey ?? `comment:anon:${taskId ?? 'local'}`
     const [inlineSnapshot, setInlineSnapshot] = useState<InlineUploadSnapshot>({
       entries: [],
@@ -382,10 +402,12 @@ export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEdi
     useEffect(() => {
       // 上传中 / 失败都挡住发送：失败没处理就发出去，附件会静默丢。
       // 大文件不挡（现有行为），传完落正文末尾。
+      // pending（截图进标注、还没上传的图）也要挡：没有 src 的节点发送时会被序列化丢掉
       const blocked =
         inlineSnapshot.uploading > 0 ||
         inlineSnapshot.failed > 0 ||
         inlinePreparing > 0 ||
+        pendingRenderCount > 0 ||
         pendingUpload !== null
       onUploadingChange?.(Boolean(blocked))
     }, [
@@ -393,6 +415,7 @@ export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEdi
       inlineSnapshot.failed,
       inlineSnapshot.uploading,
       onUploadingChange,
+      pendingRenderCount,
       pendingUpload,
     ])
     const [credentialPickerOpen, setCredentialPickerOpen] = useState(false)
@@ -583,45 +606,179 @@ export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEdi
       [inlineGroupKey],
     )
 
-    /** 标注完成：上传新图并替换该节点的图片 */
-    const replaceInlineImage = useCallback(
-      async (key: string, file: File): Promise<boolean> => {
+    /** 只显示本地预览的图（截图 → 标注期间）：先不上传，完成标注后再传 */
+    const insertPendingImage = useCallback((file: File, preview?: string): string | null => {
+      const editor = editorRef.current
+      if (!editor) {
+        toast.error('输入区未就绪，请稍后重试')
+        return null
+      }
+      if (file.size > ATTACHMENT_UPLOAD_MAX_BYTES) {
+        toast.error(attachmentTooLargeMessage())
+        return null
+      }
+      const key = `inline-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
+      pendingFilesRef.current.set(key, file)
+      setPendingRenderCount(pendingFilesRef.current.size)
+      // 插在末尾：标注页关掉后图就在正文最后
+      editor.insertAttachmentPlaceholders(
+        [{ key, name: file.name, type: 'image', preview: preview ?? null, status: 'pending' }],
+        { focus: false, atEnd: true },
+      )
+      if (!preview) {
+        // 调用方（截图入口）已经为同一张图读过 dataURL 时直接复用，不再读第二遍
+        void readImagePreview(file).then((next) => {
+          if (!next) return
+          editorRef.current?.updateAttachment(key, { preview: next })
+        })
+      }
+      return key
+    }, [])
+
+    /** 按 canonical 引用插入一张已就绪的图片节点（预览入口），不上传 */
+    const insertReadyImage = useCallback(
+      (ref: string, name: string, preview?: string): string | null => {
+        const editor = editorRef.current
+        if (!editor) {
+          toast.error('输入区未就绪，请稍后重试')
+          return null
+        }
+        const key = `inline-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
+        editor.insertAttachmentPlaceholders(
+          [
+            {
+              key,
+              name,
+              type: 'image',
+              preview: preview ?? null,
+              status: 'ready',
+              src: ref,
+              sourceRef: ref,
+            },
+          ],
+          { focus: false, atEnd: true },
+        )
+        return key
+      },
+      [],
+    )
+
+    /** 预览入口：已有同一 canonical 引用的图就复用，否则插入 */
+    const ensureReadyImage = useCallback(
+      (ref: string, name: string, preview?: string): { key: string; created: boolean } | null => {
+        const editor = editorRef.current
+        if (!editor) {
+          toast.error('输入区未就绪，请稍后重试')
+          return null
+        }
+        const existing = editor.findAttachmentKeyBySrc(ref)
+        // 复用已有节点时不要改 name / preview：它可能已经是上一次的标注图，
+        // 改回原图会让缩略图和评论里的实际附件不一致。
+        if (existing) return { key: existing, created: false }
+        const key = insertReadyImage(ref, name, preview)
+        return key ? { key, created: true } : null
+      },
+      [insertReadyImage],
+    )
+
+    /** pending 图上传原图（没画标注直接完成）；成功返回 true */
+    const uploadPendingImage = useCallback(
+      async (key: string, signal?: AbortSignal): Promise<boolean> => {
+        const file = pendingFilesRef.current.get(key)
         const client = getClient()
-        if (!client) {
-          // 这条以前静默返回 false：标注页停在原地，用户以为点了没反应
-          console.error('[图片标注] 替换标注图失败：client-missing', { key })
-          toast.error('保存失败，请重试')
+        if (!file || !client) {
+          console.error('[图片标注] 上传 pending 图失败：文件或客户端缺失', { key })
+          if (!signal?.aborted) toast.error('图片还在准备，请稍后重试')
           return false
         }
+        // 标注打开期间节点保持干净缩略图：上传状态由标注页页脚承担，不切 uploading
+        try {
+          const result = await client.attachment.upload({
+            ...(taskId ? { taskId } : {}),
+            file,
+            signal,
+          })
+          if (signal?.aborted) return false
+          pendingFilesRef.current.delete(key)
+          setPendingRenderCount(pendingFilesRef.current.size)
+          editorRef.current?.updateAttachment(key, {
+            status: 'ready',
+            src: result.attachmentRef,
+            name: result.filename,
+            preview: null,
+          })
+          return true
+        } catch (err) {
+          if (signal?.aborted) return false
+          if ((err as { code?: string }).code === 'ReadOnlyAccount') {
+            console.error('[图片标注] 只读账号拒绝上传原图:', err)
+            return false
+          }
+          console.error('[TaskMessageEditor] 上传 pending 图失败:', err)
+          // 失败留在 pending：节点只显示本地图，具体原因由这里 toast 一次
+          editorRef.current?.updateAttachment(key, { status: 'pending' })
+          toast.error(errorText(err))
+          return false
+        }
+      },
+      [taskId],
+    )
+
+    /** 标注完成：上传新图并替换该节点的图片 */
+    const replaceInlineImage = useCallback(
+      async (key: string, file: File, signal?: AbortSignal): Promise<boolean> => {
+        const client = getClient()
+        if (!client) {
+          console.error('[图片标注] 替换标注图失败：client-missing', { key })
+          if (!signal?.aborted) toast.error('输入区未就绪，请稍后重试')
+          return false
+        }
+        const wasPending = pendingFilesRef.current.has(key)
         replacingKeysRef.current.add(key)
-        // 先标成上传中：节点继续显示旧图 + loading，成功后换成新图
-        editorRef.current?.updateAttachment(key, { status: 'uploading' })
+        // 标注打开期间节点保持干净缩略图：保存状态由标注页页脚承担
         try {
           // 不设应用层超时：慢上传交给传输层，自己再加一层只会把正常慢传误杀成失败
           const result = await client.attachment.upload({
             ...(taskId ? { taskId } : {}),
             file,
+            signal,
           })
+          if (signal?.aborted) return false
           // 成功：这张节点从此显示标注图，原图那次上传的结果作废
-          supersedeInlineEntry(inlineGroupKey, key)
+          if (wasPending) {
+            pendingFilesRef.current.delete(key)
+            setPendingRenderCount(pendingFilesRef.current.size)
+          } else {
+            supersedeInlineEntry(inlineGroupKey, key)
+          }
           editorRef.current?.updateAttachment(key, {
             status: 'ready',
             src: result.attachmentRef,
-            // 名字跟着文件走：调用方传的是「沿用原图名」的文件，这里不再写死
+            // 名字跟着文件走：调用方传的是「-标注」文件，这里不再写死
             name: file.name,
             // preview 是插入时生成的原始截图 data URL；不清掉，缩略图和再次标注都会用回原图
             preview: null,
           })
           return true
         } catch (err) {
+          if (signal?.aborted) return false
+          if ((err as { code?: string }).code === 'ReadOnlyAccount') {
+            console.error('[图片标注] 只读账号拒绝上传标注图:', err)
+            return false
+          }
           console.error('[TaskMessageEditor] Replace inline image failed:', err)
           // 失败保留标注页（调用方据此不解散），用户可再点一次完成。
-          // 不 abort 原图上传：它是这张图此刻唯一的 src 来源。
-          // 三态回落：还在传 → uploading；已就绪 → ready；原图也失败 → failed
-          // （否则会出现「ready 但没有 src」，发送时被序列化静默丢掉）。
-          const entry = readInlineGroup(inlineGroupKey).entries.find((item) => item.key === key)
-          editorRef.current?.updateAttachment(key, { status: entry?.status ?? 'failed' })
-          toast.error('保存失败，请重试')
+          if (wasPending) {
+            // pending：原图本就没上传，失败必须留在 pending，不能变成无 src 的 ready
+            editorRef.current?.updateAttachment(key, { status: 'pending' })
+          } else {
+            // 不 abort 原图上传：它是这张图此刻唯一的 src 来源。
+            // 三态回落：还在传 → uploading；已就绪 → ready；原图也失败 → failed
+            // （否则会出现「ready 但没有 src」，发送时被序列化静默丢掉）。
+            const entry = readInlineGroup(inlineGroupKey).entries.find((item) => item.key === key)
+            editorRef.current?.updateAttachment(key, { status: entry?.status ?? 'failed' })
+          }
+          toast.error(errorText(err))
           return false
         } finally {
           replacingKeysRef.current.delete(key)
@@ -630,41 +787,20 @@ export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEdi
       [inlineGroupKey, taskId],
     )
 
-    /** 预览图标注完成：先上传，成功后在光标处插入一张新图片；失败不落失败节点。 */
-    const insertAnnotatedImage = useCallback(
-      async (file: File): Promise<boolean> => {
-        const editor = editorRef.current
-        const client = getClient()
-        if (!editor || !client) {
-          toast.error('输入区未就绪，请稍后重试')
-          return false
+    /** 按 key 删除节点（取消本次新建的图 / 详情层移除） */
+    const removeAttachment = useCallback(
+      (key: string) => {
+        if (pendingFilesRef.current.delete(key)) {
+          setPendingRenderCount(pendingFilesRef.current.size)
         }
-        try {
-          const result = await client.attachment.upload({
-            ...(taskId ? { taskId } : {}),
-            file,
-          })
-          // 已经传完的图直接以就绪状态插入：不登记在途，也就不会进恢复流程
-          editor.insertAttachmentPlaceholders(
-            [
-              {
-                key: `inline-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
-                name: result.filename,
-                type: 'image',
-                status: 'ready',
-                src: result.attachmentRef,
-              },
-            ],
-            { focus: false },
-          )
-          return true
-        } catch (err) {
-          console.error('[TaskMessageEditor] 插入标注图失败:', err)
-          toast.error('保存失败，请重试')
-          return false
+        if (hasInlineEntry(inlineGroupKey, key)) {
+          // 登记表里的项：中止上传、释放 File、删节点一起收拾
+          removeInlineEntry(inlineGroupKey, key)
+          return
         }
+        editorRef.current?.removeAttachment?.(key)
       },
-      [taskId],
+      [inlineGroupKey],
     )
 
     const handlePickImage = useCallback(() => {
@@ -992,7 +1128,11 @@ export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEdi
       },
       onRemoved: (key: string) => {
         // 退格 / 清空：中止在途请求、释放 File
+        if (pendingFilesRef.current.delete(key)) {
+          setPendingRenderCount(pendingFilesRef.current.size)
+        }
         dropInlineEntry(inlineGroupKey, key)
+        onInlineImageRemoved?.(key)
       },
       onAnchored: (key: string, anchor: number) => {
         // 每次文档事务后回写位置：卸载后回来按它插回原位置
@@ -1000,7 +1140,9 @@ export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEdi
       },
       // 替换期间也算「在途」：否则对账插件会把正在替换的节点当成对不上上传表，标成失败
       isLiveUpload: (key: string) =>
-        hasInlineEntry(inlineGroupKey, key) || replacingKeysRef.current.has(key),
+        hasInlineEntry(inlineGroupKey, key) ||
+        replacingKeysRef.current.has(key) ||
+        pendingFilesRef.current.has(key),
     }
 
     useImperativeHandle(ref, () => ({
@@ -1013,8 +1155,12 @@ export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEdi
         await uploadInline(files, { original: false })
       },
       insertImageAndUpload,
+      insertPendingImage,
+      insertReadyImage,
+      ensureReadyImage,
+      uploadPendingImage,
       replaceInlineImage,
-      insertAnnotatedImage,
+      removeAttachment,
       insertMention: (agentId: number, label?: string) => {
         editorRef.current?.insertMention(agentId, label)
       },
