@@ -9,6 +9,9 @@ import android.graphics.PixelFormat;
 import android.hardware.display.DisplayManager;
 import android.hardware.display.VirtualDisplay;
 import android.media.ImageReader;
+import android.media.MediaCodec;
+import android.media.MediaCodecInfo;
+import android.media.MediaFormat;
 import android.net.LocalSocket;
 import android.net.LocalSocketAddress;
 import android.os.Binder;
@@ -19,11 +22,15 @@ import android.os.Looper;
 import android.os.SystemClock;
 import android.util.Base64;
 import android.util.Log;
+import android.view.Surface;
 import android.view.ViewGroup;
 import android.webkit.RenderProcessGoneDetail;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
+
+import com.beecodeai.vision.Fmp4Muxer;
+import com.beecodeai.vision.StreamServer;
 
 import org.json.JSONObject;
 
@@ -36,6 +43,7 @@ import java.io.OutputStream;
 import java.net.InetAddress;
 import java.net.ServerSocket;
 import java.net.Socket;
+import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.SecureRandom;
@@ -44,6 +52,7 @@ import java.util.HashSet;
 import java.util.Iterator;
 import java.util.Set;
 import java.util.concurrent.Callable;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.FutureTask;
@@ -58,12 +67,20 @@ import java.util.concurrent.atomic.AtomicBoolean;
  * （任务 44722 的边界）。{@code :browser} 用 {@link WebView#setDataDirectorySuffix} 和数据目录隔离，
  * 由 {@link ServerRuntimeService} 用 {@code BIND_ABOVE_CLIENT} 绑定，拿到前台服务优先级。
  *
- * <p>控制 API 和 CDP 桥都只监听 127.0.0.1：控制 API 用发现文件里的 controlToken 鉴权，
- * CDP 用 per-instance token；两者都不绑定 Agent 身份。
+ * <p>控制 API 和 CDP 桥都只监听 127.0.0.1：控制 API 用 App 内部文件
+ * {@code getFilesDir()/browser-internal.json} 里的 controlToken 鉴权（不是发现文件，环境里的 CLI 不读它，
+ * 只由 App 主进程的 BrowserCoordinator 转发），CDP 用 per-instance token；两者都不绑定 Agent 身份。
+ *
+ * <p>除 App 转发的控制命令外，控制面上还有三条 App 内部路径：{@code GET /api/browser/status}
+ * （在 manager 队列外读 volatile 状态）、{@code POST /api/browser/viewer/on|off}（虚拟屏接/断 H.264 编码器）、
+ * {@code GET /api/browser/stream?ticket=}（页面 {@code <video>} 直连的 fMP4 实时画面，只认票据）。
  */
 public class AgentBrowserService extends Service {
     private static final String TAG = "BeeAgentBrowser";
-    /** 空闲关闭：没有 holder、也没有 CDP 流量，持续 5 分钟就销毁实例（只关 WebView，进程保留控制面）。 */
+    /**
+     * 空闲关闭：没有 holder、没有查看器、也没有 CDP 流量，持续 5 分钟就销毁实例（只关 WebView，进程保留控制面）。
+     * 查看器开着时不算空闲：用户可能盯着一个静态页面看很久。
+     */
     private static final long IDLE_CLOSE_MS = 5 * 60_000L;
     private static final long DEFAULT_TIMEOUT_MS = 5 * 60_000L;
     /** devtools 通道探活超时；连续两次失败才判实例失效。 */
@@ -84,6 +101,21 @@ public class AgentBrowserService extends Service {
     private static final int VIEWPORT_HEIGHT = 1688;
     private static final int VIEWPORT_DPI = 320;
     private static final String DATA_DIR_SUFFIX = "agent-browser";
+    /** 查看器画面参数：和虚拟屏幕服务同一套（30fps / 2Mbps / 1 秒一个关键帧）。 */
+    private static final int VIEWER_FPS = 30;
+    private static final int VIEWER_BITRATE = 2_000_000;
+    private static final int VIEWER_I_FRAME_SECONDS = 1;
+    /** 停编码时等 drain 线程的上限；超时就继续释放编码器，线程会拿到 IllegalStateException 自行退出。 */
+    private static final long ENCODER_JOIN_MS = 500L;
+    /**
+     * viewer/on 里等编码器出 SPS/PPS 的上限：StreamServer 只在客户端接入时补发缓存的 init，
+     * 票据在 init 之前交出去，页面 {@code <video>} 会先收到只有分片没有 moov 的流，直接播不了。
+     */
+    private static final long VIEWER_INIT_WAIT_MS = 700L;
+    /** 对 App 暴露的实例状态：starting = 正在建 WebView，idle = 没有实例，running = 实例就绪。 */
+    private static final String STATE_STARTING = "starting";
+    private static final String STATE_IDLE = "idle";
+    private static final String STATE_RUNNING = "running";
 
     private final Object stateLock = new Object();
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
@@ -105,10 +137,19 @@ public class AgentBrowserService extends Service {
 
     private ControlServer controlServer;
     private CdpBridge bridge;
+    /**
+     * 只借用它的分片广播和 {@link StreamServer#serveStream}：HTTP 入口仍是本服务的
+     * {@link ControlServer}（画面流和状态不排队），所以 {@code start()} 不调、Router 也不会被调用。
+     */
+    private final StreamServer streamServer = new StreamServer(
+            (socket, method, path, query, request, in) -> {
+            });
 
     private boolean supported;
     private volatile boolean destroyed;
     private String controlToken;
+    /** 状态请求在 manager 队列外读这个字段：建实例的 15 秒不能挡住 /api/browser/status。 */
+    private volatile String browserState = STATE_IDLE;
 
     private WebView webView;
     private Presentation presentation;
@@ -117,6 +158,15 @@ public class AgentBrowserService extends Service {
     private String instanceToken;
     private String devtoolsSocket;
     private volatile boolean instanceDead;
+
+    /** 查看器开关：置位期间 watchdog 不按空闲关闭实例（用户可能盯着静态页面看）。 */
+    private volatile boolean viewerOn;
+    /** 只对 /api/browser/stream 有效的只读票据；viewer/off 或流断开即作废。 */
+    private volatile String viewerTicket;
+    /** 编码器和 drain 线程只在 manager 线程上建/拆，和实例生命周期同一个串行队列。 */
+    private MediaCodec encoder;
+    private Surface encoderSurface;
+    private Thread encoderThread;
 
     private String holder;
     /** 内部过期判断用单调时钟（不受系统改时间影响）。 */
@@ -138,6 +188,8 @@ public class AgentBrowserService extends Service {
             }
             WebView.setWebContentsDebuggingEnabled(true);
         }
+        // 页面崩溃 / 关页面不会调 viewer/off：流断开由这个回调收尾。
+        streamServer.setOnStreamClosed(this::onViewerStreamClosed);
         controlToken = randomToken(32);
         try {
             controlServer = new ControlServer();
@@ -145,6 +197,7 @@ public class AgentBrowserService extends Service {
         } catch (IOException error) {
             Log.e(TAG, "control server failed", error);
         }
+        deleteLegacyDiscoveryFile();
         mainHandler.postDelayed(this::watchdog, 30_000L);
     }
 
@@ -173,7 +226,7 @@ public class AgentBrowserService extends Service {
             Log.w(TAG, "queue close instance failed", error);
         }
         manager.shutdown();
-        deleteDiscoveryFile();
+        deleteInternalFile();
         super.onDestroy();
     }
 
@@ -192,7 +245,7 @@ public class AgentBrowserService extends Service {
         }
 
         void start() throws IOException {
-            writeDiscoveryFile(server.getLocalPort(), controlToken);
+            writeInternalFile(server.getLocalPort(), controlToken);
             Thread thread = new Thread(() -> {
                 while (!server.isClosed()) {
                     try {
@@ -216,6 +269,11 @@ public class AgentBrowserService extends Service {
             } catch (IOException ignored) {
             }
         }
+
+        /** 控制端口：页面 video 直连同端口的 /api/browser/stream，App 不代理画面。 */
+        int port() {
+            return server.getLocalPort();
+        }
     }
 
     private void handleClient(Socket client) {
@@ -224,6 +282,11 @@ public class AgentBrowserService extends Service {
             Request request = Request.read(socket.getInputStream(), MAX_BODY_BYTES);
             if (request == null) {
                 respond(socket, 400, errorBody("InvalidParams", "无法解析请求"));
+                return;
+            }
+            // 画面流只认查看器票据、不验 controlToken：页面里的 <video> 发不出 Authorization 头。
+            if ("/api/browser/stream".equals(request.path)) {
+                handleStream(socket, request);
                 return;
             }
             String provided = request.bearerToken();
@@ -235,6 +298,21 @@ public class AgentBrowserService extends Service {
                     controlToken.getBytes(StandardCharsets.UTF_8))) {
                 respond(socket, 401, errorBody("AuthenticationRequired", "controlToken 不匹配"));
                 return;
+            }
+            // 状态在 manager 队列外读 volatile：建 WebView 要 15 秒，排队读状态会让页面超时白屏。
+            if ("/api/browser/status".equals(request.path)) {
+                handleStatus(socket, request);
+                return;
+            }
+            // 实例没就绪就别排队：排在 15 秒的建 WebView 后面，只会让页面的 2 秒 RPC 超时白屏。
+            if ("/api/browser/viewer/on".equals(request.path)) {
+                if (!STATE_RUNNING.equals(browserState)) {
+                    respond(socket, 400, errorBody("BrowserUnavailable", "浏览器实例没有就绪"));
+                    return;
+                }
+                // 和 dispatch 一样先把空闲计时刷新掉：否则排在队列里的空闲关闭可能先把实例关掉，
+                // 这个请求就会在实例刚好被关的瞬间失败。
+                markTraffic();
             }
             JSONObject result;
             try {
@@ -257,6 +335,54 @@ public class AgentBrowserService extends Service {
         } catch (Throwable error) {
             Log.w(TAG, "control request failed", error);
         }
+    }
+
+    /**
+     * 实时画面：校验只读票据后把 socket 交给 {@link StreamServer} 推 fMP4（chunked）。
+     *
+     * <p>票据只对这条流有效，断开即作废；断开时的收尾由 {@link #onViewerStreamClosed} 做，
+     * 不依赖页面调 viewer/off（页面崩溃调不到）。
+     */
+    private void handleStream(Socket socket, Request request) throws IOException {
+        if (!"GET".equals(request.method)) {
+            respond(socket, 400, errorBody("InvalidParams", "只支持 GET"));
+            return;
+        }
+        if (!supported) {
+            respond(socket, 400, errorBody("BrowserUnsupported", "当前系统版本不支持隐藏浏览器（需要 Android 9+）"));
+            return;
+        }
+        String provided = StreamServer.param(request.query, "ticket");
+        String expected = viewerTicket;
+        if (expected == null || !MessageDigest.isEqual(provided.getBytes(StandardCharsets.UTF_8),
+                expected.getBytes(StandardCharsets.UTF_8))) {
+            respond(socket, 403, errorBody("InvalidParams", "查看器票据无效或已失效"));
+            return;
+        }
+        // serveStream 自己再校验一次票据，并在最后一个客户端断开时清缓存、回调 onViewerStreamClosed。
+        streamServer.serveStream(socket, request.query);
+    }
+
+    /**
+     * 实例状态：只读 volatile，不进 manager 队列——正在建 WebView 时也要秒回 starting。
+     *
+     * <p>状态读不刷新空闲计时：页面开着但没人操作，实例仍然该按 5 分钟空闲关闭。
+     */
+    private void handleStatus(Socket socket, Request request) throws IOException {
+        if (!"GET".equals(request.method)) {
+            respond(socket, 400, errorBody("InvalidParams", "只支持 GET"));
+            return;
+        }
+        if (!supported) {
+            respond(socket, 400, errorBody("BrowserUnsupported", "当前系统版本不支持隐藏浏览器（需要 Android 9+）"));
+            return;
+        }
+        JSONObject result = new JSONObject();
+        try {
+            result.put("state", browserState);
+        } catch (org.json.JSONException ignored) {
+        }
+        respond(socket, 200, result.toString());
     }
 
     private JSONObject dispatch(Request request) throws ApiException, org.json.JSONException {
@@ -293,6 +419,18 @@ public class AgentBrowserService extends Service {
                 closeInstance();
                 JSONObject result = new JSONObject();
                 result.put("closed", true);
+                return result;
+            }
+            case "/api/browser/viewer/on": {
+                // 给当前实例的虚拟屏接编码器；页面拿 ticket + 控制端口直连 /api/browser/stream。
+                request.requireOnly();
+                return startViewer();
+            }
+            case "/api/browser/viewer/off": {
+                request.requireOnly();
+                stopViewer();
+                JSONObject result = new JSONObject();
+                result.put("viewer", "off");
                 return result;
             }
             default:
@@ -431,11 +569,14 @@ public class AgentBrowserService extends Service {
     }
 
     private void createInstance() throws ApiException {
+        // 建新实例前必须先停查看器：旧虚拟屏/ImageReader 马上要被销毁，编码器不能还挂在上面。
+        stopViewer();
         // 上一次销毁可能因为主线程卡住没做成、引用还占着：先重试，成功前不建新的，
         // 否则 buildInstance 会直接覆盖引用，把那一整代 WebView / 虚拟屏漏掉。
         if (!destroyWidgetsQuietly()) {
             throw new ApiException(400, "BrowserUnavailable", "上一个浏览器实例还没释放完，稍后再试", null);
         }
+        browserState = STATE_STARTING;
         try {
             callOnMain(() -> {
                 buildInstance();
@@ -470,6 +611,8 @@ public class AgentBrowserService extends Service {
             instanceDead = false;
             clearHolderLocked();
             lastTrafficAt = SystemClock.elapsedRealtime();
+            // 桥和 token 都登记好了才算就绪：登记早于这一步会让失败的实例看起来还活着。
+            browserState = STATE_RUNNING;
         }
     }
 
@@ -511,13 +654,18 @@ public class AgentBrowserService extends Service {
     private void markDead() {
         synchronized (stateLock) {
             instanceDead = true;
+            // 渲染进程没了，实例已经不可用：下次 start/acquire 会重建，状态先说事实。
+            browserState = STATE_IDLE;
         }
     }
 
-    /** 关实例：销毁页面和 CDP 桥，清 holder；控制面保留（下次 start/acquire 重建）。 */
+    /** 关实例：先停查看器，再销毁页面和 CDP 桥，清 holder；控制面保留（下次 start/acquire 重建）。 */
     private void closeInstance() {
+        // 编码器持有虚拟屏的输入面：必须先停编码，再释放虚拟屏和 ImageReader，否则漏一整套编解码组件。
+        stopViewer();
         CdpBridge currentBridge;
         synchronized (stateLock) {
+            browserState = STATE_IDLE;
             currentBridge = bridge;
             bridge = null;
             instanceToken = null;
@@ -673,7 +821,8 @@ public class AgentBrowserService extends Service {
                 clearHolderLocked();
                 expired = true;
             }
-            idle = webView != null && holder == null && now - lastTrafficAt >= IDLE_CLOSE_MS;
+            // 查看器开着不算空闲：画面停在一帧不代表实例没人用。
+            idle = webView != null && holder == null && !viewerOn && now - lastTrafficAt >= IDLE_CLOSE_MS;
         }
         if (expired) Log.i(TAG, "holder expired");
         if (idle) {
@@ -693,7 +842,7 @@ public class AgentBrowserService extends Service {
     private void closeIfIdle() {
         long now = SystemClock.elapsedRealtime();
         synchronized (stateLock) {
-            if (webView == null || holder != null || now - lastTrafficAt < IDLE_CLOSE_MS) return;
+            if (webView == null || holder != null || viewerOn || now - lastTrafficAt < IDLE_CLOSE_MS) return;
         }
         Log.i(TAG, "idle close instance");
         closeInstance();
@@ -847,26 +996,238 @@ public class AgentBrowserService extends Service {
         }
     }
 
-    // ---------------------------------------------------------------- 发现文件
+    // ---------------------------------------------------------------- 查看器
 
-    private File discoveryFile() {
-        File dataRoot = new File(getFilesDir(), "data");
-        return new File(new File(dataRoot, "home/.beecodeai"), "browser.json");
+    /**
+     * 给当前实例的虚拟屏接上 H.264 编码器，返回页面拉流用的票据。
+     *
+     * <p>只给已就绪的实例开画面：查看器是「看一眼」，没实例就报错让页面进空态，不顺手建 WebView。
+     */
+    private JSONObject startViewer() throws ApiException, org.json.JSONException {
+        VirtualDisplay display;
+        ImageReader reader;
+        boolean ready;
+        synchronized (stateLock) {
+            display = virtualDisplay;
+            reader = imageReader;
+            ready = webView != null && bridge != null && instanceToken != null && !instanceDead;
+        }
+        if (!ready || display == null || reader == null) {
+            throw new ApiException(400, "BrowserUnavailable", "浏览器实例没有就绪", null);
+        }
+        // 编码线程可能已经因为编码器异常退出了：这种情况别再发一条没有画面的流，先收干净重建。
+        if (viewerOn && (encoderThread == null || !encoderThread.isAlive())) stopViewer();
+        if (!viewerOn) startEncoder(display);
+        String ticket = StreamServer.randomToken();
+        viewerTicket = ticket;
+        streamServer.setTicket(ticket);
+        JSONObject result = new JSONObject();
+        result.put("ticket", ticket);
+        result.put("port", controlServer.port());
+        result.put("token", controlToken);
+        return result;
     }
 
-    private void writeDiscoveryFile(int port, String token) throws IOException {
-        File file = discoveryFile();
-        File dir = file.getParentFile();
-        if (dir != null && !dir.isDirectory() && !dir.mkdirs()) {
-            throw new IOException("无法创建发现文件目录：" + dir);
+    /**
+     * 建编码器 + drain 线程，把虚拟屏的显示面切到编码器输入面。
+     *
+     * <p>编码器一建出来就登记到字段上：中间任何一步失败，{@link #stopViewer()} 都能把它释放掉，
+     * 不留半套编码器 / 输入面。必须在 manager 线程上调用。
+     */
+    private void startEncoder(VirtualDisplay display) throws ApiException {
+        MediaCodec codec = null;
+        Surface surface = null;
+        try {
+            MediaFormat format = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC,
+                    VIEWPORT_WIDTH, VIEWPORT_HEIGHT);
+            format.setInteger(MediaFormat.KEY_COLOR_FORMAT,
+                    MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface);
+            format.setInteger(MediaFormat.KEY_BIT_RATE, VIEWER_BITRATE);
+            format.setInteger(MediaFormat.KEY_FRAME_RATE, VIEWER_FPS);
+            format.setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, VIEWER_I_FRAME_SECONDS);
+            codec = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_VIDEO_AVC);
+            encoder = codec;
+            codec.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE);
+            surface = codec.createInputSurface();
+            encoderSurface = surface;
+            codec.start();
+            // 新时间线从 0 开始：上一个查看器缓存的分片和票据都要丢掉，否则新客户端会先补发旧关键帧。
+            streamServer.closeClients();
+            Fmp4Muxer muxer = new Fmp4Muxer(VIEWPORT_WIDTH, VIEWPORT_HEIGHT, streamServer);
+            EncoderPipeline pipeline = new EncoderPipeline(codec, muxer);
+            encoderThread = pipeline;
+            pipeline.start();
+            // 显示面切到编码器输入面：WebView 的渲染结果从这里进硬件编码，虚拟屏本身还在。
+            display.setSurface(surface);
+            viewerOn = true;
+            // 等 init 就绪再把票据交出去（见 VIEWER_INIT_WAIT_MS）；等不到就照常返回，
+            // 页面拿到的仍是同一条流，只是少了这层保护。
+            if (!pipeline.awaitConfigured(VIEWER_INIT_WAIT_MS)) {
+                Log.w(TAG, "encoder init not ready in " + VIEWER_INIT_WAIT_MS + "ms");
+            }
+        } catch (Throwable error) {
+            stopViewer();
+            throw new ApiException(400, "BrowserUnavailable", "启动画面编码失败：" + describe(error), null);
         }
+    }
+
+    /**
+     * 停查看器：停编码器、虚拟屏 surface 切回 ImageReader、清 viewer 标志、作废票据。
+     *
+     * <p>必须在 manager 线程上调用；viewer/off、流断开、实例关闭都走这里，重复调用无害。
+     */
+    private void stopViewer() {
+        boolean wasOn = viewerOn || encoder != null || encoderSurface != null || encoderThread != null;
+        viewerOn = false;
+        viewerTicket = null;
+        Thread thread = encoderThread;
+        encoderThread = null;
+        MediaCodec codec = encoder;
+        encoder = null;
+        Surface surface = encoderSurface;
+        encoderSurface = null;
+        // 先关客户端再停编码器：客户端线程在 serveStream 里等分片，不关会一直挂到超时。
+        // closeClients 同时作废票据、丢掉缓存的 init / 分片。
+        streamServer.closeClients();
+        if (thread != null) {
+            thread.interrupt();
+            try {
+                thread.join(ENCODER_JOIN_MS);
+            } catch (InterruptedException error) {
+                Thread.currentThread().interrupt();
+            }
+        }
+        if (codec != null) {
+            try {
+                codec.stop();
+            } catch (Throwable error) {
+                Log.w(TAG, "stop encoder failed", error);
+            }
+            try {
+                codec.release();
+            } catch (Throwable error) {
+                Log.w(TAG, "release encoder failed", error);
+            }
+        }
+        if (surface != null) {
+            try {
+                surface.release();
+            } catch (Throwable error) {
+                Log.w(TAG, "release encoder surface failed", error);
+            }
+        }
+        if (!wasOn) return;
+        VirtualDisplay display;
+        ImageReader reader;
+        synchronized (stateLock) {
+            display = virtualDisplay;
+            reader = imageReader;
+            // 观看期间不算空闲：viewer/off 或流断开后从这一刻重新计 5 分钟。
+            lastTrafficAt = SystemClock.elapsedRealtime();
+        }
+        if (display != null && reader != null) {
+            try {
+                display.setSurface(reader.getSurface());
+            } catch (Throwable error) {
+                Log.w(TAG, "restore image reader surface failed", error);
+            }
+        }
+    }
+
+    /**
+     * 流断开（页面崩溃 / 关页面）后的收尾：页面调不到 viewer/off，必须由源端自己停。
+     *
+     * <p>回调在 StreamServer 的锁里跑，这里不能等 manager 线程（viewer 收尾要拿同一把锁），
+     * 只能把收尾排进队列。
+     */
+    private void onViewerStreamClosed() {
+        if (!viewerOn) return;
+        Log.i(TAG, "viewer stream closed");
+        try {
+            manager.execute(() -> {
+                if (viewerOn) stopViewer();
+            });
+        } catch (Throwable error) {
+            Log.w(TAG, "queue viewer stop failed", error);
+        }
+    }
+
+    /** 编码器输出 → fMP4 分片：CODEC_CONFIG 作 init，其余按真实 PTS 交给 muxer。 */
+    private static final class EncoderPipeline extends Thread {
+        private final MediaCodec codec;
+        private final Fmp4Muxer muxer;
+        /** init（SPS/PPS）已经交给 muxer：到这之后接入的客户端才能补发 moov。 */
+        private final CountDownLatch configured = new CountDownLatch(1);
+
+        EncoderPipeline(MediaCodec codec, Fmp4Muxer muxer) {
+            super("bee-browser-encoder");
+            this.codec = codec;
+            this.muxer = muxer;
+            setDaemon(true);
+        }
+
+        boolean awaitConfigured(long millis) {
+            try {
+                return configured.await(millis, TimeUnit.MILLISECONDS);
+            } catch (InterruptedException error) {
+                Thread.currentThread().interrupt();
+                return false;
+            }
+        }
+
+        @Override
+        public void run() {
+            MediaCodec.BufferInfo info = new MediaCodec.BufferInfo();
+            while (!isInterrupted()) {
+                try {
+                    int index = codec.dequeueOutputBuffer(info, 200_000L);
+                    if (index < 0) continue;
+                    ByteBuffer buffer = codec.getOutputBuffer(index);
+                    if (buffer != null && info.size > 0) {
+                        buffer.position(info.offset);
+                        buffer.limit(info.offset + info.size);
+                        byte[] data = new byte[info.size];
+                        buffer.get(data);
+                        boolean config = (info.flags & MediaCodec.BUFFER_FLAG_CODEC_CONFIG) != 0;
+                        if (config) {
+                            muxer.setCodecConfig(data);
+                            configured.countDown();
+                        } else {
+                            boolean key = (info.flags & MediaCodec.BUFFER_FLAG_KEY_FRAME) != 0;
+                            muxer.addSample(data, info.presentationTimeUs, key);
+                            // 有的编码器把 SPS/PPS 内联在关键帧里，muxer 在这条样本里建 init。
+                            if (key) configured.countDown();
+                        }
+                    }
+                    codec.releaseOutputBuffer(index, false);
+                } catch (IllegalStateException stopped) {
+                    // 编码器已被 stop/release：正常收尾路径。
+                    return;
+                } catch (Throwable error) {
+                    Log.w(TAG, "encoder drain failed", error);
+                    return;
+                }
+            }
+        }
+    }
+
+    // ---------------------------------------------------------------- 内部通道文件
+
+    /** App 内部通道文件：不是发现文件，环境里的 CLI 不读它，只有同 UID 的 App 进程读。 */
+    private File internalFile() {
+        return new File(getFilesDir(), "browser-internal.json");
+    }
+
+    /** 写内部通道文件：端口 + token，结构不变（{version, controlPort, controlToken}）。 */
+    private void writeInternalFile(int port, String token) throws IOException {
+        File file = internalFile();
         JSONObject json = new JSONObject();
         try {
             json.put("version", 1);
             json.put("controlPort", port);
             json.put("controlToken", token);
         } catch (org.json.JSONException error) {
-            throw new IOException("发现文件内容无法序列化", error);
+            throw new IOException("内部通道文件内容无法序列化", error);
         }
         File temp = new File(file.getPath() + ".tmp");
         try (FileOutputStream out = new FileOutputStream(temp)) {
@@ -887,9 +1248,18 @@ public class AgentBrowserService extends Service {
         file.setWritable(true, true);
     }
 
-    private void deleteDiscoveryFile() {
-        File file = discoveryFile();
-        if (file.exists() && !file.delete()) Log.w(TAG, "delete discovery file failed");
+    private void deleteInternalFile() {
+        File file = internalFile();
+        if (file.exists() && !file.delete()) Log.w(TAG, "delete internal file failed");
+    }
+
+    /**
+     * 旧版本把控制面的端口和 token 写在环境 HOME 下的 ~/.beecodeai/browser.json（发现文件）。
+     * 现在不再写，但升级上来的设备上还留着那份旧 token：启动时清掉，避免环境里的程序还能拿到它。
+     */
+    private void deleteLegacyDiscoveryFile() {
+        File legacy = new File(new File(new File(getFilesDir(), "data"), "home/.beecodeai"), "browser.json");
+        if (legacy.isFile() && !legacy.delete()) Log.w(TAG, "delete legacy discovery file failed");
     }
 
     // ---------------------------------------------------------------- 工具
@@ -969,6 +1339,8 @@ public class AgentBrowserService extends Service {
                 return "Bad Request";
             case 401:
                 return "Unauthorized";
+            case 403:
+                return "Forbidden";
             case 500:
                 return "Internal Server Error";
             default:
@@ -1036,16 +1408,19 @@ public class AgentBrowserService extends Service {
         }
     }
 
-    /** 最小 HTTP/1.1 请求：只支持 POST + JSON body，够控制面用。 */
+    /** 最小 HTTP/1.1 请求：命令是 POST + JSON body，状态和画面流是 GET + query，够控制面用。 */
     private static final class Request {
         final String method;
         final String path;
+        /** 原始 query（不含 ?）：画面流的票据在这里。 */
+        final String query;
         private final String headerText;
         private final JSONObject body;
 
-        private Request(String method, String path, String headerText, JSONObject body) {
+        private Request(String method, String path, String query, String headerText, JSONObject body) {
             this.method = method;
             this.path = path;
+            this.query = query;
             this.headerText = headerText;
             this.body = body;
         }
@@ -1062,6 +1437,7 @@ public class AgentBrowserService extends Service {
             String target = requestLine[1];
             int question = target.indexOf('?');
             String path = question >= 0 ? target.substring(0, question) : target;
+            String query = question >= 0 ? target.substring(question + 1) : "";
             int length = 0;
             for (int index = 1; index < lines.length; index++) {
                 int colon = lines[index].indexOf(':');
@@ -1091,7 +1467,7 @@ public class AgentBrowserService extends Service {
                     return null;
                 }
             }
-            return new Request(method, path, text, body);
+            return new Request(method, path, query, text, body);
         }
 
         String bearerToken() {

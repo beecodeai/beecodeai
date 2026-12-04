@@ -10,6 +10,7 @@ import {
 	RuntimeBuildError,
 	buildBootstrapCheckList,
 	copyPrefixFiles,
+	installScreen,
 	isCriticalBootstrapPath,
 	prunePiRuntime,
 	readElfLoadAligns,
@@ -422,6 +423,18 @@ test('prunePiRuntime 删调试/文档文件，保留 docs 的 md 与 LICENSE', (
 	}
 })
 
+test('installScreen 装命令：usr/bin/screen 可执行，模块落在 usr/lib/screen', (t) => {
+	const { runtimeRoot } = makeRuntime(t)
+	installScreen({ runtimeRoot })
+	const launcher = join(runtimeRoot, 'usr/bin/screen')
+	assert.ok(existsSync(launcher), '缺少 usr/bin/screen')
+	assert.equal(statMode(launcher), 0o755, 'usr/bin/screen 必须是 0755')
+	assert.ok(readdirSync(join(runtimeRoot, 'usr/lib/screen')).includes('screen.mjs'), 'usr/lib/screen 下缺 screen.mjs')
+	// 入口脚本原样复制仓库里的那份，不是另写一份
+	const source = new URL('./android-runtime/screen/screen', import.meta.url)
+	assert.equal(readFileSync(launcher, 'utf8'), readFileSync(source, 'utf8'))
+})
+
 test('verifyRuntime 拦下漏登记的迁移、可执行位不一致与断链', (t) => {
 	const { runtimeRoot } = makeRuntime(t, (root) => {
 		// 迁移没登记
@@ -554,6 +567,7 @@ function makeRuntime(t, mutate) {
 		'usr/bin/python3.14',
 		'usr/bin/pip',
 		'usr/bin/browser',
+		'usr/bin/screen',
 		'usr/lib/node_modules/npm/bin/npm-cli.js',
 		'usr/bin/linux-run',
 		'usr/bin/proot',
@@ -677,6 +691,7 @@ function manifestLines(root, options = {}) {
 		'usr/bin/ccusage\t1',
 		'usr/bin/vision\t1',
 		'usr/bin/browser\t1',
+		'usr/bin/screen\t1',
 		'usr/bin/linux-run\t1',
 		'usr/bin/proot\t1',
 		'usr/bin/ssh\t1',

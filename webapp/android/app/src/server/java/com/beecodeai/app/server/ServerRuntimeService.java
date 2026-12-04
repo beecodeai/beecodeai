@@ -512,6 +512,10 @@ public class ServerRuntimeService extends Service {
     /** 隐藏浏览器服务：绑定只为把前台服务优先级传给 :browser 进程（BIND_ABOVE_CLIENT）。 */
     private ServiceConnection browserConnection;
     private boolean browserBound;
+    /** 环境里唯一的控制端口 + 虚拟屏幕状态（App 主进程内存，单一真源）。 */
+    private ScreenController screenController;
+    private BrowserCoordinator browserCoordinator;
+    private LocalControlServer localControlServer;
     private volatile boolean serviceDestroyed;
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
 
@@ -545,6 +549,15 @@ public class ServerRuntimeService extends Service {
         wifiLock = wifi.createWifiLock(WifiManager.WIFI_MODE_FULL_HIGH_PERF, "BeeCodeAI:ServerWifi");
         wifiLock.setReferenceCounted(false);
         wifiLock.acquire();
+        // 环境里只看到一个控制端口：screen 和 browser 命令都打到这里。
+        File runtimeRoot = RuntimeInstaller.runtimeDir(this);
+        File dataRoot = new File(getFilesDir(), "data");
+        ScreenController.init(this, new File(runtimeRoot, "usr/bin/adb"), runtimeRoot, dataRoot);
+        screenController = ScreenController.get();
+        browserCoordinator = new BrowserCoordinator(this);
+        screenController.setBrowserCoordinator(browserCoordinator);
+        localControlServer = new LocalControlServer(this, screenController, browserCoordinator);
+        localControlServer.start();
     }
 
     @Override
@@ -565,6 +578,8 @@ public class ServerRuntimeService extends Service {
             }
             startForeground(NOTIFICATION_ID, notification("正在启动接入器…"));
             cancelled = false;
+            // 接入器模式也要浏览器控制能力（两种进入路径都绑定）。
+            ensureBrowserBound();
             new Thread(this::startDaemonOnlyIfConfigured, "bee-daemon-only").start();
             return START_STICKY;
         }
@@ -576,6 +591,7 @@ public class ServerRuntimeService extends Service {
                     DAEMON_RUNNING.equals(daemonState) ? "接入器运行中" : "正在启动接入器…"));
             cancelled = false;
             // 接入器启动要 enroll（HTTP），不能在主线程做，否则 NetworkOnMainThreadException。
+            ensureBrowserBound();
             new Thread(this::startDaemonOnlyIfConfigured, "bee-daemon-only").start();
             return START_STICKY;
         }
@@ -632,10 +648,11 @@ public class ServerRuntimeService extends Service {
         } catch (Throwable error) {
             Log.w(TAG, "bind browser service failed", error);
         }
+        if (browserCoordinator != null) browserCoordinator.setBound(browserBound, !browserBound);
     }
 
     /**
-     * 浏览器进程重建后重新绑定：控制面和 browser.json 会随新进程重建。
+     * 浏览器进程重建后重新绑定：控制面和 browser-internal.json 会随新进程重建。
      *
      * <p>检查放在任务执行时而不是安排时：这 1 秒内用户可能已经点了「停止服务」，
      * 那时再绑就把浏览器在已停止的状态下重新拉起来了。

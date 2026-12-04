@@ -1,13 +1,181 @@
+import base64
+import io
+import json
 import os
 import sys
+import tempfile
 import unittest
 
 import numpy as np
+from PIL import Image
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
+import control  # noqa: E402
 from geometry import ccl, iou, merge_boxes, row_groups  # noqa: E402
 import icons  # noqa: E402
+import screenshot  # noqa: E402
+import tree  # noqa: E402
+
+
+def session_context(agent_id=75, task_id=45355):
+    payload = json.dumps({"agentId": agent_id, "taskId": task_id}).encode("utf-8")
+    return base64.urlsafe_b64encode(payload).decode("ascii").rstrip("=")
+
+
+class ControlTest(unittest.TestCase):
+    def test_holder_from_context(self):
+        self.assertEqual(
+            control.holder_from_context({"BEECODEAI_SESSION_CONTEXT": session_context()}),
+            "agent-75/task-45355",
+        )
+
+    def test_holder_requires_context(self):
+        with self.assertRaises(control.ControlError) as caught:
+            control.holder_from_context({})
+        self.assertEqual(caught.exception.exit_code, control.EXIT_ENV)
+
+    def test_holder_rejects_bad_payload(self):
+        missing_task = base64.urlsafe_b64encode(b'{"agentId":75}').decode("ascii").rstrip("=")
+        with self.assertRaises(control.ControlError):
+            control.holder_from_context({"BEECODEAI_SESSION_CONTEXT": missing_task})
+        with self.assertRaises(control.ControlError):
+            control.holder_from_context({"BEECODEAI_SESSION_CONTEXT": "!!!"})
+
+    def test_read_discovery_missing(self):
+        with tempfile.TemporaryDirectory() as home:
+            with self.assertRaises(control.ControlError) as caught:
+                control.read_discovery({"HOME": home})
+            self.assertEqual(caught.exception.exit_code, control.EXIT_ENV)
+            self.assertIn("local-control.json", str(caught.exception))
+
+    def test_read_discovery_rejects_incomplete(self):
+        with tempfile.TemporaryDirectory() as home:
+            os.makedirs(os.path.join(home, ".beecodeai"))
+            with open(os.path.join(home, ".beecodeai", "local-control.json"), "w", encoding="utf-8") as handle:
+                json.dump({"controlPort": 1}, handle)
+            with self.assertRaises(control.ControlError):
+                control.read_discovery({"HOME": home})
+
+    def test_resolve_target_physical_skips_control(self):
+        self.assertIsNone(control.resolve_target(True, {"HOME": "/nonexistent"}))
+
+    def test_resolve_target_without_screen_reads_physical(self):
+        state = {"displayId": None, "holder": None, "workDir": "/data/local/tmp/x"}
+        self.addCleanup(setattr, control, "display_state", control.display_state)
+        control.display_state = lambda env=None: state
+        self.assertIsNone(control.resolve_target(False, {"BEECODEAI_SESSION_CONTEXT": session_context()}))
+
+    def test_resolve_target_owned_by_self(self):
+        state = {"displayId": 4, "holder": "agent-75/task-45355", "workDir": "/data/local/tmp/x"}
+        self.addCleanup(setattr, control, "display_state", control.display_state)
+        control.display_state = lambda env=None: state
+        self.assertEqual(
+            control.resolve_target(False, {"BEECODEAI_SESSION_CONTEXT": session_context()}),
+            state,
+        )
+
+    def test_resolve_target_busy(self):
+        state = {"displayId": 4, "holder": "agent-1/task-2", "workDir": "/data/local/tmp/x"}
+        self.addCleanup(setattr, control, "display_state", control.display_state)
+        control.display_state = lambda env=None: state
+        with self.assertRaises(control.ControlError) as caught:
+            control.resolve_target(False, {"BEECODEAI_SESSION_CONTEXT": session_context()})
+        self.assertEqual(caught.exception.exit_code, control.EXIT_BUSY)
+        self.assertIn("agent-1/task-2", str(caught.exception))
+
+
+class FakeResult:
+    def __init__(self, returncode=0, stdout=b"", stderr=b""):
+        self.returncode = returncode
+        self.stdout = stdout
+        self.stderr = stderr
+
+
+class VirtualScreenTest(unittest.TestCase):
+    def setUp(self):
+        self.addCleanup(os.environ.pop, "ANDROID_SERIAL", None)
+        os.environ["ANDROID_SERIAL"] = "127.0.0.1:5555"
+
+    def test_tree_requires_device_control(self):
+        os.environ.pop("ANDROID_SERIAL", None)
+        with self.assertRaises(RuntimeError) as caught:
+            tree.dump_display(4, "/data/local/tmp/x")
+        self.assertIn("设备控制未连接", str(caught.exception))
+
+    def test_screenshot_writes_frame_from_control(self):
+        buffer = io.BytesIO()
+        Image.new("RGB", (12, 34), (1, 2, 3)).save(buffer, "PNG")
+        payload = buffer.getvalue()
+        self.addCleanup(setattr, control, "frame", control.frame)
+        control.frame = lambda holder, env=None: payload
+        with tempfile.TemporaryDirectory() as directory:
+            out_path = os.path.join(directory, "shot.png")
+            path, width, height = screenshot.capture_display({"holder": "agent-75/task-45355"}, out_path)
+            self.assertEqual((path, width, height), (out_path, 12, 34))
+            with open(out_path, "rb") as handle:
+                self.assertEqual(handle.read(), payload)
+
+    def test_tree_dumps_by_display_id(self):
+        xml = (
+            b'<hierarchy rotation="0">'
+            b'<node text="WLAN" content-desc="" class="android.widget.TextView" '
+            b'clickable="false" scrollable="false" bounds="[0,0][100,100]" />'
+            b"</hierarchy>"
+        )
+        calls = []
+        jar = tempfile.NamedTemporaryFile(suffix=".jar", delete=False)
+        jar.write(b"jar")
+        jar.close()
+        self.addCleanup(os.unlink, jar.name)
+
+        def fake_run(args):
+            calls.append(args)
+            if args[0] == "exec-out":
+                return FakeResult(stdout=xml)
+            return FakeResult(stdout=b"OK (1 test)\n")
+
+        self.addCleanup(setattr, tree, "_run", tree._run)
+        self.addCleanup(setattr, tree, "_vtree_jar", tree._vtree_jar)
+        tree._run = fake_run
+        tree._vtree_jar = lambda: jar.name
+        nodes = tree.dump_display(4, "/data/local/tmp/beecodeai/com.beecodeai.app/")
+
+        self.assertEqual(nodes[0]["text"], "WLAN")
+        self.assertEqual(nodes[0]["bounds"], [0, 0, 100, 100])
+        remote_jar = "/data/local/tmp/beecodeai/com.beecodeai.app/vtree.jar"
+        remote_out = "/data/local/tmp/beecodeai/com.beecodeai.app/vtree-4.xml"
+        self.assertEqual(calls[0], ["push", jar.name, remote_jar])
+        self.assertEqual(
+            calls[1],
+            [
+                "shell", "uiautomator", "runtest", remote_jar,
+                "-c", "com.beecodeai.vision.DisplayDump",
+                "-e", "displayId", "4",
+                "-e", "out", remote_out,
+            ],
+        )
+        self.assertEqual(calls[2], ["exec-out", "cat", remote_out])
+        self.assertEqual(calls[3], ["shell", "rm", "-f", remote_out])
+
+    def test_tree_reports_unsupported_without_uiautomator(self):
+        jar = tempfile.NamedTemporaryFile(suffix=".jar", delete=False)
+        jar.write(b"jar")
+        jar.close()
+        self.addCleanup(os.unlink, jar.name)
+
+        def fake_run(args):
+            if args[0] == "push":
+                return FakeResult()
+            return FakeResult(returncode=127, stderr=b"/system/bin/sh: uiautomator: not found\n")
+
+        self.addCleanup(setattr, tree, "_run", tree._run)
+        self.addCleanup(setattr, tree, "_vtree_jar", tree._vtree_jar)
+        tree._run = fake_run
+        tree._vtree_jar = lambda: jar.name
+        with self.assertRaises(RuntimeError) as caught:
+            tree.dump_display(4, "/data/local/tmp/x")
+        self.assertIn("当前系统不支持元素树", str(caught.exception))
 
 
 class GeometryTest(unittest.TestCase):

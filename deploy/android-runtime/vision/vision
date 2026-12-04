@@ -7,20 +7,14 @@ export PATH
 
 # 共享 adb server 里可能残留其它设备（如 emulator-5554）；所有 adb 都只认
 # App 的 connectedTarget（~/.beecodeai/adb-target），不猜端口，也不取第一台。
-case "$1" in
-	screenshot|tree)
-		TARGET_FILE="$HOME/.beecodeai/adb-target"
-		if [ ! -s "$TARGET_FILE" ]; then
-			echo '设备控制未连接：没有 App 的 adb 目标（先在本机页开启设备控制）' >&2
-			exit 3
-		fi
-		ANDROID_SERIAL=$(tr -d '\r\n' < "$TARGET_FILE")
-		if [ -z "$ANDROID_SERIAL" ]; then
-			echo '设备控制未连接：App 的 adb 目标为空' >&2
-			exit 3
-		fi
+# 没有目标时不在这里退出：虚拟屏截图只走控制面、不需要 adb；要 adb 的命令
+# 由 Python 报「设备控制未连接」。
+TARGET_FILE="$HOME/.beecodeai/adb-target"
+if [ -s "$TARGET_FILE" ]; then
+	ANDROID_SERIAL=$(tr -d '\r\n' < "$TARGET_FILE")
+	if [ -n "$ANDROID_SERIAL" ]; then
 		export ANDROID_SERIAL
-		;;
-esac
+	fi
+fi
 
 exec "$BIN/python3" "$BIN/../lib/vision/main.py" "$@"

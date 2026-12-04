@@ -6,7 +6,9 @@ import type {
   LocalAdbState,
   LocalAddressType,
   LocalAutoStartPlatform,
+  LocalBrowserState,
   LocalDaemonState,
+  LocalScreenState,
 } from '@/services/local-runtime'
 
 /**
@@ -115,6 +117,106 @@ export function adbDescription(state: LocalAdbState, host: 'server' | 'daemon' =
       return '无线调试的配对弹窗已经打开，接着填 6 位配对码。'
     default:
       return '无线调试已开启，但还没连上；关闭再重新开启无线调试后点检测。'
+  }
+}
+
+/** 虚拟屏幕 / 浏览器入口的文案：description 给卡片，hint 给查看器空态。 */
+export interface ViewerInfo {
+  label: string
+  tone: Tone
+  description: string
+  hint: string
+}
+
+/**
+ * 设备控制没连上时，虚拟屏幕要先解决上一行的问题。
+ * 四种未连接状态各说各的下一步，不能都写成「开启设备控制」。
+ */
+export function needsDeviceControl(device: LocalAdbState): string {
+  switch (device) {
+    case 'off':
+    case 'disabled':
+      return '先在上一行开启设备控制。'
+    case 'waiting_pair':
+      return '先在上一行完成配对。'
+    case 'not_ready':
+      return '先按上一行的提示启动本机服务。'
+    case 'disconnected':
+      return '先在上一行点「检测」。'
+    default:
+      return '先在上一行开启设备控制。'
+  }
+}
+
+/** 虚拟屏幕入口与查看器空态：设备控制没连上时先说上一行要做什么。 */
+export function screenInfo(state: LocalScreenState, device: LocalAdbState): ViewerInfo {
+  if (device !== 'connected') {
+    const text = needsDeviceControl(device)
+    return { label: '需要设备控制', tone: 'idle', description: text, hint: text }
+  }
+  switch (state) {
+    case 'on':
+      return {
+        label: '已打开',
+        tone: 'ok',
+        description: '这块屏已打开，智能体操作时你能看到。',
+        hint: '',
+      }
+    case 'unsupported':
+      return {
+        label: '当前系统不支持',
+        tone: 'warn',
+        description: '需要 Android 13 及以上。',
+        hint: '这台手机的系统版本不支持虚拟屏幕。',
+      }
+    default:
+      return {
+        label: '未打开',
+        tone: 'idle',
+        description: '智能体在这块屏里操作 App，不占你的屏幕。',
+        hint: '智能体开始操作后，这里会显示画面。',
+      }
+  }
+}
+
+/** 浏览器入口与查看器空态。 */
+export function browserInfo(state: LocalBrowserState): ViewerInfo {
+  switch (state) {
+    case 'running':
+      return {
+        label: '已打开',
+        tone: 'ok',
+        description: '浏览器已打开，智能体打开网页时你能看到。',
+        hint: '',
+      }
+    case 'starting':
+      return {
+        label: '正在启动',
+        tone: 'warn',
+        description: '浏览器正在启动，完成后可以查看。',
+        hint: '浏览器正在启动，完成后这里会显示画面。',
+      }
+    case 'unavailable':
+      return {
+        label: '不可用',
+        tone: 'bad',
+        description: '浏览器没有启动。智能体使用时会自动启动。',
+        hint: '浏览器没有启动。智能体使用时会自动启动。',
+      }
+    case 'unsupported':
+      return {
+        label: '当前系统不支持',
+        tone: 'warn',
+        description: '需要 Android 9 及以上。',
+        hint: '这台手机的系统版本不支持浏览器控制。',
+      }
+    default:
+      return {
+        label: '未打开',
+        tone: 'idle',
+        description: '智能体可以在这里打开网页，不占你的屏幕。',
+        hint: '智能体打开网页后，这里会显示画面。',
+      }
   }
 }
 

@@ -1,0 +1,8 @@
+#!/system/bin/sh
+# screen 入口：用自身位置定位 runtime 根，支持从任意工作目录调用。
+SELF=$(readlink -f "$0" 2>/dev/null || echo "$0")
+BIN=$(cd "$(dirname "$SELF")" && pwd)
+PATH="$BIN:$PATH"
+export PATH
+
+exec "$BIN/node" "$BIN/../lib/screen/screen.mjs" "$@"

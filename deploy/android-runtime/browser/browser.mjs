@@ -20,14 +20,14 @@ const EXIT_UNAVAILABLE = 6
 /** 每个命令接受的参数：不接受的直接报用法错误，避免 --timeout 之类的参数被静默忽略。 */
 const COMMAND_FLAGS = {
 	start: [],
-	acquire: ['timeout', 'holder'],
+	acquire: ['timeout', 'holder', 'force'],
 	release: ['holder', 'close'],
 	close: [],
 }
 
 const USAGE = `用法：
   browser start   [--json]                             启动浏览器实例，输出 CDP 地址
-  browser acquire [--timeout 5m] [--holder <holder>] [--json]
+  browser acquire [--timeout 5m] [--force] [--holder <holder>] [--json]
                                                        占用实例；被占用时报告当前 holder
   browser release [--holder <holder>] [--close] [--json]
                                                        释放自己的占用；--close 立即关闭实例
@@ -35,7 +35,9 @@ const USAGE = `用法：
 
 holder 默认取环境变量 BEECODEAI_SESSION_CONTEXT 里的 agentId/taskId，拼成
 agent-<agentId>/task-<taskId>；解析不到时用 --holder 显式传入。
---close 立即关闭实例，--timeout 只决定「没有流量时占用保留多久」。`
+--close 立即关闭实例，--timeout 只决定「没有流量时占用保留多久」，
+--force 强取别人正在用的实例（确认对方不用了再用）。
+控制端口和 controlToken 取自 ~/.beecodeai/local-control.json（和 screen 共用）。`
 
 /** CLI 只输出事实和下一步；错误用退出码区分场景，脚本按退出码分支。 */
 export class CliError extends Error {
@@ -88,7 +90,7 @@ function nonEmptyFlagValue(value, flag) {
 }
 
 export function parseArgs(argv) {
-	const args = { command: null, holder: null, timeoutMs: DEFAULT_TIMEOUT_MS, close: false, json: false, help: false }
+	const args = { command: null, holder: null, timeoutMs: DEFAULT_TIMEOUT_MS, force: false, close: false, json: false, help: false }
 	const seen = new Set()
 	for (let index = 0; index < argv.length; index++) {
 		const arg = argv[index]
@@ -96,6 +98,9 @@ export function parseArgs(argv) {
 			args.help = true
 		} else if (arg === '--json') {
 			args.json = true
+		} else if (arg === '--force') {
+			args.force = true
+			seen.add('force')
 		} else if (arg === '--close') {
 			args.close = true
 			seen.add('close')
@@ -123,19 +128,19 @@ export function parseArgs(argv) {
 	if (!args.command) throw new CliError('缺少命令：start / acquire / release / close')
 	if (!COMMANDS.has(args.command)) throw new CliError(`未知命令：${args.command}`)
 	const allowed = new Set(COMMAND_FLAGS[args.command])
-	for (const name of ['holder', 'timeout', 'close']) {
+	for (const name of ['holder', 'timeout', 'force', 'close']) {
 		if (seen.has(name) && !allowed.has(name)) throw new CliError(`--${name} 不能用于 ${args.command}`)
 	}
 	return args
 }
 
 export function discoveryPath(home = homedir()) {
-	return join(home, '.beecodeai', 'browser.json')
+	return join(home, '.beecodeai', 'local-control.json')
 }
 
 export function readDiscovery(file) {
 	if (!existsSync(file)) {
-		throw new CliError('隐藏浏览器服务没有运行：找不到 ' + file + '（先启动主机版服务）', EXIT_UNREACHABLE)
+		throw new CliError('本机服务没有运行：找不到 ' + file + '（先请用户在本机页启动本机服务）', EXIT_UNREACHABLE)
 	}
 	let parsed
 	try {
@@ -189,7 +194,7 @@ export function request(discovery, action, body) {
 			req.destroy()
 		})
 		req.on('error', (error) => {
-			reject(new CliError('无法连接隐藏浏览器控制面（127.0.0.1:' + discovery.controlPort + '）：' + error.message, EXIT_UNREACHABLE))
+			reject(new CliError('无法连接本机控制面（127.0.0.1:' + discovery.controlPort + '）：' + error.message, EXIT_UNREACHABLE))
 		})
 		req.end(payload)
 	})
@@ -210,7 +215,7 @@ function failFromResponse(status, body, discoveryFile) {
 		const until = Number.isFinite(expiresAt) ? `（至 ${formatTime(expiresAt)}）` : ''
 		throw new CliError(`实例已被 ${holder} 占用${until}`, EXIT_BUSY)
 	}
-	if (code === 'BrowserUnavailable') throw new CliError(message + '：稍后重试', EXIT_UNAVAILABLE)
+	if (code === 'BrowserUnavailable') throw new CliError(message + '：稍后重试；App 会自动恢复', EXIT_UNAVAILABLE)
 	if (code === 'BrowserUnsupported') throw new CliError(message + '：升级系统后再试', EXIT_UNSUPPORTED)
 	if (code === 'AuthenticationRequired') {
 		throw new CliError(message + '：检查 ' + discoveryFile + ' 里的 controlToken', EXIT_UNAUTHORIZED)
@@ -246,7 +251,7 @@ export async function main(argv, env = process.env, io = process) {
 	let body = {}
 	if (args.command === 'acquire') {
 		const holder = args.holder ?? holderFromContext(env.BEECODEAI_SESSION_CONTEXT)
-		body = { holder, timeoutMs: args.timeoutMs }
+		body = { holder, timeoutMs: args.timeoutMs, force: args.force }
 	} else if (args.command === 'release') {
 		const holder = args.holder ?? holderFromContext(env.BEECODEAI_SESSION_CONTEXT)
 		body = { holder, close: args.close }

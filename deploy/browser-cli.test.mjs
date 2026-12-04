@@ -44,16 +44,23 @@ test('parseArgs 解析命令与参数', () => {
 	assert.equal(release.close, true)
 	assert.equal(release.command, 'release')
 
+	const forced = parseArgs(['acquire', '--force'])
+	assert.equal(forced.force, true)
+	assert.equal(forced.timeoutMs, 300_000)
+
 	assert.throws(() => parseArgs(['start', '--close']), CliError)
 	assert.throws(() => parseArgs(['unknown']), CliError)
 	assert.throws(() => parseArgs(['start', '--wat']), CliError)
 })
 
 test('parseArgs 不接受与命令无关的参数，也不把选项当成值', () => {
-	// --holder 只用于 acquire / release，--timeout 只用于 acquire
+	// --holder 只用于 acquire / release，--timeout / --force 只用于 acquire
 	assert.throws(() => parseArgs(['start', '--holder', 'agent-1/task-2']), CliError)
 	assert.throws(() => parseArgs(['close', '--timeout', '1m']), CliError)
 	assert.throws(() => parseArgs(['release', '--timeout', '1m']), CliError)
+	assert.throws(() => parseArgs(['start', '--force']), CliError)
+	assert.throws(() => parseArgs(['release', '--force']), CliError)
+	assert.throws(() => parseArgs(['close', '--force']), CliError)
 	// 缺值或把下一个选项当值
 	assert.throws(() => parseArgs(['acquire', '--holder', '--json']), CliError)
 	assert.throws(() => parseArgs(['acquire', '--holder=']), CliError)
@@ -79,7 +86,7 @@ test('默认输出只给地址或状态', () => {
 test('发现文件缺失时报「服务没有运行」', () => {
 	const home = mkdtempSync(join(tmpdir(), 'browser-cli-'))
 	try {
-		assert.equal(discoveryPath(home), join(home, '.beecodeai/browser.json'))
+		assert.equal(discoveryPath(home), join(home, '.beecodeai/local-control.json'))
 		assert.throws(() => readDiscovery(discoveryPath(home)), (error) => error instanceof CliError && error.exitCode === 4)
 	} finally {
 		rmSync(home, { recursive: true, force: true })
@@ -92,7 +99,7 @@ async function withControl(handler, run) {
 	const home = mkdtempSync(join(tmpdir(), 'browser-cli-'))
 	mkdirSync(join(home, '.beecodeai'), { recursive: true })
 	writeFileSync(
-		join(home, '.beecodeai/browser.json'),
+		join(home, '.beecodeai/local-control.json'),
 		JSON.stringify({ version: 1, controlPort: server.address().port, controlToken: 'token-value' }),
 	)
 	try {
@@ -147,6 +154,29 @@ test('被占用时按 BrowserBusy 退出并报出 holder', async () => {
 	)
 })
 
+test('acquire 把 holder / timeout / force 平铺进请求体', async () => {
+	const context = Buffer.from(JSON.stringify({ agentId: 75, taskId: 45355 })).toString('base64url')
+	const bodies = []
+	await withControl(
+		async (request, response) => {
+			const chunks = []
+			for await (const chunk of request) chunks.push(chunk)
+			bodies.push({ url: request.url, method: request.method, body: JSON.parse(Buffer.concat(chunks).toString('utf8')) })
+			response.writeHead(200, { 'content-type': 'application/json' })
+			response.end(JSON.stringify({ url: 'ws://127.0.0.1:1/devtools/browser?token=t', holder: 'agent-75/task-45355', expiresAt: 1 }))
+		},
+		async (home) => {
+			const env = { HOME: home, BEECODEAI_SESSION_CONTEXT: context }
+			assert.equal(await main(['acquire', '--timeout', '1m', '--force'], env, fakeIo().io), 0)
+			assert.equal(await main(['acquire'], env, fakeIo().io), 0)
+			assert.deepEqual(bodies, [
+				{ url: '/api/browser/acquire', method: 'POST', body: { holder: 'agent-75/task-45355', timeoutMs: 60_000, force: true } },
+				{ url: '/api/browser/acquire', method: 'POST', body: { holder: 'agent-75/task-45355', timeoutMs: 300_000, force: false } },
+			])
+		},
+	)
+})
+
 test('实例不可用按 BrowserUnavailable 退出，不混成用法错误', async () => {
 	await withControl(
 		(request, response) => {
@@ -157,7 +187,11 @@ test('实例不可用按 BrowserUnavailable 退出，不混成用法错误', asy
 			const { io } = fakeIo()
 			await assert.rejects(
 				main(['start'], { HOME: home }, io),
-				(error) => error instanceof CliError && error.exitCode === 6 && /WebView 调试通道没有就绪/.test(error.message),
+				(error) =>
+					error instanceof CliError &&
+					error.exitCode === 6 &&
+					/WebView 调试通道没有就绪/.test(error.message) &&
+					/App 会自动恢复/.test(error.message),
 			)
 		},
 	)

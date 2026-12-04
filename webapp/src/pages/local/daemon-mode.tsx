@@ -7,19 +7,28 @@ import { PageLayout } from '@/components/page-layout'
 import { Button } from '@/components/ui'
 import { Modal } from '@/components/ui/modal'
 import { useClipboard } from '@/hooks/use-clipboard'
+import { useLocalViewerStatus } from '@/hooks/use-local-viewer'
 import { errorText } from '@/lib/sdk'
-import { type LocalAdbState, type LocalRuntimeStatus, localRuntime } from '@/services/local-runtime'
+import {
+  type LocalAdbState,
+  type LocalRuntimeStatus,
+  type LocalViewerSource,
+  localRuntime,
+} from '@/services/local-runtime'
 import { DeviceControlSheet } from './device-control-sheet'
 import { FileAccessCard } from './file-access-card'
+import { ScreenViewer } from './screen-viewer'
 import {
   AutoStartGuide,
   adbDescription,
   adbInfo,
+  browserInfo,
   Card,
   Dot,
   KeepAliveCard,
   KeepAliveGuide,
   Section,
+  screenInfo,
   type Tone,
 } from './shared'
 
@@ -167,6 +176,8 @@ export function DaemonModePage({ status, refresh }: DaemonModePageProps) {
   const [keepAliveOpen, setKeepAliveOpen] = useState(false)
   const [autoStartGuideOpen, setAutoStartGuideOpen] = useState(false)
   const [exitOpen, setExitOpen] = useState(false)
+  const [viewerSource, setViewerSource] = useState<LocalViewerSource | null>(null)
+  const viewer = useLocalViewerStatus()
   const { copy } = useClipboard()
   const view = daemonView(daemon)
 
@@ -207,11 +218,13 @@ export function DaemonModePage({ status, refresh }: DaemonModePageProps) {
         checked = info?.checked ?? false
       }
       const refreshed = await refresh()
+      // 画面状态和本机状态同一个节拍：屏被打开 / 浏览器启动后，卡片要跟着变。
+      void viewer.refresh()
       return { checked, refreshed }
     } finally {
       inflightRef.current = false
     }
-  }, [refresh])
+  }, [refresh, viewer.refresh])
 
   const refreshWithFeedback = useCallback(async () => {
     if (refreshing) return
@@ -350,6 +363,8 @@ export function DaemonModePage({ status, refresh }: DaemonModePageProps) {
   const adbState = adb.state
   const adbText = adbInfo(adbState)
   const adbLabel = adbAction(adbState)
+  const screenText = screenInfo(viewer.status?.screenState ?? 'off', adbState)
+  const browserText = browserInfo(viewer.status?.browserState ?? 'idle')
 
   return (
     <PageLayout className="bg-muted">
@@ -471,6 +486,49 @@ export function DaemonModePage({ status, refresh }: DaemonModePageProps) {
                 {adbDescription(adbState, 'daemon')}
               </p>
             </div>
+
+            <div className="px-4 py-4">
+              <div className="flex items-center gap-3">
+                <p className="shrink-0 text-[17px] leading-6 text-foreground">虚拟屏幕</p>
+                <span className="flex items-center gap-1.5">
+                  <Dot tone={screenText.tone} />
+                  <span className="text-[14px] leading-5 text-muted-foreground">
+                    {screenText.label}
+                  </span>
+                </span>
+                <div className="ml-auto shrink-0">
+                  <Button variant="secondary" onClick={() => setViewerSource('screen')}>
+                    查看屏幕
+                  </Button>
+                </div>
+              </div>
+              <p className="mt-1 text-[15px] leading-6 text-muted-foreground">
+                {screenText.description}
+              </p>
+            </div>
+          </Card>
+        </Section>
+
+        <Section title="浏览器控制">
+          <Card>
+            <div className="px-4 py-4">
+              <div className="flex items-center gap-3">
+                <span className="flex items-center gap-1.5">
+                  <Dot tone={browserText.tone} />
+                  <span className="text-[14px] leading-5 text-muted-foreground">
+                    {browserText.label}
+                  </span>
+                </span>
+                <div className="ml-auto shrink-0">
+                  <Button variant="secondary" onClick={() => setViewerSource('browser')}>
+                    查看画面
+                  </Button>
+                </div>
+              </div>
+              <p className="mt-1 text-[15px] leading-6 text-muted-foreground">
+                {browserText.description}
+              </p>
+            </div>
           </Card>
         </Section>
 
@@ -574,6 +632,9 @@ export function DaemonModePage({ status, refresh }: DaemonModePageProps) {
           void refresh()
         }}
       />
+      {viewerSource ? (
+        <ScreenViewer source={viewerSource} onClose={() => setViewerSource(null)} />
+      ) : null}
     </PageLayout>
   )
 }
