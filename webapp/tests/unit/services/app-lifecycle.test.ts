@@ -464,3 +464,117 @@ describe('AppLifecycle — 纯 Web 环境', () => {
     expect(removeEventListenerSpy).toHaveBeenCalledWith('online', expect.any(Function))
   })
 })
+
+// ─── 前台订阅（页面回到前台读状态） ────────────────────────────────────
+
+describe('AppLifecycle — 前台订阅', () => {
+  let addEventListenerSpy: ReturnType<typeof vi.spyOn>
+  let removeEventListenerSpy: ReturnType<typeof vi.spyOn>
+
+  beforeEach(() => {
+    addEventListenerSpy = vi.spyOn(window, 'addEventListener')
+    removeEventListenerSpy = vi.spyOn(window, 'removeEventListener')
+    mockAppAddListener.mockClear()
+    mockListenerHandle.remove.mockClear()
+    mockNetworkAddListener.mockClear()
+    mockNetworkListenerHandle.remove.mockClear()
+    vi.resetModules()
+  })
+
+  afterEach(() => {
+    addEventListenerSpy.mockRestore()
+    removeEventListenerSpy.mockRestore()
+    vi.restoreAllMocks()
+  })
+
+  it('页面先订阅、initAppLifecycle 后初始化时也能收到原生 resume', async () => {
+    mockIsCapacitor.mockReturnValue(true)
+    const { onForeground } = await import('@/services/app-lifecycle.js')
+    const listener = vi.fn()
+
+    onForeground(listener)
+
+    await vi.waitFor(() => {
+      expect(mockAppAddListener).toHaveBeenCalledWith('resume', expect.any(Function))
+    })
+    const resumeHandler = mockAppAddListener.mock.calls[0][1] as () => void
+    resumeHandler()
+
+    expect(listener).toHaveBeenCalledTimes(1)
+  })
+
+  it('同一事件只派发一次：页面订阅和 initAppLifecycle 回调各收到一次，原生 resume 只注册一个', async () => {
+    mockIsCapacitor.mockReturnValue(true)
+    const { initAppLifecycle, onForeground } = await import('@/services/app-lifecycle.js')
+    const pageListener = vi.fn()
+    const initListener = vi.fn()
+
+    onForeground(pageListener)
+    await initAppLifecycle({ onForeground: initListener })
+
+    const resumeHandler = mockAppAddListener.mock.calls[0][1] as () => void
+    resumeHandler()
+
+    expect(pageListener).toHaveBeenCalledTimes(1)
+    expect(initListener).toHaveBeenCalledTimes(1)
+    expect(mockAppAddListener).toHaveBeenCalledTimes(1)
+  })
+
+  it('退订后不再收到前台信号', async () => {
+    mockIsCapacitor.mockReturnValue(true)
+    const { onForeground } = await import('@/services/app-lifecycle.js')
+    const listener = vi.fn()
+
+    const off = onForeground(listener)
+    await vi.waitFor(() => {
+      expect(mockAppAddListener).toHaveBeenCalled()
+    })
+    off()
+
+    const resumeHandler = mockAppAddListener.mock.calls[0][1] as () => void
+    resumeHandler()
+
+    expect(listener).not.toHaveBeenCalled()
+  })
+
+  it('一个订阅者抛错不影响其它订阅者', async () => {
+    mockIsCapacitor.mockReturnValue(true)
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    const { onForeground } = await import('@/services/app-lifecycle.js')
+    const broken = vi.fn(() => {
+      throw new Error('read failed')
+    })
+    const healthy = vi.fn()
+
+    onForeground(broken)
+    onForeground(healthy)
+    await vi.waitFor(() => {
+      expect(mockAppAddListener).toHaveBeenCalled()
+    })
+
+    const resumeHandler = mockAppAddListener.mock.calls[0][1] as () => void
+    resumeHandler()
+
+    expect(healthy).toHaveBeenCalledTimes(1)
+    warn.mockRestore()
+  })
+
+  it('纯 Web 环境：visibilitychange 变为可见时派发给订阅者', async () => {
+    mockIsCapacitor.mockReturnValue(false)
+    const { onForeground } = await import('@/services/app-lifecycle.js')
+    const listener = vi.fn()
+
+    onForeground(listener)
+    await vi.waitFor(() => {
+      expect(addEventListenerSpy).toHaveBeenCalledWith('visibilitychange', expect.any(Function))
+    })
+    const handler = addEventListenerSpy.mock.calls.find(
+      (call) => call[0] === 'visibilitychange',
+    )?.[1] as EventListener
+
+    Object.defineProperty(document, 'hidden', { value: false, writable: true, configurable: true })
+    handler(new Event('visibilitychange'))
+
+    expect(listener).toHaveBeenCalledTimes(1)
+  })
+})

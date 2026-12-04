@@ -4,6 +4,7 @@ import { toast } from 'sonner'
 import { Button } from '@/components/ui'
 import { Modal } from '@/components/ui/modal'
 import type { GiteaSyncKind } from '@/lib/schemas/gitea-api'
+import { onForeground } from '@/services/app-lifecycle'
 import { useGitConfigStore } from '@/services/git-config-store'
 
 function kindLabel(kind: GiteaSyncKind): string {
@@ -57,13 +58,13 @@ export function GitConfigSyncCard() {
     const timer = window.setInterval(() => {
       if (document.visibilityState === 'visible') void loadSyncStatus()
     }, 10_000)
-    const onVisible = () => {
-      if (document.visibilityState === 'visible') void loadSyncStatus()
-    }
-    document.addEventListener('visibilitychange', onVisible)
+    // 回到前台重读一次：Capacitor 走原生 resume，Web 走 visibilitychange。
+    const offForeground = onForeground(() => {
+      void loadSyncStatus()
+    })
     return () => {
       window.clearInterval(timer)
-      document.removeEventListener('visibilitychange', onVisible)
+      offForeground()
     }
   }, [loadSyncStatus])
 

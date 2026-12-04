@@ -9,6 +9,7 @@ import { Modal } from '@/components/ui/modal'
 import { useClipboard } from '@/hooks/use-clipboard'
 import { useLocalViewerStatus } from '@/hooks/use-local-viewer'
 import { errorText } from '@/lib/sdk'
+import { onForeground } from '@/services/app-lifecycle'
 import {
   type LocalAdbState,
   type LocalRuntimeStatus,
@@ -324,11 +325,10 @@ export function DaemonModePage({ status, refresh }: DaemonModePageProps) {
   // 首次进入、回到前台、以及按状态定的复查节拍：接入中要快，稳定后放慢。
   useEffect(() => {
     void refreshInfo()
-    const onVisible = () => {
-      if (!document.hidden) void refreshInfo()
-    }
-    document.addEventListener('visibilitychange', onVisible)
-    return () => document.removeEventListener('visibilitychange', onVisible)
+    // 回到前台读一次：Capacitor 走原生 resume，Web 走 visibilitychange。
+    return onForeground(() => {
+      void refreshInfo()
+    })
   }, [refreshInfo])
 
   useEffect(() => {

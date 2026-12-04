@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { errorText } from '@/lib/sdk'
+import { onForeground } from '@/services/app-lifecycle'
 import { hasLocalRuntime, type LocalBackupStatus, localRuntime } from '@/services/local-runtime'
 
 /**
@@ -36,14 +37,14 @@ export function useLocalBackupStatus(enabled = true) {
     const off = localRuntime.onBackupChange((next) => {
       if (!cancelled) setStatus(next)
     })
-    const onVisible = () => {
-      if (!document.hidden) void readRef.current()
-    }
-    document.addEventListener('visibilitychange', onVisible)
+    // 回到前台读一次：Capacitor 走原生 resume，Web 走 visibilitychange。
+    const offForeground = onForeground(() => {
+      void readRef.current()
+    })
     return () => {
       cancelled = true
       off()
-      document.removeEventListener('visibilitychange', onVisible)
+      offForeground()
       readRef.current = async () => false
     }
   }, [enabled])

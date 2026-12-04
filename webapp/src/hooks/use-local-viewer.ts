@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { onForeground } from '@/services/app-lifecycle'
 import { hasLocalRuntime, type LocalViewerStatus, localRuntime } from '@/services/local-runtime'
 
 /**
@@ -21,12 +22,13 @@ export function useLocalViewerStatus(enabled = true) {
         clearTimeout(timer)
         timer = null
       }
-      if (document.hidden) return false
       try {
         const next = await localRuntime.viewerStatus()
         if (cancelled) return false
         setStatus(next)
-        if (next.browserState === 'starting') timer = setTimeout(() => void read(), 1_000)
+        if (next.browserState === 'starting' && !document.hidden) {
+          timer = setTimeout(() => void read(), 1_000)
+        }
         return true
       } catch {
         // 读不到就保留上一次的状态；首次失败时页面按未打开 / 不可用展示。
@@ -37,14 +39,14 @@ export function useLocalViewerStatus(enabled = true) {
     readRef.current = read
     void read()
 
-    const onVisible = () => {
-      if (!document.hidden) void readRef.current()
-    }
-    document.addEventListener('visibilitychange', onVisible)
+    // 回到前台读一次：Capacitor 走原生 resume，Web 走 visibilitychange。
+    const off = onForeground(() => {
+      void readRef.current()
+    })
     return () => {
       cancelled = true
       if (timer) clearTimeout(timer)
-      document.removeEventListener('visibilitychange', onVisible)
+      off()
       readRef.current = async () => false
     }
   }, [enabled])

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { errorText } from '@/lib/sdk'
+import { onForeground } from '@/services/app-lifecycle'
 import { hasLocalRuntime, type LocalRuntimeStatus, localRuntime } from '@/services/local-runtime'
 
 /**
@@ -20,14 +21,15 @@ export function useLocalRuntimeStatus(enabled = true) {
 
     const read = async (): Promise<boolean> => {
       timer = null
-      if (document.hidden) return false
       try {
         const next = await localRuntime.status()
         if (cancelled) return false
         setStatus(next)
         setError(null)
-        // 唯一保留的轮询：启动中的状态行与进度要跟着原生变，结束就停。
-        if (next.server.state === 'installing') timer = setTimeout(() => void read(), 1000)
+        // 唯一保留的轮询：启动中的状态行与进度要跟着原生变，结束就停；页面不可见时停。
+        if (next.server.state === 'installing' && !document.hidden) {
+          timer = setTimeout(() => void read(), 1000)
+        }
         return true
       } catch (cause) {
         if (cancelled) return false
@@ -42,14 +44,14 @@ export function useLocalRuntimeStatus(enabled = true) {
     }
     void read()
 
-    const onVisible = () => {
-      if (!document.hidden) void readRef.current()
-    }
-    document.addEventListener('visibilitychange', onVisible)
+    // 回到前台读一次：Capacitor 走原生 resume，Web 走 visibilitychange。
+    const off = onForeground(() => {
+      void readRef.current()
+    })
     return () => {
       cancelled = true
       if (timer) clearTimeout(timer)
-      document.removeEventListener('visibilitychange', onVisible)
+      off()
       readRef.current = async () => false
     }
   }, [enabled])
