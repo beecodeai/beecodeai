@@ -1,4 +1,5 @@
-"""元素树：物理屏走 uiautomator dump，虚拟屏走 vtree.jar 按 displayId 取，再解析成 JSON。
+"""元素树：按 displayId 走 vtree.jar 取（物理屏 display 0、虚拟屏用控制面返回的 id），
+Android 12 及更低版本产品不建虚拟屏，物理屏仍用 uiautomator dump 当前前台窗口。
 
 App 身份直接跑 /system/bin/uiautomator 会失败（需要 shell 权限），所以走 adb。
 """
@@ -14,6 +15,11 @@ ADB = "adb"
 REMOTE_PATH = "/data/local/tmp/vision-tree.xml"
 VTREE_JAR_NAME = "vtree.jar"
 VTREE_TEST_CLASS = "com.beecodeai.vision.DisplayDump"
+PHYSICAL_DISPLAY_ID = 0
+# --physical 不走控制面，没有 App 给的 workDir；用手机上固定的可写目录。
+PHYSICAL_WORK_DIR = "/data/local/tmp"
+# 本产品的虚拟屏最低 Android 13（见 ScreenController）；更低版本不建虚拟屏，active window 就是物理屏。
+VIRTUAL_DISPLAY_MIN_SDK = 33
 
 
 def _scratch_dir():
@@ -90,9 +96,23 @@ def _nodes(xml):
     return nodes
 
 
+def _sdk_int():
+    result = _run(["shell", "getprop", "ro.build.version.sdk"])
+    value = _decode(result.stdout).strip()
+    if result.returncode != 0 or not value.isdigit():
+        raise RuntimeError("读取系统版本失败：%s" % (_decode(result.stderr).strip() or value or "getprop 没有返回"))
+    return int(value)
+
+
 def dump():
-    """物理屏：uiautomator dump 当前前台窗口。"""
+    """物理屏：Android 13+ 按 displayId 0 取，更低版本用 uiautomator dump 当前前台窗口。
+
+    uiautomator dump 取的是 accessibility 的 active window：13+ 的虚拟屏会把它拿走，
+    返回虚拟屏的树；更低版本产品不建虚拟屏，active window 就是物理屏。
+    """
     _require_serial()
+    if _sdk_int() >= VIRTUAL_DISPLAY_MIN_SDK:
+        return dump_display(PHYSICAL_DISPLAY_ID, PHYSICAL_WORK_DIR)
     result = _run(["shell", "uiautomator", "dump", "--compressed", REMOTE_PATH])
     output = _decode(result.stdout + result.stderr)
     if "null root" in output:
@@ -113,7 +133,10 @@ def _vtree_jar():
 
 
 def dump_display(display_id, work_dir):
-    """虚拟屏：把 vtree.jar 推到 App 给的工作目录，按 displayId 取窗口树。"""
+    """把 vtree.jar 推到手机上可写的目录，按 displayId 取窗口树。
+
+    虚拟屏用 App 返回的 workDir，物理屏用 PHYSICAL_WORK_DIR；目标屏没有可读窗口时报错。
+    """
     _require_serial()
     jar = _vtree_jar()
     if not os.path.isfile(jar):
@@ -133,6 +156,8 @@ def dump_display(display_id, work_dir):
         "-e", "out", remote_out,
     ])
     output = _decode(result.stdout + result.stderr)
+    if "VTREE_NO_WINDOWS=" in output:
+        raise RuntimeError("目标屏幕没有可读取的窗口（熄屏、锁屏或还没有打开应用）")
     if result.returncode == 127 or "not found" in output.lower():
         raise RuntimeError("当前系统不支持元素树：系统没有 uiautomator（截图仍可用）")
     if result.returncode != 0:

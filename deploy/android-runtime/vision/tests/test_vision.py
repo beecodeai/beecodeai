@@ -178,6 +178,62 @@ class VirtualScreenTest(unittest.TestCase):
         self.assertIn("当前系统不支持元素树", str(caught.exception))
 
 
+class PhysicalTreeTest(unittest.TestCase):
+    def setUp(self):
+        self.addCleanup(os.environ.pop, "ANDROID_SERIAL", None)
+        os.environ["ANDROID_SERIAL"] = "127.0.0.1:5555"
+
+    def test_dump_uses_display_zero_on_android_13(self):
+        calls = []
+        self.addCleanup(setattr, tree, "_sdk_int", tree._sdk_int)
+        self.addCleanup(setattr, tree, "dump_display", tree.dump_display)
+        tree._sdk_int = lambda: 33
+        tree.dump_display = lambda display_id, work_dir: calls.append((display_id, work_dir)) or []
+        self.assertEqual(tree.dump(), [])
+        self.assertEqual(calls, [(0, "/data/local/tmp")])
+
+    def test_dump_uses_active_window_below_android_13(self):
+        xml = b'<hierarchy><node text="WLAN" bounds="[0,0][100,100]" /></hierarchy>'
+        calls = []
+
+        def fake_run(args):
+            calls.append(args)
+            if args[0] == "exec-out":
+                return FakeResult(stdout=xml)
+            return FakeResult()
+
+        self.addCleanup(setattr, tree, "_run", tree._run)
+        self.addCleanup(setattr, tree, "_sdk_int", tree._sdk_int)
+        self.addCleanup(setattr, tree, "dump_display", tree.dump_display)
+        tree._run = fake_run
+        tree._sdk_int = lambda: 32
+        tree.dump_display = lambda *args: self.fail("Android 12 及更低版本不应走 vtree")
+        nodes = tree.dump()
+        self.assertEqual([node["text"] for node in nodes], ["WLAN"])
+        self.assertEqual(calls[0], ["shell", "uiautomator", "dump", "--compressed", tree.REMOTE_PATH])
+        self.assertEqual(calls[1], ["exec-out", "cat", tree.REMOTE_PATH])
+        self.assertEqual(calls[2], ["shell", "rm", "-f", tree.REMOTE_PATH])
+
+    def test_dump_display_reports_display_without_windows(self):
+        jar = tempfile.NamedTemporaryFile(suffix=".jar", delete=False)
+        jar.write(b"jar")
+        jar.close()
+        self.addCleanup(os.unlink, jar.name)
+
+        def fake_run(args):
+            if args[0] == "push":
+                return FakeResult()
+            return FakeResult(stdout=b"VTREE_NO_WINDOWS=0\n")
+
+        self.addCleanup(setattr, tree, "_run", tree._run)
+        self.addCleanup(setattr, tree, "_vtree_jar", tree._vtree_jar)
+        tree._run = fake_run
+        tree._vtree_jar = lambda: jar.name
+        with self.assertRaises(RuntimeError) as caught:
+            tree.dump_display(0, "/data/local/tmp")
+        self.assertIn("没有可读取的窗口", str(caught.exception))
+
+
 class GeometryTest(unittest.TestCase):
     def test_ccl_splits_two_blocks(self):
         mask = np.zeros((20, 30), dtype=bool)

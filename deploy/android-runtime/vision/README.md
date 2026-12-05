@@ -7,7 +7,7 @@
     vision ocr --image <path> [--annotate <out.png>] # 图片里的文字 + 图标候选
 
 默认取当前任务持有的虚拟屏幕（第二块屏幕）；没有虚拟屏时读物理屏；有虚拟屏但被别的任务占用时报「屏幕已被 … 占用」，不静默读物理屏；加 `--physical` 直接读物理屏。
-虚拟屏的树按 displayId 取（vtree.jar），不需要 dump 参数。
+元素树按 displayId 取（vtree.jar）：虚拟屏用控制面返回的 id，物理屏是 display 0；Android 12 及以下产品不建虚拟屏，物理屏仍走 uiautomator dump。
 stdout 只输出一行紧凑 JSON；诊断信息走 stderr。
 
 ## 退出码

@@ -45,9 +45,13 @@ public class DisplayDump extends UiAutomatorTestCase {
         }
         // 窗口列表由 accessibility 连接异步填充：连上后要等它出现，不能只取一次。
         SparseArray<List<AccessibilityWindowInfo>> windows = automation.getWindowsOnAllDisplays();
+        boolean found = false;
         for (int attempt = 0; attempt < 60; attempt++) {
             java.util.List<AccessibilityWindowInfo> target = windows.get(displayId);
-            if (target != null && !target.isEmpty()) break;
+            if (target != null && !target.isEmpty()) {
+                found = true;
+                break;
+            }
             try {
                 Thread.sleep(50);
             } catch (InterruptedException interrupted) {
@@ -56,10 +60,24 @@ public class DisplayDump extends UiAutomatorTestCase {
             }
             windows = automation.getWindowsOnAllDisplays();
         }
-        AccessibilityNodeInfo active = automation.getRootInActiveWindow();
-        Rect activeBounds = new Rect();
-        if (active != null) active.getBoundsInScreen(activeBounds);
+        if (found && displayId == 0) {
+            // 物理屏同时有状态栏、导航栏和应用窗口，连接建立后列表还会继续补齐；只等“出现第一个窗口”
+            // 会漏掉后到的应用窗口（实测：先到状态栏，约 100ms 后才到桌面）。再等 200ms 重读一次。
+            try {
+                Thread.sleep(200);
+            } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+            }
+            windows = automation.getWindowsOnAllDisplays();
+        }
         List<AccessibilityWindowInfo> targets = displayId < 0 ? null : windows.get(displayId);
+        if (displayId >= 0 && (targets == null || targets.isEmpty())) {
+            // 目标屏没有可读窗口：只报标记，不写文件。不能落到下面“所有屏”的分支，
+            // 否则调用方会静默拿到另一块屏的树（虚拟屏存在时尤其危险）。
+            System.out.println("VTREE_NO_WINDOWS=" + displayId);
+            System.out.flush();
+            return;
+        }
         StringBuilder xml = new StringBuilder();
         xml.append("<?xml version='1.0' encoding='UTF-8' standalone='yes' ?><hierarchy rotation=\"0\">");
         if (targets != null) {
@@ -81,14 +99,6 @@ public class DisplayDump extends UiAutomatorTestCase {
         try (FileOutputStream stream = new FileOutputStream(out)) {
             stream.write(xml.toString().getBytes(StandardCharsets.UTF_8));
         }
-    }
-
-    private boolean isEmpty(SparseArray<List<AccessibilityWindowInfo>> windows) {
-        for (int i = 0; i < windows.size(); i++) {
-            List<AccessibilityWindowInfo> list = windows.valueAt(i);
-            if (list != null && !list.isEmpty()) return false;
-        }
-        return true;
     }
 
     private void append(StringBuilder xml, AccessibilityNodeInfo node, int depth) {
