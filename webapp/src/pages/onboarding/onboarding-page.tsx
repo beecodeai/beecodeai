@@ -48,7 +48,8 @@ import { providerNameForUrls } from './provider-name'
 
 const DEEPSEEK_ANTHROPIC_URL = 'https://api.deepseek.com/anthropic'
 const DEEPSEEK_OPENAI_URL = 'https://api.deepseek.com'
-const DEEPSEEK_MODEL = 'deepseek-flash'
+/** DeepSeek 官方模型上下文 1M；[1m] 是产品对窗口的声明，各引擎据此统一使用。 */
+const DEEPSEEK_MODEL = 'deepseek-flash[1m]'
 const FIRST_TASK_TITLE = '欢迎使用艺爪编程！'
 const ADMIN_COMPUTER_NAME = '管理员电脑'
 const TEMP_REPO_NAME = '临时目录'

@@ -72,7 +72,12 @@ export async function createQwenWorkerSession(
   // 用 QWEN_CODE_SYSTEM_SETTINGS_PATH 只影响本次会话的 CLI 进程，不动全局配置。
   const settings =
     config.contextCompactionPercent != null
-      ? materializeQwenSystemSettings(config, config.contextCompactionPercent, env)
+      ? materializeQwenSystemSettings(
+          config,
+          config.contextCompactionPercent,
+          info?.parsed?.contextWindow,
+          env,
+        )
       : undefined
   const childEnv = settings
     ? {
@@ -328,8 +333,9 @@ function readQwenSystemSettings(path: string): Record<string, unknown> {
 }
 
 /**
- * 物化本次会话的系统级 settings：合并机器级配置后只写入
- * context.autoCompactThreshold = percent / 100（Qwen 的触发分数，0-1）。
+ * 物化本次会话的系统级 settings：合并机器级配置后写入
+ * - context.autoCompactThreshold = percent / 100（Qwen 的触发分数，0-1）
+ * - model.generationConfig.contextWindowSize = 模型名 [1m]/[700k] 声明的窗口
  *
  * 文件放在任务私有目录（message store 同区），进程退出即删除；不读取也不修改
  * 全局 ~/.qwen/settings.json 或机器级 settings。
@@ -337,6 +343,7 @@ function readQwenSystemSettings(path: string): Record<string, unknown> {
 function materializeQwenSystemSettings(
   config: ResolvedWorkerConfig,
   percent: number,
+  contextWindow: number | undefined,
   env: Record<string, string>,
 ): QwenSystemSettingsOverride {
   const configuredSettingsPath = env.QWEN_CODE_SYSTEM_SETTINGS_PATH?.trim()
@@ -347,6 +354,8 @@ function materializeQwenSystemSettings(
     env.QWEN_CODE_SYSTEM_DEFAULTS_PATH?.trim() || join(dirname(sourcePath), 'system-defaults.json')
   const existing = readQwenSystemSettings(sourcePath)
   const context = isRecord(existing.context) ? existing.context : {}
+  const model = isRecord(existing.model) ? existing.model : {}
+  const generationConfig = isRecord(model.generationConfig) ? model.generationConfig : {}
   const directory = join(
     dirname(config.messageStorePath),
     `qwen-system-settings-${config.sessionId}`,
@@ -354,6 +363,14 @@ function materializeQwenSystemSettings(
   const settingsPath = join(directory, 'settings.json')
   const merged = {
     ...existing,
+    ...(contextWindow !== undefined && contextWindow > 0
+      ? {
+          model: {
+            ...model,
+            generationConfig: { ...generationConfig, contextWindowSize: contextWindow },
+          },
+        }
+      : {}),
     context: { ...context, autoCompactThreshold: percent / 100 },
   }
   const removeSettingsDirectory = (): void => {
