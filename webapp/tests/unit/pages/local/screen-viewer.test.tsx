@@ -45,10 +45,10 @@ describe('画面查看器', () => {
 
   it('有画面时返回流地址，用 video 直连播放', async () => {
     mocks.viewerStatus.mockResolvedValue(available)
-    const { container } = render(<ScreenViewer source="screen" onClose={() => undefined} />)
+    render(<ScreenViewer source="screen" onClose={() => undefined} />)
 
     const video = await waitFor(() => {
-      const element = container.querySelector('video')
+      const element = document.querySelector('video')
       expect(element).not.toBeNull()
       return element as HTMLVideoElement
     })
@@ -72,10 +72,10 @@ describe('画面查看器', () => {
     mocks.viewerStatus
       .mockResolvedValueOnce(available)
       .mockResolvedValue({ deviceState: 'connected', screenState: 'off', browserState: 'idle' })
-    const { container } = render(<ScreenViewer source="screen" onClose={() => undefined} />)
+    render(<ScreenViewer source="screen" onClose={() => undefined} />)
 
     const video = await waitFor(() => {
-      const element = container.querySelector('video')
+      const element = document.querySelector('video')
       expect(element).not.toBeNull()
       return element as HTMLVideoElement
     })
@@ -88,10 +88,10 @@ describe('画面查看器', () => {
 
   it('流断了但源还在：显示错误和重试', async () => {
     mocks.viewerStatus.mockResolvedValue(available)
-    const { container } = render(<ScreenViewer source="screen" onClose={() => undefined} />)
+    render(<ScreenViewer source="screen" onClose={() => undefined} />)
 
     const video = await waitFor(() => {
-      const element = container.querySelector('video')
+      const element = document.querySelector('video')
       expect(element).not.toBeNull()
       return element as HTMLVideoElement
     })
@@ -103,10 +103,10 @@ describe('画面查看器', () => {
 
   it('断流后状态读不到：按源已关闭回空态，不报错', async () => {
     mocks.viewerStatus.mockResolvedValueOnce(available).mockRejectedValue(new Error('boom'))
-    const { container } = render(<ScreenViewer source="browser" onClose={() => undefined} />)
+    render(<ScreenViewer source="browser" onClose={() => undefined} />)
 
     const video = await waitFor(() => {
-      const element = container.querySelector('video')
+      const element = document.querySelector('video')
       expect(element).not.toBeNull()
       return element as HTMLVideoElement
     })

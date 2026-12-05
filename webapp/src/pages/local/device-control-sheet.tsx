@@ -1,9 +1,7 @@
-import * as DialogPrimitive from '@radix-ui/react-dialog'
-import { X } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Button, Input } from '@/components/ui'
+import { FullscreenSheet } from '@/components/ui/fullscreen-sheet'
 import { errorText } from '@/lib/sdk'
-import { pushOverlayBackHandler } from '@/navigation/overlay-back'
 import { onForeground } from '@/services/app-lifecycle'
 import { type LocalAdbState, localRuntime } from '@/services/local-runtime'
 
@@ -45,7 +43,6 @@ export function DeviceControlSheet({ open, adb, onClose }: DeviceControlSheetPro
     if (!open) return
     // 失败原因只在打开时清一次：配对失败后会重启查找，搜索重启不能把原因抹掉。
     setPairError('')
-    return pushOverlayBackHandler(() => onCloseRef.current())
   }, [open])
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: searchKey 只是重启这一轮查找的计数器，不参与计算。
@@ -124,118 +121,87 @@ export function DeviceControlSheet({ open, adb, onClose }: DeviceControlSheetPro
   const canPair = phase === 'waiting' && code.length === 6
 
   return (
-    <DialogPrimitive.Root open={open} onOpenChange={(next) => !next && onClose()}>
-      <DialogPrimitive.Portal>
-        <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-background" />
-        <DialogPrimitive.Content
-          aria-describedby={undefined}
-          className="fixed left-0 top-0 z-50 flex w-full flex-col overflow-hidden bg-background outline-none"
-          style={{ height: 'var(--app-height)' }}
-          onPointerDownOutside={(event) => event.preventDefault()}
-          onInteractOutside={(event) => event.preventDefault()}
-        >
-          <header
-            className="relative flex h-[52px] shrink-0 items-center justify-center border-b border-border px-3"
-            style={{ marginTop: 'var(--safe-area-top)' }}
-          >
-            <Button
-              variant="ghost"
-              size="icon"
-              className="absolute left-2 size-11"
-              aria-label="关闭"
-              onClick={onClose}
-            >
-              <X size={20} />
-            </Button>
-            <DialogPrimitive.Title className="truncate text-lg font-bold text-foreground">
-              开启无线调试
-            </DialogPrimitive.Title>
-          </header>
+    <FullscreenSheet
+      open={open}
+      onClose={onClose}
+      title="开启无线调试"
+      bodyClassName="overflow-auto px-5 pb-4"
+    >
+      <p className="mt-4 text-[15px] leading-[25px] text-muted-foreground">
+        开启后，智能体可以操作这台手机：截图、点按、安装应用。
+      </p>
+      <ol className="mt-3">
+        {STEPS.map((step, index) => (
+          <li key={step} className="mt-3 flex gap-3 text-[15px] leading-[25px]">
+            <span className="w-4 shrink-0 font-semibold text-muted-foreground/60">{index + 1}</span>
+            <span className="min-w-0 text-foreground">{step}</span>
+          </li>
+        ))}
+      </ol>
+      <Button
+        variant="primary"
+        size="lg"
+        className="mt-6 w-full"
+        onClick={() => {
+          void localRuntime.openDeveloperSettings().catch(() => undefined)
+        }}
+      >
+        去设置
+      </Button>
 
-          <div className="min-h-0 flex-1 overflow-auto px-5 pb-4">
-            <p className="mt-4 text-[15px] leading-[25px] text-muted-foreground">
-              开启后，智能体可以操作这台手机：截图、点按、安装应用。
+      {/*
+        配对组贴底：键盘弹出时 --app-height 变小，sticky 把它固定在可见区底部，
+        输入框和「配对」不会被键盘挡住；键盘收起时按自然位置排在分隔条后面。
+      */}
+      <div className="-mx-5 mt-6 sticky bottom-0 bg-background">
+        <div className="h-2 bg-muted" />
+        <div className="px-5 pb-4 pt-4">
+          <label className="mb-3 block text-base font-medium text-foreground" htmlFor="pair-code">
+            6 位配对码
+          </label>
+          <Input
+            id="pair-code"
+            value={code}
+            onChange={(event) => setCode(event.target.value.replace(/\D/g, '').slice(0, 6))}
+            placeholder="从配对弹窗里读取"
+            inputMode="numeric"
+            autoComplete="off"
+            className="h-11"
+          />
+          {searching ? (
+            <p className="mt-2 text-sm text-muted-foreground">正在查找配对服务…</p>
+          ) : null}
+          {phase === 'timeout' ? (
+            <p className="mt-2 text-sm text-amber-600">
+              没发现配对服务，先点「使用配对码配对设备」
             </p>
-            <ol className="mt-3">
-              {STEPS.map((step, index) => (
-                <li key={step} className="mt-3 flex gap-3 text-[15px] leading-[25px]">
-                  <span className="w-4 shrink-0 font-semibold text-muted-foreground/60">
-                    {index + 1}
-                  </span>
-                  <span className="min-w-0 text-foreground">{step}</span>
-                </li>
-              ))}
-            </ol>
+          ) : null}
+          {pairError ? <p className="mt-2 text-sm text-destructive">{pairError}</p> : null}
+          {phase === 'timeout' ? (
             <Button
-              variant="primary"
-              size="lg"
-              className="mt-6 w-full"
-              onClick={() => {
-                void localRuntime.openDeveloperSettings().catch(() => undefined)
-              }}
+              variant="secondary"
+              className="mt-3 w-full"
+              onClick={() => setSearchKey((key) => key + 1)}
             >
-              去设置
+              重新查找
             </Button>
-
-            {/*
-              配对组贴底：键盘弹出时 --app-height 变小，sticky 把它固定在可见区底部，
-              输入框和「配对」不会被键盘挡住；键盘收起时按自然位置排在分隔条后面。
-            */}
-            <div className="-mx-5 mt-6 sticky bottom-0 bg-background">
-              <div className="h-2 bg-muted" />
-              <div className="px-5 pb-4 pt-4">
-                <label
-                  className="mb-3 block text-base font-medium text-foreground"
-                  htmlFor="pair-code"
-                >
-                  6 位配对码
-                </label>
-                <Input
-                  id="pair-code"
-                  value={code}
-                  onChange={(event) => setCode(event.target.value.replace(/\D/g, '').slice(0, 6))}
-                  placeholder="从配对弹窗里读取"
-                  inputMode="numeric"
-                  autoComplete="off"
-                  className="h-11"
-                />
-                {searching ? (
-                  <p className="mt-2 text-sm text-muted-foreground">正在查找配对服务…</p>
-                ) : null}
-                {phase === 'timeout' ? (
-                  <p className="mt-2 text-sm text-amber-600">
-                    没发现配对服务，先点「使用配对码配对设备」
-                  </p>
-                ) : null}
-                {pairError ? <p className="mt-2 text-sm text-destructive">{pairError}</p> : null}
-                {phase === 'timeout' ? (
-                  <Button
-                    variant="secondary"
-                    className="mt-3 w-full"
-                    onClick={() => setSearchKey((key) => key + 1)}
-                  >
-                    重新查找
-                  </Button>
-                ) : null}
-                <Button
-                  variant="primary"
-                  size="lg"
-                  className="mt-4 w-full"
-                  disabled={!canPair || pairing}
-                  onClick={pair}
-                >
-                  {pairing ? '配对中…' : '配对'}
-                </Button>
-                {adb?.state === 'not_ready' ? (
-                  <p className="mt-2 text-sm text-destructive">
-                    先启动本机服务，运行环境就绪后才能配对。
-                  </p>
-                ) : null}
-              </div>
-            </div>
-          </div>
-        </DialogPrimitive.Content>
-      </DialogPrimitive.Portal>
-    </DialogPrimitive.Root>
+          ) : null}
+          <Button
+            variant="primary"
+            size="lg"
+            className="mt-4 w-full"
+            disabled={!canPair || pairing}
+            onClick={pair}
+          >
+            {pairing ? '配对中…' : '配对'}
+          </Button>
+          {adb?.state === 'not_ready' ? (
+            <p className="mt-2 text-sm text-destructive">
+              先启动本机服务，运行环境就绪后才能配对。
+            </p>
+          ) : null}
+        </div>
+      </div>
+    </FullscreenSheet>
   )
 }

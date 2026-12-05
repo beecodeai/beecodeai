@@ -1,7 +1,8 @@
 import { Globe, Loader2, Monitor } from 'lucide-react'
-import { type CSSProperties, useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { AttachmentPreviewToolbar } from '@/components/attachment-preview/attachment-preview-toolbar'
 import { Button } from '@/components/ui'
+import { FullscreenSheet } from '@/components/ui/fullscreen-sheet'
 import { openLocalStream } from '@/lib/sdk/local-stream'
 import {
   type LocalViewerSource,
@@ -278,17 +279,6 @@ export function ScreenViewer({
     }
   }, [streamUrl, recheck])
 
-  useEffect(() => {
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape') return
-      runIdRef.current += 1
-      stop()
-      onClose()
-    }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [stop, onClose])
-
   const close = useCallback(() => {
     runIdRef.current += 1
     stop()
@@ -304,14 +294,15 @@ export function ScreenViewer({
   )
 
   return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-label={title}
-      className="fixed inset-0 z-50 flex min-h-0 flex-col overflow-hidden bg-black text-white"
-      style={{ '--preview-safe-top': 'var(--safe-area-top)' } as CSSProperties}
+    <FullscreenSheet
+      open
+      onClose={close}
+      title={title}
+      header={<AttachmentPreviewToolbar title={title} tone="dark" onClose={close} />}
+      contentWidth="full"
+      className="bg-black text-white"
+      bodyClassName="flex flex-col overflow-hidden"
     >
-      <AttachmentPreviewToolbar title={title} tone="dark" onClose={close} />
       <div className="relative flex min-h-0 flex-1 items-center justify-center">
         {phase === 'live' && streamUrl ? (
           <>
@@ -355,6 +346,6 @@ export function ScreenViewer({
           </div>
         )}
       </div>
-    </div>
+    </FullscreenSheet>
   )
 }
