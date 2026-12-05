@@ -1,20 +1,26 @@
 /**
  * 从系统分享进入的全屏「分享到任务」面板。
  *
- * 只做一件事：选任务。点任务行就把内容交给任务详情（交接 store），
- * 由输入框继续处理（上传 / 大文件入队 / 用户自己发送）；面板不预览内容、不发请求、不上传。
+ * 选任务：点任务行就把内容交给任务详情（交接 store），由输入框继续处理（上传 / 大文件入队 / 用户自己发送）。
+ * 新建任务：列表第一张卡，打开现有创建任务层，把分享的文字和小文件预填进去；面板不预览内容、不直接上传。
  */
-import { RefreshCw } from 'lucide-react'
+import { Plus, RefreshCw } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router'
 import { toast } from 'sonner'
 import { TaskCard } from '@/components/tasks/task-card'
 import { Button } from '@/components/ui'
 import { FullscreenSheet } from '@/components/ui/fullscreen-sheet'
+import { ATTACHMENT_UPLOAD_MAX_BYTES } from '@/lib/sdk/modules/attachment'
 import { filterShareTargetTasks } from '@/lib/share-target'
+import { useCreateTaskStore } from '@/services/create-task-store'
 import { normalizeSharedSize } from '@/services/large-file-source'
 import { useRepoStore } from '@/services/repo-store'
-import { clearPendingShare, type SharePayload } from '@/services/share-target-native'
+import {
+  clearPendingShare,
+  readSharedItem,
+  type SharePayload,
+} from '@/services/share-target-native'
 import { handOffTaskShare } from '@/services/share-target-store'
 import { useTaskStore } from '@/services/task-store'
 import { useTeamStore } from '@/services/team-store'
@@ -28,6 +34,7 @@ export function ShareToTaskPanel({
 }) {
   const navigate = useNavigate()
   const [query, setQuery] = useState('')
+  const [preparing, setPreparing] = useState(false)
   const openTaskIds = useTaskStore((state) => state.openTaskIds)
   const taskById = useTaskStore((state) => state.taskById)
   const isUnread = useTaskStore((state) => state.isUnread)
@@ -36,6 +43,7 @@ export function ShareToTaskPanel({
   const tasksLoading = useTaskStore((state) => state.loading)
   const getRepo = useRepoStore((state) => state.getRepo)
   const teams = useTeamStore((state) => state.teams)
+  const openCreateTaskWithPrefill = useCreateTaskStore((state) => state.openCreateTaskWithPrefill)
 
   const open = sharing !== null
 
@@ -45,10 +53,11 @@ export function ShareToTaskPanel({
     void refreshTaskLists().catch(() => undefined)
   }, [open, refreshTaskLists])
 
-  // 每次新分享都从干净状态开始：上一次的搜索词和失败预览不能带到这次。
+  // 每次新分享都从干净状态开始：上一次的搜索词和准备态不能带到这次。
   // biome-ignore lint/correctness/useExhaustiveDependencies: 只按分享 id 重置，其它字段变化不需要重置
   useEffect(() => {
     setQuery('')
+    setPreparing(false)
   }, [sharing?.id])
 
   const tasks = useMemo(() => {
@@ -72,20 +81,91 @@ export function ShareToTaskPanel({
 
   const text = [sharing.subject, sharing.text].filter(Boolean).join('\n\n').trim()
   const items = sharing.items
+  const largeNames = items
+    .filter((item) => {
+      const size = normalizeSharedSize(item.sizeBytes)
+      return size !== null && size > ATTACHMENT_UPLOAD_MAX_BYTES
+    })
+    .map((item) => item.name)
+  const showNewTask = query.trim() === ''
+
+  // 大文件要不要走任务电脑工作区，取决于大小；未知就现在拦下，别等进了任务再失败。
+  // 只有缺失 / -1 算未知；0 字节是合法空文件，照常走附件上传。
+  const unknownItem = items.find((item) => normalizeSharedSize(item.sizeBytes) === null)
+  const blockUnknownSize = () => {
+    if (!unknownItem) return false
+    toast.error('无法确定「' + unknownItem.name + '」的大小，请改用任务电脑上的文件')
+    return true
+  }
 
   const pick = (taskId: number) => {
-    // 大文件要不要走任务电脑工作区，取决于大小；未知就现在拦下，别等进了任务再失败。
-    // 只有缺失 / -1 算未知；0 字节是合法空文件，照常走附件上传。
-    const unknown = items.find((item) => normalizeSharedSize(item.sizeBytes) === null)
-    if (unknown) {
-      toast.error('无法确定「' + unknown.name + '」的大小，请改用任务电脑上的文件')
-      return
-    }
+    if (blockUnknownSize()) return
     handOffTaskShare({ id: sharing.id, taskId, text, items })
     void clearPendingShare(sharing.id).catch(() => undefined)
     onClose()
     navigate(`/home/tasks/${taskId}`, { replace: true })
   }
+
+  // 新建任务：把这回分享交给创建任务层。小文件读成 File 一起预填；
+  // 超过附件上限的文件放不进创建层（没有任务就没有执行者电脑），跳过并在创建层提示。
+  const startNewTask = async () => {
+    if (preparing || blockUnknownSize()) return
+    setPreparing(true)
+    try {
+      const files: File[] = []
+      for (const item of items) {
+        const size = normalizeSharedSize(item.sizeBytes)
+        if (size === null || size > ATTACHMENT_UPLOAD_MAX_BYTES) continue
+        try {
+          files.push(await readSharedItem(item))
+        } catch {
+          toast.error('无法读取「' + item.name + '」，请重新分享')
+        }
+      }
+      // 只有大文件时也把创建层打开：这张卡是分享面板里唯一的新建入口，点不开就断了
+      // 「建好任务 → 分配执行者 → 在任务里上传」这条路。正文用文件名兜底，用户可改。
+      const fallbackName = files[0]?.name ?? largeNames[0] ?? ''
+      if (!text && !fallbackName) {
+        toast.error('没有读取到分享的内容，请重新分享')
+        return
+      }
+      openCreateTaskWithPrefill({
+        text: text || fallbackName,
+        files,
+        skippedFileNames: largeNames,
+        onCreated: () => {
+          void clearPendingShare(sharing.id).catch(() => undefined)
+          onClose()
+        },
+      })
+    } finally {
+      setPreparing(false)
+    }
+  }
+
+  const newTaskCard = (
+    <button
+      type="button"
+      onClick={() => void startNewTask()}
+      disabled={preparing}
+      className="relative w-full cursor-pointer text-left transition-colors duration-100 active:bg-slate-50 disabled:cursor-default"
+    >
+      {/* 图标块跨标题 + 副标题两行，和任务卡同一套 px-4 py-3 / 12px 副行；不额外加边框和底色。 */}
+      <div className="flex items-center gap-3 px-4 py-3">
+        <span className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
+          <Plus size={20} strokeWidth={2.2} aria-hidden="true" />
+        </span>
+        <span className="flex min-w-0 flex-1 flex-col gap-1">
+          <span className="min-w-0 text-[16px] font-medium leading-snug text-slate-900">
+            新建任务
+          </span>
+          <span className="min-w-0 truncate text-[12px] leading-4 text-slate-400">
+            用这条分享新建任务，内容会预填好
+          </span>
+        </span>
+      </div>
+    </button>
+  )
 
   return (
     <FullscreenSheet
@@ -106,33 +186,32 @@ export function ShareToTaskPanel({
 
       <div className="min-h-0 flex-1 overflow-y-auto px-3 py-3">
         {tasksLoading && openTaskIds.length === 0 ? (
-          // 冷启动刚收到分享时任务列表还没回来：用和首页一致的加载样式，不能显示「还没有任务」。
+          // 冷启动刚收到分享时任务列表还没回来：用和首页一致的加载样式，不显示新建任务卡。
           <div className="flex items-center justify-center gap-2 py-16 text-sm text-muted-foreground">
             <RefreshCw size={16} className="animate-spin" />
             正在加载任务…
           </div>
-        ) : filtered.length === 0 ? (
+        ) : filtered.length === 0 && !showNewTask ? (
           <div className="flex h-full flex-col items-center justify-center px-8 text-center">
-            <p className="text-[15px] font-medium text-slate-900">
-              {query.trim() ? '没有找到相关任务' : '还没有任务'}
-            </p>
-            {query.trim() ? (
-              <Button
-                variant="ghost"
-                size="sm"
-                className="mt-2 h-9 px-3 text-[14px]"
-                onClick={() => setQuery('')}
-              >
-                清除搜索
-              </Button>
-            ) : (
-              <p className="mt-1 text-[13px] leading-5 text-slate-500">先创建任务，再分享内容</p>
-            )}
+            <p className="text-[15px] font-medium text-slate-900">没有找到相关任务</p>
+            <Button
+              variant="ghost"
+              size="sm"
+              className="mt-2 h-9 px-3 text-[14px]"
+              onClick={() => setQuery('')}
+            >
+              清除搜索
+            </Button>
           </div>
         ) : (
           <div className="overflow-hidden rounded-2xl bg-white">
+            {/* 没有搜索时，「新建任务」固定是第一张卡；样式与任务卡一致。 */}
+            {showNewTask && newTaskCard}
             {filtered.map(({ task }, index) => (
-              <div key={task.id} className={index > 0 ? 'border-t border-slate-100' : undefined}>
+              <div
+                key={task.id}
+                className={showNewTask || index > 0 ? 'border-t border-slate-100' : undefined}
+              >
                 <TaskCard
                   task={task}
                   isUnread={isUnread(task.id)}

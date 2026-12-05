@@ -1,12 +1,24 @@
-import { fireEvent, render, screen } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { ShareToTaskPanel } from '@/components/share/share-to-task-panel'
 import { useShareTargetStore } from '@/services/share-target-store'
 
 const navigate = vi.hoisted(() => vi.fn())
 const toastError = vi.hoisted(() => vi.fn())
+const openCreateTaskWithPrefill = vi.hoisted(() => vi.fn())
+const readSharedItem = vi.hoisted(() => vi.fn())
+const clearPendingShare = vi.hoisted(() => vi.fn())
 vi.mock('sonner', () => ({ toast: { error: toastError } }))
 vi.mock('react-router', () => ({ useNavigate: () => navigate }))
+vi.mock('@/services/create-task-store', () => ({
+  useCreateTaskStore: (
+    selector: (value: { openCreateTaskWithPrefill: typeof openCreateTaskWithPrefill }) => unknown,
+  ) => selector({ openCreateTaskWithPrefill }),
+}))
+vi.mock('@/services/share-target-native', () => ({
+  clearPendingShare,
+  readSharedItem,
+}))
 
 const taskState = vi.hoisted(() => ({
   openTaskIds: [1, 2],
@@ -61,6 +73,9 @@ vi.mock('@/components/tasks/task-card-workflow-status', () => ({
   TaskCardWorkflowStatus: () => null,
 }))
 
+/** 10 MiB 是编辑器的附件上限：超过它的文件不进创建层，只进提示。 */
+const TEN_MIB = 10 * 1024 * 1024
+
 const sharing = {
   id: 'share-1',
   receivedAt: 1,
@@ -69,9 +84,24 @@ const sharing = {
   items: [{ uri: 'content://media/1', name: '截图.png', mimeType: 'image/png', sizeBytes: 2048 }],
 }
 
+async function clickNewTaskCard() {
+  fireEvent.click(screen.getByRole('button', { name: /新建任务/ }))
+  await waitFor(() => expect(openCreateTaskWithPrefill).toHaveBeenCalled())
+  return openCreateTaskWithPrefill.mock.calls[0][0]
+}
+
 describe('ShareToTaskPanel', () => {
   beforeEach(() => {
     navigate.mockClear()
+    toastError.mockClear()
+    openCreateTaskWithPrefill.mockClear()
+    clearPendingShare.mockReset().mockResolvedValue(undefined)
+    readSharedItem
+      .mockReset()
+      .mockImplementation(
+        async (item: { name: string; mimeType: string }) =>
+          new File(['x'], item.name, { type: item.mimeType }),
+      )
     useShareTargetStore.setState({ pending: null, version: 0 })
     taskState.openTaskIds = [1, 2]
     taskState.loading = false
@@ -96,6 +126,63 @@ describe('ShareToTaskPanel', () => {
     expect(onClose).toHaveBeenCalled()
   })
 
+  it('「新建任务」是任务列表第一张卡，点它把文字和小文件预填进创建层', async () => {
+    render(<ShareToTaskPanel sharing={sharing} onClose={() => {}} />)
+
+    const card = screen.getByRole('button', { name: /新建任务/ })
+    const firstTask = screen.getByText('分享内容能力')
+    expect(card.compareDocumentPosition(firstTask) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    // 卡片不提醒大文件，只有一句固定副行。
+    expect(screen.getByText('用这条分享新建任务，内容会预填好')).toBeInTheDocument()
+
+    const prefill = await clickNewTaskCard()
+    expect(prefill.text).toBe('https://example.com/install/')
+    expect(prefill.files.map((file: File) => file.name)).toEqual(['截图.png'])
+    expect(prefill.skippedFileNames).toEqual([])
+  })
+
+  it('超过 10 MiB 的文件不读成 File，只进创建层的提示', async () => {
+    const bigShare = {
+      ...sharing,
+      items: [
+        {
+          uri: 'content://media/2',
+          name: 'recording.mp4',
+          mimeType: 'video/mp4',
+          sizeBytes: 231 * 1024 * 1024,
+        },
+      ],
+    }
+    render(<ShareToTaskPanel sharing={bigShare} onClose={() => {}} />)
+
+    const prefill = await clickNewTaskCard()
+    expect(prefill.files).toEqual([])
+    expect(prefill.skippedFileNames).toEqual(['recording.mp4'])
+    expect(readSharedItem).not.toHaveBeenCalled()
+  })
+
+  it('只有大文件时也打开创建层，正文用文件名兜底', async () => {
+    const bigShare = {
+      ...sharing,
+      text: null,
+      items: [
+        {
+          uri: 'content://media/2',
+          name: 'recording.mp4',
+          mimeType: 'video/mp4',
+          sizeBytes: 231 * 1024 * 1024,
+        },
+      ],
+    }
+    render(<ShareToTaskPanel sharing={bigShare} onClose={() => {}} />)
+
+    const prefill = await clickNewTaskCard()
+    expect(prefill.text).toBe('recording.mp4')
+    expect(prefill.skippedFileNames).toEqual(['recording.mp4'])
+    // 大文件不是错误：不弹红色错误提示。
+    expect(toastError).not.toHaveBeenCalled()
+  })
+
   it('搜索按标题、代码库过滤，无结果时给清除搜索', () => {
     render(<ShareToTaskPanel sharing={sharing} onClose={() => {}} />)
     const search = screen.getByPlaceholderText('搜索任务')
@@ -103,6 +190,8 @@ describe('ShareToTaskPanel', () => {
     fireEvent.change(search, { target: { value: 'demo-feed' } })
     expect(screen.queryByText('分享内容能力')).not.toBeInTheDocument()
     expect(screen.getByText('订阅源发现')).toBeInTheDocument()
+    // 搜索是找已有任务，不显示新建任务卡。
+    expect(screen.queryByRole('button', { name: /新建任务/ })).not.toBeInTheDocument()
 
     fireEvent.change(search, { target: { value: '不存在的词' } })
     expect(screen.getByText('没有找到相关任务')).toBeInTheDocument()
@@ -118,16 +207,17 @@ describe('ShareToTaskPanel', () => {
     expect(useShareTargetStore.getState().pending).toMatchObject({ taskId: 2 })
   })
 
-  it('任务列表加载中显示加载文字与转圈，不显示「还没有任务」', () => {
+  it('任务列表加载中显示加载文字与转圈，不显示新建任务卡', () => {
     taskState.openTaskIds = []
     taskState.loading = true
     render(<ShareToTaskPanel sharing={sharing} onClose={() => {}} />)
     expect(screen.getByText('正在加载任务…')).toBeInTheDocument()
     expect(document.querySelector('.animate-spin')).not.toBeNull()
+    expect(screen.queryByRole('button', { name: /新建任务/ })).not.toBeInTheDocument()
     expect(screen.queryByText('还没有任务')).not.toBeInTheDocument()
   })
 
-  it('任一条目大小未知时不进任务，提示带文件名', () => {
+  it('任一条目大小未知时不进任务，也不打开创建层', () => {
     const onClose = vi.fn()
     const unknownShare = {
       ...sharing,
@@ -139,12 +229,32 @@ describe('ShareToTaskPanel', () => {
     expect(useShareTargetStore.getState().pending).toBeNull()
     expect(navigate).not.toHaveBeenCalled()
     expect(onClose).not.toHaveBeenCalled()
+
+    fireEvent.click(screen.getByRole('button', { name: /新建任务/ }))
+    expect(openCreateTaskWithPrefill).not.toHaveBeenCalled()
   })
 
-  it('没有可见任务时显示空态，并提示先创建任务', () => {
+  it('没有任何可见任务时只有新建任务卡，不再显示空态说明', () => {
     taskState.openTaskIds = []
     render(<ShareToTaskPanel sharing={sharing} onClose={() => {}} />)
-    expect(screen.getByText('还没有任务')).toBeInTheDocument()
-    expect(screen.getByText('先创建任务，再分享内容')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /新建任务/ })).toBeInTheDocument()
+    expect(screen.queryByText('还没有任务')).not.toBeInTheDocument()
+    expect(screen.queryByText('先创建任务，再分享内容')).not.toBeInTheDocument()
+  })
+
+  it('分享含超过上限的文件时，卡片副行也不变', () => {
+    const bigShare = {
+      ...sharing,
+      items: [
+        {
+          uri: 'content://media/2',
+          name: 'recording.mp4',
+          mimeType: 'video/mp4',
+          sizeBytes: TEN_MIB + 1,
+        },
+      ],
+    }
+    render(<ShareToTaskPanel sharing={bigShare} onClose={() => {}} />)
+    expect(screen.getByText('用这条分享新建任务，内容会预填好')).toBeInTheDocument()
   })
 })
