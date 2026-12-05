@@ -50,7 +50,7 @@ import { isTeamVisibleHuman } from '@/components/tasks/task-owner-sheet.js'
 import { PASTE_CREDENTIAL_NAME } from '@/components/tasks/temporary-credential-form.js'
 import { WorkflowSheet } from '@/components/tasks/workflow-sheet.js'
 import { Button } from '@/components/ui'
-import { useIsDesktop } from '@/hooks/use-media-query'
+import { useDesktopZoomControls, useIsDesktop } from '@/hooks/use-media-query'
 import type { TaskConfig } from '@/lib/schemas/task-events.js'
 import { errorText } from '@/lib/sdk'
 import { ATTACHMENT_UPLOAD_MAX_BYTES } from '@/lib/sdk/modules/attachment.js'
@@ -202,6 +202,8 @@ export const TaskInputBar = forwardRef<TaskInputBarHandle, TaskInputBarProps>(fu
 ) {
   const runtime = useOptionalAppRuntime()
   const isDesktop = useIsDesktop()
+  // 标注页的缩放/平移能力与图片预览共用一条判据：窄屏或触摸设备只留手势。
+  const desktopZoomControls = useDesktopZoomControls()
   const editorRef = useRef<TaskMessageEditorRef>(null)
   const annotationRef = useRef<ImageAnnotationHandle>(null)
   const cardRef = useRef<HTMLDivElement>(null)
@@ -813,9 +815,9 @@ export const TaskInputBar = forwardRef<TaskInputBarHandle, TaskInputBarProps>(fu
           <div className="flex h-[52px] items-center justify-between gap-3 px-4">
             {annotationStrokes === 0 ? (
               <span className="min-w-0 flex-1 truncate text-[14px] text-[#8A9199]">
-                {isTouchPrimary()
-                  ? '单指圈画标注，双指缩放移动'
-                  : '滚轮缩放 · 按住空格拖动平移 · 拖动标注'}
+                {desktopZoomControls
+                  ? '滚轮缩放 · 按住空格拖动平移 · 拖动标注'
+                  : '单指圈画标注，双指缩放移动'}
               </span>
             ) : (
               <button
