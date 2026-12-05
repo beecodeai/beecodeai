@@ -21,9 +21,36 @@ import {
   readSharedItem,
   type SharePayload,
 } from '@/services/share-target-native'
-import { handOffTaskShare } from '@/services/share-target-store'
+import { handOffTaskShare, type SharedItem } from '@/services/share-target-store'
 import { useTaskStore } from '@/services/task-store'
 import { useTeamStore } from '@/services/team-store'
+
+/**
+ * 从 content:// 读文件的上限。正常情况下读 10 MiB 只是秒级，但分享来源进程已经退出、
+ * URI 授权失效时，WebView 的请求可能一直不返回——卡片会永远停在「正在准备…」，
+ * 新建任务这个唯一入口就点不开了。超过上限按读失败处理，恢复卡片并提示重新分享。
+ * 10 MiB（附件上限）按最慢 1 MB/s 的来源算约 10 秒，留一倍余量。
+ */
+const SHARE_ITEM_READ_TIMEOUT_MS = 20_000
+
+function readSharedItemWithTimeout(item: SharedItem): Promise<File> {
+  return new Promise((resolve, reject) => {
+    const timer = window.setTimeout(
+      () => reject(new Error('读取「' + item.name + '」超时')),
+      SHARE_ITEM_READ_TIMEOUT_MS,
+    )
+    readSharedItem(item).then(
+      (file) => {
+        window.clearTimeout(timer)
+        resolve(file)
+      },
+      (error: unknown) => {
+        window.clearTimeout(timer)
+        reject(error)
+      },
+    )
+  })
+}
 
 export function ShareToTaskPanel({
   sharing,
@@ -123,7 +150,7 @@ export function ShareToTaskPanel({
           const size = normalizeSharedSize(item.sizeBytes)
           if (size === null || size > ATTACHMENT_UPLOAD_MAX_BYTES) continue
           try {
-            files.push(await readSharedItem(item))
+            files.push(await readSharedItemWithTimeout(item))
           } catch {
             toast.error('无法读取「' + item.name + '」，请重新分享')
           }

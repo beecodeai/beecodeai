@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { ShareToTaskPanel } from '@/components/share/share-to-task-panel'
 import { useShareTargetStore } from '@/services/share-target-store'
@@ -286,6 +286,35 @@ describe('ShareToTaskPanel', () => {
     expect(second.skippedFileNames).toEqual(['recording.mp4'])
     expect(typeof second.onCreated).toBe('function')
     expect(readSharedItem).toHaveBeenCalledTimes(1)
+  })
+
+  it('读取一直不返回时准备态超时退出，卡片恢复并提示重新分享', async () => {
+    vi.useFakeTimers()
+    try {
+      // 分享来源进程退出 / URI 授权失效时，读取可能永远不 settle。
+      readSharedItem.mockImplementation(() => new Promise<File>(() => {}))
+      render(<ShareToTaskPanel sharing={sharing} onClose={() => {}} />)
+
+      fireEvent.click(screen.getByRole('button', { name: /新建任务/ }))
+      expect(screen.getByText('正在准备…')).toBeInTheDocument()
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(20_000)
+      })
+
+      expect(toastError).toHaveBeenCalledWith('无法读取「截图.png」，请重新分享')
+      expect(screen.queryByText('正在准备…')).not.toBeInTheDocument()
+      expect(screen.getByRole('button', { name: /新建任务/ })).not.toHaveAttribute(
+        'aria-busy',
+        'true',
+      )
+      // 文件没读到也照常打开创建层：正文还在，用户不必重来。
+      expect(openCreateTaskWithPrefill).toHaveBeenCalledTimes(1)
+      expect(openCreateTaskWithPrefill.mock.calls[0][0].text).toBe('https://example.com/install/')
+      expect(openCreateTaskWithPrefill.mock.calls[0][0].files).toEqual([])
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('准备文件时卡片给「正在准备…」和转圈，完成后才打开创建层', async () => {
