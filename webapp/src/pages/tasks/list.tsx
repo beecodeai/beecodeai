@@ -87,12 +87,7 @@ function UnreadMentionMark({ label, testId, className, iconClassName }: UnreadMe
       className={cn('flex shrink-0 items-center leading-none', className)}
       style={{ color: UNREAD_COLOR }}
     >
-      <AtSign
-        size={14}
-        strokeWidth={2.4}
-        aria-hidden="true"
-        className={cn('relative', iconClassName)}
-      />
+      <AtSign size={14} aria-hidden="true" className={cn('relative', iconClassName)} />
     </span>
   )
 }
