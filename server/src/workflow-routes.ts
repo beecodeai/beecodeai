@@ -39,6 +39,7 @@ import {
   enqueueSearchRefreshes,
   taskContentSearchSources,
 } from './search/search-outbox.js'
+import { shouldResetSessionsOnReopen } from './session-planner.js'
 import type { AppliedTaskAgentChange, TaskAgentSnapshot } from './task-agent-changes.js'
 import { isBriefingComment } from './task-briefing.js'
 import {
@@ -701,6 +702,9 @@ const taskLifecycle =
         if (kind === 'reopen' && (await taskRepoDeleted(tx, current.repoId)))
           throw new RpcError('RepoDeleted', '该代码库已删除，请先更换代码库后再重开')
         const at = Date.now()
+        const resetSessions =
+          kind === 'reopen' &&
+          shouldResetSessionsOnReopen(current, at, ctx.deps.taskCleanupTtlSeconds)
         let deletedCredentialIds: number[] = []
         if (kind === 'close') {
           deletedCredentialIds = await deleteTaskCredentials(tx, input.id, at)
@@ -721,6 +725,7 @@ const taskLifecycle =
               type: 'task_reopened',
               author,
               at,
+              ...(resetSessions ? { resetSessions: true as const } : {}),
               ...(ctx.humanPrincipal?.programTokenId === undefined
                 ? {}
                 : { programTokenId: ctx.humanPrincipal.programTokenId }),

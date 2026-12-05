@@ -1,9 +1,13 @@
-import { and, asc, eq, inArray, isNull, sql } from 'drizzle-orm'
+import { and, asc, eq, inArray, isNull, notInArray, or, sql } from 'drizzle-orm'
 import type { PgUpdateSetSource } from 'drizzle-orm/pg-core'
 import type { CommittedChangeSet } from './committed-changes.js'
-import { recordTaskChange, recordTaskEventChange } from './committed-changes.js'
+import {
+  recordSessionChange,
+  recordTaskChange,
+  recordTaskEventChange,
+} from './committed-changes.js'
 import type { ServerOrm } from './db/database.js'
-import { agents, computers, taskEvents, tasks } from './db/schema.js'
+import { agents, computers, sessions, taskEvents, tasks } from './db/schema.js'
 import { extractMentions } from './markdown-mentions.js'
 import {
   isTaskOwnerCandidate,
@@ -43,7 +47,13 @@ export type TaskEventInput =
       content?: string
       endReason?: 'agent_paused' | 'abandon' | 'computer_deleted'
     })
-  | (Base & { type: 'task_closed' | 'task_reopened'; author: Author })
+  | (Base & { type: 'task_closed'; author: Author })
+  | (Base & {
+      type: 'task_reopened'
+      author: Author
+      /** 关闭满工作目录清理窗口后重开：旧会话不再复用，恢复 Agent 时新建。 */
+      resetSessions?: true
+    })
   | (Base & {
       type: 'task_triggered'
       author: Author
@@ -501,6 +511,28 @@ export async function recordTaskEvent(
           : undefined,
       changes,
     )
+  // 关闭满工作目录清理窗口后重开：把可复用会话标记为 abandon，planner 不再复用，
+  // 恢复 Agent 时自动新建会话。放在 planner 之后：先把仍在活动的会话正常收口，
+  // 再统一改写成重置原因，避免 planner 用 task_lifecycle 覆盖掉重置标记。
+  if (input.type === 'task_reopened' && input.resetSessions === true) {
+    const reset = await tx
+      .update(sessions)
+      .set({ desiredReason: 'abandon', updatedAt: at })
+      .where(
+        and(
+          eq(sessions.taskId, input.taskId),
+          eq(sessions.desiredState, 'ended'),
+          or(
+            isNull(sessions.desiredReason),
+            notInArray(sessions.desiredReason, ['abandon', 'computer_deleted']),
+          ),
+        ),
+      )
+      .returning()
+    if (changes) {
+      for (const row of reset) recordSessionChange(changes, 'updated', row)
+    }
+  }
   return event.id
 }
 

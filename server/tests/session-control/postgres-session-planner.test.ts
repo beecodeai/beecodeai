@@ -260,3 +260,84 @@ it('reopens a task with every agent paused and no active session', async () => {
     desiredEndedAt: 20,
   })
 })
+
+it('resets reusable sessions when reopening after the cleanup window', async () => {
+  await db.orm.insert(sessions).values([
+    {
+      id: 10,
+      taskId: 1,
+      agentId: 1,
+      computerId: 1,
+      desiredState: 'ended',
+      desiredReason: 'task_lifecycle',
+      desiredEndedAt: 10,
+      createdAt: 1,
+      updatedAt: 10,
+    },
+    {
+      id: 11,
+      taskId: 1,
+      agentId: 1,
+      computerId: 1,
+      desiredState: 'ended',
+      createdAt: 2,
+      updatedAt: 10,
+    },
+    {
+      id: 12,
+      taskId: 1,
+      agentId: 1,
+      computerId: 1,
+      desiredState: 'ended',
+      desiredReason: 'computer_deleted',
+      createdAt: 3,
+      updatedAt: 10,
+    },
+  ])
+  await db.orm
+    .update(tasks)
+    .set({ status: 'closed', closedAt: 10, agentIds: [] })
+    .where(eq(tasks.id, 1))
+
+  const changes = createCommittedChangeSet()
+  await db.orm.transaction((tx) =>
+    recordTaskEvent(
+      tx,
+      {
+        taskId: 1,
+        type: 'task_reopened',
+        author: { type: 'user', id: null, taskId: null },
+        at: 20,
+        resetSessions: true,
+      },
+      changes,
+    ),
+  )
+
+  const rows = await db.orm.select().from(sessions)
+  expect(rows).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({ id: 10, desiredState: 'ended', desiredReason: 'abandon' }),
+      expect.objectContaining({ id: 11, desiredState: 'ended', desiredReason: 'abandon' }),
+      // 电脑已删除的会话保持原结束原因，不参与重置。
+      expect.objectContaining({
+        id: 12,
+        desiredState: 'ended',
+        desiredReason: 'computer_deleted',
+      }),
+    ]),
+  )
+  expect(changes.sessions.get(10)).toMatchObject({ kind: 'updated' })
+  expect(changes.sessions.get(11)).toMatchObject({ kind: 'updated' })
+  expect(changes.sessions.has(12)).toBe(false)
+
+  // 恢复 Agent 时必须新建会话，不能复用被重置的会话。
+  await db.orm
+    .update(tasks)
+    .set({ agentIds: [1], pausedAgentIds: [] })
+    .where(eq(tasks.id, 1))
+  const plan = await planSessionTarget(db.orm, 1, 30)
+  expect(plan.ensure).toHaveLength(1)
+  expect(plan.ensure[0]?.sessionId).not.toBe(10)
+  expect(plan.ensure[0]?.sessionId).not.toBe(11)
+})

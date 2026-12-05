@@ -148,3 +148,18 @@ function normalize(v: typeof sessions.$inferSelect): SessionEffect {
     computerId: v.computerId,
   }
 }
+
+/**
+ * 关闭满工作目录清理窗口后重开：旧会话不再复用。
+ *
+ * 判定口径与 Daemon 清理候选一致：任务 closed、closedAt 非空、清理开关开启（TTL > 0）。
+ * TTL <= 0 表示禁用清理，工作目录不会删，也就不重置。
+ */
+export function shouldResetSessionsOnReopen(
+  task: { status: string; closedAt: number | null },
+  at: number,
+  ttlSeconds: number,
+): boolean {
+  if (task.status !== 'closed' || task.closedAt === null || ttlSeconds <= 0) return false
+  return at - Number(task.closedAt) >= ttlSeconds * 1000
+}
