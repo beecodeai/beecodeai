@@ -282,7 +282,7 @@ describe('server session control', () => {
       { desiredState: 'active' },
     ])
   })
-  it('closes then reopens with a new session id and does not wait for event delivery', async () => {
+  it('closes then reopens: session is reusable inside the cleanup window and reset after it', async () => {
     const c = (await rpc('computer/create', { name: 'C' })).body.computerId as number
     const seen: string[] = []
     const port = await daemon(c, seen)
@@ -308,16 +308,64 @@ describe('server session control', () => {
     const first = (
       (await rpc('session/list', { taskId: t.id })).body.items as Array<{ id: string }>
     )[0]?.id
+
+    // 窗口内重开：会话保留 task_lifecycle，恢复 Agent 复用同一个会话。
     await rpc('task/close', { id: t.id })
     await until(() => seen.includes('/api/daemon/session/stop'))
-    expect(seen).toContain('/api/daemon/session/stop')
     await rpc('task/reopen', { id: t.id })
-    const active = (
+    const kept = (await rpc('session/list', { taskId: t.id })).body.items as Array<{
+      id: string
+      desiredState: string
+      desiredReason: string | null
+    }>
+    expect(kept).toHaveLength(1)
+    expect(kept[0]).toMatchObject({
+      id: first,
+      desiredState: 'ended',
+      desiredReason: 'task_lifecycle',
+    })
+    await rpc('comment/create', {
+      taskId: t.id,
+      content: '',
+      agentChanges: [{ action: 'resume_agent', agentId: 1 }],
+    })
+    const resumed = (
       (await rpc('session/list', { taskId: t.id, desiredState: 'active' })).body.items as Array<{
         id: string
       }>
     )[0]?.id
-    expect(active).not.toBe(first)
+    expect(resumed).toBe(first)
+
+    // 关闭满清理窗口后重开：旧会话标记 abandon，恢复 Agent 时新建会话。
+    await rpc('task/close', { id: t.id })
+    await target.client.query(`UPDATE "tasks" SET "closedAt"=$1 WHERE "id"=$2`, [
+      Date.now() - 11 * 60_000,
+      Number(t.id),
+    ])
+    await rpc('task/reopen', { id: t.id })
+    const reset = (await rpc('session/list', { taskId: t.id })).body.items as Array<{
+      id: string
+      desiredState: string
+      desiredReason: string | null
+    }>
+    expect(reset).toHaveLength(1)
+    expect(reset[0]).toMatchObject({
+      id: first,
+      desiredState: 'ended',
+      desiredReason: 'abandon',
+    })
+    await rpc('comment/create', {
+      taskId: t.id,
+      content: '',
+      agentChanges: [{ action: 'resume_agent', agentId: 1 }],
+    })
+    const next = (
+      (await rpc('session/list', { taskId: t.id, desiredState: 'active' })).body.items as Array<{
+        id: string
+      }>
+    )[0]?.id
+    expect(next).toBeDefined()
+    expect(next).not.toBe(first)
   })
   it('computer delete soft-deletes its agents, clears membership, and revokes the Computer', async () => {
     const c = (await rpc('computer/create', { name: 'C' })).body.computerId as number
