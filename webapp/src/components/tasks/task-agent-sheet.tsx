@@ -167,6 +167,9 @@ export const TaskAgentSheet = memo(function TaskAgentSheet({
     if (!q) return orderedAgents
     return orderedAgents.filter((agent) => agent.name.toLowerCase().includes(q))
   }, [orderedAgents, query])
+  // 「停用 / 恢复」只出现在成员行。当前列表里没有可停用的成员时（创建任务还没有成员），
+  // 不再预留那一列，否则行尾会一直空着一块，角色按钮也贴不到右边。
+  const showPauseColumn = allowPause && filteredAgents.some((agent) => members.has(agent.id))
   const orderedHumans = useMemo(() => {
     const q = query.trim().toLowerCase()
     const filtered = (humans ?? []).filter(
@@ -341,7 +344,7 @@ export const TaskAgentSheet = memo(function TaskAgentSheet({
                     className={cn(
                       'items-center gap-1 border-b border-slate-100 py-2 last:border-0',
                       canAssignRole
-                        ? allowPause
+                        ? showPauseColumn
                           ? 'grid grid-cols-[minmax(0,1fr)_2.75rem_2.75rem_2.75rem]'
                           : 'grid grid-cols-[minmax(0,1fr)_2.75rem_2.75rem]'
                         : 'flex',
@@ -448,7 +451,7 @@ export const TaskAgentSheet = memo(function TaskAgentSheet({
                         )}
                       </>
                     )}
-                    {canAssignRole && allowPause && !showPause && <span aria-hidden />}
+                    {canAssignRole && showPauseColumn && !showPause && <span aria-hidden />}
                   </div>
                 )
               })}
