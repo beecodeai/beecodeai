@@ -169,7 +169,7 @@ export function createWorkflowButtonsClient(options) {
   }
 
   async function createTask(title, taskParentId) {
-    const task = await human('task/create', { repoId, title })
+    const task = await human('task/create', { repoId, title, timezone: 'Asia/Shanghai' })
     const taskId = task.id
     // task/create 已成功：后续任一步失败都必须关闭 task，否则 task + 2 个 session 会泄漏。
     try {

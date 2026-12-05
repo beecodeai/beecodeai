@@ -5,6 +5,7 @@
  */
 import type { TaskConfig } from '@/lib/schemas/task-events.js'
 import { isTaskRunning } from '@/lib/task-state.js'
+import { hasUnreadMention } from '@/lib/unread-mentions.js'
 import { getClient } from '@/services/agent-client.js'
 import type { GroupedTasks, TaskState } from '@/services/task-store-types.js'
 import { mergeReadState } from '@/services/task-store-types.js'
@@ -51,8 +52,8 @@ export function createSelectorActions(set: SetFn, get: GetFn) {
 
     isMentioned: (taskId: number) => {
       const task = get().taskById[taskId]
-      if (!task || task.status === 'closed') return false
-      return (task.lastMentionEventId ?? 0) > (get().lastReadEventId[taskId] ?? 0)
+      if (!task) return false
+      return hasUnreadMention(task, get().lastReadEventId[taskId] ?? 0)
     },
 
     getGroupedTasks: (

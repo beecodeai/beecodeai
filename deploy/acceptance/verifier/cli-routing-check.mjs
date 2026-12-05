@@ -32,7 +32,11 @@ export async function runCliRoutingCheck({
   if (!agentId) throw new Error('CLI routing check: no Agent available')
 
   // 标题/正文保持中性，不写场景名或校验语义，避免诱导 Agent 按探针语义行动。
-  const task = await client.createTask({ repoId, title: `验收探针 ${Date.now()}` })
+  const task = await client.createTask({
+    repoId,
+    title: `验收探针 ${Date.now()}`,
+    timezone: 'Asia/Shanghai',
+  })
   await client.createComment({
     taskId: task.id,
     content: `[@agent ${agentId}](mention://agent/${agentId}) 路由探针（无需处理）`,

@@ -91,7 +91,7 @@ export function TaskCard({
                 size={14}
                 aria-hidden="true"
                 data-testid="task-mention-mark"
-                className="shrink-0"
+                className="relative -top-0.5 shrink-0"
                 style={{ color: UNREAD_COLOR }}
               />
             ) : isUnread ? (

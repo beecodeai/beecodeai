@@ -210,7 +210,11 @@ export async function seedManualAcceptance({
     description: '本地验收用占位凭证，不含真实密钥',
     envText: 'DEMO_ACCEPTANCE_KEY=placeholder',
   })
-  const task = await client.createTask({ repoId: repo.id, title: taskTitle })
+  const task = await client.createTask({
+    repoId: repo.id,
+    title: taskTitle,
+    timezone: 'Asia/Shanghai',
+  })
   await client.createComment({
     taskId: task.id,
     content: `验收示例任务：成员为 ${mention(executor.id)}（执行者）与 ${mention(reviewer.id)}（审查者）。`,
@@ -224,8 +228,13 @@ export async function seedManualAcceptance({
   const backlogTask = await client.createTask({
     repoId: repo.id,
     title: '验收：待认领的示例任务',
+    timezone: 'Asia/Shanghai',
   })
-  const pinnedTask = await client.createTask({ repoId: repo.id, title: '验收：置顶的示例任务' })
+  const pinnedTask = await client.createTask({
+    repoId: repo.id,
+    title: '验收：置顶的示例任务',
+    timezone: 'Asia/Shanghai',
+  })
   await client.setPinned({ taskId: pinnedTask.id, pinned: true })
   // T5 桌面平台服务 fixture：图片（预览）+ .md（导出 PDF）+ 指向本地 Server 的外链。
   // attachment/upload 只设 taskId 读权限，不写任务内容；必须把 mention 写进评论，任务详情才有入口。
@@ -270,12 +279,17 @@ export async function seedManualAcceptance({
   ) {
     throw new Error('T5 seed: attachment mention links are missing from the pinned task comment')
   }
-  const closedTask = await client.createTask({ repoId: repo.id, title: '验收：已关闭的示例任务' })
+  const closedTask = await client.createTask({
+    repoId: repo.id,
+    title: '验收：已关闭的示例任务',
+    timezone: 'Asia/Shanghai',
+  })
   await client.closeTask({ taskId: closedTask.id })
   // 临时目录任务：挂第二团队的 empty 库。
   const noRepoTask = await client.createTask({
     repoId: emptyRepo.id,
     title: '验收：临时目录任务',
+    timezone: 'Asia/Shanghai',
   })
   return {
     providerIds: Object.fromEntries(

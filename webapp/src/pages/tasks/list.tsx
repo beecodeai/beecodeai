@@ -10,6 +10,7 @@
 import {
   AlertCircle,
   AlertTriangle,
+  AtSign,
   Bot,
   Check,
   ChevronDown,
@@ -45,6 +46,7 @@ import { useCreateTaskEntry } from '@/hooks/use-create-task-entry'
 import { useIsDesktop } from '@/hooks/use-media-query'
 import { useMyComputers } from '@/hooks/use-my-computers'
 import { useTeamOpenTaskCounts } from '@/hooks/use-team-open-task-counts'
+import { useTeamsWithUnreadMentions } from '@/hooks/use-teams-with-unread-mentions'
 import { isRepoSelectable } from '@/lib/repo-source.js'
 import type { Computer } from '@/lib/schemas/computers-api'
 import type { ConnectionStatus } from '@/lib/sdk'
@@ -59,8 +61,41 @@ import { useRepoStore } from '@/services/repo-store'
 import { useSearchStore } from '@/services/search-store'
 import { useTaskStore } from '@/services/task-store'
 import { DEFAULT_TEAM_ID, MINE_TEAM_ID, MINE_TEAM_NAME, useTeamStore } from '@/services/team-store'
+import { UNREAD_COLOR } from '@/utils/task-status-colors'
 import { getTriggerErrorMessage } from '@/utils/trigger-error.js'
 import { aggregateComputerHealth } from './system-health'
+
+// ---------------------------------------------------------------------------
+// UnreadMentionMark — 未读 @ 标记（首页「别处有 @」或团队列表里「这个团队有 @」）
+// ---------------------------------------------------------------------------
+
+interface UnreadMentionMarkProps {
+  label: string
+  testId: string
+  className?: string
+  /** 光学对齐：中文字形视觉中心比行盒中心高，按所在文字的字号/字重上移不同距离。 */
+  iconClassName?: string
+}
+
+/** 只表示「有未读 @」，不显示数量。 */
+function UnreadMentionMark({ label, testId, className, iconClassName }: UnreadMentionMarkProps) {
+  return (
+    <span
+      role="img"
+      data-testid={testId}
+      aria-label={label}
+      className={cn('flex shrink-0 items-center leading-none', className)}
+      style={{ color: UNREAD_COLOR }}
+    >
+      <AtSign
+        size={14}
+        strokeWidth={2.4}
+        aria-hidden="true"
+        className={cn('relative', iconClassName)}
+      />
+    </span>
+  )
+}
 
 // ---------------------------------------------------------------------------
 // SetupGuide — 新用户引导（没有可用代码库或可用智能体时显示）
@@ -196,6 +231,15 @@ export function TaskList() {
     ],
     [sortedTeams],
   )
+  const teamsWithUnreadMentions = useTeamsWithUnreadMentions()
+  // 顶栏 @ 只提示「当前列表里看不到的未读 @」：
+  // - 具体团队：别的团队有未读 @（当前团队的由下面的任务列表承担，不重复）；
+  // - 我的任务 / 全部任务：列表里已经是全部可见任务（被 @ 会自动关注），没有「看不到的」，不亮。
+  const hasUnreadMentionElsewhere = useMemo(() => {
+    if (activeTeamId === MINE_TEAM_ID || activeTeamId === DEFAULT_TEAM_ID) return false
+    for (const teamId of teamsWithUnreadMentions) if (teamId !== activeTeamId) return true
+    return false
+  }, [activeTeamId, teamsWithUnreadMentions])
   const runtime = useAppRuntime()
   const currentUserId = runtime.user?.id
   const { copy, copied } = useClipboard()
@@ -310,6 +354,26 @@ ${errorDetail || '无详细信息'}`
     void copy(text)
   }, [error, errorDetail, copy])
 
+  // 桌面 Popover / 手机 Drawer 共用同一个触发按钮：标记只在一处渲染，不会两端漂移。
+  const teamTrigger = (
+    <button
+      type="button"
+      title={activeTeamName}
+      className="flex min-w-0 items-center gap-1 hover:opacity-80 transition-opacity"
+    >
+      <h1 className="min-w-0 truncate text-[18px] font-bold text-foreground">{activeTeamName}</h1>
+      {hasUnreadMentionElsewhere && (
+        <UnreadMentionMark
+          label="其他团队有未读 @"
+          testId="home-elsewhere-mention"
+          className="mr-1"
+          iconClassName="-top-px"
+        />
+      )}
+      <ChevronDown size={18} className="shrink-0 text-muted-foreground" />
+    </button>
+  )
+
   // 团队列表内容是同一份：桌面浮层用紧凑行，手机抽屉用列表行。
   const renderTeamRows = (variant: 'menu' | 'sheet') =>
     switchableTeams.map((team) => {
@@ -317,6 +381,7 @@ ${errorDetail || '无详细信息'}`
         team.id < 0
           ? getTeamTaskCount(team.id, taskById, currentUserId)
           : (teamCounts.get(team.id) ?? 0)
+      const hasTeamUnreadMention = team.id > 0 && teamsWithUnreadMentions.has(team.id)
       const isActive = team.id === activeTeamId
       return (
         <button
@@ -324,8 +389,8 @@ ${errorDetail || '无详细信息'}`
           key={team.id}
           className={
             variant === 'menu'
-              ? 'flex w-full items-center justify-between rounded-lg px-2.5 py-2 text-left text-[14px] transition-colors hover:bg-muted'
-              : 'flex w-full items-center justify-between px-4 py-3 text-left transition-colors hover:bg-accent'
+              ? 'flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left text-[14px] transition-colors hover:bg-muted'
+              : 'flex w-full items-center justify-between gap-2 px-4 py-3 text-left transition-colors hover:bg-accent'
           }
           onClick={() => handleSelectTeam(team.id)}
         >
@@ -344,6 +409,13 @@ ${errorDetail || '无详细信息'}`
             >
               {team.name}
             </span>
+            {hasTeamUnreadMention && (
+              <UnreadMentionMark
+                label="有未读 @"
+                testId={`team-unread-mention-${team.id}`}
+                iconClassName={variant === 'menu' ? '-top-px' : '-top-0.5'}
+              />
+            )}
           </span>
           <span className="text-sm text-muted-foreground">{count}</span>
         </button>
@@ -358,18 +430,7 @@ ${errorDetail || '无详细信息'}`
           <div className="flex min-w-0 items-center gap-2">
             {desktop ? (
               <Popover open={drawerOpen} onOpenChange={setDrawerOpen}>
-                <PopoverTrigger asChild>
-                  <button
-                    type="button"
-                    title={activeTeamName}
-                    className="flex min-w-0 items-center gap-1 hover:opacity-80 transition-opacity"
-                  >
-                    <h1 className="min-w-0 truncate text-[18px] font-bold text-foreground">
-                      {activeTeamName}
-                    </h1>
-                    <ChevronDown size={18} className="shrink-0 text-muted-foreground" />
-                  </button>
-                </PopoverTrigger>
+                <PopoverTrigger asChild>{teamTrigger}</PopoverTrigger>
                 {/* 列表只保留一个滚动区（外壳已撑到可用高度、上限 512），创建团队固定底部。 */}
                 <PopoverContent className="w-64 overflow-hidden p-0">
                   <div className="min-h-0 flex-1 overflow-y-auto py-1">
@@ -392,17 +453,7 @@ ${errorDetail || '无详细信息'}`
               </Popover>
             ) : (
               <Drawer open={drawerOpen} onOpenChange={setDrawerOpen}>
-                <DrawerTrigger asChild>
-                  <button
-                    type="button"
-                    className="flex min-w-0 items-center gap-1 hover:opacity-80 transition-opacity"
-                  >
-                    <h1 className="min-w-0 truncate text-[18px] font-bold text-foreground">
-                      {activeTeamName}
-                    </h1>
-                    <ChevronDown size={18} className="shrink-0 text-muted-foreground" />
-                  </button>
-                </DrawerTrigger>
+                <DrawerTrigger asChild>{teamTrigger}</DrawerTrigger>
                 <DrawerContent>
                   <DrawerTitle className="sr-only">切换团队</DrawerTitle>
                   <DrawerDescription className="sr-only">
