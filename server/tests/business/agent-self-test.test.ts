@@ -211,8 +211,8 @@ async function hiddenTaskCount(target: OpenTestDatabase) {
 }
 /** The self-test Task rows retained in the system team, oldest first. */
 async function selfTestTasks(target: OpenTestDatabase) {
-  return target.query<{ id: number; status: string; closedAt: string | null }>(
-    `SELECT "id", "status", "closedAt" FROM "tasks" WHERE "teamId" = $1 ORDER BY "id"`,
+  return target.query<{ id: number; status: string; closedAt: string | null; timezone: string }>(
+    `SELECT "id", "status", "closedAt", "timezone" FROM "tasks" WHERE "teamId" = $1 ORDER BY "id"`,
     [await systemTeamId(target)],
   )
 }
@@ -226,6 +226,8 @@ async function expectSelfTestTaskClosed(target: OpenTestDatabase) {
   expect(task.status).toBe('closed')
   expect(task.closedAt).not.toBeNull()
   expect(Number(task.closedAt)).toBeGreaterThan(0)
+  // 自检任务直接插入，不经过 task/create：必须显式写时区，不依赖 DB 默认值。
+  expect(task.timezone.length).toBeGreaterThan(0)
   return task
 }
 

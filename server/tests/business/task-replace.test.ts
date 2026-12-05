@@ -62,6 +62,7 @@ beforeEach(async () => {
       (4,1,$$已关闭的重复任务$$,$$c$$,$$closed$$,$$[]$$::jsonb,NULL,NULL,$$discussing$$,false,1,$$[]$$::jsonb,$$[]$$::jsonb,true,$$FREQ=DAILY;INTERVAL=1$$,1000,2000,$$[1]$$::jsonb,1,1),
       (5,2,$$别人团队的重复任务$$,$$other$$,$$open$$,$$[]$$::jsonb,NULL,NULL,$$discussing$$,false,2,$$[]$$::jsonb,$$[]$$::jsonb,true,$$FREQ=DAILY;INTERVAL=1$$,1000,2000,$$[1]$$::jsonb,1,1)`,
   )
+  await target.client.query(`UPDATE "tasks" SET "timezone"='Asia/Shanghai' WHERE "id"=2`)
   await target.client.query(
     `INSERT INTO "sessions" ("id","taskId","agentId","computerId","desiredState","createdAt","updatedAt") VALUES (1,1,1,1,$$active$$,1,1),(2,1,2,1,$$active$$,1,1)`,
   )
@@ -125,6 +126,7 @@ type TaskRow = {
   ownerUserId: number | null
   isRecurring: boolean
   recurrenceRule: string | null
+  timezone: string
   dtstart: number | null
   nextRunAt: number | null
   recurringAgentIds: number[]
@@ -136,7 +138,7 @@ type TaskRow = {
 
 async function taskRow(id: number) {
   return target.one<TaskRow>(
-    `SELECT "id","repoId","title","description","status","ownerUserId","isRecurring","recurrenceRule","dtstart"::int AS "dtstart","nextRunAt"::int AS "nextRunAt","recurringAgentIds","relatedIds","credentialIds","parentTaskId","sourceEventId" FROM "tasks" WHERE "id"=$1`,
+    `SELECT "id","repoId","title","description","status","ownerUserId","isRecurring","recurrenceRule","timezone","dtstart"::int AS "dtstart","nextRunAt"::int AS "nextRunAt","recurringAgentIds","relatedIds","credentialIds","parentTaskId","sourceEventId" FROM "tasks" WHERE "id"=$1`,
     [id],
   )
 }
@@ -167,6 +169,7 @@ describe('task create --replace', () => {
       ownerUserId: 1,
       isRecurring: true,
       recurrenceRule: 'FREQ=DAILY;INTERVAL=1',
+      timezone: 'Asia/Shanghai',
       dtstart: 1000,
       nextRunAt: 2000,
       recurringAgentIds: [1],
