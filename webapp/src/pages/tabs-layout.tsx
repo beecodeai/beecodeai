@@ -4,13 +4,14 @@
  * 手机（< lg）：沿用单栏 + 底部 Tab；/home 显示任务/我的列表，子路由整屏。
  * 大屏（>= lg）：左侧导航 + 中列列表 + 右列内容；/home 显示空态。
  */
-import { ListTodo, Loader2, User } from 'lucide-react'
-import { type ReactNode, useEffect } from 'react'
+import { ListTodo, Loader2, Plus, User } from 'lucide-react'
+import { Fragment, type ReactNode, useEffect } from 'react'
 import { Outlet, useLocation, useNavigate, useSearchParams } from 'react-router'
 import { useOptionalAppRuntime } from '@/app/app-controller'
 import { AppNav } from '@/components/app-nav'
 import { SettingsEmpty, TaskDetailEmpty } from '@/components/detail-empty'
 import { CreateTaskDialog } from '@/components/tasks/create-task-dialog'
+import { useCreateTaskEntry } from '@/hooks/use-create-task-entry'
 import { useIsDesktop } from '@/hooks/use-media-query'
 import { cn } from '@/lib/utils'
 import { confirmLeaveIfDirty } from '@/navigation/unsaved-guard'
@@ -129,6 +130,8 @@ export function TabsLayout({ children }: { children?: ReactNode }) {
   // 只在真正的桌面宽度（≥1024）或桌面壳里接管：768—1023 的窄窗口留给浏览器自己的快捷键。
   const isDesktop = useIsDesktop()
   const createOpen = useCreateTaskStore((state) => state.open)
+  // 入口位置与可用性只在这一处判：Tab 栏渲染时段用 Tab 中间 +，桌面壳 / 大屏用标题栏 +。
+  const { canCreate: canCreateTask, tabBarEntry } = useCreateTaskEntry()
   const openCreateTask = useCreateTaskStore((state) => state.openCreateTask)
   useEffect(() => {
     if (!isDesktop) return
@@ -222,23 +225,38 @@ export function TabsLayout({ children }: { children?: ReactNode }) {
             className="flex shrink-0 border-t border-border bg-background lg:hidden"
             style={{ paddingBottom: 'var(--safe-area-bottom)' }}
           >
-            {tabs.map((tab) => {
+            {tabs.map((tab, index) => {
               const active = activeTab === tab.key
               const Icon = tab.icon
               return (
-                <button
-                  type="button"
-                  key={tab.key}
-                  onClick={() => void setActiveTab(tab.key)}
-                  className={cn(
-                    'flex flex-1 flex-col items-center justify-center gap-1 py-3 text-xs font-medium transition-colors',
-                    'min-h-[var(--touch-target-min)]',
-                    active ? 'text-primary' : 'text-muted-foreground',
+                <Fragment key={tab.key}>
+                  {/* 创建任务：动作，不是第三个 Tab —— 无标签、无选中态；与标题栏 + 互斥。 */}
+                  {index === 1 && canCreateTask && tabBarEntry && (
+                    <button
+                      type="button"
+                      aria-label="新建任务"
+                      data-testid="mobile-tab-create"
+                      onClick={openCreateTask}
+                      className="flex w-16 shrink-0 flex-col items-center justify-center py-1.5"
+                    >
+                      <span className="flex size-12 items-center justify-center rounded-full bg-primary text-primary-foreground shadow-sm transition-transform active:scale-95">
+                        <Plus size={26} />
+                      </span>
+                    </button>
                   )}
-                >
-                  <Icon size={24} />
-                  <span>{tab.label}</span>
-                </button>
+                  <button
+                    type="button"
+                    onClick={() => void setActiveTab(tab.key)}
+                    className={cn(
+                      'flex flex-1 flex-col items-center justify-center gap-1 py-3 text-xs font-medium transition-colors',
+                      'min-h-[var(--touch-target-min)]',
+                      active ? 'text-primary' : 'text-muted-foreground',
+                    )}
+                  >
+                    <Icon size={24} />
+                    <span>{tab.label}</span>
+                  </button>
+                </Fragment>
               )
             })}
           </nav>

@@ -41,6 +41,7 @@ import {
 } from '@/components/ui/drawer'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { useClipboard } from '@/hooks/use-clipboard'
+import { useCreateTaskEntry } from '@/hooks/use-create-task-entry'
 import { useIsDesktop } from '@/hooks/use-media-query'
 import { useMyComputers } from '@/hooks/use-my-computers'
 import { useTeamOpenTaskCounts } from '@/hooks/use-team-open-task-counts'
@@ -154,7 +155,6 @@ export function TaskList() {
   const resetSearch = useSearchStore((state) => state.reset)
   const { getGroupedTasks, isUnread, isMentioned, triggerTask, error, errorDetail } = useTaskStore()
   const repos = useRepoStore((s) => s.repos)
-  const agents = useAgentStore((s) => s.agents)
   const [connectionStatus, setConnectionStatus] = useState<ConnectionStatus>('disconnected')
   const [drawerOpen, setDrawerOpen] = useState(false)
   const [triggeringTaskId, setTriggeringTaskId] = useState<number | null>(null)
@@ -243,7 +243,8 @@ export function TaskList() {
 
   // The entity/index subscriptions above make this recompute only when the visible Task set changes.
   const grouped = getGroupedTasks(activeTeamId, undefined, teams, currentUserId)
-  const canCreateTask = repos.some((repo) => isRepoSelectable(repo)) && agents.length > 0
+  // 可用性判据与 Tab 栏入口共用一处；入口放在 Tab 栏时，标题栏不再渲染 +（单入口）。
+  const { canCreate: canCreateTask, tabBarEntry } = useCreateTaskEntry()
   const hasTasks =
     grouped.pinned.length > 0 ||
     grouped.inProgress.length > 0 ||
@@ -461,7 +462,7 @@ ${errorDetail || '无详细信息'}`
                 <Search size={20} />
               </Button>
             )}
-            {canCreateTask && (
+            {canCreateTask && !tabBarEntry && (
               <Button
                 variant="primary"
                 size="icon"

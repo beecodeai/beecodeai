@@ -44,6 +44,8 @@ function confirmationDescription(action: ConfirmationAction, isSelf: boolean): s
   if (action === 'restore') return '恢复后，该账号可以重新登录。'
   if (action === 'promote') return '设为超级管理员后，该账号拥有全部系统权限。'
   if (action === 'demote') return '取消后，该账号只保留普通用户权限。'
+  // 验收/演示要造只读账号就走这个入口（第二个账号 + 设为只读）；不要直接改 users.isReadOnly，
+  // 那会绕过服务端「不能把当前登录账号设为只读」的保护（human-auth applySetReadOnly）。
   if (action === 'readonly')
     return '设为只读后，该账号只能浏览：不能发评论、建任务或做任何修改，点写操作会看到只读提示。'
   if (action === 'writable') return '取消后，该账号可以正常发评论、建任务和修改。'
