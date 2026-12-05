@@ -591,17 +591,20 @@ pub fn helper_enable(port: Option<u16>, deployment: &str) -> Result<(), String> 
     let environment = PortEnvironment::collect(deployment)?;
     let mut owner = PortOwner::default();
     let mut is_iphlpsvc = |pid: u32| owner.is_iphlpsvc(pid);
-    let chosen = match port {
+    let (chosen, remember) = match port {
         Some(port) => {
             // 显式端口的「已存在」只能是本部署自己的规则：别人的映射要失败，不静默接管。
             if !environment.usable(port, target, &mut is_iphlpsvc) {
                 return Err(format!("端口 {port} 被占用或已有其它转发，换一个端口再试"));
             }
-            port
+            (port, false)
         }
-        None => select_sharing_port(&environment, deployment, target, &mut is_iphlpsvc)?,
+        None => (
+            select_sharing_port(&environment, deployment, target, &mut is_iphlpsvc)?,
+            true,
+        ),
     };
-    install_sharing(chosen, target, deployment, &environment)
+    install_sharing(chosen, target, deployment, &environment, remember)
 }
 
 /// 自动选端口：活动侧车 → 本部署规则 → 选择文件 → 首选起段内顺延。
@@ -656,6 +659,7 @@ fn install_sharing(
     target: u16,
     deployment: &str,
     environment: &PortEnvironment,
+    remember: bool,
 ) -> Result<(), String> {
     let previous = read_record(deployment).map(|item| item.port);
     let name = rule_name(deployment, port);
@@ -729,8 +733,11 @@ fn install_sharing(
             let _ = clear_port(deployment, old);
         }
     }
-    // 选中值 ≠ 首选才写选择文件；写失败不影响本次共享，下次回首选。
-    write_port_choice(deployment, port);
+    // 只有自动选择才更新选择文件：显式 --port 只影响本次，不改变下次自动选择的起点。
+    // 选中值 ≠ 首选才写；写失败不影响本次共享，下次回首选。
+    if remember {
+        write_port_choice(deployment, port);
+    }
     Ok(())
 }
 
