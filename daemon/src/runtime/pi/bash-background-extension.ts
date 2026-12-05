@@ -43,9 +43,9 @@ export const PI_BASH_BACKGROUND_EXTENSION_SOURCE = `
 
 import * as piSdk from '@earendil-works/pi-coding-agent'
 import { createWriteStream, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
-import { constants as osConstants, tmpdir } from 'node:os'
+import { constants as osConstants, homedir, tmpdir } from 'node:os'
 import { spawn, spawnSync } from 'node:child_process'
-import { join } from 'node:path'
+import { isAbsolute, join } from 'node:path'
 import { randomUUID } from 'node:crypto'
 
 const NL = String.fromCharCode(10)
@@ -55,6 +55,29 @@ const MAX_TIMEOUT_SECONDS = __MAX_TIMEOUT_SECONDS__
 
 function formatDuration(seconds) {
   return seconds % 60 === 0 ? seconds / 60 + 'm' : seconds + 's'
+}
+
+/**
+ * 安卓：Agent 的 shell 是随包运行时 bash；兼容层只在 spawn env 的 PREFIX 等于
+ * BEE_TERMUX_USER_PREFIX 时才保留调用方的 PREFIX（beeExecNativePreservePrefix 的
+ * keepPrefix 分支）。Pi 进程的 PREFIX 是核心前缀，不显式覆盖会让 Agent 里的 $PREFIX
+ * 变成核心前缀，违背 README「Agent 命令环境里 PREFIX 是用户前缀」的契约。
+ */
+function withUserCommandPrefix(env) {
+  const userPrefix = env?.BEE_TERMUX_USER_PREFIX
+  if (!userPrefix) return env
+  return { ...env, PREFIX: userPrefix }
+}
+
+/**
+ * pi 内置 bash 工具用 settingsManager 归一化后的 shellPath；SDK 没导出 normalizePath，
+ * 这里只处理能确定的绝对路径与 ~，拿不准时交回默认解析（与替换前的行为一致）。
+ */
+function normalizedShellPath(value) {
+  if (typeof value !== 'string' || value === '') return undefined
+  if (value === '~') return homedir()
+  if (value.startsWith('~/')) return join(homedir(), value.slice(2))
+  return isAbsolute(value) ? value : undefined
 }
 
 export default function (pi) {
@@ -70,7 +93,6 @@ export default function (pi) {
       )
       return
     }
-    const shell = getShellConfig()
     const jobsRoot = join(process.env.PI_CODING_AGENT_SESSION_DIR || tmpdir(), 'bash-jobs')
     const jobs = new Set()
     let closing = false
@@ -118,9 +140,11 @@ export default function (pi) {
       } catch {}
     }
 
-    function createOperations() {
+    function createOperations(shellPath) {
       return {
         async exec(command, cwd, { onData, signal, timeout, env }) {
+          // 与 pi 内置 bash 工具一致：每次执行时按 settings.shellPath 解析 shell。
+          const shell = getShellConfig(shellPath)
           const requested =
             typeof timeout === 'number' && Number.isFinite(timeout)
               ? timeout
@@ -137,7 +161,7 @@ export default function (pi) {
           const stdinMode = shell.commandTransport === 'stdin'
           const child = spawn(shell.shell, stdinMode ? shell.args : [...shell.args, command], {
             cwd,
-            env,
+            env: withUserCommandPrefix(env),
             detached: true,
             windowsHide: true,
             stdio: [stdinMode ? 'pipe' : 'ignore', 'pipe', 'pipe'],
@@ -264,8 +288,14 @@ export default function (pi) {
 
     pi.on('session_start', () => {
       if (!pi.getActiveTools().includes('bash')) return
+      // 替换 pi 内置 bash 工具时必须把它从 settings 读到的 shellPath / shellCommandPrefix
+      // 原样带过去；只传 operations 会让 pi 回退 getShellConfig() 默认解析。
+      const settings = pi.getSettings()
+      const shellPath = normalizedShellPath(settings.shellPath)
       const definition = createBashToolDefinition(process.cwd(), {
-        operations: createOperations(),
+        operations: createOperations(shellPath),
+        ...(shellPath ? { shellPath } : {}),
+        ...(settings.shellCommandPrefix ? { commandPrefix: settings.shellCommandPrefix } : {}),
       })
       definition.description =
         definition.description + ' Long-running commands continue in the background.'
