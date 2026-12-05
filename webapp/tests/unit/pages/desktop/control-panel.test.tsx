@@ -394,6 +394,29 @@ describe('ControlPanel local mode', () => {
     await waitFor(() => expect(screen.queryByText('共享设置失败')).not.toBeInTheDocument())
   })
 
+  it('says IP Helper is not running when sharing is on but the forwarding service is down', async () => {
+    mocks.sharingStatus.mockResolvedValue({
+      supported: true,
+      visible: true,
+      enabled: true,
+      state: 'rules-missing',
+      listenPort: 9542,
+      lanUrl: 'http://192.168.1.20:9542',
+      firewallAllowed: true,
+      blockedByRule: false,
+      iphlpsvcRunning: false,
+      serverPresent: true,
+      error: null,
+    })
+    renderPanel()
+    expect(
+      await screen.findByText(
+        'Windows 的端口转发服务（IP Helper）没有运行，其他设备暂时连不上；启动该服务后再试。',
+      ),
+    ).toBeInTheDocument()
+    expect(screen.queryByText('共享规则缺失，关闭后再开启一次。')).not.toBeInTheDocument()
+  })
+
   it('treats a localhost business URL as local when the public URL is a LAN IP', async () => {
     mocks.serverUrl.value = 'http://localhost:9630'
     mocks.status.mockResolvedValue({

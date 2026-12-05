@@ -391,6 +391,10 @@ function parseOutput(output: string): { health?: boolean; taskState?: string } {
 
 function sharingHint(sharing: SharingStatus): string | null {
   if (!sharing.enabled) return null
+  // 服务没起时状态只能落到「规则缺失」；先说出真实原因，否则按提示重开会一直失败。
+  if (!sharing.iphlpsvcRunning) {
+    return 'Windows 的端口转发服务（IP Helper）没有运行，其他设备暂时连不上；启动该服务后再试。'
+  }
   switch (sharing.state) {
     case 'ready':
       return null
