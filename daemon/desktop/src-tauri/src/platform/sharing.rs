@@ -5,9 +5,6 @@
 
 use serde::{Deserialize, Serialize};
 
-/// 默认监听端口；与 WSL 转发、GUI 开关保持一致。
-pub const DEFAULT_PORT: u16 = 9630;
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "kebab-case")]
 pub enum SharingState {
@@ -49,10 +46,10 @@ impl SharingStatus {
     /// 当前平台/构建不支持共享时的状态（`sharing status` 的唯一非 Windows 取值）。
     /// GUI 构建里由真实状态实现替代，因此可能未被引用。
     #[cfg_attr(all(windows, feature = "gui"), allow(dead_code))]
+    /// 非 Windows 构建没有共享端口：`listenPort` 保持 0，不编造一个不存在的监听。
     pub fn unsupported() -> Self {
         Self {
             supported: false,
-            listen_port: DEFAULT_PORT,
             ..Self::default()
         }
     }

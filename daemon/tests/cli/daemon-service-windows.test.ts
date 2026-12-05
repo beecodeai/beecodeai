@@ -7,6 +7,7 @@ import {
   currentWindowsUser,
   decodeScheduledTaskOutput,
   generateWindowsTaskXml,
+  parseSharingRulePorts,
   parseWindowsTaskXml,
   readWindowsScheduledTask,
   resolveWindowsDesktopExecutable,
@@ -787,6 +788,7 @@ describe('Windows daemon scheduled task service', () => {
       await service.removeSharingRules()
 
       expect(calls.filter((argv) => argv[0] === 'netsh')).toEqual([
+        ['netsh', 'advfirewall', 'firewall', 'show', 'rule', 'name=all'],
         ['netsh', 'advfirewall', 'firewall', 'delete', 'rule', 'name=BeeCodeAI-v6-9630'],
         [
           'netsh',
@@ -806,6 +808,48 @@ describe('Windows daemon scheduled task service', () => {
           () => false,
         ),
       ).toBe(true)
+    } finally {
+      process.env.LOCALAPPDATA = saved
+      await rm(root, { recursive: true, force: true })
+    }
+  })
+
+  it('侧车丢了也能按防火墙规则名清掉本部署的端口', async () => {
+    const saved = process.env.LOCALAPPDATA
+    const root = await mkdtemp(join(tmpdir(), 'beecodeai-sharing-'))
+    process.env.LOCALAPPDATA = root
+    try {
+      await mkdir(join(root, 'BeeCodeAI'), { recursive: true })
+      await writeFile(
+        join(root, 'BeeCodeAI', 'sharing-port-v6.json'),
+        JSON.stringify({ deployment: 'v6', port: 9543 }),
+      )
+      const listing = [
+        '规则名称:                             BeeCodeAI-v6-9543',
+        '规则名称:                             BeeCodeAI-v6-9542',
+        '规则名称:                             BeeCodeAI-v60-9544',
+        '规则名称:                             BeeCodeAI-prod-9617',
+      ].join('\r\n')
+      const { runCommand, calls } = createRunner((argv) =>
+        argv.includes('show') ? { stdout: Buffer.from(listing) } : {},
+      )
+      const service = new WindowsDaemonService(baseDependencies({ runCommand }))
+
+      await service.removeSharingRules()
+
+      const deleted = calls
+        .filter((argv) => argv.includes('delete'))
+        .map((argv) => argv[argv.length - 1])
+      expect(deleted).toEqual([
+        'name=BeeCodeAI-v6-9542',
+        'listenport=9542',
+        'name=BeeCodeAI-v6-9543',
+        'listenport=9543',
+      ])
+      // 前缀相近的部署（v60）和别的部署（prod）不能被带走。
+      expect(calls.some((argv) => argv.join(' ').includes('v60'))).toBe(false)
+      expect(calls.some((argv) => argv.join(' ').includes('prod'))).toBe(false)
+      await expect(access(join(root, 'BeeCodeAI', 'sharing-port-v6.json'))).rejects.toThrow()
     } finally {
       process.env.LOCALAPPDATA = saved
       await rm(root, { recursive: true, force: true })
@@ -1215,5 +1259,22 @@ describe('周期触发与停止语义（掉线自愈）', () => {
     } finally {
       await rm(root, { recursive: true, force: true })
     }
+  })
+})
+
+describe('parseSharingRulePorts：从防火墙规则名找回共享端口', () => {
+  it('只认本部署的完整规则名前缀，前缀相近的部署不算', () => {
+    const listing = [
+      '规则名称:                             BeeCodeAI-v6-9542',
+      '规则名称:                             BeeCodeAI-v60-9543',
+      '规则名称:                             BeeCodeAI-v6-9545',
+      '规则名称:                             SomeOtherRule-9542',
+      '规则名称:                             BeeCodeAI-v6-',
+    ].join('\r\n')
+    expect(parseSharingRulePorts(listing, 'v6')).toEqual([9542, 9545])
+    expect(parseSharingRulePorts(listing, 'v60')).toEqual([9543])
+    expect(parseSharingRulePorts('', 'v6')).toEqual([])
+    // 旧版本留在 9630 上的规则也要找回来清掉。
+    expect(parseSharingRulePorts('规则名称: BeeCodeAI-v6-9630', 'v6')).toEqual([9630])
   })
 })
