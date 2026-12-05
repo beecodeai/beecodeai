@@ -315,8 +315,13 @@ node deploy/build-app-server.mjs --deployment prod --without-artifacts --assets-
    `cloud139 rm -y /构建依赖/beecodeai/android-runtime/debs/<旧文件名>`
    （`upload -f` 不会替换，会加时间戳另存）；
 3. 上传新文件：`cloud139 upload <文件> /构建依赖/beecodeai/android-runtime/debs`；
-4. 更新 `packages.lock.json`：`node deploy/android-runtime/update-lock.mjs`（按本地目录重算版本、大小、sha256）；
+4. 更新 `packages.lock.json`：`node deploy/android-runtime/update-lock.mjs --add <新 deb 文件名>`
+   （把新文件登记进 lock 并重算大小、sha256；同一个包只保留一个版本）。
+   换包名（例如 `nodejs-lts` → `nodejs`）时再带 `--remove <旧包名>`；
 5. 跑一次打包命令，校验不过会直接失败并列出全部问题。
+
+`update-lock` 以现有 lock 登记的 `file` 为准，debs 目录里多出来的 deb 只告警、不进 lock。
+这样带旧副本的缓存（每台机器一份）重建时不会把已下线的包写回来；不带 `--add` 时它只重算已登记文件的 size/sha256。
 
 ### 升级 Pi 运行时
 
