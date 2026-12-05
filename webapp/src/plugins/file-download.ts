@@ -225,6 +225,9 @@ export async function enqueueDownload(opts: EnqueueDownloadOptions): Promise<Dow
   const anchor = document.createElement('a')
   anchor.href = opts.url
   if (opts.filename) anchor.download = opts.filename
+  // 跨域地址返回网页（例如过期的下载链接）时 download 属性会被忽略；新标签兜住，
+  // 不让浏览器把应用页面顶掉。命中下载的响应仍直接落盘，不新开标签。
+  anchor.target = '_blank'
   anchor.rel = 'noopener'
   anchor.style.display = 'none'
   document.body.appendChild(anchor)

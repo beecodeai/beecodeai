@@ -32,6 +32,7 @@ import {
   withExtensionFallback,
 } from '@/utils/file-resource-url'
 import { openFileRef } from '@/utils/open-file-ref'
+import { needsDownload } from '@/utils/open-link'
 import { CodeBlock } from './code-block'
 import { DiffBlock } from './diff-block'
 import { InlineCode } from './inline-code'
@@ -218,10 +219,16 @@ function markdownLinkLabel(node: React.ReactNode): string | undefined {
 
 export { transformMarkdownUrl } from './markdown-url'
 
-/** 普通外链按协议给出 Sheet 动作。 */
+/**
+ * 普通外链按协议给出 Sheet 动作。
+ *
+ * 指向下载类文件的地址（APK / 安装包 / 压缩包等，判据与附件下载同一份扩展名清单）
+ * 给「下载」：这类文件在任何 WebView 里都渲染不了，留在 iframe 只会是空白。
+ */
 function linkActions(href: string): ActionSheetAction[] {
   if (/^mailto:/i.test(href)) return ['copy-email']
   if (/^tel:/i.test(href)) return ['copy-phone']
+  if (needsDownload(href)) return ['download', 'copy-link']
   return ['copy-link', 'open-in-browser']
 }
 
@@ -455,7 +462,8 @@ function createMarkdownComponents(read: () => MarkdownRenderContext) {
             event.preventDefault()
             // 任务详情页：外链直接进内容区预览（输入栏保持可用），不再弹操作面板。
             // 有宿主（onPreviewRequest 只在任务详情页传入）才成立；桌面 / 网页 / 手机同一行为。
-            if (onPreviewRequest && /^https?:/i.test(href)) {
+            // 下载类链接不进 iframe：二进制在 WebView 里渲染不了，改为弹下载面板。
+            if (onPreviewRequest && /^https?:/i.test(href) && !needsDownload(href)) {
               onPreviewRequest({
                 kind: 'url',
                 url: href,
