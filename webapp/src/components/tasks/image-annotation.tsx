@@ -13,6 +13,7 @@ import { ZoomControls } from '@/components/attachment-preview/zoom-controls'
 import { cn } from '@/lib/utils'
 import { pushOverlayBackHandler } from '@/navigation/overlay-back'
 import {
+  clampImageOffset,
   clampImageScale,
   IMAGE_ZOOM_BUTTON_STEP,
   imageMaxScale,
@@ -118,20 +119,15 @@ export const ImageAnnotation = forwardRef<ImageAnnotationHandle, Props>(function
 
   const frameRef = useRef(0)
   const applyTransform = useCallback((next: { scale: number; x: number; y: number }) => {
-    // 平移边界：图片放大后的溢出部分两边各一半，超出就贴边。
-    // 之前完全没限制，手指一甩就把画面推出可视区，下一个手势从越界位置继续，看起来就是「跳位」；
-    // 也不能按图片适配宽度算：整页图适配宽 112、100% 时 1440，可视区 857，
-    // 两边各能移 (1440-857)/2 ≈ 291，而不是 (12.86-1)*112/2。
+    // 平移边界：标注页是画布，图片边缘可以拖到视口中线，手才能停在中间画贴边的按钮。
+    // 中线始终留在图内，图不会被整个拖丢；不能放开成无边界——没有边界时，
+    // 手指一甩就把画面推出可视区，下一个手势从越界位置继续，看起来就是「跳位」。
     const contentW = imageRef.current?.clientWidth ?? 0
     const contentH = imageRef.current?.clientHeight ?? 0
-    const viewW = boxRef.current?.clientWidth ?? 0
-    const viewH = boxRef.current?.clientHeight ?? 0
-    const maxX = Math.max(0, (contentW * next.scale - viewW) / 2)
-    const maxY = Math.max(0, (contentH * next.scale - viewH) / 2)
     transformRef.current = {
       scale: next.scale,
-      x: Math.min(maxX, Math.max(-maxX, next.x)),
-      y: Math.min(maxY, Math.max(-maxY, next.y)),
+      x: clampImageOffset(next.x, contentW * next.scale),
+      y: clampImageOffset(next.y, contentH * next.scale),
     }
     // 合帧：同一帧里 pinch 和双指位移可能各来一次，逐次 setState 会抖
     if (frameRef.current) return
@@ -183,6 +179,16 @@ export const ImageAnnotation = forwardRef<ImageAnnotationHandle, Props>(function
     },
     [applyTransform],
   )
+
+  /**
+   * 适应窗口：比例回到 1，并把平移归零。
+   *
+   * 不能只走 zoomAtPoint(1, 中心)：比例已经是 1 时它会提前返回，改完边界后
+   * 1 倍也能平移，桌面点「适应窗口」/按 0 就回不了中。
+   */
+  const fitToWindow = useCallback(() => {
+    applyTransform({ scale: 1, x: 0, y: 0 })
+  }, [applyTransform])
 
   // 桌面滚轮 / 触控板：macOS 两指滚动 = 平移（预览 / Figma 惯例），其他平台滚轮 = 缩放；
   // 捏合（ctrl+wheel）与 ⌘ / Ctrl + 滚轮 = 缩放。挂在画布区，标题栏上滚不生效。
@@ -299,7 +305,7 @@ export const ImageAnnotation = forwardRef<ImageAnnotationHandle, Props>(function
         zoomAtPoint(scale / IMAGE_ZOOM_BUTTON_STEP, { x: 0, y: 0 })
       } else if (event.key === '0') {
         event.preventDefault()
-        zoomAtPoint(1, { x: 0, y: 0 })
+        fitToWindow()
       } else if (event.key === '1') {
         event.preventDefault()
         zoomAtPoint(nativeScaleRef.current, { x: 0, y: 0 })
@@ -322,15 +328,20 @@ export const ImageAnnotation = forwardRef<ImageAnnotationHandle, Props>(function
       window.removeEventListener('keyup', onKeyUp, true)
       window.removeEventListener('blur', resetSpace)
     }
-  }, [zoomAtPoint])
+  }, [fitToWindow, zoomAtPoint])
 
-  // 双击 / 双击触摸：适应窗口 ↔ 100%，以点击位置为中心。
+  // 双击 / 双击触摸：适应窗口 ↔ 100%。回 1 倍那一下要顺带回中：1 倍也能平移了，
+  // 只按点击位置缩放会把偏移留下来。
   const handleDoubleClick = (event: ReactMouseEvent<HTMLDivElement>) => {
     const target = nextDoubleClickScale(
       transformRef.current.scale,
       nativeScaleRef.current,
       maxScaleRef.current,
     )
+    if (target <= 1.0001) {
+      fitToWindow()
+      return
+    }
     zoomAtPoint(target, pointFromClient(event.clientX, event.clientY))
   }
 
@@ -688,7 +699,7 @@ export const ImageAnnotation = forwardRef<ImageAnnotationHandle, Props>(function
               onZoomOut={() =>
                 zoomAtPoint(transformRef.current.scale / IMAGE_ZOOM_BUTTON_STEP, { x: 0, y: 0 })
               }
-              onFit={() => zoomAtPoint(1, { x: 0, y: 0 })}
+              onFit={fitToWindow}
               onActualSize={() => zoomAtPoint(nativeScale, { x: 0, y: 0 })}
             />
           ) : null}
