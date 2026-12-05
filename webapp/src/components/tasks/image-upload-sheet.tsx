@@ -27,6 +27,11 @@ export function ImageUploadSheet({ open, files, onCancel, onUpload }: ImageUploa
     [],
   )
   const nextThumbIdRef = useRef(0)
+  // 关闭时上层会立刻清空待传文件；这里留一份最后一次打开时的文件，
+  // 收起动画期间内容不跟着变空，等抽屉完全退出后由 Modal 卸载内容。
+  const lastFilesRef = useRef<File[]>([])
+  if (open) lastFilesRef.current = files
+  const shownFiles = open ? files : lastFilesRef.current
 
   useEffect(() => {
     if (!open) return
@@ -34,11 +39,7 @@ export function ImageUploadSheet({ open, files, onCancel, onUpload }: ImageUploa
   }, [open])
 
   useEffect(() => {
-    if (!open) {
-      setPreviews([])
-      return
-    }
-    const next = files.map((file) => {
+    const next = shownFiles.map((file) => {
       const image = isKnownDecodableImage(file) && file.type.startsWith('image/')
       return {
         file,
@@ -52,11 +53,14 @@ export function ImageUploadSheet({ open, files, onCancel, onUpload }: ImageUploa
         if (item.url) URL.revokeObjectURL(item.url)
       }
     }
-  }, [files, open])
+  }, [shownFiles])
 
-  const totalBytes = useMemo(() => files.reduce((sum, file) => sum + file.size, 0), [files])
-  const allImages = files.every((file) => file.type.startsWith('image/'))
-  const count = files.length
+  const totalBytes = useMemo(
+    () => shownFiles.reduce((sum, file) => sum + file.size, 0),
+    [shownFiles],
+  )
+  const allImages = shownFiles.every((file) => file.type.startsWith('image/'))
+  const count = shownFiles.length
   const visible = previews.slice(0, 9)
   const extra = previews.length - visible.length
 

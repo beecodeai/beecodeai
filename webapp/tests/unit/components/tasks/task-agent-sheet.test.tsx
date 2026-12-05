@@ -301,6 +301,24 @@ describe('TaskAgentSheet', () => {
     expect(screen.getByRole('button', { name: '设 Gamma 为审查者' })).toBeInTheDocument()
   })
 
+  it('does not reserve the pause column when the list has no member to pause', () => {
+    renderSheet({
+      task: {
+        ...task,
+        agentIds: [],
+        pausedAgentIds: [],
+        executorAgentId: null,
+        reviewerAgentId: null,
+      } as unknown as SheetProps['task'],
+      mentionedAgentIds: [2, 3],
+    })
+
+    const row = screen.getByRole('button', { name: '引用 Beta' }).parentElement
+    expect(row).toHaveClass('grid-cols-[minmax(0,1fr)_2.75rem_2.75rem]')
+    // 名字 / 执行者 / 审查者三列，行尾不再多一个空占位。
+    expect(row?.children).toHaveLength(3)
+  })
+
   it('keeps member and mentioned nonmember role columns aligned', () => {
     renderSheet({ mentionedAgentIds: [3] })
 

@@ -561,10 +561,11 @@ export function CreateTaskDialog() {
           </div>
         </div>
       )}
-      {open && !isDesktop && (
+      {!isDesktop && (
         // 关闭即保存草稿，遮罩 / 下滑 / 返回键都可以直接关闭，不会丢内容。
+        // 弹层常驻、由 open 驱动：关闭要走抽屉自己的收起动画，不能在关闭瞬间整层卸载。
         <Modal
-          open
+          open={open}
           onOpenChange={(next) => !next && requestClose()}
           variant="content"
           title="创建任务"

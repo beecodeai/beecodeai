@@ -1428,34 +1428,35 @@ export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEdi
           desktopDialog
         />
 
-        {pendingUpload !== null && (
-          <ImageUploadSheet
-            open
-            files={pendingUpload}
-            onCancel={cancelPendingUpload}
-            onUpload={confirmPendingUpload}
-          />
-        )}
+        {/* 三个上传层常驻、由开关驱动关闭：关闭瞬间卸载会吞掉抽屉的收起动画。 */}
+        <ImageUploadSheet
+          open={pendingUpload !== null}
+          files={pendingUpload ?? []}
+          onCancel={cancelPendingUpload}
+          onUpload={confirmPendingUpload}
+        />
 
-        {pendingLargeFiles !== null && (
-          <LargeFileUploadConfirmSheet
-            open
-            files={pendingLargeFiles}
-            onCancel={cancelLargeUpload}
-            onConfirm={confirmLargeUpload}
-          />
-        )}
+        <LargeFileUploadConfirmSheet
+          open={pendingLargeFiles !== null}
+          files={pendingLargeFiles ?? []}
+          onCancel={cancelLargeUpload}
+          onConfirm={confirmLargeUpload}
+        />
 
-        {largeSheetJob && (
-          <LargeFileUploadSheet
-            open
-            job={largeSheetJob}
-            onClose={() => setLargeSheetJobId(null)}
-            onCancel={() => handleCancelLargeJob(largeSheetJob.id)}
-            onResume={() => resumeLargeFile(largeSheetJob.id)}
-            onRetry={() => retryLargeFile(largeSheetJob.id)}
-          />
-        )}
+        <LargeFileUploadSheet
+          open={largeSheetJob != null}
+          job={largeSheetJob ?? null}
+          onClose={() => setLargeSheetJobId(null)}
+          onCancel={() => {
+            if (largeSheetJob) handleCancelLargeJob(largeSheetJob.id)
+          }}
+          onResume={() => {
+            if (largeSheetJob) resumeLargeFile(largeSheetJob.id)
+          }}
+          onRetry={() => {
+            if (largeSheetJob) retryLargeFile(largeSheetJob.id)
+          }}
+        />
 
         <InlineAttachmentUploadSheet
           groupKey={inlineGroupKey}

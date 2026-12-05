@@ -7,7 +7,7 @@
  * 兜底：撤销 / 重做把旧的「上传中」节点恢复回来时，那张图的请求早就中止、File 也释放了
  * （登记表里没有这一项）。这时仍要能打开一个说明 + 移除的层，否则这个红卡只能靠退格删。
  */
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { Modal } from '@/components/ui/modal'
 import { formatBytes } from '@/utils/format-bytes'
@@ -42,12 +42,14 @@ export function InlineAttachmentUploadSheet({
   onClose: () => void
 }) {
   const [entry, setEntry] = useState<InlineUploadEntry | null>(null)
+  // 关闭时 entryKey 立刻变 null；保留最后一次的内容，抽屉才能带着内容播完收起动画。
+  const lastTargetRef = useRef<{ key: string; name?: string } | null>(null)
+  if (entryKey) lastTargetRef.current = { key: entryKey, name: nodeName }
+  const shownTarget = entryKey ? { key: entryKey, name: nodeName } : lastTargetRef.current
+  const open = entryKey !== null
 
   useEffect(() => {
-    if (!entryKey) {
-      setEntry(null)
-      return
-    }
+    if (!entryKey) return
     const sync = (snapshot: InlineUploadSnapshot) => {
       setEntry(snapshot.entries.find((item) => item.key === entryKey) ?? null)
     }
@@ -55,14 +57,14 @@ export function InlineAttachmentUploadSheet({
     return subscribeInlineGroup(groupKey, () => sync(readInlineGroup(groupKey)))
   }, [entryKey, groupKey])
 
-  if (!entryKey) return null
+  if (!shownTarget) return null
 
   // 登记表里没有这一项（File 已释放）：只给说明 + 移除
   if (!entry) {
-    if (!nodeName) return null
+    if (!shownTarget.name) return null
     return (
       <Modal
-        open
+        open={open}
         onOpenChange={(next) => {
           if (!next) onClose()
         }}
@@ -83,7 +85,7 @@ export function InlineAttachmentUploadSheet({
         }
       >
         <div className="rounded-lg bg-[#F8F8F8] px-3 py-2.5">
-          <div className="break-all text-[13px] leading-5 text-[#1f2937]">{nodeName}</div>
+          <div className="break-all text-[13px] leading-5 text-[#1f2937]">{shownTarget.name}</div>
           <div className="mt-1 text-[12px] leading-5 text-[#667085]">
             这次上传已经结束（撤销后恢复的占位），文件不在了，需要重新添加。
           </div>
@@ -95,7 +97,7 @@ export function InlineAttachmentUploadSheet({
   const uploading = entry.status === 'uploading'
   return (
     <Modal
-      open
+      open={open}
       onOpenChange={(next) => {
         if (!next) onClose()
       }}
