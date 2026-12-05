@@ -117,6 +117,8 @@ struct PortEnvironment {
     listeners: std::collections::BTreeMap<u16, Vec<PortListener>>,
     proxies: Vec<ProxyEntry>,
     rule_ports: Vec<u16>,
+    /// 活动侧车记录的端口：侧车在、规则被删时仍然能认出这个端口是本部署的。
+    record_port: Option<u16>,
 }
 
 impl PortEnvironment {
@@ -139,6 +141,7 @@ impl PortEnvironment {
             listeners,
             proxies,
             rule_ports: parse_rule_ports(&listing, deployment),
+            record_port: read_record(deployment).map(|record| record.port),
         })
     }
 
@@ -165,9 +168,10 @@ impl PortEnvironment {
             return true;
         };
         // 监听归 iphlpsvc 不代表这个转发是本部署的：同机另一个部署也走 IP Helper，
-        // 目标还可能指向同一个服务端。只有存在本部署的放行规则（规则名带部署代号）
-        // 才证明这个端口是我们建的；否则按「别人的映射」跳过。
-        if !self.rule_ports.contains(&port) {
+        // 目标还可能指向同一个服务端。只有本部署的放行规则（规则名带部署代号）或
+        // 活动侧车记录能证明这个端口是我们建的；否则按「别人的映射」跳过。
+        let ours = self.rule_ports.contains(&port) || self.record_port == Some(port);
+        if !ours {
             return false;
         }
         listeners
@@ -967,6 +971,7 @@ mod tests {
             listeners: by_port,
             proxies,
             rule_ports,
+            record_port: None,
         }
     }
 
@@ -1022,6 +1027,20 @@ mod tests {
         );
         let mut iphlpsvc = |_pid: u32| true;
         assert!(!other_deployment.usable(9530, 9630, &mut iphlpsvc));
+    }
+
+    #[test]
+    fn sidecar_record_keeps_own_port_usable_without_rule() {
+        // 侧车还在、放行规则被删：端口仍然认得出是本部署的，重开时接管原端口而不是换一个。
+        let mut environment = environment(
+            vec![listener(9542, "0.0.0.0", 10)],
+            vec![proxy(9542, 9630)],
+            vec![],
+        );
+        let mut iphlpsvc = |_pid: u32| true;
+        assert!(!environment.usable(9542, 9630, &mut iphlpsvc));
+        environment.record_port = Some(9542);
+        assert!(environment.usable(9542, 9630, &mut iphlpsvc));
     }
 
     #[test]
