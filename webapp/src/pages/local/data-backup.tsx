@@ -48,12 +48,12 @@ function errorCode(cause: unknown): string | undefined {
 
 export function DataBackupCard({ onExport }: { onExport: () => void }) {
   return (
-    <div className="divide-y divide-border/50 overflow-hidden rounded-2xl border border-border/60 bg-background">
+    <div className="overflow-hidden rounded-2xl border border-border/60 bg-background">
       <div className="flex items-start gap-2 bg-amber-500/10 px-4 py-3 text-[14px] leading-5 text-amber-800">
         <AlertTriangle size={16} className="mt-0.5 shrink-0" />
-        <span>卸载 App 或清除数据会删除本机数据，建议定期备份。</span>
+        <span>卸载 App 或清除数据会删除服务器数据。</span>
       </div>
-      <div className="flex items-center gap-3 px-4 py-3.5">
+      <div className="flex items-center gap-3 border-t border-border/50 px-4 py-3.5">
         <div className="min-w-0 flex-1">
           <p className="text-[17px] leading-6 text-foreground">导出备份</p>
           <p className="mt-0.5 text-[14px] leading-5 text-muted-foreground">
