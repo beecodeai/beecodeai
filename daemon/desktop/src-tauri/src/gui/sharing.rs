@@ -164,6 +164,12 @@ impl PortEnvironment {
         let Some(listeners) = self.listeners.get(&port) else {
             return true;
         };
+        // 监听归 iphlpsvc 不代表这个转发是本部署的：同机另一个部署也走 IP Helper，
+        // 目标还可能指向同一个服务端。只有存在本部署的放行规则（规则名带部署代号）
+        // 才证明这个端口是我们建的；否则按「别人的映射」跳过。
+        if !self.rule_ports.contains(&port) {
+            return false;
+        }
         listeners
             .iter()
             .all(|item| item.address == PROXY_ADDRESS && is_iphlpsvc(item.pid))
@@ -948,7 +954,11 @@ pub fn run_helper(action: crate::cli::SharingAction, result_file: Option<PathBuf
 mod tests {
     use super::*;
 
-    fn environment(listeners: Vec<PortListener>, proxies: Vec<ProxyEntry>) -> PortEnvironment {
+    fn environment(
+        listeners: Vec<PortListener>,
+        proxies: Vec<ProxyEntry>,
+        rule_ports: Vec<u16>,
+    ) -> PortEnvironment {
         let mut by_port = std::collections::BTreeMap::new();
         for item in listeners {
             by_port.entry(item.port).or_insert_with(Vec::new).push(item);
@@ -956,7 +966,7 @@ mod tests {
         PortEnvironment {
             listeners: by_port,
             proxies,
-            rule_ports: Vec::new(),
+            rule_ports,
         }
     }
 
@@ -978,13 +988,17 @@ mod tests {
 
     #[test]
     fn explicit_port_takes_over_own_rule_but_rejects_foreign() {
-        // 本部署上一轮的转发（监听归 iphlpsvc、目标指向本机服务端）：重复执行要接管，不能失败。
-        let own = environment(vec![listener(9545, "0.0.0.0", 10)], vec![proxy(9545, 9630)]);
+        // 本部署上一轮的转发（本部署规则名 + 监听归 iphlpsvc + 目标指向本机服务端）：重复执行要接管。
+        let own = environment(
+            vec![listener(9545, "0.0.0.0", 10)],
+            vec![proxy(9545, 9630)],
+            vec![9545],
+        );
         let mut iphlpsvc = |_pid: u32| true;
         assert!(own.usable(9545, 9630, &mut iphlpsvc));
 
         // 别的程序在监听：显式端口要失败，不能把局域网流量转到它上面。
-        let taken = environment(vec![listener(9545, "0.0.0.0", 10)], vec![]);
+        let taken = environment(vec![listener(9545, "0.0.0.0", 10)], vec![], vec![]);
         let mut foreign = |_pid: u32| false;
         assert!(!taken.usable(9545, 9630, &mut foreign));
 
@@ -992,19 +1006,33 @@ mod tests {
         let other = environment(
             vec![listener(9545, "0.0.0.0", 10)],
             vec![proxy(9545, 19630)],
+            vec![9545],
         );
         assert!(!other.usable(9545, 9630, &mut iphlpsvc));
     }
 
     #[test]
+    fn other_deployment_listener_is_not_ours() {
+        // 同机另一个部署的共享：监听归 iphlpsvc、目标也指向同一个服务端，但没有本部署的规则名。
+        // 端口选择必须跳过它，否则两个部署会抢同一个监听端口。
+        let other_deployment = environment(
+            vec![listener(9530, "0.0.0.0", 10)],
+            vec![proxy(9530, 9630)],
+            vec![],
+        );
+        let mut iphlpsvc = |_pid: u32| true;
+        assert!(!other_deployment.usable(9530, 9630, &mut iphlpsvc));
+    }
+
+    #[test]
     fn free_port_is_usable_but_server_port_is_never() {
-        let free = environment(vec![], vec![]);
+        let free = environment(vec![], vec![], vec![]);
         let mut iphlpsvc = |_pid: u32| true;
         assert!(free.usable(9545, 9630, &mut iphlpsvc));
         // 共享监听端口不能等于服务端发布端口。
         assert!(!free.usable(9630, 9630, &mut iphlpsvc));
         // 只剩环回监听（如 wslrelay）也不算空：显式端口会被拒绝。
-        let relay = environment(vec![listener(9545, "127.0.0.1", 20)], vec![]);
+        let relay = environment(vec![listener(9545, "127.0.0.1", 20)], vec![], vec![9545]);
         assert!(!relay.usable(9545, 9630, &mut iphlpsvc));
     }
 }
