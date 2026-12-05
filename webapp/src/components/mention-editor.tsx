@@ -199,8 +199,8 @@ export interface MentionEditorRef {
   insertUserMention: (userId: number, label?: string) => void
   /** Set content programmatically */
   setContent: (content: string) => void
-  /** Focus the editor */
-  focus: () => void
+  /** Focus the editor；atEnd 把光标落到正文末尾（恢复草稿时用） */
+  focus: (options?: { atEnd?: boolean }) => void
   /** Remove the just-typed @ that opened the external agent sheet. */
   consumeMentionTrigger: () => void
   /** 正文里出现的智能体 mention，按出现顺序、去重。 */
@@ -704,7 +704,13 @@ export const MentionEditor = forwardRef<MentionEditorRef, MentionEditorProps>(
           editor.commands.setContent(json)
         }
       },
-      focus: () => editor?.commands.focus(),
+      focus: (options) => {
+        if (options?.atEnd) {
+          editor?.commands.focus('end')
+          return
+        }
+        editor?.commands.focus()
+      },
       consumeMentionTrigger: () => {
         if (!editor) return
         const { from } = editor.state.selection

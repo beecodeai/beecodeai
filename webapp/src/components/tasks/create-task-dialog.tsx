@@ -207,14 +207,18 @@ export function CreateTaskDialog() {
     draftStore.getState().setDraft(draftSnapshot)
   }
 
-  // 桌面：打开时记住原焦点、焦点进输入区；关闭回原元素。
+  // 打开时焦点进输入区：创建是一次写作，手机也把焦点交给编辑器（键盘随焦点弹出）。
+  // 有草稿时光标落在末尾；否则会落在开头，接着输入反而插到最前面。
   useEffect(() => {
-    if (!open || !isDesktop) return
-    restoreFocusRef.current = document.activeElement as HTMLElement | null
-    const timer = window.setTimeout(() => editorRef.current?.focus(), 120)
+    if (!open) return
+    if (isDesktop) restoreFocusRef.current = document.activeElement as HTMLElement | null
+    const timer = window.setTimeout(
+      () => editorRef.current?.focus({ atEnd: true }),
+      isDesktop ? 120 : 200,
+    )
     return () => {
       window.clearTimeout(timer)
-      restoreFocusRef.current?.focus?.()
+      if (isDesktop) restoreFocusRef.current?.focus?.()
     }
   }, [open, isDesktop])
 
@@ -261,6 +265,16 @@ export function CreateTaskDialog() {
     : recurring.triggerMode === 'manual'
       ? '手动触发'
       : '定时触发'
+
+  /**
+   * 子层关闭后回编辑器继续写：焦点回原光标处，不重设 selection。
+   *
+   * 选中和取消同一处理——创建层是一次写作，回到输入区就是要继续写；
+   * 键盘弹不弹交给平台（Android WebView 会弹，iOS 由系统策略决定）。
+   */
+  const focusEditor = (delay = 150) => {
+    window.setTimeout(() => editorRef.current?.focus(), delay)
+  }
 
   const insertAgent = (agentId: number) => {
     const agent = agents.find((item) => item.id === agentId)
@@ -461,6 +475,7 @@ export function CreateTaskDialog() {
           onUploadingChange={setUploading}
           fillHeight={isDesktop}
           persistUploads
+          focusAfterInsert
           uploadCacheKey={`create:${currentUserId ?? 'anon'}`}
           belowAttachments={
             agentChanges.length > 0 ? (
@@ -578,12 +593,18 @@ export function CreateTaskDialog() {
           setRepoId(id)
           setRepoPickerOpen(false)
         }}
-        onClose={() => setRepoPickerOpen(false)}
+        onClose={() => {
+          setRepoPickerOpen(false)
+          focusEditor()
+        }}
       />
 
       <RepeatSheet
         open={scheduleOpen}
-        onClose={() => setScheduleOpen(false)}
+        onClose={() => {
+          setScheduleOpen(false)
+          focusEditor()
+        }}
         state={recurring}
         onConfirm={setRecurring}
       />
@@ -606,6 +627,7 @@ export function CreateTaskDialog() {
         pendingChanges={agentChanges}
         mentionedAgentIds={mentionedAgentIds}
         onClose={() => setMemberOpen(false)}
+        onAfterClose={() => focusEditor(50)}
         onMention={(agentId) => insertAgent(agentId)}
         onMentionUser={(userId) => {
           editorRef.current?.insertUserMention(

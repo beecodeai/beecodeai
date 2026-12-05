@@ -85,7 +85,7 @@ function stubPointer(kind: 'fine' | 'coarse') {
   }))
 }
 
-function Harness() {
+function Harness(props: { focusAfterInsert?: boolean }) {
   const [text, setText] = useState('')
   const [attachments, setAttachments] = useState<TaskDraftAttachment[]>([])
   return (
@@ -94,6 +94,7 @@ function Harness() {
       onTextChange={setText}
       attachments={attachments}
       onAttachmentsChange={setAttachments}
+      focusAfterInsert={props.focusAfterInsert}
     />
   )
 }
@@ -129,5 +130,17 @@ describe('TaskMessageEditor 插入引用后的焦点', () => {
     expect(mocks.insertCredential).toHaveBeenCalledOnce()
     expect(mocks.insertRepo).toHaveBeenCalledOnce()
     expect(mocks.focus).not.toHaveBeenCalled()
+  })
+
+  it('创建层（focusAfterInsert）：手机端选完也回焦编辑器', async () => {
+    stubPointer('coarse')
+    render(<Harness focusAfterInsert />)
+    await act(async () => {})
+
+    fireEvent.click(screen.getByTestId('pick-credential'))
+    fireEvent.click(screen.getByTestId('pick-repo'))
+
+    // 创建是一次写作：选完引用回到输入区继续写，不再区分触摸设备
+    expect(mocks.focus).toHaveBeenCalledTimes(2)
   })
 })
