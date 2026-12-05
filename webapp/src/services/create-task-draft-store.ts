@@ -38,7 +38,7 @@ export interface CreateTaskDraftState extends CreateTaskDraftSnapshot {
 /**
  * 草稿是否有内容（正文 / 成员变更 / 重复设置）。
  *
- * 一个定义两处用：关闭时要不要弹「保留当前内容」；重开时落点要不要跟着草稿一起恢复。
+ * 用于重开时判断落点要不要跟着草稿一起恢复。
  * 落点本身不算内容——只换了团队 / 代码库就关闭，下次打开跟随当前团队，不恢复这次的选择。
  */
 export function draftHasContent(draft: {
@@ -151,7 +151,7 @@ export function getCreateTaskDraftStore(scope: string): CreateTaskDraftStore {
   return store
 }
 
-/** 清空草稿：内存 + 落盘键。用于「不保留」/ 创建成功 / 内容清空 */
+/** 清空草稿：内存 + 落盘键。用于创建成功。 */
 export function clearCreateTaskDraft(store: CreateTaskDraftStore): void {
   store.getState().reset()
   store.persist.clearStorage()

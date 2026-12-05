@@ -73,7 +73,6 @@ try {
       'tests/e2e/strict-human-protocol.spec.ts',
       'tests/e2e/computers.spec.ts',
       'tests/e2e/daemon-upgrade.spec.ts',
-      'tests/e2e/create-task-draft.spec.ts',
       'tests/e2e/task-draft-persistence.spec.ts',
       'tests/e2e/skills.spec.ts',
       'tests/e2e/agent-runtime-picker.spec.ts',

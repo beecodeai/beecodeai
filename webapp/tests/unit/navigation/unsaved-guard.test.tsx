@@ -20,7 +20,7 @@ describe('useUnsavedChanges leaveAfterSave', () => {
     await waitFor(() => expect(go).toHaveBeenCalledOnce())
     // 执行 go 时当前历史项已经是表单页自身，不再是哨兵项
     expect(window.history.state?.__unsavedGuard).toBeUndefined()
-    // 保存后离开不弹「保留当前内容？」
+    // 保存后离开不弹未保存确认
     expect(result.current.confirmOpen).toBe(false)
     expect(leave).not.toHaveBeenCalled()
   })

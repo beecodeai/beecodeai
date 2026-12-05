@@ -101,7 +101,6 @@ export function CreateTaskDialog() {
   // 成员弹层里的「设为执行者/审查者」只对正文已 @ 的智能体开放，和任务评论一致。
   const [mentionedAgentIds, setMentionedAgentIds] = useState<number[]>([])
   const [repoPickerOpen, setRepoPickerOpen] = useState(false)
-  const [closeConfirmOpen, setCloseConfirmOpen] = useState(false)
   const [uploading, setUploading] = useState(false)
   const [submitting, setSubmitting] = useState(false)
   const editorRef = useRef<TaskMessageEditorRef>(null)
@@ -219,28 +218,10 @@ export function CreateTaskDialog() {
     }
   }, [open, isDesktop])
 
-  const hasContent = draftHasContent({ description: text, agentChanges, recurring })
-
+  // 关闭即保存：手机的遮罩 / 下滑 / 返回键、桌面的 X / Esc、没有代码库时去选库，
+  // 所有出口都走这里。草稿本来就在自动保存，这里补写一次防抖窗口内的最后一段输入。
   const requestClose = () => {
     saveDraftNow()
-    if (!hasContent) {
-      closeCreateTask()
-      return
-    }
-    setCloseConfirmOpen(true)
-  }
-
-  const closeWithDraft = (keep: boolean) => {
-    setCloseConfirmOpen(false)
-    if (keep) {
-      saveDraftNow()
-    } else {
-      clearCreateTaskDraft(draftStore)
-      clearInlineGroup(`create:${currentUserId ?? 'anon'}`)
-      setText('')
-      setAgentChanges([])
-      setRecurring(DEFAULT_RECURRING_STATE)
-    }
     closeCreateTask()
   }
 
@@ -248,7 +229,7 @@ export function CreateTaskDialog() {
     if (!open || !isDesktop) return
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key !== 'Escape') return
-      if (scheduleOpen || memberOpen || repoPickerOpen || closeConfirmOpen) return
+      if (scheduleOpen || memberOpen || repoPickerOpen) return
       requestClose()
     }
     window.addEventListener('keydown', onKeyDown)
@@ -339,7 +320,7 @@ export function CreateTaskDialog() {
         type="button"
         onClick={() => {
           if (noRepo) {
-            closeCreateTask()
+            requestClose()
             navigate('/repos')
             return
           }
@@ -566,6 +547,7 @@ export function CreateTaskDialog() {
         </div>
       )}
       {open && !isDesktop && (
+        // 关闭即保存草稿，遮罩 / 下滑 / 返回键都可以直接关闭，不会丢内容。
         <Modal
           open
           onOpenChange={(next) => !next && requestClose()}
@@ -640,27 +622,6 @@ export function CreateTaskDialog() {
         }
         onToggleMentionedRole={(agentId, role) =>
           setAgentChanges((prev) => toggleMentionedAgentRole(prev, agentId, role))
-        }
-      />
-
-      <Modal
-        open={closeConfirmOpen}
-        onOpenChange={(next) => {
-          if (!next) setCloseConfirmOpen(false)
-        }}
-        variant="confirm"
-        forceDialog
-        title="保留当前内容？"
-        description="保留后，下次点「+」会自动恢复输入内容和附件；正在上传的附件会在后台继续，回来后能看到结果。"
-        footer={
-          <>
-            <Button variant="primary" size="lg" onClick={() => closeWithDraft(true)}>
-              保留草稿
-            </Button>
-            <Button variant="destructive" size="lg" onClick={() => closeWithDraft(false)}>
-              不保留
-            </Button>
-          </>
         }
       />
     </>
