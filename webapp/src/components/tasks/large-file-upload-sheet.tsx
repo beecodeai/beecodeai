@@ -5,6 +5,7 @@
  *
  * 关抽屉（下滑 / 遮罩 / 返回 / Esc）不停上传；只有「取消上传」才中止。
  */
+import { useRef } from 'react'
 import { Button } from '@/components/ui/button'
 import { Modal } from '@/components/ui/modal'
 import {
@@ -49,14 +50,21 @@ export function LargeFileUploadSheet({
   onRetry,
 }: {
   open: boolean
-  job: LargeFileUploadJob
+  /** 关闭后上层会清空它；收起动画期间沿用最后一次的任务内容。 */
+  job: LargeFileUploadJob | null
   onClose: () => void
   onCancel: () => void
   onResume: () => void
   onRetry: () => void
 }) {
+  const lastJobRef = useRef<LargeFileUploadJob | null>(null)
+  if (open && job) lastJobRef.current = job
+  const shownJob = job ?? lastJobRef.current
+  if (!shownJob) return null
   const showProgress =
-    job.status === 'uploading' || job.status === 'retrying' || job.status === 'paused'
+    shownJob.status === 'uploading' ||
+    shownJob.status === 'retrying' ||
+    shownJob.status === 'paused'
   return (
     <Modal
       open={open}
@@ -68,12 +76,12 @@ export function LargeFileUploadSheet({
       bodyClassName="px-6 pt-4 pb-6"
       footer={
         <>
-          {job.status === 'paused' && (
+          {shownJob.status === 'paused' && (
             <Button size="lg" onClick={onResume}>
               继续上传
             </Button>
           )}
-          {job.status === 'failed' && !isSourceGone(job) && (
+          {shownJob.status === 'failed' && !isSourceGone(shownJob) && (
             <Button size="lg" onClick={onRetry}>
               重试上传
             </Button>
@@ -85,9 +93,11 @@ export function LargeFileUploadSheet({
       }
     >
       <div className="rounded-lg bg-[#F8F8F8] px-3 py-2.5">
-        <div className="break-all text-[13px] leading-5 text-[#1f2937]">{job.filename}</div>
-        <div className="mt-0.5 text-[12px] leading-5 text-[#667085]">{drawerStatusText(job)}</div>
-        {isSourceGone(job) && (
+        <div className="break-all text-[13px] leading-5 text-[#1f2937]">{shownJob.filename}</div>
+        <div className="mt-0.5 text-[12px] leading-5 text-[#667085]">
+          {drawerStatusText(shownJob)}
+        </div>
+        {isSourceGone(shownJob) && (
           <div className="mt-1 text-[12px] leading-5 text-[#667085]">
             重新分享这个文件会重新读取一次；已写入电脑的部分会保留。
           </div>
@@ -98,7 +108,7 @@ export function LargeFileUploadSheet({
         <div className="mt-3 h-1 overflow-hidden rounded bg-[#eef1f4]">
           <div
             className="h-full rounded bg-[#1976d2]"
-            style={{ width: `${largeFileUploadPercent(job)}%` }}
+            style={{ width: `${largeFileUploadPercent(shownJob)}%` }}
           />
         </div>
       )}
@@ -117,7 +127,11 @@ export function LargeFileUploadConfirmSheet({
   onCancel: () => void
   onConfirm: () => void
 }) {
-  const totalBytes = files.reduce((sum, file) => sum + file.size, 0)
+  // 关闭后上层会清空文件列表；收起动画期间沿用最后一次的内容。
+  const lastFilesRef = useRef<File[]>([])
+  if (open) lastFilesRef.current = files
+  const shownFiles = open ? files : lastFilesRef.current
+  const totalBytes = shownFiles.reduce((sum, file) => sum + file.size, 0)
   return (
     <Modal
       open={open}
@@ -126,7 +140,7 @@ export function LargeFileUploadConfirmSheet({
       }}
       variant="confirm"
       title="上传大文件"
-      description={`已选 ${files.length} 个 · 共 ${formatBytes(totalBytes)}`}
+      description={`已选 ${shownFiles.length} 个 · 共 ${formatBytes(totalBytes)}`}
       bodyClassName="px-0 py-0"
       footer={
         <>
@@ -140,7 +154,7 @@ export function LargeFileUploadConfirmSheet({
       }
     >
       <div className="max-h-[32vh] space-y-2 overflow-y-auto px-4 py-3">
-        {files.map((file) => (
+        {shownFiles.map((file) => (
           <div
             key={`${file.name}-${file.size}-${file.lastModified}`}
             className="rounded-lg bg-[#F8F8F8] px-3 py-2.5"
