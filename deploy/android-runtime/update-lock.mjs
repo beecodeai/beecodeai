@@ -15,32 +15,6 @@ import { DEFAULT_ASSETS_DIR, normalizeAssetName, parseDebFileName } from './buil
 const HERE = dirname(fileURLToPath(import.meta.url))
 const REPO_ROOT = resolve(HERE, '../..')
 
-/**
- * 网盘上仍留着、但运行时里已经移除的包。
- *
- * 44613 把 iproute2 从运行时移除，但网盘与老缓存里还留着这个 deb。
- * 在这里显式排除，保证在带旧副本的目录上重跑 update-lock 得到同一份 lock。
- */
-const EXCLUDED_PACKAGES = new Set([
-	'iproute2',
-	// t45252：tea 不再内置，改由 daemon 按需下载官方制品；网盘/旧缓存里可能还留着这个 deb。
-	'tea',
-	// t45246：运行时不用的库与工具，连 deb 一起移出 lock（否则每次构建白下载、白解包）。
-	// AVIF/AV1、cairo/fontconfig/X11 只服务被删掉的图像链。
-	'libavif',
-	'libaom',
-	'svt-av1',
-	'librav1e',
-	'libdav1d',
-	'libcairo',
-	'fontconfig',
-	'ttf-dejavu',
-	'libx11',
-	'libxext',
-	'libxrender',
-	'libpixman',
-])
-
 function sha256(path) {
 	const hash = createHash('sha256')
 	hash.update(readFileSync(path))
@@ -66,36 +40,68 @@ function normalizeDebFile(dir, file) {
 	return name
 }
 
-function parseDebs(assetsDir) {
+/**
+ * 以现有 lock 登记的 file 为准重算 debs 段：目录里多出来的 deb 只告警、不进 lock。
+ *
+ * 为什么不扫目录决定包集合：资产目录是每台机器一份的缓存，网盘清理干净不代表别人的
+ * 缓存也干净。扫目录会把已下线的旧包重新写回 lock（历史上靠一份排除名单兜着，
+ * 但那份名单要跟着每次下线手动增长）。升级或换包时用 --add 显式登记新文件。
+ */
+export function parseDebs(assetsDir, previousPackages = [], addFiles = [], removePackages = []) {
 	const dir = join(assetsDir, 'debs')
 	if (!existsSync(dir)) throw new Error(`找不到 debs 目录：${dir}`)
 	const names = readdirSync(dir)
 		.filter((file) => file.endsWith('.deb'))
 		.sort()
 		.map((file) => normalizeDebFile(dir, file))
-	const packages = []
-	const unmatched = []
-	for (const name of names) {
-		const parsed = parseDebFileName(name)
-		if (!parsed) {
-			unmatched.push(name)
-			continue
-		}
-		if (EXCLUDED_PACKAGES.has(parsed.package)) {
-			console.warn(`跳过已移除的包：${name}`)
-			continue
-		}
-		const path = join(dir, name)
-		packages.push({ ...parsed, file: name, size: statSync(path).size, sha256: sha256(path) })
+
+	const byFile = new Map()
+	for (const entry of previousPackages) {
+		if (entry?.file) byFile.set(entry.file, entry)
 	}
-	// 缓存里可能留有无版本的旧副本（如 termux-licenses.deb），它们不在 lock 里。
-	// 只有在存在同名带版本文件时才跳过，否则就是名字写错，照旧报错。
-	for (const name of unmatched) {
-		const stem = name.slice(0, -'.deb'.length)
-		if (!names.some((other) => other.startsWith(stem + '_'))) {
-			throw new Error(`无法从文件名解析包信息：${name}`)
+	for (const packageName of removePackages) {
+		let removed = false
+		for (const [file, entry] of byFile) {
+			if (entry.package === packageName) {
+				byFile.delete(file)
+				removed = true
+			}
 		}
-		console.warn(`跳过无版本副本：${name}`)
+		if (!removed) throw new Error(`--remove 找不到已登记的包：${packageName}`)
+	}
+	for (const file of addFiles) {
+		const name = normalizeAssetName(file)
+		const parsed = parseDebFileName(name)
+		if (!parsed) throw new Error(`--add 的文件名无法解析：${name}`)
+		if (!names.includes(name)) throw new Error(`--add 的文件不在 debs 目录：${name}`)
+		// 同名包只保留一个版本：--add 就是升级，替换掉旧条目。
+		for (const [existingFile, entry] of byFile) {
+			if (entry.package === parsed.package) byFile.delete(existingFile)
+		}
+		byFile.set(name, { ...parsed, file: name })
+	}
+
+	const packages = []
+	for (const [file] of byFile) {
+		const path = join(dir, file)
+		if (!existsSync(path)) {
+			throw new Error(`lock 登记的 deb 不在目录里：${file}（下载后再跑，或用 --remove 去掉）`)
+		}
+		packages.push({ ...parseDebFileName(file), file, size: statSync(path).size, sha256: sha256(path) })
+	}
+	for (const name of names) {
+		if (byFile.has(name)) continue
+		if (!parseDebFileName(name)) {
+			// 缓存里可能留有无版本的旧副本（如 termux-licenses.deb）。
+			// 只有在存在同名带版本文件时才跳过，否则就是名字写错，照旧报错。
+			const stem = name.slice(0, -'.deb'.length)
+			if (!names.some((other) => other.startsWith(stem + '_'))) {
+				throw new Error(`无法从文件名解析包信息：${name}`)
+			}
+			console.warn(`忽略无版本副本：${name}`)
+			continue
+		}
+		console.warn(`忽略未在 lock 登记的包：${name}`)
 	}
 	if (packages.length === 0) throw new Error(`debs 目录是空的：${dir}`)
 	// 按包名排序：lock 里一直是这个顺序，按文件名排序会让 libcap / libcap-ng 这类名字互换位置，
@@ -134,13 +140,29 @@ export function buildLock(previous, { packages, pi, meilisearch, vision, ccusage
 	}
 }
 
+function multiArg(argv, name) {
+	const values = []
+	for (let index = 0; index < argv.length; index += 1) {
+		if (argv[index] !== name) continue
+		const value = argv[index + 1]
+		if (!value || value.startsWith('--')) throw new Error(`${name} 需要一个值`)
+		values.push(value)
+	}
+	return values
+}
+
 function main() {
 	const argv = process.argv.slice(2)
 	const assetsDir = resolve(arg(argv, '--assets-dir', DEFAULT_ASSETS_DIR))
 	const previous = JSON.parse(
 		readFileSync(join(REPO_ROOT, 'deploy/android-runtime/packages.lock.json'), 'utf8'),
 	)
-	const packages = parseDebs(assetsDir)
+	const packages = parseDebs(
+		assetsDir,
+		previous.termux?.packages ?? [],
+		multiArg(argv, '--add'),
+		multiArg(argv, '--remove'),
+	)
 
 	const piFile = previous.pi?.file
 	if (!piFile) throw new Error('现有 lock 缺少 pi.file，无法沿用 Pi 归档名')

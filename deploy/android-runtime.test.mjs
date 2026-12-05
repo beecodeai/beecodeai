@@ -35,7 +35,7 @@ import {
 	verifyPrebuilt,
 	verifyRuntime,
 } from './android-runtime/build.mjs'
-import { buildLock } from './android-runtime/update-lock.mjs'
+import { buildLock, parseDebs } from './android-runtime/update-lock.mjs'
 
 /** 最小 bootstrap zip（4 个条目，stored）：用例只关心条目与权限位，不关心真实内容。 */
 const BOOTSTRAP_ZIP = Buffer.from(
@@ -977,3 +977,51 @@ test('packs only installable files; repair sources are independently decodable',
 	execFileSync('zip', ['-qd', apk, 'assets/runtime/bin/node.zst'])
 	assert.deepEqual(checkApkRuntimeAssets(apk), { checked: 2, missing: ['bin/node'] })
 })
+
+test('update-lock 以 lock 为准：带旧副本的缓存不会把已下线的包写回', (t) => {
+	const root = workspace(t)
+	const debs = join(root, 'assets/debs')
+	write(join(debs, 'keep_1.0_aarch64.deb'), 'keep', 0o644)
+	write(join(debs, 'other_2.0_aarch64.deb'), 'other', 0o644)
+	// 旧缓存里残留的已下线包：不在 lock 里，重建时只能告警，不能进 lock。
+	write(join(debs, 'retired_0.9_aarch64.deb'), 'retired', 0o644)
+	const previous = [
+		{ package: 'keep', version: '1.0', file: 'keep_1.0_aarch64.deb' },
+		{ package: 'other', version: '2.0', file: 'other_2.0_aarch64.deb' },
+	]
+	const packages = parseDebs(join(root, 'assets'), previous)
+	assert.deepEqual(packages.map((item) => item.package).sort(), ['keep', 'other'])
+})
+
+test('update-lock --add 升级同包时替换旧版本，--remove 换包名', (t) => {
+	const root = workspace(t)
+	const debs = join(root, 'assets/debs')
+	write(join(debs, 'pkg_1.0_aarch64.deb'), 'old', 0o644)
+	write(join(debs, 'pkg_1.1_aarch64.deb'), 'new', 0o644)
+	write(join(debs, 'renamed_1.0_aarch64.deb'), 'renamed', 0o644)
+	const previous = [{ package: 'pkg', version: '1.0', file: 'pkg_1.0_aarch64.deb' }]
+
+	const upgraded = parseDebs(join(root, 'assets'), previous, ['pkg_1.1_aarch64.deb'])
+	assert.deepEqual(upgraded.map((item) => item.version), ['1.1'])
+
+	const renamed = parseDebs(
+		join(root, 'assets'),
+		previous,
+		['renamed_1.0_aarch64.deb'],
+		['pkg'],
+	)
+	assert.deepEqual(renamed.map((item) => item.package), ['renamed'])
+})
+
+test('update-lock 缺 lock 登记的 deb 时直接失败', (t) => {
+	const root = workspace(t)
+	write(join(root, 'assets/debs/keep_1.0_aarch64.deb'), 'keep', 0o644)
+	assert.throws(
+		() => parseDebs(join(root, 'assets'), [
+			{ package: 'keep', version: '1.0', file: 'keep_1.0_aarch64.deb' },
+			{ package: 'gone', version: '1.0', file: 'gone_1.0_aarch64.deb' },
+		]),
+		/lock 登记的 deb 不在目录里/,
+	)
+})
+
