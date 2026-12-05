@@ -14,6 +14,8 @@
 
 - 用仓库内 `webapp/node_modules/playwright-core`，但其版本常新于已安装浏览器，必须显式 `executablePath` 指向 `~/.cache/ms-playwright/chromium-*/chrome-linux64/chrome`，否则报 executable doesn't exist。
 - 坑：手机框套在纵向 flex 容器里 `flex: 0 0 360px` 会变成高度 360 裁掉内容；应写 `flex: 0 0 auto` + `width: 360px`。
+- 模拟手机必须开触摸：`newContext({ hasTouch: true, isMobile: true })`，或用真机截图。只把桌面浏览器窗口缩窄不算手机环境——`matchMedia('(pointer: coarse)')` 为假时会渲染出只在鼠标环境出现的控件（如图片预览的缩放簇），据此得出的「手机上……」结论是错的。
+- 图注写清采集条件：视口、输入方式（触摸 / 鼠标）、DPR、缩放档。同一屏在不同缩放档下可用宽度可能不同；报读数前先确认取到的元素与单位（图像 px 还是 CSS px）。
 
 ## 量化验证
 
