@@ -101,7 +101,7 @@ APK 内置 Termux 官方 bootstrap（版本固定在 `packages.lock.json` 的 `t
   - 用户前缀脚本第一次被执行时把假前缀头行改成真实解释器（临时文件 + rename，文件长度可以变），之后任何入口直接执行；
   - 核心运行时不可变：核心脚本（`npm`、`corepack` 等）不改文件，每次由 exec 入口直接用核心解释器执行；
   - `#!/usr/bin/env ...` 由 exec 入口执行目标前缀的 `bin/env`，`-S` 拆词、`VAR=...` 赋值交给 env 自己处理。
-- **层内环境**：remap 层从调用方复制环境（不再从零拼白名单），只覆盖 `PREFIX`/`TERMUX__PREFIX`/`HOME`/`TMPDIR`/`PATH`/`PROOT_*`，并剔除 `LD_PRELOAD`/`LD_LIBRARY_PATH`；App 注入的 `GIT_EXEC_PATH`/`GIT_TEMPLATE_DIR`/证书/时区/镜像因此在层里也可见。
+- **层内环境**：remap 层从调用方复制环境（不再从零拼白名单），只覆盖 `PREFIX`/`TERMUX__PREFIX`/`HOME`/`TMPDIR`/`PROOT_*`，并剔除 `LD_PRELOAD`/`LD_LIBRARY_PATH`；`PATH` 原样继承（remap 不切根，宿主路径在层里仍可达），App 注入的 `GIT_EXEC_PATH`/`GIT_TEMPLATE_DIR`/证书/时区/镜像因此在层里也可见。
 - **环境双向切换**：用户进程执行核心 ELF（用户 shell 里的核心 `node`/`git`）时，exec 入口切回核心
   `PREFIX`/`TERMUX__PREFIX`/`LD_LIBRARY_PATH`，并补回核心的 `GIT_EXEC_PATH`/`GIT_SSH`/`OPENSSL_CONF`/
   `SSL_CERT_FILE`/`CURL_CA_BUNDLE`/`GIT_SSL_CAINFO`；核心进程执行用户程序时反过来切到用户前缀。
@@ -119,6 +119,10 @@ APK 内置 Termux 官方 bootstrap（版本固定在 `packages.lock.json` 的 `t
 - **PATH**：用户前缀 `bin` 在核心 `bin` 之前——核心里有 `pkg` 脚本但没有 `apt`，顺序反了会先命中核心脚本再失败；
   用户装了同名工具就盖住核心同名命令。`PREFIX` 仍指向核心（termux-exec 和核心脚本依赖），用户进程由 exec 入口
   改成用户前缀；`HOME`/`TMPDIR` 仍是 `data/home`、`data/tmp`。
+  兼容层不改写这条 PATH：core 层与 remap 层原样继承（core 只在最前补 sysroot 的 `/usr/bin`），`-r` 的
+  user-rootfs 层用 guest 路径 `/data/data/com.termux/files/usr/bin:/system/bin`：宿主路径只有绑定进 rootfs 的
+  才可见；HOME 绑到 guest 的 fake home，`~/.local/bin` 等虽可达，但里面是 glibc/bionic 工具，这层没有
+  sysroot loader、跑不起来，所以不放进 PATH。
 - **DNS**：`RuntimeDns` 是 `resolv.conf` 的唯一写者，同一份内容写三处：核心 `usr/etc/resolv.conf`（glibc/musl/静态外部层绑定到 guest 的 `/etc`）、
   用户前缀 `etc/resolv.conf`（Termux 编译、写死 `$PREFIX` 路径的程序读它）、用户 rootfs `etc/resolv.conf`（user-rootfs 里静态 ELF 的 `/etc`）。
   任一文件缺失时下一次刷新会重写（即使 DNS 内容没变）；没有默认网络是正常状态，只保留旧文件并记日志。

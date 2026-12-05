@@ -1240,7 +1240,9 @@ static bool beeRunProotRemap(BeeKind kind, const char *path, char *const argv[],
 	next[count] = NULL;
 
 	/*
-	 * 从调用方环境复制，再覆盖层内必须变的键（PREFIX/TERMUX__PREFIX/HOME/TMPDIR/PATH/PROOT_*）。
+	 * 从调用方环境复制，再覆盖层内必须变的键（PREFIX/TERMUX__PREFIX/HOME/TMPDIR/PROOT_*）。
+	 * PATH 原样继承：remap 不切根（guest 的 / 就是宿主 /），调用方 PATH 在层里仍然成立；
+	 * 重建会丢掉会话 wrappers 等目录（守卫失效），还会注入调用方没有的目录。
 	 * 不能从零拼白名单：App 注入的 GIT_EXEC_PATH/GIT_SSL_CAINFO/SSL_CERT_FILE/TZDIR/OPENSSL_CONF/
 	 * 镜像变量会在层里整体丢失，git 只是第一个撞上的程序。beeGuestEnv 会去掉 LD_PRELOAD/LD_LIBRARY_PATH。
 	 */
@@ -1250,23 +1252,7 @@ static bool beeRunProotRemap(BeeKind kind, const char *path, char *const argv[],
 		beeError("内存不足，无法启动兼容层。");
 		return false;
 	}
-	char pathValue[PATH_MAX * 2 + 32], loaderEnv[PATH_MAX + 16], prootTmp[PATH_MAX + 16];
-	/*
-	 * remap 会重写 guest 的 PATH，HOME 下的两个目录也得在 guest 里可见：产品 bin
-	 * （npm i -g 装的引擎）与用户显式选择的 .local/linux/bin。它们都挂在 HOME 下，
-	 * 进 proot 后宿主路径仍然可达（root = /），直接用宿主路径，顺序与登录 PATH 一致。
-	 */
-	char homeBin[PATH_MAX * 2];
-	if (hostHome != NULL && hostHome[0] != '\0') {
-		snprintf(homeBin, sizeof(homeBin), "%s/.local/bin:%s/.local/linux/bin", hostHome, hostHome);
-	} else {
-		homeBin[0] = '\0';
-	}
-	if (homeBin[0] != '\0') {
-		snprintf(pathValue, sizeof(pathValue), "%s:%s/bin:%s/bin:/system/bin", homeBin, user, core);
-	} else {
-		snprintf(pathValue, sizeof(pathValue), "%s/bin:%s/bin:/system/bin", user, core);
-	}
+	char loaderEnv[PATH_MAX + 16], prootTmp[PATH_MAX + 16];
 	snprintf(loaderEnv, sizeof(loaderEnv), "%s", loader);
 	char prootTmpDir[PATH_MAX];
 	if (!beeProotTempDir(prootTmpDir, sizeof(prootTmpDir))) {
@@ -1277,7 +1263,6 @@ static bool beeRunProotRemap(BeeKind kind, const char *path, char *const argv[],
 	beeGuestEnvSet(nextEnv, &envCount, 96, "TERMUX__PREFIX", BEE_TERMUX_FAKE_PREFIX);
 	beeGuestEnvSet(nextEnv, &envCount, 96, "HOME", fakeHome);
 	beeGuestEnvSet(nextEnv, &envCount, 96, "TMPDIR", "/tmp");
-	beeGuestEnvSet(nextEnv, &envCount, 96, "PATH", pathValue);
 	beeGuestEnvSet(nextEnv, &envCount, 96, "PROOT_LOADER", loaderEnv);
 	beeGuestEnvSet(nextEnv, &envCount, 96, "PROOT_TMP_DIR", prootTmpDir);
 	/* 同 beeRunProot：remap 的假前缀也走 glue，不能依赖宿主根目录 mkdir 的 errno。 */
