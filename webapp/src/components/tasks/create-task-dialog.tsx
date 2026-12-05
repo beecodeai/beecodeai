@@ -61,11 +61,20 @@ import {
   draftHasContent,
   getCreateTaskDraftStore,
 } from '@/services/create-task-draft-store'
-import { useCreateTaskStore } from '@/services/create-task-store'
+import { type CreateTaskPrefill, useCreateTaskStore } from '@/services/create-task-store'
 import { useRepoStore } from '@/services/repo-store'
 import { useTaskStore } from '@/services/task-store'
 import { useTeamStore } from '@/services/team-store'
 import { useUserStore } from '@/services/user-store'
+
+/**
+ * 这次没上传的大文件提示：一个点名，多个只给数量，不堆一长串文件名。
+ * 出口是建好任务、分配执行者后回任务里上传——不把用户引回分享面板。
+ */
+function skippedFilesHint(names: string[]): string {
+  const label = names.length === 1 ? `「${names[0]}」` : `${names.length} 个文件`
+  return `${label}超过 10 MiB，这次先不上传；建好任务、分配执行者后，在任务里上传。`
+}
 
 export function CreateTaskDialog() {
   const open = useCreateTaskStore((state) => state.open)
@@ -105,6 +114,10 @@ export function CreateTaskDialog() {
   const [submitting, setSubmitting] = useState(false)
   const editorRef = useRef<TaskMessageEditorRef>(null)
   const restoreFocusRef = useRef<HTMLElement | null>(null)
+  /** 分享预填：正文与文件只消费一次，创建成功后回调给分享面板。 */
+  const prefillRef = useRef<CreateTaskPrefill | null>(null)
+  const pendingPrefillFilesRef = useRef<File[]>([])
+  const [skippedFileNames, setSkippedFileNames] = useState<string[]>([])
 
   useEffect(() => {
     if (!open) return
@@ -129,11 +142,26 @@ export function CreateTaskDialog() {
   useEffect(() => {
     if (!open) {
       setHydrated(false)
+      // 关闭后丢掉这次分享的预填回调：下次正常打开创建层不能再触发旧分享的清理。
+      prefillRef.current = null
+      pendingPrefillFilesRef.current = []
       return
     }
     // 落点只在草稿有内容时跟着恢复：只换了团队 / 库就关闭，不把这个选择带进下一次。
     const restoreLanding = draftHasContent(savedDraft)
-    setText(savedDraft.description)
+    // 分享预填：追加在已有草稿后面，不清空、不覆盖用户没写完的草稿。
+    // 追加必须幂等：effect 可能跑第二遍（StrictMode、或草稿已写回带预填的正文），
+    // 这时草稿里已经包含这段分享，再拼一次就会出现两遍同样的内容。
+    const prefill = prefillRef.current ?? useCreateTaskStore.getState().consumePrefill()
+    const draftText = savedDraft.description
+    const shared =
+      prefill?.text && !draftText.includes(prefill.text)
+        ? [draftText, prefill.text].filter(Boolean).join('\n\n')
+        : draftText
+    prefillRef.current = prefill
+    setSkippedFileNames(prefill?.skippedFileNames ?? [])
+    pendingPrefillFilesRef.current = prefill?.files ?? []
+    setText(shared)
     setTeamId(restoreLanding ? savedDraft.teamId : null)
     setRepoId(restoreLanding ? savedDraft.repoId : null)
     setRecurring(savedDraft.recurring)
@@ -142,6 +170,15 @@ export function CreateTaskDialog() {
     // 只在打开时恢复一次；后续变化由自动保存写回。
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open])
+
+  // 草稿正文落进编辑器后再附分享的文件，避免正文同步把附件节点冲掉。
+  useEffect(() => {
+    if (!open || !hydrated) return
+    const files = pendingPrefillFilesRef.current
+    if (files.length === 0) return
+    pendingPrefillFilesRef.current = []
+    void editorRef.current?.attachSharedFiles(files)
+  }, [open, hydrated])
 
   const allSelectableRepos = useMemo(
     () => sortReposByPinned(repos.filter(isRepoSelectable)),
@@ -316,6 +353,10 @@ export function CreateTaskDialog() {
       const task = await client.task.create(params)
       clearCreateTaskDraft(draftStore)
       clearInlineGroup(`create:${currentUserId ?? 'anon'}`)
+      const prefill = prefillRef.current
+      prefillRef.current = null
+      setSkippedFileNames([])
+      prefill?.onCreated?.(task.id)
       closeCreateTask()
       void useTaskStore.getState().refreshTaskLists()
       // 背景是任务详情就留在原任务；背景是列表 / 其它页面就打开新任务。
@@ -457,6 +498,11 @@ export function CreateTaskDialog() {
             : 'px-4 pt-3 [&_.mention-editor-content]:min-h-[96px] [&_.mention-editor-content]:max-h-[30vh]'
         }
       >
+        {skippedFileNames.length > 0 && (
+          <p className="mb-2 rounded-lg bg-[#FFF7E6] px-3 py-2 text-[13px] leading-5 text-[#8A5A00]">
+            {skippedFilesHint(skippedFileNames)}
+          </p>
+        )}
         <TaskMessageEditor
           ref={editorRef}
           text={text}
