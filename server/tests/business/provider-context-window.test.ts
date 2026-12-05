@@ -60,6 +60,7 @@ it('returns raw model ids with parsed context windows', async () => {
       { id: 'deepseek-v4.1-flash[700k]' },
       { id: 'deepseek-v4.1-flash[1.5m]' },
       { id: 'plain-model' },
+      { id: 'deepseek-flash[1m]' },
       { id: 'bad[abc]' },
     ],
   })
@@ -70,6 +71,7 @@ it('returns raw model ids with parsed context windows', async () => {
     { id: 'deepseek-v4.1-flash[700k]', contextWindow: 700_000 },
     { id: 'deepseek-v4.1-flash[1.5m]', contextWindow: 1_500_000 },
     { id: 'plain-model', contextWindow: null },
+    { id: 'deepseek-flash[1m]', contextWindow: 1_000_000 },
     { id: 'bad[abc]', contextWindow: null },
   ])
 

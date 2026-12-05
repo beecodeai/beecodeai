@@ -342,6 +342,10 @@ describe('OnboardingPage', () => {
     await screen.findByText('开始使用艺爪编程')
     expect(screen.queryByTestId('onboarding-row-pi')).toBeNull()
     expect(screen.queryByText('选择一个编程引擎开始')).toBeNull()
+    // 主机版与桌面版共用同一个模型常量，首跑固定创建的 DeepSeek 模型带 1M 声明。
+    expect(((await screen.findByLabelText('模型 ID')) as HTMLInputElement).value).toBe(
+      'deepseek-flash[1m]',
+    )
   })
 
   it('手机主机版 Pi 已配置时不显示详情 sheet，直接创建/加载', async () => {
@@ -701,6 +705,37 @@ describe('OnboardingPage', () => {
     })
     // 断言用共用函数的输出：正文与成员指令同源，不在这里再写一份字面量。
     expect(mockClient.comment.create).toHaveBeenCalledWith({ taskId: 99, ...firstComment(7) })
+  })
+
+  it('首跑创建的 DeepSeek 模型带 1M 窗口声明', async () => {
+    mockClient.computer.runtimeInfo.mockResolvedValue({
+      items: [runtimeItem('deepseekharness')],
+    })
+    mockClient.modelProvider.list.mockResolvedValue([])
+    mockClient.modelProvider.create.mockResolvedValue({ id: 1 })
+    mockClient.modelProvider.selfTest.mockResolvedValue({
+      results: [{ modelApi: 'anthropic.messages', status: 'success' }],
+    })
+    mockClient.agent.create.mockResolvedValue({ id: 7 })
+    mockClient.agent.list.mockResolvedValue([{ id: 7, name: '小爪' }])
+    mockClient.task.listPage.mockResolvedValue({ items: [], total: 0 })
+    mockClient.task.create.mockResolvedValue({ id: 99 })
+    renderPage()
+
+    fireEvent.click(await screen.findByTestId('onboarding-row-deepseekharness'))
+    await screen.findByText('配置 DeepSeek Harness')
+    expect(screen.getByText('deepseek-flash[1m]')).toBeTruthy()
+    fireEvent.change(screen.getByLabelText('API Key'), { target: { value: 'sk-test' } })
+    fireEvent.click(screen.getByRole('button', { name: '开始使用' }))
+
+    await waitFor(() => expect(mockClient.modelProvider.create).toHaveBeenCalled())
+    expect(mockClient.modelProvider.create).toHaveBeenCalledWith(
+      expect.objectContaining({ models: [{ id: 'deepseek-flash[1m]' }] }),
+    )
+    await waitFor(() => expect(mockClient.agent.create).toHaveBeenCalled())
+    expect(mockClient.agent.create).toHaveBeenCalledWith(
+      expect.objectContaining({ modelId: 'deepseek-flash[1m]' }),
+    )
   })
 
   it('标准版首跑的首条评论与成员指令由共用函数生成', async () => {

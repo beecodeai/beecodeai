@@ -334,6 +334,8 @@ describe('createQwenWorkerSession', () => {
 
       await createQwenWorkerSession({
         ...config,
+        // 这条用例只验证设置合并，用不带窗口后缀的模型，避免把窗口声明混进来。
+        providerEnv: { ...config.providerEnv, ANTHROPIC_MODEL: 'model-a' },
         messageStorePath: join(storeDir(), 'a.sqlite'),
         contextCompactionPercent: 42,
         runtimeEnv: { PATH: '/managed/bin', QWEN_CODE_SYSTEM_SETTINGS_PATH: sourcePath },
@@ -360,6 +362,36 @@ describe('createQwenWorkerSession', () => {
       }
       // 全局/机器级文件保持原样，不被改写。
       expect(readFileSync(sourcePath, 'utf8')).toContain('"autoCompactThreshold": 0.5')
+    })
+
+    it('recognizes the [1m] model suffix and writes it into the per-session settings', async () => {
+      mockQuery.mockReturnValue(queryStub())
+      const sourcePath = systemSettingsFixture(`{
+        "endpoint": "https://provider.example/v1",
+        "model": { "name": "kept", "generationConfig": { "temperature": 0.2 } },
+        "context": { "autoCompactThreshold": 0.5, "other": "kept" }
+      }`)
+
+      await createQwenWorkerSession({
+        ...config,
+        providerEnv: { ...config.providerEnv, ANTHROPIC_MODEL: 'deepseek-flash[1m]' },
+        messageStorePath: join(storeDir(), 'c.sqlite'),
+        contextCompactionPercent: 80,
+        runtimeEnv: { PATH: '/managed/bin', QWEN_CODE_SYSTEM_SETTINGS_PATH: sourcePath },
+      })
+
+      const call = mockQuery.mock.calls.at(-1)?.[0] as {
+        options: { env: Record<string, string> }
+      }
+      const settingsPath = call.options.env.QWEN_CODE_SYSTEM_SETTINGS_PATH
+      expect(JSON.parse(readFileSync(settingsPath!, 'utf8'))).toEqual({
+        endpoint: 'https://provider.example/v1',
+        model: {
+          name: 'kept',
+          generationConfig: { temperature: 0.2, contextWindowSize: 1_000_000 },
+        },
+        context: { autoCompactThreshold: 0.8, other: 'kept' },
+      })
     })
 
     it('applies the threshold in builtin mode too', async () => {
