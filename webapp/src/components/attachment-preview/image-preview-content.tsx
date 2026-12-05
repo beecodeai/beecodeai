@@ -24,6 +24,7 @@ import { toast } from 'sonner'
 import { ImageAnnotateIcon } from '@/components/tasks/image-annotate-icon'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { useClipboard } from '@/hooks/use-clipboard'
+import { useDesktopZoomControls } from '@/hooks/use-media-query'
 import { errorText } from '@/lib/sdk'
 import { cn } from '@/lib/utils'
 import { getClient } from '@/services/agent-client'
@@ -43,7 +44,7 @@ import {
   wheelZoomFactor,
   zoomTransformAtPoint,
 } from '@/utils/image-zoom'
-import { isMacos, isTouchPrimary } from '@/utils/platform'
+import { isMacos } from '@/utils/platform'
 import { AttachmentPreviewToolbar } from './attachment-preview-toolbar'
 import { canDownloadPreviewUrl, downloadPreviewFile } from './download-preview-file'
 import { MenuButton } from './preview-menu-button'
@@ -258,8 +259,8 @@ export function ImagePreviewContent({
   )
   // 原图 1:1 对应的缩放倍数；小图适应窗口时就是 1（100%）。
   const nativeScale = fit.width > 0 ? naturalSize.width / fit.width : 1
-  // 桌面端（鼠标 / 触控板）才显示缩放控件和快捷键；触摸设备保持手势。
-  const desktopControls = !isTouchPrimary()
+  // 桌面布局 + 鼠标 / 触控板才启用缩放控件、快捷键、双击与捏合；窄屏与触摸设备只留手势。
+  const desktopControls = useDesktopZoomControls()
   const maxScaleRef = useRef(maxScale)
   const nativeScaleRef = useRef(nativeScale)
   const fitRef = useRef(fit)

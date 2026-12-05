@@ -517,7 +517,7 @@ export function TextAttachmentPreviewContent({
       const reading = (
         <div
           ref={exportContainerRef}
-          className={mode === 'raw' ? 'hidden' : 'flex-1 overflow-auto'}
+          className={mode === 'raw' ? 'hidden' : 'mx-auto w-full max-w-3xl flex-1 overflow-auto'}
         >
           <MarkdownRenderer
             content={content}
@@ -538,7 +538,7 @@ export function TextAttachmentPreviewContent({
           <>
             <pre
               data-testid="raw-source"
-              className="flex-1 overflow-auto whitespace-pre-wrap break-words p-4 font-mono text-sm"
+              className="mx-auto w-full max-w-3xl flex-1 overflow-auto whitespace-pre-wrap break-words p-4 font-mono text-sm"
             >
               {content}
             </pre>

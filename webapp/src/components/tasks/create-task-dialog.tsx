@@ -19,6 +19,8 @@ import { useLocation, useNavigate } from 'react-router'
 import { toast } from 'sonner'
 import { useStore } from 'zustand'
 import { useOptionalAppRuntime } from '@/app/app-controller'
+import { AttachmentPreviewDialog } from '@/components/attachment-preview/attachment-preview-dialog'
+import type { AttachmentPreviewTarget } from '@/components/attachment-preview/types'
 import { RepoPicker } from '@/components/repo-picker'
 import { RepoTypeIcon } from '@/components/repo-type-icon'
 import { clearInlineGroup } from '@/components/tasks/inline-attachment-upload-store'
@@ -66,6 +68,7 @@ import { useRepoStore } from '@/services/repo-store'
 import { useTaskStore } from '@/services/task-store'
 import { useTeamStore } from '@/services/team-store'
 import { useUserStore } from '@/services/user-store'
+import { hasVisibleDialog } from '@/utils/visible-dialog'
 
 /**
  * 这次没上传的大文件提示：一个点名，多个只给数量，不堆一长串文件名。
@@ -112,7 +115,22 @@ export function CreateTaskDialog() {
   const [repoPickerOpen, setRepoPickerOpen] = useState(false)
   const [uploading, setUploading] = useState(false)
   const [submitting, setSubmitting] = useState(false)
+  // 附件预览：叠在创建层之上的整屏预览，栈顶是当前看的那一层；正文里再点开附件就往下压一层。
+  const [previewTargets, setPreviewTargets] = useState<AttachmentPreviewTarget[]>([])
+  const previewTarget = previewTargets.at(-1) ?? null
+  const previewOpenRef = useRef(false)
+  const pushPreviewTarget = (target: AttachmentPreviewTarget) =>
+    setPreviewTargets((prev) => [...prev, target])
+  const popPreviewTarget = () => setPreviewTargets((prev) => prev.slice(0, -1))
   const editorRef = useRef<TaskMessageEditorRef>(null)
+  // 全部预览层关掉后回到输入区继续写（与创建层其他子弹层一致）。
+  useEffect(() => {
+    const wasOpen = previewOpenRef.current
+    previewOpenRef.current = previewTargets.length > 0
+    if (!open || !wasOpen || previewTargets.length > 0) return
+    const timer = window.setTimeout(() => editorRef.current?.focus(), 150)
+    return () => window.clearTimeout(timer)
+  }, [open, previewTargets.length])
   const restoreFocusRef = useRef<HTMLElement | null>(null)
   /** 分享预填：正文与文件只消费一次，创建成功后回调给分享面板。 */
   const prefillRef = useRef<CreateTaskPrefill | null>(null)
@@ -145,6 +163,8 @@ export function CreateTaskDialog() {
       // 关闭后丢掉这次分享的预填回调：下次正常打开创建层不能再触发旧分享的清理。
       prefillRef.current = null
       pendingPrefillFilesRef.current = []
+      // 关闭层时预览栈一起清掉，下次打开不会带着上一次的预览。
+      setPreviewTargets([])
       return
     }
     // 落点只在草稿有内容时跟着恢复：只换了团队 / 库就关闭，不把这个选择带进下一次。
@@ -270,11 +290,13 @@ export function CreateTaskDialog() {
     if (!open || !isDesktop) return
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key !== 'Escape') return
-      if (scheduleOpen || memberOpen || repoPickerOpen) return
+      // 上层弹层 / 预览开着时 Esc 先关它，不把创建层一起关掉。
+      // 用 capture 抢在上层弹层的 document 监听之前判断：否则上层已关掉，这里再看到的就是「没有弹层」。
+      if (hasVisibleDialog()) return
       requestClose()
     }
-    window.addEventListener('keydown', onKeyDown)
-    return () => window.removeEventListener('keydown', onKeyDown)
+    window.addEventListener('keydown', onKeyDown, true)
+    return () => window.removeEventListener('keydown', onKeyDown, true)
   })
 
   const repo = repos.find((item) => item.id === repoId)
@@ -518,6 +540,7 @@ export function CreateTaskDialog() {
           repoId={repoId ?? undefined}
           teamId={teamId ?? undefined}
           onTriggerMention={() => setMemberOpen(true)}
+          onAttachmentPreview={pushPreviewTarget}
           onUploadingChange={setUploading}
           fillHeight={isDesktop}
           persistUploads
@@ -622,6 +645,15 @@ export function CreateTaskDialog() {
         >
           {composer}
         </Modal>
+      )}
+
+      {open && (
+        <AttachmentPreviewDialog
+          target={previewTarget}
+          onClose={popPreviewTarget}
+          nested={previewTargets.length > 1}
+          onPreviewRequest={pushPreviewTarget}
+        />
       )}
 
       <RepoPicker

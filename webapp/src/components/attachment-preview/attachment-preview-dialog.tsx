@@ -1,15 +1,22 @@
 import { FullscreenSheet } from '@/components/ui/fullscreen-sheet'
 import { AttachmentPreviewContent } from './attachment-preview-content'
-import type { AttachmentPreviewTarget } from './types'
+import type { AttachmentPreviewRequestHandler, AttachmentPreviewTarget } from './types'
 import { usePreviewHistory } from './use-preview-history'
 
 interface AttachmentPreviewDialogProps {
   target: AttachmentPreviewTarget | null
   onClose: () => void
   nested?: boolean
+  /** 预览内容里再点开附件时的下一层入口（不传时预览内容里的附件走下载 / 复制面板）。 */
+  onPreviewRequest?: AttachmentPreviewRequestHandler
 }
 
-export function AttachmentPreviewDialog({ target, onClose, nested }: AttachmentPreviewDialogProps) {
+export function AttachmentPreviewDialog({
+  target,
+  onClose,
+  nested,
+  onPreviewRequest,
+}: AttachmentPreviewDialogProps) {
   const closePreview = usePreviewHistory(target === null ? 0 : 1, onClose)
   const title =
     target?.kind === 'text'
@@ -30,7 +37,12 @@ export function AttachmentPreviewDialog({ target, onClose, nested }: AttachmentP
       bodyClassName="overflow-hidden"
     >
       {target && (
-        <AttachmentPreviewContent target={target} onClose={closePreview} nested={nested} />
+        <AttachmentPreviewContent
+          target={target}
+          onClose={closePreview}
+          nested={nested}
+          onPreviewRequest={onPreviewRequest}
+        />
       )}
     </FullscreenSheet>
   )
