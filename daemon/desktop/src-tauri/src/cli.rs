@@ -81,13 +81,13 @@ pub enum Command {
 pub enum SharingAction {
     /// 开启共享：portproxy + 防火墙规则（需管理员权限）
     Enable {
-        /// 监听端口；省略用默认 9630
+        /// 监听端口；省略时按本部署的共享段自动选（已选过就沿用）
         #[arg(long, value_name = "PORT")]
         port: Option<u16>,
     },
     /// 关闭共享：删除规则（需管理员权限）
     Disable {
-        /// 监听端口；省略用记录值，无记录用 9630
+        /// 监听端口；省略时按记录或本部署的防火墙规则清理
         #[arg(long, value_name = "PORT")]
         port: Option<u16>,
     },

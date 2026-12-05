@@ -11,12 +11,12 @@ use std::ffi::OsStr;
 use std::path::PathBuf;
 use std::time::Duration;
 
-use crate::platform::sharing::DEFAULT_PORT;
-
 use crate::lan_sharing::{
-    decide, enabled_from, is_relay_process, parse_netstat_listeners, parse_tasklist_services,
-    record_path, service_contains, Facts, SharingRecord, SharingState, PROXY_ADDRESS,
-    PROXY_SERVICE, RELAY_ADDRESS,
+    decide, enabled_from, in_sharing_range, is_relay_process, parse_netstat,
+    parse_netstat_listeners, parse_port_choice, parse_portproxy, parse_rule_ports,
+    parse_tasklist_services, port_choice_path, preferred_sharing_port, record_path,
+    service_contains, sharing_candidates, sharing_range, Facts, PortListener, ProxyEntry,
+    SharingPortChoice, SharingRecord, SharingState, PROXY_ADDRESS, PROXY_SERVICE, RELAY_ADDRESS,
 };
 
 const RULE_PREFIX: &str = "BeeCodeAI-";
@@ -24,9 +24,9 @@ const ELEVATED_TIMEOUT: Duration = Duration::from_secs(120);
 
 /// 本机服务端在 WSL 里的发布端口，取部署配置 `config/deploy.env` 的 `PORT`。
 ///
-/// 必须与 `DEFAULT_PORT`（共享监听端口）不同：否则 iphlpsvc 的 0.0.0.0 会挡住 wslrelay
-/// 绑 127.0.0.1，服务端一重启就丢掉 Windows 侧入口。配置读不到时 `deploy_port()` 回落到
-/// 平台默认（Windows 19630）。
+/// 共享监听端口必须与它不同：否则 iphlpsvc 的 0.0.0.0 会挡住 wslrelay 绑 127.0.0.1，
+/// 服务端一重启就丢掉 Windows 侧入口。共享段（9530–9629）在服务端自动段（9630–9729）
+/// 之下，正常部署不会撞上；显式把服务端设进共享段时才需要报错。
 fn server_host_port() -> u16 {
     crate::gui::local_server::deploy_port()
 }
@@ -73,6 +73,139 @@ fn remove_record(deployment: &str) {
     let _ = std::fs::remove_file(sidecar_path(deployment));
 }
 
+fn port_choice_path_for(deployment: &str) -> PathBuf {
+    port_choice_path(&local_app_data().join("BeeCodeAI"), deployment)
+}
+
+fn read_port_choice(deployment: &str) -> Option<SharingPortChoice> {
+    let text = std::fs::read_to_string(port_choice_path_for(deployment)).ok()?;
+    parse_port_choice(&text, deployment)
+}
+
+/// 选中值等于首选就删文件（没有文件 = 首选）；临时文件 + rename，避免半截文件。
+/// 写失败不阻断本次共享：本次仍用选中端口，下次没有文件就回首选。
+fn write_port_choice(deployment: &str, port: u16) {
+    remove_port_choice(deployment);
+    if port == preferred_sharing_port(deployment) {
+        return;
+    }
+    let path = port_choice_path_for(deployment);
+    let Some(parent) = path.parent() else {
+        return;
+    };
+    let _ = std::fs::create_dir_all(parent);
+    let Ok(text) = serde_json::to_string_pretty(&SharingPortChoice {
+        deployment: deployment.to_owned(),
+        port,
+    }) else {
+        return;
+    };
+    let temp = path.with_extension("json.tmp");
+    if std::fs::write(&temp, text).is_ok() {
+        let _ = std::fs::rename(&temp, &path);
+    }
+}
+
+fn remove_port_choice(deployment: &str) {
+    let _ = std::fs::remove_file(port_choice_path_for(deployment));
+}
+
+/// 一次采集的端口环境：监听表、portproxy 表、本部署的规则端口。
+///
+/// 分配端口只看当前监听和 portproxy 表，不读其它部署的配置、侧车或服务端发布端口。
+struct PortEnvironment {
+    listeners: std::collections::BTreeMap<u16, Vec<PortListener>>,
+    proxies: Vec<ProxyEntry>,
+    rule_ports: Vec<u16>,
+    /// 活动侧车记录的端口：侧车在、规则被删时仍然能认出这个端口是本部署的。
+    record_port: Option<u16>,
+}
+
+impl PortEnvironment {
+    fn collect(deployment: &str) -> Result<Self, String> {
+        let netstat = run_hidden("netstat", &["-ano"])?;
+        let mut listeners: std::collections::BTreeMap<u16, Vec<PortListener>> =
+            std::collections::BTreeMap::new();
+        for item in parse_netstat(&netstat) {
+            listeners.entry(item.port).or_default().push(item);
+        }
+        let proxies = parse_portproxy(&run_hidden(
+            "netsh",
+            &["interface", "portproxy", "show", "v4tov4"],
+        )?);
+        let listing = run_hidden(
+            "netsh",
+            &["advfirewall", "firewall", "show", "rule", "name=all"],
+        )?;
+        Ok(Self {
+            listeners,
+            proxies,
+            rule_ports: parse_rule_ports(&listing, deployment),
+            record_port: read_record(deployment).map(|record| record.port),
+        })
+    }
+
+    fn proxy_target(&self, port: u16) -> Option<(&str, u16)> {
+        self.proxies
+            .iter()
+            .find(|entry| entry.listen_port == port)
+            .map(|entry| (entry.target_address.as_str(), entry.target_port))
+    }
+
+    /// 端口能不能给本部署建转发：空着，或本部署上一轮留下的（监听归 iphlpsvc、目标指向本机服务端）。
+    ///
+    /// 显式 `--port` 重复执行走同一条判定：本部署自己的规则接管，别人的监听/转发直接失败。
+    fn usable(&self, port: u16, target: u16, is_iphlpsvc: &mut dyn FnMut(u32) -> bool) -> bool {
+        if port == 0 || port == target {
+            return false;
+        }
+        if let Some((address, proxy_target)) = self.proxy_target(port) {
+            if address != RELAY_ADDRESS || proxy_target != target {
+                return false;
+            }
+        }
+        let Some(listeners) = self.listeners.get(&port) else {
+            return true;
+        };
+        // 监听归 iphlpsvc 不代表这个转发是本部署的：同机另一个部署也走 IP Helper，
+        // 目标还可能指向同一个服务端。只有本部署的放行规则（规则名带部署代号）或
+        // 活动侧车记录能证明这个端口是我们建的；否则按「别人的映射」跳过。
+        let ours = self.rule_ports.contains(&port) || self.record_port == Some(port);
+        if !ours {
+            return false;
+        }
+        listeners
+            .iter()
+            .all(|item| item.address == PROXY_ADDRESS && is_iphlpsvc(item.pid))
+    }
+}
+
+/// `tasklist` 查询结果缓存：判断端口上的监听是不是 IP Helper 持有的。
+#[derive(Default)]
+struct PortOwner {
+    cache: std::collections::BTreeMap<u32, Option<String>>,
+}
+
+impl PortOwner {
+    fn is_iphlpsvc(&mut self, pid: u32) -> bool {
+        if let Some(services) = self.cache.get(&pid) {
+            return service_contains(services.as_deref(), PROXY_SERVICE);
+        }
+        let services = run_capture(
+            "tasklist",
+            &["/svc", "/fi", &format!("PID eq {pid}"), "/fo", "csv", "/nh"],
+        )
+        .ok()
+        .and_then(|output| {
+            parse_tasklist_services(&String::from_utf8_lossy(&output.stdout))
+                .and_then(|(_, services)| services)
+        });
+        let owned = service_contains(services.as_deref(), PROXY_SERVICE);
+        self.cache.insert(pid, services);
+        owned
+    }
+}
+
 fn deployment() -> String {
     crate::desktop::paths::deployment_or_prod()
 }
@@ -103,8 +236,10 @@ fn run_hidden(program: &str, args: &[&str]) -> Result<String, String> {
 }
 
 /// 删掉所有同名防火墙规则。netsh add 会累积重复规则，只删一次会留下仍在生效的规则。
+///
+/// 规则本来就不存在不算失败；删了还在才算失败（调用方要把它报出来，不能留尾巴）。
 #[cfg(windows)]
-fn delete_firewall_rules(name: &str) {
+fn delete_firewall_rules(name: &str) -> Result<(), String> {
     for _ in 0..16 {
         let listing = run_hidden(
             "netsh",
@@ -118,9 +253,9 @@ fn delete_firewall_rules(name: &str) {
         )
         .unwrap_or_default();
         if !listing.contains(name) {
-            return;
+            return Ok(());
         }
-        let _ = run_hidden(
+        run_hidden(
             "netsh",
             &[
                 "advfirewall",
@@ -129,23 +264,19 @@ fn delete_firewall_rules(name: &str) {
                 "rule",
                 &format!("name={name}"),
             ],
-        );
+        )?;
     }
+    Err(format!("防火墙规则 {name} 没有清理干净"))
 }
 
 /// 映射是否存在：监听 0.0.0.0:<LAN 端口>，目标是 127.0.0.1:<服务端发布端口>。
 ///
 /// 两个端口分开之后，共享规则不再占用服务端发布端口，服务端重启不会丢环回。
 fn contains_mapping(portproxy: &str, listen_port: u16, target_port: u16) -> bool {
-    let listen = listen_port.to_string();
-    let target = target_port.to_string();
-    portproxy.lines().any(|line| {
-        let fields: Vec<&str> = line.split_whitespace().collect();
-        fields.len() >= 4
-            && fields[0] == PROXY_ADDRESS
-            && fields[1] == listen
-            && fields[2] == RELAY_ADDRESS
-            && fields[3] == target
+    parse_portproxy(portproxy).iter().any(|entry| {
+        entry.listen_port == listen_port
+            && entry.target_address == RELAY_ADDRESS
+            && entry.target_port == target_port
     })
 }
 
@@ -288,14 +419,34 @@ fn firewall_facts(rule: &str) -> Result<FirewallFacts, String> {
     result
 }
 
+/// 按防火墙规则名找回本部署的共享端口（侧车丢了时用）。
+///
+/// 规则名带部署代号和端口，是本部署唯一带名字的规则身份。
+#[cfg(windows)]
+fn firewall_rule_ports(deployment: &str) -> Result<Vec<u16>, String> {
+    let listing = run_hidden(
+        "netsh",
+        &["advfirewall", "firewall", "show", "rule", "name=all"],
+    )?;
+    Ok(parse_rule_ports(&listing, deployment))
+}
+
 #[cfg(windows)]
 fn read_status() -> SharingStatus {
     let deployment = deployment();
     let record = read_record(&deployment);
+    // 侧车丢了但规则还在：按规则名找回实际端口，不能把开着的共享显示成首选端口的占位。
+    let rule_ports = if record.is_some() {
+        Vec::new()
+    } else {
+        firewall_rule_ports(&deployment).unwrap_or_default()
+    };
     let port = record
         .as_ref()
         .map(|item| item.port)
-        .unwrap_or(DEFAULT_PORT);
+        .or_else(|| rule_ports.first().copied())
+        .or_else(|| read_port_choice(&deployment).map(|choice| choice.port))
+        .unwrap_or_else(|| preferred_sharing_port(&deployment));
     let mut status = SharingStatus {
         supported: true,
         listen_port: port,
@@ -331,7 +482,7 @@ fn read_status() -> SharingStatus {
         .map(|facts| facts.blocked)
         .unwrap_or(false);
     // 开关只看能归因到本部署的证据；映射是端口级的，不能让一个部署误认另一个部署的共享。
-    status.enabled = enabled_from(record.is_some(), firewall_allowed);
+    status.enabled = enabled_from(record.is_some() || !rule_ports.is_empty(), firewall_allowed);
     status.visible = status.enabled || status.server_present;
     // 采集失败时「到底开没开」读不到：说「未开启」会把可能还开着的端口藏起来。
     if status.error.is_some() {
@@ -370,7 +521,6 @@ fn read_status() -> SharingStatus {
     SharingStatus {
         supported: false,
         visible: false,
-        listen_port: DEFAULT_PORT,
         ..Default::default()
     }
 }
@@ -407,33 +557,18 @@ fn elevate_sharing(_extra: &[String]) -> Result<SharingStatus, String> {
 
 /// 开启共享：只建转发规则与放行，不等服务端、不重启服务端。
 ///
-/// 规则指向服务端发布端口；服务端起没起来由服务端卡片表达，共享不依赖它。
+/// 端口由助手按本部署的共享段自动选（活动侧车 → 规则 → 选择文件 → 段内顺延）；
+/// 规则指向服务端发布端口，服务端起没起来由服务端卡片表达，共享不依赖它。
 pub fn enable() -> Result<SharingStatus, String> {
-    elevate_sharing(&[
-        "enable".to_owned(),
-        "--port".to_owned(),
-        DEFAULT_PORT.to_string(),
-        "--deployment".to_owned(),
-        deployment(),
-    ])
+    elevate_sharing(&["enable".to_owned(), "--deployment".to_owned(), deployment()])
 }
 
+/// 关闭共享：助手按活动侧车和本部署规则名清端口，侧车丢了也能清干净。
 pub fn disable() -> Result<SharingStatus, String> {
-    let deployment = deployment();
-    let port = read_record(&deployment)
-        .map(|item| item.port)
-        .unwrap_or(DEFAULT_PORT);
-    disable_for(port, &deployment)
-}
-
-/// 按指定端口/部署删规则。卸载清理不能用侧车兜底：侧车丢了但规则还在时也得能删。
-pub fn disable_for(port: u16, deployment: &str) -> Result<SharingStatus, String> {
     elevate_sharing(&[
         "disable".to_owned(),
-        "--port".to_owned(),
-        port.to_string(),
         "--deployment".to_owned(),
-        deployment.to_owned(),
+        deployment(),
     ])
 }
 
@@ -441,28 +576,22 @@ pub fn start_iphlpsvc() -> Result<SharingStatus, String> {
     elevate_sharing(&["start-iphlpsvc".to_owned()])
 }
 
-/// 提权助手：建规则。成功返回空；失败返回 (code, message)。
+/// 提权助手：建规则。显式端口严格只用它；省略时在共享段内自动选。
 #[cfg(windows)]
-pub fn helper_enable(port: u16, deployment: &str) -> Result<(), String> {
-    if port == 0 {
+pub fn helper_enable(port: Option<u16>, deployment: &str) -> Result<(), String> {
+    if port == Some(0) {
         return Err("端口无效".to_owned());
     }
-    let name = rule_name(deployment, port);
-    // 先清掉历史重复规则，避免同名 Allow 叠加。
-    delete_firewall_rules(&name);
     // 部署的服务端发布端口（config/deploy.env 的 PORT）。手敲命令装的部署可能没走 Windows 的
-    // 19630 约定，这里必须读实际值，否则会建出一条抢 9630 的错误规则。
+    // 端口约定，这里必须读实际值，否则会建出一条抢服务端端口的错误规则。
     let target = server_host_port();
-    // 目标与共享监听端口相同：portproxy 会把 0.0.0.0:9630 指回 127.0.0.1:9630，
-    // 正好踩 iphlpsvc 挡 wslrelay 的那个冲突。明确拒绝，不建规则。
-    if target == DEFAULT_PORT {
-        return Err(format!(
-            "服务端发布端口是 {DEFAULT_PORT}，和局域网共享端口相同。用 --port 19630 重装本机服务端后再开启共享。"
-        ));
-    }
     // 监听端口与转发目标必须错开：目标由 wslrelay 绑定，共用端口时会互相抢。
-    if port == target {
+    if port == Some(target) {
         return Err("共享端口不能与服务端端口相同".to_owned());
+    }
+    // IP Helper 没运行：portproxy 建了也不会有监听，5 秒后只会误报「端口被其它程序占用」。
+    if !iphlpsvc_running() {
+        return Err("IP Helper 服务没有运行，共享无法开启；启动 IP Helper 后再试".to_owned());
     }
     // 目标端口要么空着（服务端没起），要么必须是 wslrelay；被别的程序占着时拒绝，
     // 否则局域网流量会被转到那个程序上。只在开启时检查一次。
@@ -473,6 +602,83 @@ pub fn helper_enable(port: u16, deployment: &str) -> Result<(), String> {
         Ok(_) => {}
         Err(error) => return Err(error),
     }
+    let environment = PortEnvironment::collect(deployment)?;
+    let mut owner = PortOwner::default();
+    let mut is_iphlpsvc = |pid: u32| owner.is_iphlpsvc(pid);
+    let (chosen, remember) = match port {
+        Some(port) => {
+            // 显式端口的「已存在」只能是本部署自己的规则：别人的映射要失败，不静默接管。
+            if !environment.usable(port, target, &mut is_iphlpsvc) {
+                return Err(format!("端口 {port} 被占用或已有其它转发，换一个端口再试"));
+            }
+            (port, false)
+        }
+        None => (
+            select_sharing_port(&environment, deployment, target, &mut is_iphlpsvc)?,
+            true,
+        ),
+    };
+    install_sharing(chosen, target, deployment, &environment, remember)
+}
+
+/// 自动选端口：活动侧车 → 本部署规则 → 选择文件 → 首选起段内顺延。
+///
+/// 只跳过真正被占用的端口；端口上的监听若归 IP Helper 且转发目标就是本机服务端，
+/// 那是本部署上一轮留下的，直接接管，不算冲突。
+#[cfg(windows)]
+fn select_sharing_port(
+    environment: &PortEnvironment,
+    deployment: &str,
+    target: u16,
+    is_iphlpsvc: &mut dyn FnMut(u32) -> bool,
+) -> Result<u16, String> {
+    let (start, end) = sharing_range(deployment);
+    let mut ordered: Vec<u16> = Vec::new();
+    if let Some(record) = read_record(deployment) {
+        push_candidate(&mut ordered, deployment, record.port);
+    }
+    for port in &environment.rule_ports {
+        push_candidate(&mut ordered, deployment, *port);
+    }
+    if let Some(choice) = read_port_choice(deployment) {
+        // 选择文件里的端口被占：删掉文件，从首选重选，而不是顺着它往后找。
+        if environment.usable(choice.port, target, is_iphlpsvc) {
+            push_candidate(&mut ordered, deployment, choice.port);
+        } else {
+            remove_port_choice(deployment);
+        }
+    }
+    for port in sharing_candidates(deployment) {
+        push_candidate(&mut ordered, deployment, port);
+    }
+    ordered
+        .into_iter()
+        .find(|port| environment.usable(*port, target, is_iphlpsvc))
+        .ok_or_else(|| {
+            format!("本部署的共享端口段（{start}–{end}）没有可用端口，用 --port 指定一个端口")
+        })
+}
+
+#[cfg(windows)]
+fn push_candidate(ordered: &mut Vec<u16>, deployment: &str, port: u16) {
+    if in_sharing_range(deployment, port) && !ordered.contains(&port) {
+        ordered.push(port);
+    }
+}
+
+/// 建转发与放行，成功后写活动侧车、按需写/删选择文件，并清掉本部署其它端口的旧规则。
+#[cfg(windows)]
+fn install_sharing(
+    port: u16,
+    target: u16,
+    deployment: &str,
+    environment: &PortEnvironment,
+    remember: bool,
+) -> Result<(), String> {
+    let previous = read_record(deployment).map(|item| item.port);
+    let name = rule_name(deployment, port);
+    // 先清掉历史重复规则，避免同名 Allow 叠加。
+    delete_firewall_rules(&name)?;
     if let Err(error) = run_hidden(
         "netsh",
         &[
@@ -525,29 +731,67 @@ pub fn helper_enable(port: u16, deployment: &str) -> Result<(), String> {
     }
     // 端口被其它程序占用时 portproxy add 会静默成功：用监听归属兜住。
     // 监听不是立刻出现的，最多等 5 秒再判失败。
-    let mut owner_is_iphlpsvc = false;
-    for _ in 0..20 {
-        match listeners_for(port) {
-            Ok(items) => {
-                owner_is_iphlpsvc = items.iter().any(|item| {
-                    item.address == PROXY_ADDRESS
-                        && service_contains(item.service.as_deref(), PROXY_SERVICE)
-                });
-                if owner_is_iphlpsvc {
-                    break;
-                }
-            }
-            Err(error) => return Err(error),
-        }
-        std::thread::sleep(Duration::from_millis(250));
-    }
-    if !owner_is_iphlpsvc {
+    if !wait_for_iphlpsvc_listener(port)? {
         let _ = remove_firewall_rule(&name);
         let _ = remove_proxy(port);
         remove_record(deployment);
         return Err(format!("端口 {port} 被其它程序占用，转发没有生效"));
     }
+    // 换端口后清掉本部署落在其它端口上的旧规则（含旧版本固定在 9630 的那条）。
+    let mut stale = environment.rule_ports.clone();
+    if let Some(previous) = previous {
+        stale.push(previous);
+    }
+    for old in stale {
+        if old != port {
+            let _ = clear_port(deployment, old);
+        }
+    }
+    // 只有自动选择才更新选择文件：显式 --port 只影响本次，不改变下次自动选择的起点。
+    // 选中值 ≠ 首选才写；写失败不影响本次共享，下次回首选。
+    if remember {
+        write_port_choice(deployment, port);
+    }
     Ok(())
+}
+
+/// 等转发监听归 IP Helper；最多 5 秒。
+#[cfg(windows)]
+fn wait_for_iphlpsvc_listener(port: u16) -> Result<bool, String> {
+    for _ in 0..20 {
+        let listeners = listeners_for(port)?;
+        if listeners.iter().any(|item| {
+            item.address == PROXY_ADDRESS
+                && service_contains(item.service.as_deref(), PROXY_SERVICE)
+        }) {
+            return Ok(true);
+        }
+        std::thread::sleep(Duration::from_millis(250));
+    }
+    Ok(false)
+}
+
+/// 把一个端口上的本部署规则和转发清干净，并回读确认；失败要报出来（换端口/卸载不能留尾巴）。
+#[cfg(windows)]
+fn clear_port(deployment: &str, port: u16) -> Result<(), String> {
+    delete_firewall_rules(&rule_name(deployment, port))?;
+    if !proxy_listen_ports()?.contains(&port) {
+        return Ok(());
+    }
+    remove_proxy(port)?;
+    if proxy_listen_ports()?.contains(&port) {
+        return Err(format!("端口 {port} 的转发没有清理干净"));
+    }
+    Ok(())
+}
+
+#[cfg(windows)]
+fn proxy_listen_ports() -> Result<Vec<u16>, String> {
+    let text = run_hidden("netsh", &["interface", "portproxy", "show", "v4tov4"])?;
+    Ok(parse_portproxy(&text)
+        .into_iter()
+        .map(|entry| entry.listen_port)
+        .collect())
 }
 
 #[cfg(windows)]
@@ -580,21 +824,50 @@ fn remove_firewall_rule(name: &str) -> Result<String, String> {
 }
 
 #[cfg(not(windows))]
-pub fn helper_enable(_port: u16, _deployment: &str) -> Result<(), String> {
+pub fn helper_enable(_port: Option<u16>, _deployment: &str) -> Result<(), String> {
     Err("只有 Windows 需要端口共享".to_owned())
 }
 
+/// 要清哪些端口：显式端口 + 活动侧车 + 防火墙规则名找回的端口。
 #[cfg(windows)]
-pub fn helper_disable(port: u16, deployment: &str) -> Result<(), String> {
-    let name = rule_name(deployment, port);
-    delete_firewall_rules(&name);
-    let _ = remove_proxy(port);
+fn known_sharing_ports(deployment: &str, explicit: Option<u16>) -> Result<Vec<u16>, String> {
+    let mut ports: Vec<u16> = Vec::new();
+    if let Some(port) = explicit {
+        ports.push(port);
+    }
+    if let Some(record) = read_record(deployment) {
+        if !ports.contains(&record.port) {
+            ports.push(record.port);
+        }
+    }
+    for port in firewall_rule_ports(deployment)? {
+        if !ports.contains(&port) {
+            ports.push(port);
+        }
+    }
+    Ok(ports)
+}
+
+#[cfg(windows)]
+fn remove_sharing_ports(deployment: &str, ports: &[u16]) -> Result<(), String> {
+    for port in ports {
+        clear_port(deployment, *port)?;
+    }
     remove_record(deployment);
     Ok(())
 }
 
+/// 关闭共享：删本部署的规则与转发，保留选择文件（下次开启沿用）。
+///
+/// 侧车丢了也能清：按防火墙规则名找回实际端口；没有记录也没有规则时什么都不做。
+#[cfg(windows)]
+pub fn helper_disable(port: Option<u16>, deployment: &str) -> Result<(), String> {
+    let ports = known_sharing_ports(deployment, port)?;
+    remove_sharing_ports(deployment, &ports)
+}
+
 #[cfg(not(windows))]
-pub fn helper_disable(_port: u16, _deployment: &str) -> Result<(), String> {
+pub fn helper_disable(_port: Option<u16>, _deployment: &str) -> Result<(), String> {
     Ok(())
 }
 
@@ -622,20 +895,31 @@ pub fn purge_elevated() -> Result<(), String> {
     elevate_sharing(&["purge".to_owned(), "--deployment".to_owned(), deployment()]).map(|_| ())
 }
 
-/// 卸载清理的执行体：助手已在提权进程里，直接删规则；失败时给出可手动执行的两条命令。
+/// 卸载清理的执行体：助手已在提权进程里，直接删规则；失败时给出可手动执行的命令。
+///
+/// 端口来源和关闭一致（侧车 + 规则名），清完再删选择文件：侧车丢了也能清干净。
 #[cfg(windows)]
 fn helper_purge(deployment: &str) -> Result<(), String> {
-    let (port, deployment) = match read_record(deployment) {
-        Some(record) => (record.port, record.deployment),
-        None => (DEFAULT_PORT, deployment.to_owned()),
-    };
-    helper_disable(port, &deployment).map_err(|error| {
-        format!(
-            "{error}；可手动清理：netsh advfirewall firewall delete rule name={} ; \
-             netsh interface portproxy delete v4tov4 listenaddress=0.0.0.0 listenport={port}",
-            rule_name(&deployment, port)
-        )
-    })
+    let ports = known_sharing_ports(deployment, None)?;
+    if let Err(error) = remove_sharing_ports(deployment, &ports) {
+        let commands: Vec<String> = ports
+            .iter()
+            .map(|port| {
+                format!(
+                    "netsh advfirewall firewall delete rule name={} ; netsh interface portproxy delete v4tov4 listenaddress=0.0.0.0 listenport={port}",
+                    rule_name(deployment, *port)
+                )
+            })
+            .collect();
+        let hint = if commands.is_empty() {
+            String::new()
+        } else {
+            format!("；可手动清理：{}", commands.join(" ； "))
+        };
+        return Err(format!("{error}{hint}"));
+    }
+    remove_port_choice(deployment);
+    Ok(())
 }
 
 /// 提权助手入口：执行一个 sharing 动作，结果写 --result-file，返回进程退出码。
@@ -645,22 +929,8 @@ fn helper_purge(deployment: &str) -> Result<(), String> {
 pub fn run_helper(action: crate::cli::SharingAction, result_file: Option<PathBuf>) -> i32 {
     let deployment = deployment();
     let outcome = match action {
-        crate::cli::SharingAction::Enable { port } => {
-            let port = port.unwrap_or(DEFAULT_PORT);
-            if port == 0 {
-                Err("端口无效".to_owned())
-            } else {
-                helper_enable(port, &deployment)
-            }
-        }
-        crate::cli::SharingAction::Disable { port } => {
-            let port = port.unwrap_or_else(|| {
-                read_record(&deployment)
-                    .map(|item| item.port)
-                    .unwrap_or(DEFAULT_PORT)
-            });
-            helper_disable(port, &deployment)
-        }
+        crate::cli::SharingAction::Enable { port } => helper_enable(port, &deployment),
+        crate::cli::SharingAction::Disable { port } => helper_disable(port, &deployment),
         crate::cli::SharingAction::StartIphlpsvc => helper_start_iphlpsvc(),
         crate::cli::SharingAction::Purge => helper_purge(&deployment),
         // status 只读，由 cli::run_sharing 直接打印，不进提权助手。
@@ -686,4 +956,106 @@ pub fn run_helper(action: crate::cli::SharingAction, result_file: Option<PathBuf
         }
     }
     exit_code
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn environment(
+        listeners: Vec<PortListener>,
+        proxies: Vec<ProxyEntry>,
+        rule_ports: Vec<u16>,
+    ) -> PortEnvironment {
+        let mut by_port = std::collections::BTreeMap::new();
+        for item in listeners {
+            by_port.entry(item.port).or_insert_with(Vec::new).push(item);
+        }
+        PortEnvironment {
+            listeners: by_port,
+            proxies,
+            rule_ports,
+            record_port: None,
+        }
+    }
+
+    fn listener(port: u16, address: &str, pid: u32) -> PortListener {
+        PortListener {
+            port,
+            address: address.to_owned(),
+            pid,
+        }
+    }
+
+    fn proxy(port: u16, target_port: u16) -> ProxyEntry {
+        ProxyEntry {
+            listen_port: port,
+            target_address: "127.0.0.1".to_owned(),
+            target_port,
+        }
+    }
+
+    #[test]
+    fn explicit_port_takes_over_own_rule_but_rejects_foreign() {
+        // 本部署上一轮的转发（本部署规则名 + 监听归 iphlpsvc + 目标指向本机服务端）：重复执行要接管。
+        let own = environment(
+            vec![listener(9545, "0.0.0.0", 10)],
+            vec![proxy(9545, 9630)],
+            vec![9545],
+        );
+        let mut iphlpsvc = |_pid: u32| true;
+        assert!(own.usable(9545, 9630, &mut iphlpsvc));
+
+        // 别的程序在监听：显式端口要失败，不能把局域网流量转到它上面。
+        let taken = environment(vec![listener(9545, "0.0.0.0", 10)], vec![], vec![]);
+        let mut foreign = |_pid: u32| false;
+        assert!(!taken.usable(9545, 9630, &mut foreign));
+
+        // 别人的转发（目标不是本机服务端）：即使监听归 iphlpsvc 也不能接管。
+        let other = environment(
+            vec![listener(9545, "0.0.0.0", 10)],
+            vec![proxy(9545, 19630)],
+            vec![9545],
+        );
+        assert!(!other.usable(9545, 9630, &mut iphlpsvc));
+    }
+
+    #[test]
+    fn other_deployment_listener_is_not_ours() {
+        // 同机另一个部署的共享：监听归 iphlpsvc、目标也指向同一个服务端，但没有本部署的规则名。
+        // 端口选择必须跳过它，否则两个部署会抢同一个监听端口。
+        let other_deployment = environment(
+            vec![listener(9530, "0.0.0.0", 10)],
+            vec![proxy(9530, 9630)],
+            vec![],
+        );
+        let mut iphlpsvc = |_pid: u32| true;
+        assert!(!other_deployment.usable(9530, 9630, &mut iphlpsvc));
+    }
+
+    #[test]
+    fn sidecar_record_keeps_own_port_usable_without_rule() {
+        // 侧车还在、放行规则被删：端口仍然认得出是本部署的，重开时接管原端口而不是换一个。
+        let mut environment = environment(
+            vec![listener(9542, "0.0.0.0", 10)],
+            vec![proxy(9542, 9630)],
+            vec![],
+        );
+        let mut iphlpsvc = |_pid: u32| true;
+        assert!(!environment.usable(9542, 9630, &mut iphlpsvc));
+        environment.record_port = Some(9542);
+        assert!(environment.usable(9542, 9630, &mut iphlpsvc));
+    }
+
+    #[test]
+    fn free_port_is_usable_but_server_port_is_never() {
+        let free = environment(vec![], vec![], vec![]);
+        let mut iphlpsvc = |_pid: u32| true;
+        assert!(free.usable(9545, 9630, &mut iphlpsvc));
+        // 共享监听端口不能等于服务端发布端口。
+        assert!(!free.usable(9630, 9630, &mut iphlpsvc));
+        // 只剩环回监听（如 wslrelay）也不算空：显式端口会被拒绝。
+        let relay = environment(vec![listener(9545, "127.0.0.1", 20)], vec![], vec![9545]);
+        assert!(!relay.usable(9545, 9630, &mut iphlpsvc));
+    }
 }

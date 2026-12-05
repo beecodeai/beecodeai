@@ -394,7 +394,7 @@ function sharingHint(sharing: SharingStatus): string | null {
     case 'rules-missing':
       return '共享规则缺失，关闭后再开启一次。'
     case 'port-taken':
-      return '监听端口被占用，其他设备暂时连不上。'
+      return '监听端口被占用，关闭后再开启会换一个端口。'
     case 'firewall-missing':
       return '防火墙没有放行，其他设备暂时连不上。'
     default:

@@ -40,9 +40,88 @@ pub struct Listener {
     pub pid: u32,
 }
 
-/// 解析 `netstat -ano`：只取 TCP + LISTENING 行，按端口过滤，留下地址与 PID。
+/// 共享监听端口的两个子段：prod 独占上面 50 个，非 prod 共用下面 50 个。
+///
+/// 放在 45448 端口表（最高 7899）之上、Windows 服务端自动段（9630–9729）之下：
+/// 服务端在 9630 时共享不会挡住它，服务端以后新装/重启也不会撞上共享占着的端口。
+pub const PROD_SHARING_START: u16 = 9580;
+pub const NONPROD_SHARING_START: u16 = 9530;
+pub const SHARING_SLOTS: u16 = 50;
+
+/// prod 是唯一的正式部署代号；其它代号都按非 prod 处理。
+pub fn is_prod(deployment: &str) -> bool {
+    deployment == "prod"
+}
+
+/// Java `String.hashCode` 的稳定映射；负数也落到 `0..SHARING_SLOTS`。
+pub fn sharing_slot(deployment: &str) -> u16 {
+    let mut hash: i32 = 0;
+    for unit in deployment.encode_utf16() {
+        hash = hash.wrapping_mul(31).wrapping_add(i32::from(unit));
+    }
+    hash.rem_euclid(i32::from(SHARING_SLOTS)) as u16
+}
+
+/// 本部署的共享端口段（闭区间）。
+pub fn sharing_range(deployment: &str) -> (u16, u16) {
+    let start = if is_prod(deployment) {
+        PROD_SHARING_START
+    } else {
+        NONPROD_SHARING_START
+    };
+    (start, start + SHARING_SLOTS - 1)
+}
+
+/// 按部署代号算出的首选端口；只是起点，被占用时在段内顺延。
+pub fn preferred_sharing_port(deployment: &str) -> u16 {
+    let (start, _) = sharing_range(deployment);
+    start + sharing_slot(deployment)
+}
+
+pub fn in_sharing_range(deployment: &str, port: u16) -> bool {
+    let (start, end) = sharing_range(deployment);
+    (start..=end).contains(&port)
+}
+
+/// 首选开始、段内回绕的候选顺序。
+pub fn sharing_candidates(deployment: &str) -> Vec<u16> {
+    let (start, end) = sharing_range(deployment);
+    let size = u32::from(end - start + 1);
+    let preferred = u32::from(preferred_sharing_port(deployment));
+    (0..size)
+        .map(|step| (u32::from(start) + (preferred - u32::from(start) + step) % size) as u16)
+        .collect()
+}
+
+/// 选定的共享监听端口：只在选中值 ≠ 首选时存在，缺失 = 首选。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SharingPortChoice {
+    pub deployment: String,
+    pub port: u16,
+}
+
+/// 选择文件的文件名带部署代号；同机两个部署各写各的，互不覆盖。
+pub fn port_choice_path(root: &Path, deployment: &str) -> PathBuf {
+    root.join(format!("sharing-port-{deployment}.json"))
+}
+
+/// 解析选择文件：代号或端口段对不上，都按「没有文件」处理，回首选。
+pub fn parse_port_choice(text: &str, deployment: &str) -> Option<SharingPortChoice> {
+    let choice: SharingPortChoice = serde_json::from_str(text).ok()?;
+    (choice.deployment == deployment && in_sharing_range(deployment, choice.port)).then_some(choice)
+}
+
+/// netstat 的一条 TCP LISTENING。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PortListener {
+    pub port: u16,
+    pub address: String,
+    pub pid: u32,
+}
+
+/// 解析 `netstat -ano` 的全部 TCP LISTENING 行：开启共享时一次扫描够所有候选端口用。
 /// 状态列与协议名都不本地化（实测中文系统也是 `LISTENING`）。
-pub fn parse_netstat_listeners(text: &str, port: u16) -> Vec<Listener> {
+pub fn parse_netstat(text: &str) -> Vec<PortListener> {
     let mut listeners = Vec::new();
     for line in text.lines() {
         let fields: Vec<&str> = line.split_whitespace().collect();
@@ -52,18 +131,81 @@ pub fn parse_netstat_listeners(text: &str, port: u16) -> Vec<Listener> {
         let Some((address, local_port)) = fields[1].rsplit_once(':') else {
             continue;
         };
-        if local_port.parse::<u16>() != Ok(port) {
+        let Ok(port) = local_port.parse::<u16>() else {
             continue;
-        }
+        };
         let Ok(pid) = fields[4].parse::<u32>() else {
             continue;
         };
-        listeners.push(Listener {
+        listeners.push(PortListener {
+            port,
             address: address.to_owned(),
             pid,
         });
     }
     listeners
+}
+
+/// 解析 `netstat -ano`：按端口过滤，留下地址与 PID。
+pub fn parse_netstat_listeners(text: &str, port: u16) -> Vec<Listener> {
+    parse_netstat(text)
+        .into_iter()
+        .filter(|item| item.port == port)
+        .map(|item| Listener {
+            address: item.address,
+            pid: item.pid,
+        })
+        .collect()
+}
+
+/// portproxy 表的一条：监听端口 → 目标。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ProxyEntry {
+    pub listen_port: u16,
+    pub target_address: String,
+    pub target_port: u16,
+}
+
+/// 解析 `netsh interface portproxy show v4tov4`：只认 `0.0.0.0` 的监听行。
+pub fn parse_portproxy(text: &str) -> Vec<ProxyEntry> {
+    let mut entries = Vec::new();
+    for line in text.lines() {
+        let fields: Vec<&str> = line.split_whitespace().collect();
+        if fields.len() < 4 || fields[0] != PROXY_ADDRESS {
+            continue;
+        }
+        let (Ok(listen_port), Ok(target_port)) =
+            (fields[1].parse::<u16>(), fields[3].parse::<u16>())
+        else {
+            continue;
+        };
+        entries.push(ProxyEntry {
+            listen_port,
+            target_address: fields[2].to_owned(),
+            target_port,
+        });
+    }
+    entries
+}
+
+/// 从 `netsh advfirewall firewall show rule name=all` 的输出里找回本部署的共享端口。
+///
+/// 规则名 `BeeCodeAI-<部署>-<端口>` 是我们写的 ASCII，扫描整段输出即可，
+/// 不依赖本地化的字段标签。旧版本留在 9630 上的规则也会被找出来，供重开时清掉。
+pub fn parse_rule_ports(text: &str, deployment: &str) -> Vec<u16> {
+    let prefix = format!("BeeCodeAI-{deployment}-");
+    let mut ports: Vec<u16> = Vec::new();
+    for (index, _) in text.match_indices(&prefix) {
+        let rest = &text[index + prefix.len()..];
+        let digits: String = rest.chars().take_while(char::is_ascii_digit).collect();
+        if let Ok(port) = digits.parse::<u16>() {
+            if port > 0 && !ports.contains(&port) {
+                ports.push(port);
+            }
+        }
+    }
+    ports.sort_unstable();
+    ports
 }
 
 /// 按 CSV 规则切一行：`tasklist /fo csv` 的字段都带引号，服务名里可能有逗号。
@@ -455,5 +597,124 @@ mod tests {
             }),
             SharingState::FirewallMissing
         );
+    }
+
+    #[test]
+    fn sharing_slot_matches_java_hash() {
+        // Java String.hashCode 后 floorMod(50)：负数哈希也要落在 0..49。
+        assert_eq!(sharing_slot("prod"), 37);
+        assert_eq!(sharing_slot("qa"), 0);
+        assert_eq!(sharing_slot("v6"), 12);
+        assert_eq!(sharing_slot("t45448"), 25);
+        assert_eq!(sharing_slot("t45448b"), 45);
+        assert_eq!(preferred_sharing_port("prod"), 9617);
+        assert_eq!(preferred_sharing_port("qa"), 9530);
+        assert_eq!(preferred_sharing_port("v6"), 9542);
+    }
+
+    #[test]
+    fn sharing_segments_stay_below_server_band() {
+        assert_eq!(sharing_range("prod"), (9580, 9629));
+        assert_eq!(sharing_range("v6"), (9530, 9579));
+        for deployment in ["prod", "qa", "v6", "t45448"] {
+            let (start, end) = sharing_range(deployment);
+            assert!(end < 9630, "共享段必须低于服务端自动段");
+            assert!(in_sharing_range(deployment, start));
+            assert!(in_sharing_range(deployment, end));
+            assert!(!in_sharing_range(deployment, start - 1));
+            assert!(!in_sharing_range(deployment, end + 1));
+        }
+        assert!(preferred_sharing_port("prod") >= 9580);
+        assert!(preferred_sharing_port("v6") < 9580);
+    }
+
+    #[test]
+    fn sharing_candidates_start_at_preferred_and_wrap_once() {
+        let candidates = sharing_candidates("v6");
+        assert_eq!(candidates.len(), 50);
+        assert_eq!(candidates[0], 9542);
+        assert_eq!(candidates[49], 9541);
+        // 9542 到段尾 9579 是 38 个；第 39 个回绕到段首 9530。
+        assert_eq!(candidates[37], 9579);
+        assert_eq!(candidates[38], 9530);
+        let mut unique = candidates.clone();
+        unique.sort_unstable();
+        unique.dedup();
+        assert_eq!(unique.len(), 50);
+        assert!(sharing_candidates("prod").iter().all(|port| *port >= 9580));
+        assert!(sharing_candidates("v6").iter().all(|port| *port <= 9579));
+    }
+
+    #[test]
+    fn port_choice_requires_same_deployment_and_segment() {
+        assert_eq!(
+            parse_port_choice(r#"{"deployment":"v6","port":9543}"#, "v6").map(|choice| choice.port),
+            Some(9543)
+        );
+        // 别的部署、段外端口、坏 JSON：都按「没有文件」回首选。
+        assert!(parse_port_choice(r#"{"deployment":"qa","port":9543}"#, "v6").is_none());
+        assert!(parse_port_choice(r#"{"deployment":"v6","port":9617}"#, "v6").is_none());
+        assert!(parse_port_choice("not json", "v6").is_none());
+        // prod 只认 9580–9629。
+        assert!(parse_port_choice(r#"{"deployment":"prod","port":9543}"#, "prod").is_none());
+        assert_eq!(
+            port_choice_path(Path::new("root"), "v6"),
+            Path::new("root").join("sharing-port-v6.json")
+        );
+    }
+
+    #[test]
+    fn rule_names_recover_ports_per_deployment() {
+        // netsh 的字段标签随系统语言变，规则名值不变：只按 ASCII 规则名找。
+        let listing = "规则名称:                             BeeCodeAI-v6-9542
+已启用:                               是
+规则名称:                             BeeCodeAI-v60-9543
+规则名称:                             BeeCodeAI-v6-9545
+规则名称:                             SomeOtherRule-9542
+";
+        assert_eq!(parse_rule_ports(listing, "v6"), vec![9542, 9545]);
+        assert_eq!(parse_rule_ports(listing, "v60"), vec![9543]);
+        assert!(parse_rule_ports("no rules", "v6").is_empty());
+        // 旧版本留在 9630 上的规则也要找回来清理，不能被共享段过滤掉。
+        assert_eq!(
+            parse_rule_ports("规则名称: BeeCodeAI-v6-9630", "v6"),
+            vec![9630]
+        );
+    }
+
+    #[test]
+    fn portproxy_entries_parse_listen_and_target() {
+        let text = "侦听 ipv4 地址                            连接到 ipv4 地址
+
+地址            端口        地址            端口
+--------------- ----------  --------------- ----------
+0.0.0.0         9542        127.0.0.1       9630
+0.0.0.0         19630       127.0.0.1       19631
+";
+        assert_eq!(
+            parse_portproxy(text),
+            vec![
+                ProxyEntry {
+                    listen_port: 9542,
+                    target_address: "127.0.0.1".to_owned(),
+                    target_port: 9630
+                },
+                ProxyEntry {
+                    listen_port: 19630,
+                    target_address: "127.0.0.1".to_owned(),
+                    target_port: 19631
+                },
+            ]
+        );
+    }
+
+    #[test]
+    fn netstat_scan_keeps_every_port() {
+        let all = parse_netstat(NETSTAT);
+        assert!(all
+            .iter()
+            .any(|item| item.port == 9630 && item.address == "0.0.0.0"));
+        assert!(all.iter().any(|item| item.port == 445));
+        assert_eq!(parse_netstat_listeners(NETSTAT, 9630).len(), 4);
     }
 }

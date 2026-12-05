@@ -21,6 +21,27 @@ export function windowsDaemonReadyForInstall(body: { status?: string }): boolean
   return body.status === 'ok'
 }
 
+/**
+ * 从 `netsh advfirewall firewall show rule name=all` 的输出里找回本部署的共享端口。
+ *
+ * 规则名 `BeeCodeAI-<部署>-<端口>` 是我们写的 ASCII，不受系统语言影响；
+ * 旧版本留在 9630 上的规则也能找出来，卸载时一并清掉。
+ */
+export function parseSharingRulePorts(text: string, deployment: string): number[] {
+  const prefix = `BeeCodeAI-${deployment}-`
+  const ports = new Set<number>()
+  let index = text.indexOf(prefix)
+  while (index >= 0) {
+    const match = /^(\d{1,5})/.exec(text.slice(index + prefix.length))
+    if (match) {
+      const port = Number(match[1])
+      if (port > 0 && port <= 65535) ports.add(port)
+    }
+    index = text.indexOf(prefix, index + prefix.length)
+  }
+  return [...ports].sort((left, right) => left - right)
+}
+
 export type WindowsTaskState = 'Absent' | 'Disabled' | 'Ready' | 'Running'
 
 export interface WindowsDaemonServiceResult {
@@ -862,65 +883,98 @@ export class WindowsDaemonService {
    * 卸载时清掉局域网共享规则（portproxy + 防火墙）。
    *
    * 侧车按部署隔离（sharing-<部署>.json），只读本部署那一份：同机另一个部署的共享不能被带走。
-   * 读不到就跳过（可能从没开过共享）；删规则失败留痕并保留侧车，便于重试或手工清理。
+   * 侧车丢了也要清：按防火墙规则名 BeeCodeAI-<部署>-<端口> 找回实际端口。
+   * 删规则失败留痕并保留侧车/选择文件，便于重试或手工清理。
    */
   async removeSharingRules(): Promise<void> {
     const appData = process.env.LOCALAPPDATA
     if (!appData) return
     const deployment = this.dependencies.deployment
     const recordPath = join(appData, 'BeeCodeAI', `sharing-${deployment}.json`)
-    let record: { deployment?: unknown; port?: unknown }
+    const choicePath = join(appData, 'BeeCodeAI', `sharing-port-${deployment}.json`)
+    // 走注入的 runCommand：和 schtasks 同一套执行与测试替身，不再单独 spawn 一条路径。
+    const run = async (
+      args: string[],
+    ): Promise<{ ok: boolean; stdout: string; detail: string }> => {
+      try {
+        const result = await this.dependencies.runCommand(['netsh', ...args])
+        return {
+          ok: result.exitCode === 0,
+          stdout: result.stdout.toString('utf8'),
+          detail:
+            result.exitCode === 0
+              ? 'ok'
+              : `exit ${String(result.exitCode)} ${result.stderr}`.trim(),
+        }
+      } catch (error) {
+        return {
+          ok: false,
+          stdout: '',
+          detail: error instanceof Error ? error.message : String(error),
+        }
+      }
+    }
+    const ports = new Set<number>()
     try {
-      record = JSON.parse(await readFile(recordPath, 'utf8')) as {
+      const record = JSON.parse(await readFile(recordPath, 'utf8')) as {
         deployment?: unknown
         port?: unknown
       }
-    } catch {
-      return
-    }
-    // 文件名与内容必须是同一个代号；不一致按未知来源忽略，不按猜出来的代号删规则。
-    if (record.deployment !== deployment) return
-    const port = Number(record.port ?? 0)
-    if (!Number.isInteger(port) || port <= 0) return
-    // netsh 删防火墙规则需要管理员；失败要留痕并保留侧车，便于重试或手工清理。
-    // 走注入的 runCommand：和 schtasks 同一套执行与测试替身，不再单独 spawn 一条路径。
-    const run = async (args: string[]): Promise<{ ok: boolean; detail: string }> => {
-      try {
-        const result = await this.dependencies.runCommand(['netsh', ...args])
-        return result.exitCode === 0
-          ? { ok: true, detail: 'ok' }
-          : { ok: false, detail: `exit ${String(result.exitCode)} ${result.stderr}`.trim() }
-      } catch (error) {
-        return { ok: false, detail: error instanceof Error ? error.message : String(error) }
+      // 文件名与内容必须是同一个代号；不一致按未知来源忽略，不按猜出来的代号删规则。
+      if (record.deployment === deployment) {
+        const port = Number(record.port ?? 0)
+        if (Number.isInteger(port) && port > 0 && port <= 65535) ports.add(port)
       }
+    } catch {
+      // 侧车不在：下面按防火墙规则名找回端口。
     }
-    const results = [
-      await run([
+    // 规则名带部署代号和端口，是本部署唯一带名字的规则身份。
+    const listing = await run(['advfirewall', 'firewall', 'show', 'rule', 'name=all'])
+    if (listing.ok) {
+      for (const port of parseSharingRulePorts(listing.stdout, deployment)) ports.add(port)
+    } else {
+      console.error(
+        `[daemon uninstall] 读不到防火墙规则，无法按规则名找回端口（${listing.detail}）。`,
+      )
+    }
+    const failures: string[] = []
+    for (const port of ports) {
+      const rule = await run([
         'advfirewall',
         'firewall',
         'delete',
         'rule',
         `name=BeeCodeAI-${deployment}-${port}`,
-      ]),
-      await run([
+      ])
+      const proxy = await run([
         'interface',
         'portproxy',
         'delete',
         'v4tov4',
         'listenaddress=0.0.0.0',
         `listenport=${port}`,
-      ]),
-    ]
-    const failed = results.filter((result) => !result.ok)
-    if (failed.length > 0) {
+      ])
+      for (const result of [rule, proxy]) {
+        if (!result.ok) failures.push(result.detail)
+      }
+    }
+    if (failures.length > 0) {
+      const commands = [...ports]
+        .map(
+          (port) =>
+            `netsh advfirewall firewall delete rule name=BeeCodeAI-${deployment}-${port} ; ` +
+            `netsh interface portproxy delete v4tov4 listenaddress=0.0.0.0 listenport=${port}`,
+        )
+        .join(' ； ')
       console.error(
-        `[daemon uninstall] 局域网共享规则没有清干净（${failed.map((item) => item.detail).join(', ')}）。` +
-          `请用管理员执行：netsh advfirewall firewall delete rule name=BeeCodeAI-${deployment}-${port} ; ` +
-          `netsh interface portproxy delete v4tov4 listenaddress=0.0.0.0 listenport=${port}`,
+        `[daemon uninstall] 局域网共享规则没有清干净（${failures.join(', ')}）。` +
+          (commands.length > 0 ? `请用管理员执行：${commands}` : ''),
       )
       return
     }
+    // 清干净（或本来就没有规则）才删两个记录文件。
     await rm(recordPath, { force: true }).catch(() => undefined)
+    await rm(choicePath, { force: true }).catch(() => undefined)
   }
   async status(options: { explicitPort?: number } = {}): Promise<WindowsDaemonServiceStatus> {
     const task = await this.dependencies.readTask()
