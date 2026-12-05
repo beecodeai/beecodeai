@@ -1351,7 +1351,7 @@ Android 主机版运行时安装器使用 `com.github.luben:zstd-jni:1.5.7-12`�
 其中 termux-exec 由本仓库打了补丁（单一 exec 入口新增外部 Linux 程序分流，补丁见 deploy/android-runtime/native/termux-exec-bee.patch），补丁部分同样以 Apache-2.0 提供。
 
 手机服务端版 APK 另内置 Termux 官方 bootstrap（`packages.lock.json` 的 `termuxBootstrap`，
-2026.11.15-r1+apt.android-7），首次启动解包成用户 Termux 前缀。bootstrap 内的包与上表同源
+2026.11.29-r1+apt.android-7），首次启动解包成用户 Termux 前缀。bootstrap 内的包与上表同源
 （Termux 官方 aarch64 仓库），未修改二进制；许可文本随包位于用户前缀
 `usr/share/doc/<包>/copyright` 与 `usr/share/licenses/`，其中 proot、termux-exec 等与上表相同组件
 按上表口径处理。

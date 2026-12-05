@@ -167,6 +167,31 @@ export function parseDebFileName(file) {
 	return { package: match[1], version: match[2].replace(/_/g, ':'), arch: match[3] }
 }
 
+/**
+ * bootstrap 资产的文件名。云盘 bootstrap/ 是全体分支共用的一份，文件名必须带版本号：
+ * 固定名会被别的分支的升级覆盖，其他分支（含主干）的锁当场校验失败。
+ */
+export function bootstrapFileName(version) {
+	return `bootstrap-aarch64-${version}.zip`
+}
+
+/**
+ * 锁里的 bootstrap 文件名和版本不一致时返回问题描述。
+ *
+ * 只在使用资产之前校验（构建、夜间检查），不放在 readLock 里：升级 bootstrap 时锁必然经过
+ * 「version 已是新版、file 还是上一版」的中间态，pack-bootstrap.mjs 要靠那时读到的锁来算并回填文件名。
+ */
+export function bootstrapFileNameProblem(lock) {
+	const file = bootstrapFileName(lock.termuxBootstrap.version)
+	if (lock.termuxBootstrap.file !== file) {
+		return `packages.lock.json 的 termuxBootstrap.file 应为 ${file}（文件名要带版本号：云盘 bootstrap/ 全体分支共用，固定名会被别的分支的升级覆盖；用 pack-bootstrap.mjs 生成）`
+	}
+	if (lock.termuxBootstrap.zstdFile !== file + '.zst') {
+		return `packages.lock.json 的 termuxBootstrap.zstdFile 应为 ${file}.zst`
+	}
+	return null
+}
+
 export function readLock(repoRoot = REPO_ROOT) {
 	const path = join(repoRoot, 'deploy/android-runtime/packages.lock.json')
 	const lock = JSON.parse(readFileSync(path, 'utf8'))
@@ -318,6 +343,9 @@ export function verifyBootstrapZip({ path }) {
 }
 
 export function verifyAssets({ assetsDir, lock }) {
+	const bootstrapNameProblem = bootstrapFileNameProblem(lock)
+	if (bootstrapNameProblem) fail(bootstrapNameProblem)
+
 	const problems = []
 	const debs = []
 	for (const entry of lock.termux.packages) {
