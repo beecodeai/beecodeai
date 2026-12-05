@@ -112,7 +112,8 @@ describe('创建任务层：选库回落不跨团队', () => {
     setup(2, [repo(10, 1)])
     renderDialog()
     // 修复前：回落到别队库 → 校验清空 → 再回落……渲染爆量并抛 Maximum update depth exceeded
-    expect(screen.getByText('还没有代码库')).toBeTruthy()
+    // 修复后：默认不预选别队库（repoId 保持 null → 行上「选择代码库」），但用户仍能手动选
+    expect(screen.getByText('选择代码库')).toBeTruthy()
     expect(renders).toBeLessThan(RENDER_LIMIT)
     const loopErrors = spy.mock.calls.filter((args) =>
       String(args[0]).includes('Maximum update depth'),
@@ -127,16 +128,27 @@ describe('创建任务层：选库回落不跨团队', () => {
     expect(screen.getByText('R12')).toBeTruthy()
   })
 
-  it('空库时不在底部再重复一遍提示（选择器已写「还没有代码库」）', () => {
+  it('A：当前团队没库、别队有库时显示「选择代码库」且可点，不显示「还没有代码库」', () => {
     setup(2, [repo(10, 1)])
     renderDialog()
-    expect(screen.getByText('还没有代码库')).toBeTruthy()
+    // 这是「还能选别队」的状态，不能显示成没库
+    expect(screen.getByText('选择代码库')).toBeTruthy()
+    expect(screen.queryByText('还没有代码库')).toBeNull()
+    // 点击应当打开选择器，而不是被短路到代码库页
+    fireEvent.click(screen.getByText('选择代码库'))
+    expect(testLocation()).not.toBe('/repos')
+  })
+
+  it('A：不在底部重复提示（选择器本身就是入口）', () => {
+    setup(2, [repo(10, 1)])
+    renderDialog()
     expect(screen.queryByText(/先在代码库页添加或恢复一个代码库，再回来创建任务/)).toBeNull()
   })
 
-  it('空库时点选择器给出路：跳到 /repos 代码库页，而不是卡在原地', () => {
-    setup(2, [repo(10, 1)])
+  it('B：所有团队都没有可选库时才显示「还没有代码库」，点击去 /repos', () => {
+    setup(2, [])
     renderDialog()
+    expect(screen.getByText('还没有代码库')).toBeTruthy()
     fireEvent.click(screen.getByText('还没有代码库'))
     // MemoryRouter 下断言路由真的变了：路径写错（如曾经写的 /home/repos）会落到兜底 /home
     expect(testLocation()).toBe('/repos')

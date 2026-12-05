@@ -266,8 +266,11 @@ export function CreateTaskDialog() {
   }, [repo, repos, teams])
 
   const loading = reposLoading && allSelectableRepos.length === 0
-  // 空态按「当前团队有没有可选库」判断：别的团队有库不等于这个团队能选。
-  const noRepo = !loading && teamRepos.length === 0
+  // 只有「所有团队都没有可选库」才算真的没库（此时点击才去代码库页添加）。
+  // 当前团队没库、别的团队有库不算：选择器本身就能跨团队选，选完团队跟着切；
+  // 这种情况下 repoId 保持 null，行上自然显示「选择代码库」。
+  // 注意 #185 的约束是「默认落点不自动跨团队」，不是「不许手动选别队」。
+  const noRepo = !loading && allSelectableRepos.length === 0
   const title = splitTaskInput(text).title
   const canSend =
     Boolean(title) && repoId !== null && !loading && !noRepo && !uploading && !submitting
