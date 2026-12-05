@@ -591,7 +591,10 @@ pub fn helper_enable(port: Option<u16>, deployment: &str) -> Result<(), String> 
     }
     // IP Helper 没运行：portproxy 建了也不会有监听，5 秒后只会误报「端口被其它程序占用」。
     if !iphlpsvc_running() {
-        return Err("IP Helper 服务没有运行，共享无法开启；启动 IP Helper 后再试".to_owned());
+        return Err(
+            "Windows 的端口转发服务（IP Helper）没有运行，其他设备暂时连不上。启动该服务后再试。"
+                .to_owned(),
+        );
     }
     // 目标端口要么空着（服务端没起），要么必须是 wslrelay；被别的程序占着时拒绝，
     // 否则局域网流量会被转到那个程序上。只在开启时检查一次。
