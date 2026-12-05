@@ -11,7 +11,7 @@ import { existsSync, mkdtempSync, rmSync, statSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { REMOTE_ASSETS_DIR, readLock, sha256File } from '../android-runtime/build.mjs'
+import { REMOTE_ASSETS_DIR, bootstrapFileNameProblem, readLock, sha256File } from '../android-runtime/build.mjs'
 
 const SYNC_DIRS = ['debs', 'sysroot', 'bootstrap', 'pi', 'vision', 'meilisearch', 'ccusage', 'tzdata']
 
@@ -66,7 +66,10 @@ function main() {
 	const startedAt = Date.now()
 	const root = mkdtempSync(join(tmpdir(), 'beecodeai-cloud-assets-'))
 	try {
-		const assets = expectedAssets(readLock())
+		const lock = readLock()
+		const nameProblem = bootstrapFileNameProblem(lock)
+		if (nameProblem) throw new Error(nameProblem)
+		const assets = expectedAssets(lock)
 		for (const dir of SYNC_DIRS) syncFromCloud(dir, join(root, dir))
 		const diffs = diffAssets(assets, root)
 		if (diffs.length > 0) {

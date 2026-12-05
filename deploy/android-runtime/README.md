@@ -46,12 +46,15 @@ App 首装流式解包，单文件修复不打开归档。Termux 初始化包仍
 ├─ ccusage/ccusage-linux-arm64-20.1.2.tgz  ccusage 静态二进制归档（3.5 MiB）
 ├─ tzdata/tzdata_<版本>_all.deb      IANA 时区数据（0.26 MiB）
 ├─ meilisearch/v<version>/            meilisearch-android-aarch64 + build-info.json
-└─ bootstrap/bootstrap-aarch64.zip     Termux 官方 bootstrap（33 MB；构建只做校验和清单来源）
-   bootstrap/bootstrap-aarch64.zip.zst 同一份 ZIP 的 Stored + zstd 产物（约 24 MB，进 APK）
+└─ bootstrap/bootstrap-aarch64-<版本>.zip       Termux 官方 bootstrap（33 MB；构建只做校验和清单来源）
+   bootstrap/bootstrap-aarch64-<版本>.zip.zst   同一份 ZIP 的 Stored + zstd 产物（约 24 MB，进 APK）
 ```
 
 所有产物的文件名、大小与 sha256 全部固定在 `packages.lock.json`；构建时按它逐个校验，
 缺件、大小不符、sha256 不符都会直接失败。同一台机器上的所有工作区共用这份缓存。
+
+bootstrap 的文件名也带版本号（`bootstrap-aarch64-<版本>.zip`）：云盘 `bootstrap/` 是全体分支共用的
+一份，固定名会被别的分支的升级覆盖，其他分支（含主干）的锁当场校验失败。旧版本文件留在云盘，升级不覆盖。
 
 Gitea CLI `tea` 不内置（45252）：与桌面端一致，在「配置 Gitea 身份」时由 daemon 从
 `dl.gitea.com` 下载官方 `linux-arm64` 制品到 `~/.local/bin/tea`。官方是关闭 CGO 的静态 Go
@@ -358,26 +361,31 @@ APK 运行时 `usr/share/zoneinfo`。App 把 `TZDIR` 指向该目录，ccusage �
 
 ### 升级 Termux bootstrap
 
-bootstrap 是 Termux 官方 release 的 `bootstrap-aarch64.zip`，版本记在 lock 的 `termuxBootstrap`：
+bootstrap 是 Termux 官方 release 的 `bootstrap-aarch64.zip`，版本即 release tag（如
+`2026.11.29-r1+apt.android-7`），记在 lock 的 `termuxBootstrap.version`。文件名按版本派生：
+`bootstrap-aarch64-<版本>.zip` 与同名 `.zip.zst`。
 
 **只用 Termux 官方 release 的 `bootstrap-aarch64.zip`，不自己跑生成脚本。** 官方每周发一版，选一个
-release（记 `version` 和 GitHub 上的 asset digest）即可。
+release 即可。
 
-1. 下载目标版本的 `bootstrap-aarch64.zip` 到缓存 `bootstrap/`，保留文件名；
-2. 先用官方 size/sha256 更新 lock 的 `termuxBootstrap`（`version`、`file`、`size`、`sha256`、
-   `unpackedSize`）；
-3. 生成 APK 用的压缩产物并回填 lock：
+1. 从 Termux 官方 release 下载 `bootstrap-aarch64.zip`，用 release 页上的官方 size/sha256 更新 lock 的
+   `version`、`size`、`sha256`（`file`、`unpackedSize` 和 zstd 三项由下一步生成，不用手填）；
+2. 生成 APK 用的压缩产物并回填 lock：
    ```bash
-   node deploy/android-runtime/pack-bootstrap.mjs --update-lock
+   node deploy/android-runtime/pack-bootstrap.mjs --zip <下载的 bootstrap-aarch64.zip> --update-lock
    ```
-   它把官方 ZIP 展成逐项 Stored 的 ZIP，再 `zstd -19`，校验条目/权限/解压回读一致后写到
-   `bootstrap/bootstrap-aarch64.zip.zst`，并把 `zstdFile`/`zstdSize`/`zstdSha256` 写进 lock；
-4. 传云盘 `bootstrap/`（同名文件先 `cloud139 rm -y`）：官方 ZIP 和 `.zip.zst` 都要传，构建时两份都校验；
-5. 跑一次打包命令：必需条目（`SYMLINKS.txt`、`bin/bash`、`bin/apt`、`bin/dpkg`）、路径合法性、
+   它把官方 ZIP 按版本名放到缓存 `bootstrap/bootstrap-aarch64-<版本>.zip`，展成逐项 Stored 的 ZIP，
+   再 `zstd -19`，校验条目/权限/解压回读一致后写 `bootstrap/bootstrap-aarch64-<版本>.zip.zst`，
+   并把 `file`、`unpackedSize`、`zstdFile`、`zstdSize`、`zstdSha256` 写进 lock；
+3. 传云盘 `bootstrap/`：两个文件按 lock 里的名字上传，**不要**再传固定名 `bootstrap-aarch64.zip`
+   （全体分支共用同一目录，固定名会让别的分支的升级覆盖这一版）。旧版本文件留在云盘，升级不覆盖；
+4. 跑一次打包命令：必需条目（`SYMLINKS.txt`、`bin/bash`、`bin/apt`、`bin/dpkg`）、路径合法性、
    `bin/bash` 可执行位都在构建期检查；`termux-bootstrap.exec.txt` 和 `termux-bootstrap.check.txt`
    由构建从 ZIP 生成，不手写、不进仓库；
-6. 已装环境在下次启动时按新基础包对齐（见「检查与对齐」）：用户装的包、HOME、`etc/` 配置和
+5. 已装环境在下次启动时按新基础包对齐（见「检查与对齐」）：用户装的包、HOME、`etc/` 配置和
    `var/` 包记录都保留。
+
+本机缓存里的旧版本文件不再被引用，可以直接删；云盘上的旧版本文件保留，回滚才用得上。
 
 ## 构建时的校验（防复发）
 
