@@ -1,6 +1,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { useState } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { Drawer, DrawerContent, DrawerTitle } from '@/components/ui/drawer'
 import { FullscreenSheet } from '@/components/ui/fullscreen-sheet'
 import { consumeOverlayBack } from '@/navigation/overlay-back'
 
@@ -143,5 +144,60 @@ describe('FullscreenSheet 焦点与布局', () => {
     renderSheet({ footer: <button type="button">完成</button> })
     const footer = document.querySelector('footer')
     expect(footer).toHaveStyle({ paddingBottom: 'calc(16px + var(--safe-area-bottom))' })
+  })
+})
+
+/**
+ * 层叠：整屏层（预览）叠在底部抽屉（创建任务）之上时，Radix 的 modal 层机制
+ * 已经挡住下层的外点判定，所以不需要把整屏层登记进 layer-stack。
+ * 这条用例锁住该契约：上层不关下层；关掉上层后下层仍能被遮罩关闭。
+ */
+describe('整屏层叠在底部抽屉之上', () => {
+  function DrawerOnly({ onOpenChange }: { onOpenChange: (open: boolean) => void }) {
+    return (
+      <Drawer open onOpenChange={onOpenChange}>
+        <DrawerContent aria-describedby={undefined}>
+          <DrawerTitle>创建任务</DrawerTitle>
+        </DrawerContent>
+      </Drawer>
+    )
+  }
+
+  it('点上层内容 / 上层遮罩都不关下层抽屉；Esc 只关上层；关掉上层后遮罩仍能关抽屉', async () => {
+    const onOpenChange = vi.fn()
+    function Host() {
+      const [open, setOpen] = useState(true)
+      return (
+        <>
+          <DrawerOnly onOpenChange={onOpenChange} />
+          <FullscreenSheet open={open} onClose={() => setOpen(false)} title="预览" header={null}>
+            <div data-testid="preview-body">预览内容</div>
+          </FullscreenSheet>
+        </>
+      )
+    }
+    render(<Host />)
+    await screen.findByTestId('preview-body')
+
+    fireEvent.pointerDown(screen.getByTestId('preview-body'), { button: 0 })
+    fireEvent.click(screen.getByTestId('preview-body'))
+    await waitFor(() => expect(onOpenChange).not.toHaveBeenCalled())
+
+    const overlay = Array.from(document.querySelectorAll('div')).find((element) =>
+      element.className.includes('fixed inset-0 z-50 bg-background'),
+    )
+    expect(overlay).toBeTruthy()
+    if (overlay) {
+      fireEvent.pointerDown(overlay, { button: 0 })
+      fireEvent.click(overlay)
+    }
+    await waitFor(() => expect(onOpenChange).not.toHaveBeenCalled())
+
+    fireEvent.keyDown(document, { key: 'Escape' })
+    await waitFor(() => expect(screen.queryByTestId('preview-body')).toBeNull())
+    expect(onOpenChange).not.toHaveBeenCalled()
+
+    fireEvent.pointerDown(document.body, { button: 0 })
+    await waitFor(() => expect(onOpenChange).toHaveBeenCalled())
   })
 })

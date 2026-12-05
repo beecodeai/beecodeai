@@ -10,6 +10,7 @@ import {
   useState,
 } from 'react'
 import { ZoomControls } from '@/components/attachment-preview/zoom-controls'
+import { useDesktopZoomControls } from '@/hooks/use-media-query'
 import { cn } from '@/lib/utils'
 import { pushOverlayBackHandler } from '@/navigation/overlay-back'
 import {
@@ -96,7 +97,8 @@ export const ImageAnnotation = forwardRef<ImageAnnotationHandle, Props>(function
   const [transform, setTransform] = useState({ scale: 1, x: 0, y: 0 })
   const [size, setSize] = useState({ width: 0, height: 0 })
   // 桌面端（鼠标 / 触控板）才显示缩放控件、支持滚轮缩放和空格拖动平移。
-  const desktopControls = !isTouchPrimary()
+  // 与图片预览同一条判据：窄屏 / 触摸设备只留手势缩放，不出现 −/+ 与快捷键。
+  const desktopControls = useDesktopZoomControls()
   const [spaceHeld, setSpaceHeld] = useState(false)
   const spaceRef = useRef(false)
   const panRef = useRef<{
