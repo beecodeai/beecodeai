@@ -149,6 +149,8 @@ describe('openAttachment', () => {
       expect(anchor.getAttribute('href')).toContain('download=1')
       expect(anchor.getAttribute('href')).toContain('test.docx')
       expect(anchor.download).toBe('test.docx')
+      // 跨域地址返回网页时 download 属性会被忽略：新标签兜住，应用页面不被顶掉。
+      expect(anchor.target).toBe('_blank')
     })
 
     it('非 Office/zip 文件走 window.open', async () => {

@@ -999,6 +999,41 @@ describe('MarkdownRenderer', () => {
       expect(useActionSheetStore.getState().target).toBeNull()
     })
 
+    it('有预览宿主时下载类链接不进 iframe，改给下载面板', () => {
+      const onPreviewRequest = vi.fn()
+      const href = 'https://files.example.test/dl/build/beecodeai-app-android.apk'
+      render(
+        <MarkdownRenderer
+          content={`[Android 安装包](${href})`}
+          onPreviewRequest={onPreviewRequest}
+        />,
+      )
+
+      fireEvent.click(screen.getByText('Android 安装包'))
+
+      expect(onPreviewRequest).not.toHaveBeenCalled()
+      expect(useActionSheetStore.getState().target).toEqual({
+        kind: 'link',
+        href,
+        label: 'Android 安装包',
+        actions: ['download', 'copy-link'],
+      })
+    })
+
+    it('无预览宿主时下载类链接给下载而不是访问网页', () => {
+      const href = 'https://files.example.test/dl/build/setup.exe'
+      render(<MarkdownRenderer content={`[安装程序](${href})`} />)
+
+      fireEvent.click(screen.getByText('安装程序'))
+
+      expect(useActionSheetStore.getState().target).toEqual({
+        kind: 'link',
+        href,
+        label: '安装程序',
+        actions: ['download', 'copy-link'],
+      })
+    })
+
     it('有预览宿主时 mailto 链接仍走操作面板', () => {
       const onPreviewRequest = vi.fn()
       render(
