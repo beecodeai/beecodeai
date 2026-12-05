@@ -18,6 +18,7 @@ export default defineConfig({
   ],
   test: {
     include: ['tests/**/*.test.ts'],
+    setupFiles: ['./tests/support/default-task-timezone.ts'],
     // 共享 PG 的连接预算：每个 worker 最多 pool 5 + 直连 1 + 建库/删库 1。
     // 上限 8 = 56 条，低于 max_connections=100，给其他任务留余量。
     maxWorkers: Math.min(8, availableParallelism()),

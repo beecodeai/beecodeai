@@ -327,6 +327,7 @@ export async function createFixture(rpc, { providerBaseUrl, attachmentBytes }) {
     repoId,
     title: 'ST-9 真机界面验收',
     description: '验证评论、Workflow、附件预览与下载。',
+    timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
   })
   const provider = await rpc.call('modelProvider/create', {
     name: 'ST-9 scripted provider',

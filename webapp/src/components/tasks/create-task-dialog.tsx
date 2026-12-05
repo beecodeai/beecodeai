@@ -51,7 +51,7 @@ import {
   toggleMentionedAgentRole,
 } from '@/lib/task-agent-changes'
 import { sortTeamsByOpenTaskCount } from '@/lib/team-order'
-import { deviceTimeZone } from '@/lib/timezone'
+import { requireDeviceTimeZone } from '@/lib/timezone'
 import { getAccountScope } from '@/services/account-scope'
 import { getClient } from '@/services/agent-client'
 import { useAgentStore } from '@/services/agent-store'
@@ -330,26 +330,27 @@ export function CreateTaskDialog() {
     }
     // 附件引用在正文里（传完就落进描述），这里不再另外拼接
     const description = text.trim()
-    const base = {
-      teamId: teamId ?? undefined,
-      repoId,
-      title: title as string,
-      description,
-      agentChanges: merged.length > 0 ? merged : undefined,
-    }
-    let params: Parameters<typeof client.task.create>[0]
-    if (!recurring.isRecurring) {
-      params = { ...base, isRecurring: false }
-    } else if (recurring.triggerMode === 'manual') {
-      params = { ...base, isRecurring: true, recurrenceRule: null, dtstart: null }
-    } else {
-      // 新任务的时区只有客户端知道：用当前设备时区，规则里的时间就是用户看到的时间。
-      const timezone = deviceTimeZone()
-      const { recurrenceRule, dtstart } = draftToRrule(recurring.draft, timezone)
-      params = { ...base, isRecurring: true, recurrenceRule, dtstart, timezone }
-    }
     setSubmitting(true)
     try {
+      // 新任务的时区只有客户端知道：用当前设备时区；取不到时不落 UTC，走错误提示。
+      const timezone = requireDeviceTimeZone()
+      const base = {
+        teamId: teamId ?? undefined,
+        repoId,
+        title: title as string,
+        description,
+        timezone,
+        agentChanges: merged.length > 0 ? merged : undefined,
+      }
+      let params: Parameters<typeof client.task.create>[0]
+      if (!recurring.isRecurring) {
+        params = { ...base, isRecurring: false }
+      } else if (recurring.triggerMode === 'manual') {
+        params = { ...base, isRecurring: true, recurrenceRule: null, dtstart: null }
+      } else {
+        const { recurrenceRule, dtstart } = draftToRrule(recurring.draft, timezone)
+        params = { ...base, isRecurring: true, recurrenceRule, dtstart }
+      }
       const task = await client.task.create(params)
       clearCreateTaskDraft(draftStore)
       clearInlineGroup(`create:${currentUserId ?? 'anon'}`)

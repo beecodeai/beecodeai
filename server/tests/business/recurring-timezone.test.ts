@@ -71,6 +71,20 @@ async function rpc(method: string, params: Record<string, unknown> = {}) {
   return { status: response.status, body: (await response.json()) as Record<string, unknown> }
 }
 
+/** 绕过测试 fixture 的默认时区注入，验证 create 缺 timezone 的合同。 */
+async function rawCreate(params: Record<string, unknown>) {
+  const response = await fetch(base + '/api/task/create', {
+    method: 'POST',
+    headers: {
+      'content-type': 'application/json',
+      'x-test-raw-task-create': '1',
+      ...humanHeaders(ownerToken),
+    },
+    body: JSON.stringify(params),
+  })
+  return { status: response.status, body: (await response.json()) as Record<string, unknown> }
+}
+
 /** 每周一 03:00 上海 = 2026-01-04T19:00:00Z。 */
 const SHANGHAI_MONDAY_3AM = Date.UTC(2026, 0, 4, 19, 0)
 
@@ -98,12 +112,17 @@ describe('任务时区合同', () => {
     expect(fetched.body.timezone).toBe('Asia/Shanghai')
   })
 
-  it('不传 timezone 时是 UTC（与改动前一致）', async () => {
-    const created = await createRecurring({ timezone: undefined })
-    expect(created.status).toBe(200)
-    expect(created.body.timezone).toBe('UTC')
-    // 规则按 UTC 日历展开：dtstart 是周日 19:00Z，下一个周一是 1/5 19:00Z。
-    expect(created.body.nextRunAt).toBe(Date.UTC(2026, 0, 5, 19, 0))
+  it('不传 timezone 时拒绝创建', async () => {
+    const created = await rawCreate({
+      repoId,
+      title: '定时任务',
+      isRecurring: true,
+      recurrenceRule: 'FREQ=WEEKLY;BYDAY=MO',
+      dtstart: SHANGHAI_MONDAY_3AM,
+      recurringAgentIds: [1],
+    })
+    expect(created.status).toBe(400)
+    expect(created.body.message ?? created.body.error).toBe('创建任务必须提供 timezone')
   })
 
   it('外部规则收窄：带 BYHOUR 的规则被拒绝并给出原文', async () => {
@@ -122,14 +141,54 @@ describe('任务时区合同', () => {
     )
   })
 
-  it('单独改 timezone 被拒绝', async () => {
-    const created = await createRecurring()
+  it('待办任务单独改 timezone：墙钟重锚，规则不变', async () => {
+    // 2026-12-13T19:00Z = 2026-12-14 03:00 Asia/Shanghai（周一）。
+    const dtstart = Date.UTC(2026, 11, 13, 19, 0)
+    const created = await createRecurring({ dtstart })
     const id = Number(created.body.id)
     const updated = await rpc('task/update', { id, timezone: 'UTC' })
+    expect(updated.status).toBe(200)
+    const fetched = await rpc('task/get', { id })
+    expect(fetched.body.timezone).toBe('UTC')
+    expect(fetched.body.recurrenceRule).toBe('FREQ=WEEKLY;BYDAY=MO')
+    // 同一墙钟时间 2026-12-14 03:00 锚到 UTC。
+    expect(fetched.body.dtstart).toBe(Date.UTC(2026, 11, 14, 3, 0))
+    expect(fetched.body.nextRunAt).toBe(Date.UTC(2026, 11, 14, 3, 0))
+  })
+
+  it('普通待办任务单独改 timezone 只写时区', async () => {
+    const created = await rpc('task/create', {
+      repoId,
+      title: '普通任务',
+      timezone: 'Asia/Shanghai',
+    })
+    expect(created.status).toBe(200)
+    const id = Number(created.body.id)
+    const updated = await rpc('task/update', { id, timezone: 'UTC' })
+    expect(updated.status).toBe(200)
+    expect(updated.body.timezone).toBe('UTC')
+    expect(updated.body.dtstart).toBeNull()
+    expect(updated.body.nextRunAt).toBeNull()
+  })
+
+  it('进行中任务不能改 timezone，用统一锁定文案', async () => {
+    const created = await createRecurring()
+    const id = Number(created.body.id)
+    await target.client.query('UPDATE "tasks" SET "agentIds" = \'[1]\'::jsonb WHERE "id" = $1', [
+      id,
+    ])
+    const updated = await rpc('task/update', { id, timezone: 'UTC' })
     expect(updated.status).toBe(400)
-    expect(updated.body.message ?? updated.body.error).toBe(
-      '修改时区需要同时提交重复规则和开始时间',
-    )
+    expect(updated.body.message ?? updated.body.error).toBe('任务已开始运行，设置不可修改')
+  })
+
+  it('已关闭任务不能改 timezone，用统一锁定文案', async () => {
+    const created = await createRecurring()
+    const id = Number(created.body.id)
+    await rpc('task/close', { id })
+    const updated = await rpc('task/update', { id, timezone: 'UTC' })
+    expect(updated.status).toBe(400)
+    expect(updated.body.message ?? updated.body.error).toBe('任务已关闭，设置不可修改')
   })
 
   it('规则 + dtstart + timezone 一起提交时按时区重算 nextRunAt', async () => {

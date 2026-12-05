@@ -141,6 +141,8 @@ export async function runAgentSelfTest(
         status: 'open',
         agentIds: [agentId],
         executorAgentId: agentId,
+        // 内部自检任务不经过 task/create，也必须显式带时区；DB default 已删除。
+        timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC',
         createdAt: at,
         updatedAt: at,
         workflowStage: 'developing',

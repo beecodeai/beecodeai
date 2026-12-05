@@ -113,6 +113,7 @@ describe('Session scope is written by production paths (no fixture trigger)', ()
         title: 'scope task',
         description: '',
         status: 'open',
+        timezone: 'Asia/Shanghai',
         agentIds: [agentId],
         executorAgentId: agentId,
         createdAt: now,

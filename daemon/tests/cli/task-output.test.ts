@@ -1,5 +1,5 @@
 import { decode } from '@toon-format/toon'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { runCli } from '../../src/cli/run-cli'
 import { runWithJsonResponse, testContext } from './run-cli-test-helpers'
 
@@ -568,8 +568,8 @@ describe('task recurring options', () => {
     )
 
     expect(result.exitCode).toBe(0)
-    expect(requests).toHaveLength(1)
-    const body = requests[0]?.body as Record<string, unknown>
+    const body = requests.find((entry) => entry.request.url.endsWith('/api/task/create'))
+      ?.body as Record<string, unknown>
     expect(body).toMatchObject({
       repoId: 2,
       title: 'T',
@@ -613,7 +613,8 @@ describe('task recurring options', () => {
     )
 
     expect(result.exitCode).toBe(0)
-    expect(requests[0]?.body).toMatchObject({ isRecurring: true, recurringAgentIds: [80] })
+    const body = requests.find((entry) => entry.request.url.endsWith('/api/task/create'))?.body
+    expect(body).toMatchObject({ isRecurring: true, recurringAgentIds: [80] })
   })
 
   it('create 13 位 epoch 毫秒 dtstart 原样透传', async () => {
@@ -749,13 +750,73 @@ describe('task recurring options', () => {
     expect(createRequest?.body).toMatchObject({ timezone: 'Asia/Shanghai' })
   })
 
-  it('create --timezone 没有规则时在 HTTP 前失败', async () => {
-    const { result, requests } = await runWithJsonResponse([...createBase, '--timezone', 'UTC'], {
+  it('create 普通任务也带时区（显式优先）', async () => {
+    const { result, requests } = await runWithJsonResponse(
+      [...createBase, '--timezone', 'Europe/London'],
+      { id: 9, timezone: 'Asia/Shanghai' },
+    )
+
+    expect(result.exitCode).toBe(0)
+    const createRequest = requests.find((entry) => entry.request.url.endsWith('/api/task/create'))
+    expect(createRequest?.body).toMatchObject({ timezone: 'Europe/London' })
+  })
+
+  it('create 普通任务不传 --timezone 时继承当前任务时区', async () => {
+    const { result, requests } = await runWithJsonResponse(createBase, {
       id: 9,
+      timezone: 'Asia/Shanghai',
     })
 
+    expect(result.exitCode).toBe(0)
+    const createRequest = requests.find((entry) => entry.request.url.endsWith('/api/task/create'))
+    expect(createRequest?.body).toMatchObject({ timezone: 'Asia/Shanghai' })
+  })
+
+  it('create 当前任务没有时区时用本机时区', async () => {
+    const { result, requests } = await runWithJsonResponse(createBase, { id: 9 })
+
+    expect(result.exitCode).toBe(0)
+    const createRequest = requests.find((entry) => entry.request.url.endsWith('/api/task/create'))
+    expect(createRequest?.body).toMatchObject({
+      timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+    })
+  })
+
+  it('create 本机时区也取不到时报错，不落 UTC', async () => {
+    const spy = vi
+      .spyOn(Intl.DateTimeFormat.prototype, 'resolvedOptions')
+      .mockReturnValue({ timeZone: '' } as Intl.ResolvedDateTimeFormatOptions)
+    try {
+      const { result, requests } = await runWithJsonResponse(createBase, { id: 9 })
+      expect(result.exitCode).toBe(1)
+      expect(result.stderr).toContain('无法确定本机时区，请用 --timezone 指定')
+      expect(requests.some((entry) => entry.request.url.endsWith('/api/task/create'))).toBe(false)
+    } finally {
+      spy.mockRestore()
+    }
+  })
+
+  it('update 单独 --timezone 只提交时区', async () => {
+    const { result, requests } = await runWithJsonResponse(
+      ['task', 'update', '--id', '9', '--timezone', 'Asia/Shanghai'],
+      { id: 9 },
+    )
+
+    expect(result.exitCode).toBe(0)
+    const updateRequest = requests.find((entry) => entry.request.url.endsWith('/api/task/update'))
+    expect(updateRequest?.body).toMatchObject({ id: 9, timezone: 'Asia/Shanghai' })
+    expect(updateRequest?.body).not.toHaveProperty('recurrenceRule')
+    expect(updateRequest?.body).not.toHaveProperty('dtstart')
+  })
+
+  it('update 单改时区不能和标题一起提交', async () => {
+    const { result, requests } = await runWithJsonResponse(
+      ['task', 'update', '--id', '9', '--timezone', 'Asia/Shanghai', '--title', '改名'],
+      { id: 9 },
+    )
+
     expect(result.exitCode).toBe(1)
-    expect(result.stderr).toContain('--timezone 需要与 --recurrence-rule 和 --dtstart 一起使用')
+    expect(result.stderr).toContain('--timezone 单独提交只改时区')
     expect(requests).toEqual([])
   })
 

@@ -42,6 +42,27 @@ export function deviceTimeZone(): string {
   return Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'
 }
 
+/** 当前设备时区；取不到时抛错。创建 / 改时区等必须知道用户时区的路径用它，不静默落 UTC。 */
+export function requireDeviceTimeZone(): string {
+  const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone
+  if (!timeZone) throw new Error('无法确定设备时区，请检查系统时区设置')
+  return timeZone
+}
+
+/** IANA 时区的中文显示名；取不到时退回 IANA。 */
+export function timeZoneDisplayName(timeZone: string): string {
+  try {
+    const parts = new Intl.DateTimeFormat('zh-CN', {
+      timeZone,
+      timeZoneName: 'long',
+    }).formatToParts(new Date())
+    const name = parts.find((part) => part.type === 'timeZoneName')?.value
+    return name && name !== timeZone ? name : timeZone
+  } catch {
+    return timeZone
+  }
+}
+
 /** UTC 时刻 → 该时区的墙上时间。 */
 export function wallPartsInZone(timeZone: string, epoch: number): WallParts {
   const parts = formatterFor(timeZone).formatToParts(new Date(epoch))

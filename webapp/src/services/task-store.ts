@@ -14,6 +14,7 @@ import { create } from 'zustand'
 import type { TaskConfig, TaskEvent } from '@/lib/schemas/task-events.js'
 import type { CreateTaskParams, TaskUserPreferenceResponse } from '@/lib/schemas/tasks-api.js'
 import { errorText, formatErrorDetail } from '@/lib/sdk'
+import { requireDeviceTimeZone } from '@/lib/timezone'
 import { getClient } from '@/services/agent-client.js'
 import { executeCentralMutation } from '@/services/central-mutation.js'
 import { useCredentialStore } from '@/services/credential-store.js'
@@ -557,6 +558,7 @@ export const useTaskStore = create<TaskState & TaskActions>((set, get) => ({
       repoId: data.repoId,
       title: data.title,
       description: data.description,
+      timezone: requireDeviceTimeZone(),
     }
     if (data.agentChanges !== undefined) params.agentChanges = data.agentChanges
     if (data.isRecurring) {

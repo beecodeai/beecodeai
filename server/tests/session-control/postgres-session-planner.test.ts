@@ -51,6 +51,7 @@ beforeEach(async () => {
     teamId: 1,
     title: 'task',
     status: 'open',
+    timezone: 'Asia/Shanghai',
     agentIds: [1],
     createdAt: 1,
     updatedAt: 1,
