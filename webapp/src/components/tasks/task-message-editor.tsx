@@ -194,8 +194,6 @@ export interface TaskMessageEditorProps {
   draftStore?: TaskDraftStore
   /** 工具栏最左侧的自定义动作（创建层的 @ 成员） */
   leadingActions?: React.ReactNode
-  /** 编辑器与工具栏之间的自定义行（创建层的成员摘要 / 状态提示） */
-  aboveToolbar?: React.ReactNode
   /** 撑满父容器高度（桌面右栏整页的创建层用）；默认随内容高度 */
   fillHeight?: boolean
   /** 卸载时不让上传中止：创建层 / 任务评论离开页面后仍在后台传 */
@@ -233,7 +231,6 @@ export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEdi
       onAttachmentPreview,
       draftStore,
       leadingActions,
-      aboveToolbar,
       fillHeight = false,
       persistUploads = false,
       uploadCacheKey,
@@ -1323,8 +1320,6 @@ export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEdi
             inlineAttachments={{ actions: inlineActionsRef }}
           />
         </div>
-
-        {aboveToolbar}
 
         {/* Action bar */}
         <div className="flex items-center justify-between pt-1 pb-1">

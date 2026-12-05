@@ -154,6 +154,18 @@ describe('formatLogLine', () => {
     expect(line.split('\n')).toHaveLength(1)
   })
 
+  it('把 componentStack 写进错误行，进程被杀后还能定位到组件', () => {
+    const line = formatErrorLine('error-boundary', new Error('boom'), '\n    at Boom\n    at App')
+    expect(line).toContain('componentStack:')
+    expect(line).toContain('at Boom')
+    expect(line.split('\n')).toHaveLength(1)
+  })
+
+  it('没有 componentStack 时不写这一段的空壳', () => {
+    const line = formatErrorLine('uncaught', new Error('boom'))
+    expect(line).not.toContain('componentStack')
+  })
+
   it('exposes escapeNewlines as a standalone helper', () => {
     expect(escapeNewlines('a\r\nb\rc\nd')).toBe('a\\nb\\nc\\nd')
   })

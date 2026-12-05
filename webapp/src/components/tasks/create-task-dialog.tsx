@@ -162,10 +162,12 @@ export function CreateTaskDialog() {
 
   useEffect(() => {
     if (!open || repoId !== null) return
-    const first =
-      allSelectableRepos.find((repo) => repo.teamId === teamId)?.id ?? allSelectableRepos[0]?.id
+    // 只从当前团队的库里挑默认值。以前会回落到 allSelectableRepos[0]（可能是别的团队的库），
+    // 下面那段校验又因为「库不属于当前团队」把 repoId 清回 null，两者互相触发 → #185。
+    // 当前团队没有库时保持 null，由空态引导用户去代码库页，不跨团队预选。
+    const first = teamRepos[0]?.id
     if (first !== undefined) setRepoId(first)
-  }, [open, repoId, teamId, allSelectableRepos])
+  }, [open, repoId, teamRepos])
 
   // 恢复的落点可能已经不可用（团队删了、库归档 / 删除 / 移团队）：不把它恢复成一个选不了的落点，
   // 清空后由上面两段推导回当前团队的默认。
@@ -264,6 +266,10 @@ export function CreateTaskDialog() {
   }, [repo, repos, teams])
 
   const loading = reposLoading && allSelectableRepos.length === 0
+  // 只有「所有团队都没有可选库」才算真的没库（此时点击才去代码库页添加）。
+  // 当前团队没库、别的团队有库不算：选择器本身就能跨团队选，选完团队跟着切；
+  // 这种情况下 repoId 保持 null，行上自然显示「选择代码库」。
+  // 注意 #185 的约束是「默认落点不自动跨团队」，不是「不许手动选别队」。
   const noRepo = !loading && allSelectableRepos.length === 0
   const title = splitTaskInput(text).title
   const canSend =
@@ -327,13 +333,6 @@ export function CreateTaskDialog() {
     }
   }
 
-  const notice = noRepo ? (
-    <div className="flex items-center gap-1.5 px-4 pb-1 text-[13px] leading-5 text-amber-700">
-      <AlertCircle size={14} className="shrink-0" />
-      <span>先在代码库页添加或恢复一个代码库，再回来创建任务。</span>
-    </div>
-  ) : null
-
   const contextRow = (
     <div className="mx-4 flex h-11 items-center gap-1 border-b border-[#F0F1F3]">
       <button
@@ -341,24 +340,27 @@ export function CreateTaskDialog() {
         onClick={() => {
           if (noRepo) {
             closeCreateTask()
-            navigate('/home/repos')
+            navigate('/repos')
             return
           }
           setRepoPickerOpen(true)
         }}
         className="flex h-9 min-w-0 flex-1 items-center gap-2 rounded-lg text-left transition-opacity hover:opacity-70 active:opacity-60"
       >
-        {loading ? (
-          <Loader2 size={17} className="shrink-0 animate-spin text-[#5f6770]" />
-        ) : noRepo ? (
-          <AlertCircle size={17} className="shrink-0 text-[#B26A00]" />
-        ) : (
-          <span className="shrink-0 leading-none" style={{ color: '#5f6770' }}>
-            <RepoTypeIcon type={repo?.repoType ?? 'git'} size={17} />
-          </span>
-        )}
+        {/* 图标统一包一层定尺寸容器，配合文字的 leading-none，避免 SVG 与文本行高不一致导致视觉不居中 */}
+        <span className="flex size-4 shrink-0 items-center justify-center leading-none">
+          {loading ? (
+            <Loader2 size={16} className="animate-spin text-[#5f6770]" />
+          ) : noRepo ? (
+            <AlertCircle size={16} className="text-[#B26A00]" />
+          ) : (
+            <span style={{ color: '#5f6770' }}>
+              <RepoTypeIcon type={repo?.repoType ?? 'git'} size={16} />
+            </span>
+          )}
+        </span>
         <span
-          className={`truncate text-[15px] ${noRepo || loading ? 'text-[#8A9199]' : 'text-[#333]'}`}
+          className={`truncate text-[15px] leading-none ${noRepo || loading ? 'text-[#8A9199]' : 'text-[#333]'}`}
         >
           {loading ? '加载中…' : noRepo ? '还没有代码库' : repoLabel}
         </span>
@@ -511,7 +513,6 @@ export function CreateTaskDialog() {
             ) : undefined
           }
           onSubmitShortcut={() => void send()}
-          aboveToolbar={notice}
           leadingActions={
             <button
               type="button"
