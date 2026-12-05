@@ -257,4 +257,54 @@ describe('ShareToTaskPanel', () => {
     render(<ShareToTaskPanel sharing={bigShare} onClose={() => {}} />)
     expect(screen.getByText('用这条分享新建任务，内容会预填好')).toBeInTheDocument()
   })
+
+  it('取消创建层后再点卡：只重开草稿，不再追加正文和附件，回调与大文件提示仍在', async () => {
+    const bigShare = {
+      ...sharing,
+      items: [
+        ...sharing.items,
+        {
+          uri: 'content://media/2',
+          name: 'recording.mp4',
+          mimeType: 'video/mp4',
+          sizeBytes: 231 * 1024 * 1024,
+        },
+      ],
+    }
+    render(<ShareToTaskPanel sharing={bigShare} onClose={() => {}} />)
+
+    const first = await clickNewTaskCard()
+    expect(first.text).toBe('https://example.com/install/')
+    expect(first.files.map((file: File) => file.name)).toEqual(['截图.png'])
+
+    openCreateTaskWithPrefill.mockClear()
+    fireEvent.click(screen.getByRole('button', { name: /新建任务/ }))
+    await waitFor(() => expect(openCreateTaskWithPrefill).toHaveBeenCalledTimes(1))
+    const second = openCreateTaskWithPrefill.mock.calls[0][0]
+    expect(second.text).toBe('')
+    expect(second.files).toEqual([])
+    expect(second.skippedFileNames).toEqual(['recording.mp4'])
+    expect(typeof second.onCreated).toBe('function')
+    expect(readSharedItem).toHaveBeenCalledTimes(1)
+  })
+
+  it('准备文件时卡片给「正在准备…」和转圈，完成后才打开创建层', async () => {
+    let resolveRead: (file: File) => void = () => {}
+    readSharedItem.mockImplementation(
+      () =>
+        new Promise<File>((resolve) => {
+          resolveRead = resolve
+        }),
+    )
+    render(<ShareToTaskPanel sharing={sharing} onClose={() => {}} />)
+
+    fireEvent.click(screen.getByRole('button', { name: /新建任务/ }))
+    expect(screen.getByText('正在准备…')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /新建任务/ })).toHaveAttribute('aria-busy', 'true')
+    expect(openCreateTaskWithPrefill).not.toHaveBeenCalled()
+
+    resolveRead(new File(['x'], '截图.png', { type: 'image/png' }))
+    await waitFor(() => expect(openCreateTaskWithPrefill).toHaveBeenCalledTimes(1))
+    expect(screen.queryByText('正在准备…')).not.toBeInTheDocument()
+  })
 })

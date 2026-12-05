@@ -4,8 +4,8 @@
  * 选任务：点任务行就把内容交给任务详情（交接 store），由输入框继续处理（上传 / 大文件入队 / 用户自己发送）。
  * 新建任务：列表第一张卡，打开现有创建任务层，把分享的文字和小文件预填进去；面板不预览内容、不直接上传。
  */
-import { Plus, RefreshCw } from 'lucide-react'
-import { useEffect, useMemo, useState } from 'react'
+import { Loader2, Plus, RefreshCw } from 'lucide-react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router'
 import { toast } from 'sonner'
 import { TaskCard } from '@/components/tasks/task-card'
@@ -35,6 +35,8 @@ export function ShareToTaskPanel({
   const navigate = useNavigate()
   const [query, setQuery] = useState('')
   const [preparing, setPreparing] = useState(false)
+  /** 同一次分享已经预填过：关闭创建层再点卡时只重开草稿，不再追加一份正文和附件。 */
+  const prefilledShareIdRef = useRef<string | null>(null)
   const openTaskIds = useTaskStore((state) => state.openTaskIds)
   const taskById = useTaskStore((state) => state.taskById)
   const isUnread = useTaskStore((state) => state.isUnread)
@@ -58,6 +60,7 @@ export function ShareToTaskPanel({
   useEffect(() => {
     setQuery('')
     setPreparing(false)
+    prefilledShareIdRef.current = null
   }, [sharing?.id])
 
   const tasks = useMemo(() => {
@@ -112,32 +115,38 @@ export function ShareToTaskPanel({
     if (preparing || blockUnknownSize()) return
     setPreparing(true)
     try {
+      // 第二次点卡（取消过创建层）：草稿里已经有这次分享的正文和附件，只重开，不再追加。
+      const alreadyPrefilled = prefilledShareIdRef.current === sharing.id
       const files: File[] = []
-      for (const item of items) {
-        const size = normalizeSharedSize(item.sizeBytes)
-        if (size === null || size > ATTACHMENT_UPLOAD_MAX_BYTES) continue
-        try {
-          files.push(await readSharedItem(item))
-        } catch {
-          toast.error('无法读取「' + item.name + '」，请重新分享')
+      if (!alreadyPrefilled) {
+        for (const item of items) {
+          const size = normalizeSharedSize(item.sizeBytes)
+          if (size === null || size > ATTACHMENT_UPLOAD_MAX_BYTES) continue
+          try {
+            files.push(await readSharedItem(item))
+          } catch {
+            toast.error('无法读取「' + item.name + '」，请重新分享')
+          }
         }
       }
       // 只有大文件时也把创建层打开：这张卡是分享面板里唯一的新建入口，点不开就断了
       // 「建好任务 → 分配执行者 → 在任务里上传」这条路。正文用文件名兜底，用户可改。
-      const fallbackName = files[0]?.name ?? largeNames[0] ?? ''
-      if (!text && !fallbackName) {
+      const fallbackName = alreadyPrefilled ? '' : (files[0]?.name ?? largeNames[0] ?? '')
+      if (!alreadyPrefilled && !text && !fallbackName) {
         toast.error('没有读取到分享的内容，请重新分享')
         return
       }
       openCreateTaskWithPrefill({
-        text: text || fallbackName,
+        text: alreadyPrefilled ? '' : text || fallbackName,
         files,
+        // 大文件提示和创建成功回调每次都要带上：第二次打开也要能关面板、清 pending share。
         skippedFileNames: largeNames,
         onCreated: () => {
           void clearPendingShare(sharing.id).catch(() => undefined)
           onClose()
         },
       })
+      prefilledShareIdRef.current = sharing.id
     } finally {
       setPreparing(false)
     }
@@ -148,19 +157,24 @@ export function ShareToTaskPanel({
       type="button"
       onClick={() => void startNewTask()}
       disabled={preparing}
+      aria-busy={preparing}
       className="relative w-full cursor-pointer text-left transition-colors duration-100 active:bg-slate-50 disabled:cursor-default"
     >
       {/* 图标块跨标题 + 副标题两行，和任务卡同一套 px-4 py-3 / 12px 副行；不额外加边框和底色。 */}
       <div className="flex items-center gap-3 px-4 py-3">
         <span className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
-          <Plus size={20} strokeWidth={2.2} aria-hidden="true" />
+          {preparing ? (
+            <Loader2 size={20} className="animate-spin" aria-hidden="true" />
+          ) : (
+            <Plus size={20} strokeWidth={2.2} aria-hidden="true" />
+          )}
         </span>
         <span className="flex min-w-0 flex-1 flex-col gap-1">
           <span className="min-w-0 text-[16px] font-medium leading-snug text-slate-900">
             新建任务
           </span>
           <span className="min-w-0 truncate text-[12px] leading-4 text-slate-400">
-            用这条分享新建任务，内容会预填好
+            {preparing ? '正在准备…' : '用这条分享新建任务，内容会预填好'}
           </span>
         </span>
       </div>

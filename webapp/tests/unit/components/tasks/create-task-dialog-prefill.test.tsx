@@ -1,9 +1,10 @@
-import { render, screen, waitFor } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { StrictMode } from 'react'
 import { MemoryRouter } from 'react-router'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const attachSharedFiles = vi.hoisted(() => vi.fn(async () => {}))
+const createTask = vi.hoisted(() => vi.fn(async () => ({ id: 7 })))
 
 vi.mock('@/hooks/use-media-query', () => ({ useIsDesktop: () => false }))
 vi.mock('@/components/ui/modal', () => ({
@@ -28,7 +29,7 @@ vi.mock('@/components/ui/modal', () => ({
 vi.mock('@/components/tasks/task-message-editor', async () => {
   const React = await import('react')
   const MockEditor = React.forwardRef(function MockEditor(
-    props: { text: string },
+    props: { text: string; children?: React.ReactNode },
     ref: React.Ref<unknown>,
   ) {
     React.useImperativeHandle(ref, () => ({
@@ -36,13 +37,33 @@ vi.mock('@/components/tasks/task-message-editor', async () => {
       getMentionedAgentIds: () => [],
       focus: () => {},
     }))
-    return <div data-testid="editor-text">{props.text}</div>
+    return (
+      <div>
+        <div data-testid="editor-text">{props.text}</div>
+        {props.children}
+      </div>
+    )
   })
   return { TaskMessageEditor: MockEditor }
 })
 vi.mock('@/components/tasks/repeat-sheet', () => ({ RepeatSheet: () => null }))
 vi.mock('@/components/tasks/task-agent-sheet', () => ({ TaskAgentSheet: () => null }))
-vi.mock('@/components/repo-picker', () => ({ RepoPicker: () => null }))
+vi.mock('@/components/repo-picker', () => ({
+  RepoPicker: ({ visible, onSelect }: { visible: boolean; onSelect: (repoId: number) => void }) =>
+    visible ? (
+      <button type="button" onClick={() => onSelect(20)}>
+        pick-repo-20
+      </button>
+    ) : null,
+}))
+vi.mock('@/services/agent-client', () => ({
+  getClient: () => ({
+    task: {
+      create: createTask,
+      listPage: async () => ({ items: [], nextCursor: null }),
+    },
+  }),
+}))
 
 import { CreateTaskDialog } from '@/components/tasks/create-task-dialog'
 import { useAgentStore } from '@/services/agent-store'
@@ -97,7 +118,7 @@ function setup(prefill: CreateTaskPrefill) {
     fetchTeams: async () => undefined,
   } as never)
   useRepoStore.setState({
-    repos: [repo],
+    repos: [repo, { ...repo, id: 20, name: 'R20' }],
     loading: false,
     fetchRepos: async () => undefined,
   } as never)
@@ -189,5 +210,78 @@ describe('创建任务层：分享预填', () => {
     )
     expect(screen.queryByText(/这次先不上传/)).toBeNull()
     expect(attachSharedFiles).not.toHaveBeenCalled()
+  })
+
+  it('第二次打开（预填只带提示和回调）：正文不重复追加，附件不再挂一次，大文件提示还在', async () => {
+    useCreateTaskStore.setState({ open: false, prefill: null })
+    useCreateTaskStore.getState().openCreateTaskWithPrefill({
+      text: '分享的文字',
+      files: [new File(['x'], '截图.png', { type: 'image/png' })],
+      skippedFileNames: ['recording.mp4'],
+      onCreated: vi.fn(),
+    })
+    const { unmount } = render(
+      <MemoryRouter>
+        <CreateTaskDialog />
+      </MemoryRouter>,
+    )
+    await waitFor(() => expect(attachSharedFiles).toHaveBeenCalledTimes(1))
+    // 取消创建层：草稿里保留预填内容。
+    fireEvent.click(screen.getByRole('button', { name: 'close-create' }))
+    unmount()
+
+    // 再点卡：分享面板只带大文件提示 + onCreated，不重复带正文和文件。
+    const onCreated = vi.fn()
+    useCreateTaskStore.setState({ open: false, prefill: null })
+    useCreateTaskStore.getState().openCreateTaskWithPrefill({
+      text: '',
+      files: [],
+      skippedFileNames: ['recording.mp4'],
+      onCreated,
+    })
+    render(
+      <MemoryRouter>
+        <CreateTaskDialog />
+      </MemoryRouter>,
+    )
+
+    await waitFor(() => expect(screen.getByTestId('editor-text')).toHaveTextContent(/分享的文字/))
+    expect(attachSharedFiles).toHaveBeenCalledTimes(1)
+    expect(screen.getByText(/recording.mp4」超过 10 MiB/)).toBeInTheDocument()
+  })
+
+  it('切换代码库不影响已预填的正文和附件', async () => {
+    setup({ ...basePrefill, files: [new File(['x'], '截图.png', { type: 'image/png' })] })
+    render(
+      <MemoryRouter>
+        <CreateTaskDialog />
+      </MemoryRouter>,
+    )
+    await waitFor(() => expect(attachSharedFiles).toHaveBeenCalledTimes(1))
+    expect(screen.getByTestId('editor-text')).toHaveTextContent('分享的文字')
+
+    fireEvent.click(screen.getByText('R10'))
+    fireEvent.click(screen.getByRole('button', { name: 'pick-repo-20' }))
+
+    await waitFor(() => expect(screen.getByText('R20')).toBeInTheDocument())
+    expect(screen.getByTestId('editor-text')).toHaveTextContent('分享的文字')
+    expect(attachSharedFiles).toHaveBeenCalledTimes(1)
+    expect(screen.getByRole('button', { name: '发送（Ctrl/⌘Enter）' })).toBeEnabled()
+  })
+
+  it('创建成功后回调分享面板，创建层关闭', async () => {
+    const onCreated = vi.fn()
+    setup({ ...basePrefill, onCreated })
+    render(
+      <MemoryRouter>
+        <CreateTaskDialog />
+      </MemoryRouter>,
+    )
+    await waitFor(() => expect(screen.getByTestId('editor-text')).toHaveTextContent('分享的文字'))
+
+    fireEvent.click(screen.getByRole('button', { name: '发送（Ctrl/⌘Enter）' }))
+
+    await waitFor(() => expect(onCreated).toHaveBeenCalledWith(7))
+    await waitFor(() => expect(useCreateTaskStore.getState().open).toBe(false))
   })
 })
