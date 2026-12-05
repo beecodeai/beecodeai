@@ -419,7 +419,7 @@ async function runUpload(group: InlineUploadGroup, entry: InlineUploadEntry): Pr
   }
 }
 
-/** 清空一组（发送成功 / 丢弃草稿 / 编辑页卸载）：abort 在途请求并删节点外的一切 */
+/** 清空一组（发送成功 / 编辑页卸载）：abort 在途请求并删节点外的一切 */
 export function clearInlineGroup(key: string): void {
   const group = getGroup(key)
   if (!group) return
