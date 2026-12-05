@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { draftToRrule } from '@/lib/rrule-draft'
 import { describeRrule, timeZoneSuffix } from '@/lib/rrule-utils'
 import {
+  detectedDeviceTimeZone,
   deviceTimeZone,
   requireDeviceTimeZone,
   timeZoneDisplayName,
@@ -103,6 +104,23 @@ describe('timeZoneDisplayName', () => {
 
   it('无效时区退回 IANA 原名，不抛错', () => {
     expect(timeZoneDisplayName('Mars/Base')).toBe('Mars/Base')
+  })
+})
+
+describe('detectedDeviceTimeZone', () => {
+  it('浏览器给不出时区时返回 null，不落 UTC', () => {
+    const spy = vi
+      .spyOn(Intl.DateTimeFormat.prototype, 'resolvedOptions')
+      .mockReturnValue({ timeZone: '' } as Intl.ResolvedDateTimeFormatOptions)
+    try {
+      expect(detectedDeviceTimeZone()).toBeNull()
+    } finally {
+      spy.mockRestore()
+    }
+  })
+
+  it('正常返回设备时区', () => {
+    expect(detectedDeviceTimeZone()).toBe(Intl.DateTimeFormat().resolvedOptions().timeZone)
   })
 })
 

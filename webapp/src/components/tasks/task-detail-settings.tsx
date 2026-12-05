@@ -38,7 +38,12 @@ import type { TaskConfig } from '@/lib/schemas/task-events'
 import { errorText } from '@/lib/sdk'
 import type { TaskAgentChange } from '@/lib/sdk/modules/task.js'
 import { type TaskActivityCounts, taskLifecycle } from '@/lib/task-state'
-import { deviceTimeZone, formatDateTimeInZone, timeZoneDisplayName } from '@/lib/timezone'
+import {
+  detectedDeviceTimeZone,
+  deviceTimeZone,
+  formatDateTimeInZone,
+  timeZoneDisplayName,
+} from '@/lib/timezone'
 import { cn } from '@/lib/utils'
 import type { AgentConfig } from '@/services/agent-store'
 import { type RepoConfig, useRepoStore } from '@/services/repo-store'
@@ -97,13 +102,14 @@ export function TaskDetailSettings({
   // （与保存口径一致，弹层的时区标注才不会说错）。
   const taskTimeZone =
     task.recurrenceRule === null ? deviceTimeZone() : task.timezone || deviceTimeZone()
-  const deviceTz = deviceTimeZone()
-  // 时区行只对待办 + 有定时规则 + 与本机不一致的任务出现；下面已有独立行，重复设置不再带后缀。
+  // 原始设备时区：取不到就是 null，不用带 UTC 兜底的 deviceTimeZone 判断（否则会把 UTC 当成用户时区）。
+  const deviceTz = detectedDeviceTimeZone()
+  // 时区行只对待办 + 有定时规则 + 本机时区已知且与任务不一致的任务出现；下面已有独立行，重复设置不再带后缀。
   const canChangeTimezone =
     isPending &&
     task.isRecurring &&
     task.recurrenceRule !== null &&
-    deviceTz !== '' &&
+    deviceTz !== null &&
     task.timezone !== deviceTz
   // 可视化构造器表达不了的旧规则（YEARLY、带 BYHOUR 的外部规则）：行里显示真实描述，
   // 弹层给一句通用提示；确认即按新设置替换。
@@ -896,44 +902,47 @@ export function TaskDetailSettings({
           </>
         }
       />
-      <Modal
-        open={timezoneOpen}
-        onOpenChange={(next) => !next && setTimezoneOpen(false)}
-        variant="confirm"
-        busy={changingTimezone}
-        title="任务时区"
-        description={
-          <div className="space-y-1">
-            <div>
-              当前：{timeZoneDisplayName(task.timezone)}（{task.timezone}）
+      {/* 设备时区未知时不给入口，弹层只在已知目标时区时存在。 */}
+      {deviceTz !== null && (
+        <Modal
+          open={timezoneOpen}
+          onOpenChange={(next) => !next && setTimezoneOpen(false)}
+          variant="confirm"
+          busy={changingTimezone}
+          title="任务时区"
+          description={
+            <div className="space-y-1">
+              <div>
+                当前：{timeZoneDisplayName(task.timezone)}（{task.timezone}）
+              </div>
+              <div>
+                改为：{timeZoneDisplayName(deviceTz)}（{deviceTz}）
+              </div>
+              <div>规则钟点不变：{savedRepeatSummary}</div>
             </div>
-            <div>
-              改为：{timeZoneDisplayName(deviceTz)}（{deviceTz}）
-            </div>
-            <div>规则钟点不变：{savedRepeatSummary}</div>
-          </div>
-        }
-        footer={
-          <>
-            <Button
-              variant="primary"
-              size="lg"
-              disabled={changingTimezone}
-              onClick={() => void handleTimezoneChange()}
-            >
-              {changingTimezone ? '保存中…' : `改为${timeZoneDisplayName(deviceTz)}`}
-            </Button>
-            <Button
-              variant="outline"
-              size="lg"
-              disabled={changingTimezone}
-              onClick={() => setTimezoneOpen(false)}
-            >
-              取消
-            </Button>
-          </>
-        }
-      />
+          }
+          footer={
+            <>
+              <Button
+                variant="primary"
+                size="lg"
+                disabled={changingTimezone}
+                onClick={() => void handleTimezoneChange()}
+              >
+                {changingTimezone ? '保存中…' : `改为${timeZoneDisplayName(deviceTz)}`}
+              </Button>
+              <Button
+                variant="outline"
+                size="lg"
+                disabled={changingTimezone}
+                onClick={() => setTimezoneOpen(false)}
+              >
+                取消
+              </Button>
+            </>
+          }
+        />
+      )}
       <RepeatSheet
         open={repeatOpen}
         state={recurringState}

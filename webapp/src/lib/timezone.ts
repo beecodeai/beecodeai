@@ -42,6 +42,12 @@ export function deviceTimeZone(): string {
   return Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'
 }
 
+/** 原始设备时区；浏览器给不出时返回 null。需要区分「真的取不到」的路径用它，不要用带 UTC 兜底的 deviceTimeZone。 */
+export function detectedDeviceTimeZone(): string | null {
+  const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone
+  return timeZone && timeZone.length > 0 ? timeZone : null
+}
+
 /** 当前设备时区；取不到时抛错。创建 / 改时区等必须知道用户时区的路径用它，不静默落 UTC。 */
 export function requireDeviceTimeZone(): string {
   const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone
