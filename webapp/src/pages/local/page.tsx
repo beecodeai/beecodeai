@@ -570,10 +570,6 @@ export function LocalPage({ standalone = false }: { standalone?: boolean }) {
               </Card>
             </Section>
 
-            <Section title="数据备份">
-              <DataBackupCard onExport={() => setBackupOpen(true)} />
-            </Section>
-
             <KeepAliveCard
               mode="server"
               batteryIgnoring={status.battery.ignoring}
@@ -690,6 +686,10 @@ export function LocalPage({ standalone = false }: { standalone?: boolean }) {
                 void refresh()
               }}
             />
+
+            <Section title="数据备份">
+              <DataBackupCard onExport={() => setBackupOpen(true)} />
+            </Section>
 
             <Section title="运行日志">
               <Card>
