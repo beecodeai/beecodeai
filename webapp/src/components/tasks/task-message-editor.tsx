@@ -130,7 +130,7 @@ export interface TaskMessageEditorRef {
   consumeMentionTrigger: () => void
   /** 正文里出现的智能体 mention，按出现顺序、去重（提交时译成 assign_agent）。 */
   getMentionedAgentIds: () => number[]
-  focus: () => void
+  focus: (options?: { atEnd?: boolean }) => void
 }
 
 const MAX_IMAGE_PREVIEW_BYTES = 8 * 1024 * 1024
@@ -203,6 +203,13 @@ export interface TaskMessageEditorProps {
    * 编辑页 `edit:<taskId>`）：同一键的占位共用一个上传登记表。
    */
   uploadCacheKey?: string
+  /**
+   * 插入引用 / 附件后把焦点交还编辑器。
+   *
+   * 创建层 opt-in（创建是一次写作，选完接着写）；默认 false，保持评论现状
+   * （触摸设备选完引用不回焦，避免浏览时才点开选择器的用户被弹出键盘）。
+   */
+  focusAfterInsert?: boolean
 }
 
 export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEditorProps>(
@@ -234,6 +241,7 @@ export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEdi
       fillHeight = false,
       persistUploads = false,
       uploadCacheKey,
+      focusAfterInsert = false,
     },
     ref,
   ) {
@@ -504,7 +512,8 @@ export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEdi
             registerInlineUpload(inlineGroupKey, { name: file.name, type, file }),
           )
 
-          // 不抢焦点：从工具栏选文件时键盘本来是收着的，插入不该把键盘弹出来
+          // 评论：不抢焦点（从工具栏选文件时键盘本来收着，插入不该弹）；
+          // 创建层 focusAfterInsert：插完回编辑器，接着写。
           editor.insertAttachmentPlaceholders(
             entries.map((entry) => ({
               key: entry.key,
@@ -513,7 +522,7 @@ export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEdi
               preview: entry.preview,
               status: entry.status,
             })),
-            { focus: false },
+            { focus: focusAfterInsert },
           )
 
           // 小图先挂本地缩略图，不等上传完成
@@ -554,7 +563,7 @@ export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEdi
           setInlinePreparing((count) => count - 1)
         }
       },
-      [inlineGroupKey],
+      [focusAfterInsert, inlineGroupKey],
     )
 
     /** 插入一张图片占位并后台上传；返回节点 key（占位已插入），失败返回 null */
@@ -1060,12 +1069,12 @@ export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEdi
     // ── Credential Picker ──
     // 候选（团队凭证在前、个人在后，带归属标签）统一由 useCredentialCandidates 从 store 派生。
 
-    // 插入引用后把焦点交还输入框（仅桌面端）：否则 Ctrl/⌘+Enter 收不到，用户得再点一下。
-    // 手机端保持现状，不主动回焦，避免选完引用又多弹一次软键盘。
+    // 插入引用后把焦点交还输入框：桌面否则 Ctrl/⌘+Enter 收不到；
+    // 手机端默认保持现状（不主动回焦），创建层用 focusAfterInsert 反过来。
     const focusEditorAfterPicker = useCallback(() => {
-      if (isTouchPrimary()) return
+      if (isTouchPrimary() && !focusAfterInsert) return
       editorRef.current?.focus()
-    }, [])
+    }, [focusAfterInsert])
 
     const handleCredentialPick = useCallback(
       (item: PickerItem) => {
@@ -1168,8 +1177,8 @@ export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEdi
         editorRef.current?.consumeMentionTrigger?.()
       },
       getMentionedAgentIds: () => editorRef.current?.getMentionedAgentIds?.() ?? [],
-      focus: () => {
-        editorRef.current?.focus()
+      focus: (options) => {
+        editorRef.current?.focus(options)
       },
       blur: () => {
         // 只收起自己的输入焦点：不能把焦点在别处（如弹层输入框）的 activeElement 也 blur 掉

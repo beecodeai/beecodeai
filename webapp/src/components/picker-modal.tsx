@@ -99,8 +99,11 @@ interface PickerCommonProps {
    */
   content?: ReactNode
   /**
-   * 桌面关闭时的焦点回收（有锚点浮层 / 无锚点对话框都透传）。
-   * 手机面板没有焦点作用域：不移动焦点、也不回调（等价于「手机不回焦、不弹软键盘」）。
+   * 关闭时的焦点回收：桌面浮层 / 对话框和手机底部面板都会回调（手机抽屉同样是
+   * Radix Dialog、有焦点作用域，本轮实测会走这个回调）。
+   *
+   * 不传时焦点不会自动回到打开前的元素：Radix 在关闭时会 preventDefault，而本组件
+   * 是受控打开、没有 DialogTrigger 可还焦，焦点会落空（手机实测）。要回焦就给回调。
    */
   onCloseAutoFocus?: (event: Event) => void
   /**
