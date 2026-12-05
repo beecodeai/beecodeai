@@ -1,7 +1,18 @@
 import { spawnSync } from 'node:child_process'
-import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import {
+  chmodSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  statSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
+import { pathToFileURL } from 'node:url'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   materializePiBashBackgroundExtension,
@@ -119,6 +130,74 @@ describe('pi bash background extension source', () => {
 
     expect(result.status).not.toBe(0)
     expect(result.stderr).toContain('Failed to load extension')
+  }, 30_000)
+})
+
+describe('pi bash background extension shell configuration', () => {
+  it('uses settings shellPath / shellCommandPrefix and keeps the Android user PREFIX', async () => {
+    const piCli = spawnSync('which', ['pi'], { encoding: 'utf8' }).stdout.trim()
+    expect(piCli).not.toBe('')
+    const piPackageRoot = dirname(dirname(dirname(realpathSync(piCli))))
+    mkdirSync(join(tempRoot, 'node_modules', '@earendil-works'), { recursive: true })
+    symlinkSync(
+      piPackageRoot,
+      join(tempRoot, 'node_modules', '@earendil-works', 'pi-coding-agent'),
+      'dir',
+    )
+
+    const extensionPath = materializePiBashBackgroundExtension()!
+    const marker = join(tempRoot, 'shell-marker.txt')
+    const shellPath = join(tempRoot, 'fake-shell.sh')
+    const shellScript = [
+      '#!/bin/sh',
+      'printf \'%s\\n---\\n\' "$PREFIX" "$2" > "' + marker + '"',
+      'exec /bin/sh "$@"',
+      '',
+    ].join('\n')
+    writeFileSync(shellPath, shellScript)
+    chmodSync(shellPath, 0o755)
+
+    const userPrefix = join(tempRoot, 'user-prefix')
+    const previousUserPrefix = process.env.BEE_TERMUX_USER_PREFIX
+    process.env.BEE_TERMUX_USER_PREFIX = userPrefix
+
+    type BashDefinition = {
+      execute: (
+        id: string,
+        args: { command: string },
+      ) => Promise<{ content: { type: string; text: string }[] }>
+    }
+    const handlers = new Map<string, () => void>()
+    let definition: BashDefinition | undefined
+    const pi = {
+      getSettings: () => ({ shellPath, shellCommandPrefix: 'echo from-prefix' }),
+      getActiveTools: () => ['bash'],
+      on: (event: string, handler: () => void) => {
+        handlers.set(event, handler)
+      },
+      registerTool: (value: BashDefinition) => {
+        definition = value
+      },
+      sendMessage: () => undefined,
+    }
+    try {
+      const factory = (await import(pathToFileURL(extensionPath).href)).default
+      factory(pi)
+      handlers.get('session_start')?.()
+      expect(definition).toBeDefined()
+
+      const result = await definition!.execute('call-1', { command: 'echo from-command' })
+      expect(result.content[0].text).toContain('from-prefix')
+      expect(result.content[0].text).toContain('from-command')
+
+      const [recordedPrefix, recordedCommand] = readFileSync(marker, 'utf8').split('\n---\n')
+      expect(recordedPrefix).toBe(userPrefix)
+      expect(recordedCommand).toContain('echo from-prefix')
+      expect(recordedCommand).toContain('echo from-command')
+    } finally {
+      if (previousUserPrefix === undefined) delete process.env.BEE_TERMUX_USER_PREFIX
+      else process.env.BEE_TERMUX_USER_PREFIX = previousUserPrefix
+    }
   }, 30_000)
 })
 
