@@ -1,12 +1,12 @@
-import { AlertTriangle, Check, CheckCircle2, Copy, Loader2, X } from 'lucide-react'
+import { AlertTriangle, Check, CheckCircle2, Copy, Loader2 } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui'
+import { FullscreenSheet } from '@/components/ui/fullscreen-sheet'
 import { Input } from '@/components/ui/input'
 import { Modal } from '@/components/ui/modal'
 import { useClipboard } from '@/hooks/use-clipboard'
 import { errorText } from '@/lib/sdk'
-import { pushOverlayBackHandler } from '@/navigation/overlay-back'
 import {
   type LocalBackupPhase,
   type LocalBackupResult,
@@ -170,19 +170,6 @@ export function DataBackupDialog({
   // 完成 / 失败态即使 phase 还停在 restoring，也必须有 X 可关。
   const canCancel = !(view === 'progress' && status?.phase === 'restoring') && !cancelling
 
-  // 系统返回键和底部动作一致：表单关闭、进度弹取消确认、结果关闭。
-  useEffect(() => {
-    if (!open) return
-    return pushOverlayBackHandler(() => {
-      if (view === 'progress') {
-        if (!canCancel) return
-        setConfirmCancel(true)
-        return
-      }
-      onClose()
-    })
-  }, [open, view, canCancel, onClose])
-
   const close = useCallback(() => {
     if (view === 'progress') {
       if (!canCancel) return
@@ -241,285 +228,258 @@ export function DataBackupDialog({
   const total = status?.progress.total ?? 0
   const ratio = total > 0 ? Math.min(1, processed / total) : 0
 
+  const footer =
+    view === 'form' ? (
+      <Button
+        variant="primary"
+        size="lg"
+        className="w-full"
+        disabled={submitting}
+        onClick={() => void start()}
+      >
+        {submitting ? <Loader2 className="size-4 animate-spin" /> : '开始导出'}
+      </Button>
+    ) : view === 'progress' ? (
+      <>
+        <Button
+          variant="secondary"
+          size="lg"
+          className="w-full"
+          disabled={cancelling || status?.phase === 'restoring'}
+          onClick={() => setConfirmCancel(true)}
+        >
+          {cancelling ? '正在取消…' : '取消导出'}
+        </Button>
+        <p className="mt-2 text-center text-[13px] leading-[19px] text-muted-foreground">
+          写入完成后不可取消；取消会删除半成品并恢复服务。
+        </p>
+      </>
+    ) : view === 'done' ? (
+      <Button variant="primary" size="lg" className="w-full" onClick={onClose}>
+        完成
+      </Button>
+    ) : view === 'failed' ? (
+      <Button
+        variant="primary"
+        size="lg"
+        className="w-full"
+        onClick={() => {
+          setPassword('')
+          setConfirm('')
+          setError(null)
+          setPermissionDenied(false)
+          setView('form')
+        }}
+      >
+        重试
+      </Button>
+    ) : null
+
   return (
     <>
-      {open ? (
-        <div className="fixed inset-0 z-50 flex flex-col bg-background">
-          <header
-            className="relative flex h-[52px] shrink-0 items-center justify-center border-b border-border/70 px-3"
-            style={{ marginTop: 'var(--safe-area-top)' }}
-          >
-            <Button
-              variant="ghost"
-              size="icon"
-              className="absolute left-2 size-11"
-              aria-label="关闭"
-              disabled={!canCancel}
-              onClick={close}
-            >
-              <X size={20} />
-            </Button>
-            <h1 className="text-[17px] font-semibold text-foreground">导出备份</h1>
-          </header>
-
-          {view === 'form' ? (
-            <>
-              <div className="flex-1 space-y-4 overflow-auto px-4 py-4">
-                <p className="text-[14px] leading-[21px] text-muted-foreground">
-                  备份包含任务、附件、会话记录和凭证；文件会加密保存，不包含代码工作区。
-                </p>
-                <div>
-                  <label
-                    className="mb-1.5 block text-[14px] leading-5 text-foreground"
-                    htmlFor="backup-password"
-                  >
-                    备份密码
-                  </label>
-                  <Input
-                    id="backup-password"
-                    type="password"
-                    autoComplete="new-password"
-                    placeholder="至少 8 位"
-                    value={password}
-                    onChange={(event) => setPassword(event.target.value)}
-                  />
-                </div>
-                <div>
-                  <label
-                    className="mb-1.5 block text-[14px] leading-5 text-foreground"
-                    htmlFor="backup-confirm"
-                  >
-                    确认密码
-                  </label>
-                  <Input
-                    id="backup-confirm"
-                    type="password"
-                    autoComplete="new-password"
-                    placeholder="再输入一次"
-                    value={confirm}
-                    onChange={(event) => setConfirm(event.target.value)}
-                  />
-                  <p className="mt-1.5 text-[13px] leading-[19px] text-muted-foreground">
-                    恢复备份时需要输入。密码不会保存，忘记后无法恢复。
-                  </p>
-                </div>
-                <div>
-                  <p className="mb-1.5 text-[13px] leading-[19px] text-muted-foreground">保存到</p>
-                  <div className="rounded-[10px] bg-muted px-3 py-2.5 font-mono text-[12px] leading-[18px] text-foreground">
-                    <span className="text-scroll block">下载/BeecodeAI/</span>
-                  </div>
-                </div>
-                <div className="rounded-[10px] bg-muted px-3 py-2.5 text-[13px] leading-[19px] text-muted-foreground">
-                  导出会停止本机服务，正在运行的任务会被中断。
-                </div>
-                {permissionDenied ? (
-                  <div className="rounded-xl bg-destructive/10 px-3 py-2.5 text-[13px] leading-[19px] text-destructive">
-                    <p>没有存储权限，无法保存备份。请允许「存储」权限后重试。</p>
-                    <Button
-                      variant="secondary"
-                      className="mt-2"
-                      onClick={() => void localRuntime.openAppSettings()}
-                    >
-                      去设置
-                    </Button>
-                  </div>
-                ) : null}
-                {error ? (
-                  <p className="rounded-xl bg-destructive/10 px-3 py-2.5 text-[13px] leading-[19px] text-destructive">
-                    {error}
-                  </p>
-                ) : null}
+      <FullscreenSheet
+        open={open}
+        onClose={close}
+        title="导出备份"
+        closeDisabled={!canCancel}
+        bodyClassName="px-4 py-4"
+        footer={footer}
+      >
+        {view === 'form' ? (
+          <div className="space-y-4">
+            <p className="text-[14px] leading-[21px] text-muted-foreground">
+              备份包含任务、附件、会话记录和凭证；文件会加密保存，不包含代码工作区。
+            </p>
+            <div>
+              <label
+                className="mb-1.5 block text-[14px] leading-5 text-foreground"
+                htmlFor="backup-password"
+              >
+                备份密码
+              </label>
+              <Input
+                id="backup-password"
+                type="password"
+                autoComplete="new-password"
+                placeholder="至少 8 位"
+                value={password}
+                onChange={(event) => setPassword(event.target.value)}
+              />
+            </div>
+            <div>
+              <label
+                className="mb-1.5 block text-[14px] leading-5 text-foreground"
+                htmlFor="backup-confirm"
+              >
+                确认密码
+              </label>
+              <Input
+                id="backup-confirm"
+                type="password"
+                autoComplete="new-password"
+                placeholder="再输入一次"
+                value={confirm}
+                onChange={(event) => setConfirm(event.target.value)}
+              />
+              <p className="mt-1.5 text-[13px] leading-[19px] text-muted-foreground">
+                恢复备份时需要输入。密码不会保存，忘记后无法恢复。
+              </p>
+            </div>
+            <div>
+              <p className="mb-1.5 text-[13px] leading-[19px] text-muted-foreground">保存到</p>
+              <div className="rounded-[10px] bg-muted px-3 py-2.5 font-mono text-[12px] leading-[18px] text-foreground">
+                <span className="text-scroll block">下载/BeecodeAI/</span>
               </div>
-              <div className="shrink-0 border-t border-border/70 px-4 pb-[calc(16px+var(--safe-area-bottom))] pt-3">
-                <Button
-                  variant="primary"
-                  size="lg"
-                  className="w-full"
-                  disabled={submitting}
-                  onClick={() => void start()}
-                >
-                  {submitting ? <Loader2 className="size-4 animate-spin" /> : '开始导出'}
-                </Button>
-              </div>
-            </>
-          ) : null}
-
-          {view === 'progress' ? (
-            <>
-              <div className="flex-1 overflow-auto px-4 py-4">
-                <ol className="space-y-1">
-                  {STEPS.map((step, index) => {
-                    const done = phaseIndex > index
-                    const active = phaseIndex === index
-                    return (
-                      <li key={step.phase} className="flex items-center gap-2.5 py-1.5">
-                        {done ? (
-                          <CheckCircle2 size={20} className="shrink-0 text-success" />
-                        ) : active ? (
-                          <span className="flex size-5 shrink-0 items-center justify-center rounded-full border-2 border-primary">
-                            <span className="size-1.5 rounded-full bg-primary" />
-                          </span>
-                        ) : (
-                          <span className="flex size-5 shrink-0 items-center justify-center rounded-full border-[1.5px] border-border text-[11px] text-muted-foreground">
-                            {index + 1}
-                          </span>
-                        )}
-                        <span
-                          className={
-                            active
-                              ? 'text-[15px] font-semibold leading-[22px] text-foreground'
-                              : done
-                                ? 'text-[15px] leading-[22px] text-foreground'
-                                : 'text-[15px] leading-[22px] text-muted-foreground'
-                          }
-                        >
-                          {step.label}
-                        </span>
-                      </li>
-                    )
-                  })}
-                </ol>
-                <div className="mt-5 h-1.5 overflow-hidden rounded-full bg-muted">
-                  <div
-                    className="h-full rounded-full bg-primary transition-all"
-                    style={{ width: Math.round(ratio * 100) + '%' }}
-                  />
-                </div>
-                <p className="mt-2 text-[13px] leading-[19px] text-muted-foreground">
-                  已处理 {formatSize(Math.min(processed, total))} / {formatSize(total)}
-                </p>
-                <div className="mt-4 rounded-[10px] bg-muted px-3 py-2.5 text-[13px] leading-[19px] text-muted-foreground">
-                  导出期间其他设备暂时连不上。请保持 App 在前台。
-                </div>
-              </div>
-              <div className="shrink-0 border-t border-border/70 px-4 pb-[calc(16px+var(--safe-area-bottom))] pt-3">
+            </div>
+            <div className="rounded-[10px] bg-muted px-3 py-2.5 text-[13px] leading-[19px] text-muted-foreground">
+              导出会停止本机服务，正在运行的任务会被中断。
+            </div>
+            {permissionDenied ? (
+              <div className="rounded-xl bg-destructive/10 px-3 py-2.5 text-[13px] leading-[19px] text-destructive">
+                <p>没有存储权限，无法保存备份。请允许「存储」权限后重试。</p>
                 <Button
                   variant="secondary"
-                  size="lg"
-                  className="w-full"
-                  disabled={cancelling || status?.phase === 'restoring'}
-                  onClick={() => setConfirmCancel(true)}
+                  className="mt-2"
+                  onClick={() => void localRuntime.openAppSettings()}
                 >
-                  {cancelling ? '正在取消…' : '取消导出'}
+                  去设置
                 </Button>
-                <p className="mt-2 text-center text-[13px] leading-[19px] text-muted-foreground">
-                  写入完成后不可取消；取消会删除半成品并恢复服务。
-                </p>
               </div>
-            </>
-          ) : null}
+            ) : null}
+            {error ? (
+              <p className="rounded-xl bg-destructive/10 px-3 py-2.5 text-[13px] leading-[19px] text-destructive">
+                {error}
+              </p>
+            ) : null}
+          </div>
+        ) : null}
 
-          {view === 'done' ? (
-            <>
-              <div className="flex-1 overflow-auto px-4 py-4">
-                <div className="flex flex-col items-center pt-5 text-center">
-                  <span className="flex size-16 items-center justify-center rounded-full bg-success/10 text-success">
-                    <Check size={30} strokeWidth={2.4} />
-                  </span>
-                  <h2 className="mt-4 text-[22px] font-bold leading-[31px] text-foreground">
-                    备份已保存
-                  </h2>
-                </div>
-                {savedDown ? (
-                  <div className="mt-4 flex items-start gap-2 rounded-xl bg-amber-500/10 px-3 py-2.5 text-[14px] leading-5 text-amber-800">
-                    <AlertTriangle size={16} className="mt-0.5 shrink-0" />
-                    <span>备份已保存，但本机服务没有启动。请到启动页启动服务。</span>
-                  </div>
-                ) : null}
-                <ul className="mt-5 space-y-1">
-                  {STEPS.map((step) => {
-                    // 文件写完了但服务没起来：恢复服务这一步没有完成，不能跟着全绿。
-                    const pending = savedDown && step.phase === 'restoring'
-                    return (
-                      <li key={step.phase} className="flex items-center gap-2.5 py-1">
-                        {pending ? (
-                          <AlertTriangle size={18} className="shrink-0 text-amber-600" />
-                        ) : (
-                          <CheckCircle2 size={18} className="shrink-0 text-success" />
-                        )}
-                        <span className="text-[14px] leading-[21px] text-foreground">
-                          {pending ? step.label + ' · 未启动' : step.label}
-                        </span>
-                      </li>
-                    )
-                  })}
-                </ul>
-                <div className="mt-5">
-                  <p className="mb-1.5 text-[13px] leading-[19px] text-muted-foreground">
-                    文件位置
-                  </p>
-                  <div className="flex items-center gap-2 rounded-[10px] bg-muted px-3 py-2.5">
-                    <span className="text-scroll min-w-0 flex-1 font-mono text-[12px] leading-[18px] text-foreground">
-                      {displayPath ?? '下载/BeecodeAI/'}
-                    </span>
-                    <button
-                      type="button"
-                      aria-label="复制完整路径"
-                      className="flex size-9 shrink-0 items-center justify-center rounded-md text-primary"
-                      onClick={() => {
-                        void copy(displayPath ?? '下载/BeecodeAI/').then(() =>
-                          toast.success('已复制'),
-                        )
-                      }}
+        {view === 'progress' ? (
+          <div>
+            <ol className="space-y-1">
+              {STEPS.map((step, index) => {
+                const done = phaseIndex > index
+                const active = phaseIndex === index
+                return (
+                  <li key={step.phase} className="flex items-center gap-2.5 py-1.5">
+                    {done ? (
+                      <CheckCircle2 size={20} className="shrink-0 text-success" />
+                    ) : active ? (
+                      <span className="flex size-5 shrink-0 items-center justify-center rounded-full border-2 border-primary">
+                        <span className="size-1.5 rounded-full bg-primary" />
+                      </span>
+                    ) : (
+                      <span className="flex size-5 shrink-0 items-center justify-center rounded-full border-[1.5px] border-border text-[11px] text-muted-foreground">
+                        {index + 1}
+                      </span>
+                    )}
+                    <span
+                      className={
+                        active
+                          ? 'text-[15px] font-semibold leading-[22px] text-foreground'
+                          : done
+                            ? 'text-[15px] leading-[22px] text-foreground'
+                            : 'text-[15px] leading-[22px] text-muted-foreground'
+                      }
                     >
-                      {copied ? <Check size={18} /> : <Copy size={18} />}
-                    </button>
-                  </div>
-                  <p className="mt-1.5 text-[13px] leading-[19px] text-muted-foreground">
-                    点右侧图标复制完整路径。
-                  </p>
-                </div>
-                <div className="mt-4 space-y-2 text-[14px] leading-[22px] text-muted-foreground">
-                  <p>
-                    文件在手机的「下载」目录，卸载 App
-                    不会删除。需要存到电脑或网盘时，用文件管理器或网盘 App 上传。
-                  </p>
-                  <p>请记住备份密码；恢复备份时需要它。</p>
-                </div>
-              </div>
-              <div className="shrink-0 border-t border-border/70 px-4 pb-[calc(16px+var(--safe-area-bottom))] pt-3">
-                <Button variant="primary" size="lg" className="w-full" onClick={onClose}>
-                  完成
-                </Button>
-              </div>
-            </>
-          ) : null}
+                      {step.label}
+                    </span>
+                  </li>
+                )
+              })}
+            </ol>
+            <div className="mt-5 h-1.5 overflow-hidden rounded-full bg-muted">
+              <div
+                className="h-full rounded-full bg-primary transition-all"
+                style={{ width: Math.round(ratio * 100) + '%' }}
+              />
+            </div>
+            <p className="mt-2 text-[13px] leading-[19px] text-muted-foreground">
+              已处理 {formatSize(Math.min(processed, total))} / {formatSize(total)}
+            </p>
+            <div className="mt-4 rounded-[10px] bg-muted px-3 py-2.5 text-[13px] leading-[19px] text-muted-foreground">
+              导出期间其他设备暂时连不上。请保持 App 在前台。
+            </div>
+          </div>
+        ) : null}
 
-          {view === 'failed' ? (
-            <>
-              <div className="flex-1 overflow-auto px-4 py-4">
-                <div className="flex flex-col items-center pt-5 text-center">
-                  <span className="flex size-16 items-center justify-center rounded-full bg-destructive/10 text-destructive">
-                    <AlertTriangle size={30} />
-                  </span>
-                  <h2 className="mt-4 text-[22px] font-bold leading-[31px] text-foreground">
-                    导出失败
-                  </h2>
-                  <p className="mt-3 max-w-[320px] text-[14px] leading-[22px] text-muted-foreground">
-                    {status?.error ?? error ?? '导出时出现异常'}
-                  </p>
-                </div>
+        {view === 'done' ? (
+          <div>
+            <div className="flex flex-col items-center pt-5 text-center">
+              <span className="flex size-16 items-center justify-center rounded-full bg-success/10 text-success">
+                <Check size={30} strokeWidth={2.4} />
+              </span>
+              <h2 className="mt-4 text-[22px] font-bold leading-[31px] text-foreground">
+                备份已保存
+              </h2>
+            </div>
+            {savedDown ? (
+              <div className="mt-4 flex items-start gap-2 rounded-xl bg-amber-500/10 px-3 py-2.5 text-[14px] leading-5 text-amber-800">
+                <AlertTriangle size={16} className="mt-0.5 shrink-0" />
+                <span>备份已保存，但本机服务没有启动。请到启动页启动服务。</span>
               </div>
-              <div className="shrink-0 space-y-2.5 border-t border-border/70 px-4 pb-[calc(16px+var(--safe-area-bottom))] pt-3">
-                <Button
-                  variant="primary"
-                  size="lg"
-                  className="w-full"
+            ) : null}
+            <ul className="mt-5 space-y-1">
+              {STEPS.map((step) => {
+                // 文件写完了但服务没起来：恢复服务这一步没有完成，不能跟着全绿。
+                const pending = savedDown && step.phase === 'restoring'
+                return (
+                  <li key={step.phase} className="flex items-center gap-2.5 py-1">
+                    {pending ? (
+                      <AlertTriangle size={18} className="shrink-0 text-amber-600" />
+                    ) : (
+                      <CheckCircle2 size={18} className="shrink-0 text-success" />
+                    )}
+                    <span className="text-[14px] leading-[21px] text-foreground">
+                      {pending ? step.label + ' · 未启动' : step.label}
+                    </span>
+                  </li>
+                )
+              })}
+            </ul>
+            <div className="mt-5">
+              <p className="mb-1.5 text-[13px] leading-[19px] text-muted-foreground">文件位置</p>
+              <div className="flex items-center gap-2 rounded-[10px] bg-muted px-3 py-2.5">
+                <span className="text-scroll min-w-0 flex-1 font-mono text-[12px] leading-[18px] text-foreground">
+                  {displayPath ?? '下载/BeecodeAI/'}
+                </span>
+                <button
+                  type="button"
+                  aria-label="复制完整路径"
+                  className="flex size-9 shrink-0 items-center justify-center rounded-md text-primary"
                   onClick={() => {
-                    setPassword('')
-                    setConfirm('')
-                    setError(null)
-                    setPermissionDenied(false)
-                    setView('form')
+                    void copy(displayPath ?? '下载/BeecodeAI/').then(() => toast.success('已复制'))
                   }}
                 >
-                  重试
-                </Button>
+                  {copied ? <Check size={18} /> : <Copy size={18} />}
+                </button>
               </div>
-            </>
-          ) : null}
-        </div>
-      ) : null}
+              <p className="mt-1.5 text-[13px] leading-[19px] text-muted-foreground">
+                点右侧图标复制完整路径。
+              </p>
+            </div>
+            <div className="mt-4 space-y-2 text-[14px] leading-[22px] text-muted-foreground">
+              <p>
+                文件在手机的「下载」目录，卸载 App
+                不会删除。需要存到电脑或网盘时，用文件管理器或网盘 App 上传。
+              </p>
+              <p>请记住备份密码；恢复备份时需要它。</p>
+            </div>
+          </div>
+        ) : null}
+
+        {view === 'failed' ? (
+          <div className="flex flex-col items-center pt-5 text-center">
+            <span className="flex size-16 items-center justify-center rounded-full bg-destructive/10 text-destructive">
+              <AlertTriangle size={30} />
+            </span>
+            <h2 className="mt-4 text-[22px] font-bold leading-[31px] text-foreground">导出失败</h2>
+            <p className="mt-3 max-w-[320px] text-[14px] leading-[22px] text-muted-foreground">
+              {status?.error ?? error ?? '导出时出现异常'}
+            </p>
+          </div>
+        ) : null}
+      </FullscreenSheet>
 
       <Modal
         open={confirmCancel}

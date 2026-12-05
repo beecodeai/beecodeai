@@ -1,4 +1,4 @@
-import * as DialogPrimitive from '@radix-ui/react-dialog'
+import { FullscreenSheet } from '@/components/ui/fullscreen-sheet'
 import { AttachmentPreviewContent } from './attachment-preview-content'
 import type { AttachmentPreviewTarget } from './types'
 import { usePreviewHistory } from './use-preview-history'
@@ -21,25 +21,17 @@ export function AttachmentPreviewDialog({ target, onClose, nested }: AttachmentP
           : (target?.filename ?? target?.alt ?? '图片预览')
 
   return (
-    <DialogPrimitive.Root open={target !== null} onOpenChange={(open) => !open && closePreview()}>
-      <DialogPrimitive.Portal>
-        <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-background" />
-        <DialogPrimitive.Content
-          aria-describedby={undefined}
-          className="fixed inset-0 z-50 flex min-h-0 flex-col overflow-hidden bg-background outline-none"
-          onPointerDownOutside={(event) => event.preventDefault()}
-          style={
-            {
-              '--preview-safe-top': 'var(--safe-area-top)',
-            } as React.CSSProperties
-          }
-        >
-          <DialogPrimitive.Title className="sr-only">{title}</DialogPrimitive.Title>
-          {target && (
-            <AttachmentPreviewContent target={target} onClose={closePreview} nested={nested} />
-          )}
-        </DialogPrimitive.Content>
-      </DialogPrimitive.Portal>
-    </DialogPrimitive.Root>
+    <FullscreenSheet
+      open={target !== null}
+      onClose={closePreview}
+      title={title}
+      header={null}
+      contentWidth="full"
+      bodyClassName="overflow-hidden"
+    >
+      {target && (
+        <AttachmentPreviewContent target={target} onClose={closePreview} nested={nested} />
+      )}
+    </FullscreenSheet>
   )
 }

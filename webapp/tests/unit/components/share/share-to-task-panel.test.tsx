@@ -121,9 +121,9 @@ describe('ShareToTaskPanel', () => {
   it('任务列表加载中显示加载文字与转圈，不显示「还没有任务」', () => {
     taskState.openTaskIds = []
     taskState.loading = true
-    const { container } = render(<ShareToTaskPanel sharing={sharing} onClose={() => {}} />)
+    render(<ShareToTaskPanel sharing={sharing} onClose={() => {}} />)
     expect(screen.getByText('正在加载任务…')).toBeInTheDocument()
-    expect(container.querySelector('.animate-spin')).not.toBeNull()
+    expect(document.querySelector('.animate-spin')).not.toBeNull()
     expect(screen.queryByText('还没有任务')).not.toBeInTheDocument()
   })
 

@@ -9,7 +9,8 @@
  * 规则：
  * 1. 禁止 window.confirm / window.alert / window.prompt；
  * 2. 禁止 import 已删除的 @/components/ui/dialog；
- * 3. 除手机专用外壳外，禁止直接渲染 <Drawer>。
+ * 3. 除手机专用外壳外，禁止直接渲染 <Drawer>；
+ * 4. 除共享外壳外，禁止直接使用 @radix-ui/react-dialog（整页层走 FullscreenSheet）。
  *
  * 手机专用例外（桌面分别用 Popover / Modal，手机才用底部抽屉）：
  * - src/components/ui/modal.tsx（共享外壳内部）
@@ -29,6 +30,11 @@ import { extname, join, relative } from 'node:path'
 const ROOT_DIR = process.cwd()
 const SRC_DIR = join(ROOT_DIR, 'src')
 const EXTENSIONS = ['.ts', '.tsx', '.js', '.jsx']
+
+const DIALOG_ALLOWLIST = new Set([
+  'src/components/ui/modal.tsx',
+  'src/components/ui/fullscreen-sheet.tsx',
+])
 
 const DRAWER_ALLOWLIST = new Set([
   'src/components/ui/modal.tsx',
@@ -86,6 +92,17 @@ for (const file of getAllFiles(SRC_DIR)) {
         file: relativePath,
         line: lineOf(source, match.index),
         reason: '直接渲染 Drawer；改用 Modal（手机专用外壳才允许，见脚本 allowlist）',
+      })
+    }
+  }
+
+  if (!DIALOG_ALLOWLIST.has(relativePath)) {
+    for (const match of source.matchAll(/from\s+['"]@radix-ui\/react-dialog['"]/g)) {
+      issues.push({
+        file: relativePath,
+        line: lineOf(source, match.index),
+        reason:
+          '直接使用 Radix Dialog；整页层改用 FullscreenSheet（共享外壳才允许，见脚本 allowlist）',
       })
     }
   }

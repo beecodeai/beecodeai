@@ -4,14 +4,14 @@
  * 只做一件事：选任务。点任务行就把内容交给任务详情（交接 store），
  * 由输入框继续处理（上传 / 大文件入队 / 用户自己发送）；面板不预览内容、不发请求、不上传。
  */
-import { RefreshCw, X } from 'lucide-react'
+import { RefreshCw } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router'
 import { toast } from 'sonner'
 import { TaskCard } from '@/components/tasks/task-card'
 import { Button } from '@/components/ui'
+import { FullscreenSheet } from '@/components/ui/fullscreen-sheet'
 import { filterShareTargetTasks } from '@/lib/share-target'
-import { pushOverlayBackHandler } from '@/navigation/overlay-back'
 import { normalizeSharedSize } from '@/services/large-file-source'
 import { useRepoStore } from '@/services/repo-store'
 import { clearPendingShare, type SharePayload } from '@/services/share-target-native'
@@ -51,12 +51,6 @@ export function ShareToTaskPanel({
     setQuery('')
   }, [sharing?.id])
 
-  // 返回键先关面板，不退出当前页面。
-  useEffect(() => {
-    if (!open) return
-    return pushOverlayBackHandler(onClose)
-  }, [open, onClose])
-
   const tasks = useMemo(() => {
     const teamNameById = new Map(teams.map((team) => [team.id, team.name]))
     return openTaskIds
@@ -94,22 +88,13 @@ export function ShareToTaskPanel({
   }
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex flex-col bg-[#f2f3f5]"
-      // 全屏面板从视口顶开始盖，标题栏要让开状态栏与底部手势条。
-      style={{
-        paddingTop: 'var(--safe-area-top)',
-        paddingBottom: 'var(--safe-area-bottom)',
-      }}
+    <FullscreenSheet
+      open
+      onClose={onClose}
+      title="分享到任务"
+      className="bg-[#f2f3f5]"
+      bodyClassName="flex flex-col overflow-hidden pb-[var(--safe-area-bottom)]"
     >
-      <header className="flex h-12 shrink-0 items-center bg-white px-2">
-        <Button variant="ghost" size="icon" aria-label="关闭" onClick={onClose}>
-          <X size={22} strokeWidth={1.8} />
-        </Button>
-        <h1 className="flex-1 text-center text-[17px] font-semibold text-slate-900">分享到任务</h1>
-        <span className="w-11" aria-hidden="true" />
-      </header>
-
       <div className="shrink-0 px-3 pt-3">
         <input
           value={query}
@@ -160,6 +145,6 @@ export function ShareToTaskPanel({
           </div>
         )}
       </div>
-    </div>
+    </FullscreenSheet>
   )
 }
