@@ -12,6 +12,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router'
 import { toast } from 'sonner'
 import { useOptionalAppRuntime } from '@/app/app-controller'
+import { ErrorDetailModal } from '@/components/error-detail-modal'
 import { PageHeader } from '@/components/page-header'
 import { Button, Switch } from '@/components/ui'
 import { Modal } from '@/components/ui/modal'
@@ -47,6 +48,8 @@ type LocalState = 'running' | 'stopped' | 'not-installed' | 'installing' | 'star
 
 interface Failure {
   summary: string
+  /** 标题下的一句：这次操作哪一步没有发生。 */
+  description: string
   detail: string
 }
 interface LocalFailure {
@@ -147,7 +150,7 @@ function DetailBlock({ detail }: { detail: string }) {
   )
 }
 
-function FailureBanner({ failure }: { failure: Failure }) {
+function FailureBanner({ failure }: { failure: Pick<Failure, 'summary' | 'detail'> }) {
   return (
     <div className="rounded-xl border border-destructive/40 bg-destructive/5 p-4">
       <p className="text-[15px] leading-6 text-destructive">{failure.summary}</p>
@@ -801,7 +804,11 @@ export function ControlPanel() {
       if (status.configured) await controlPlane.stopDaemon()
       setLocalServer(await controlPlane.localServerStop())
     } catch (cause) {
-      setFailure({ summary: '停止失败。', detail: errorText(cause) })
+      setFailure({
+        summary: '停止失败',
+        description: '服务可能还在运行。',
+        detail: errorText(cause),
+      })
     } finally {
       setBusy(null)
       void refreshStatus()
@@ -817,7 +824,11 @@ export function ControlPanel() {
       if (url) await ensureLocalComputerAccess(url)
       else await controlPlane.restartDaemon()
     } catch (cause) {
-      setFailure({ summary: '重新接入失败。', detail: errorText(cause) })
+      setFailure({
+        summary: '重新接入失败',
+        description: '接入状态可能没有变化。',
+        detail: errorText(cause),
+      })
     } finally {
       setBusy(null)
       void refreshStatus()
@@ -883,7 +894,11 @@ export function ControlPanel() {
     try {
       await controlPlane.startDaemon()
     } catch (cause) {
-      setFailure({ summary: '启动接入器失败。', detail: errorText(cause) })
+      setFailure({
+        summary: '启动接入器失败',
+        description: '接入器没有启动。',
+        detail: errorText(cause),
+      })
     } finally {
       setBusy(null)
       void refreshStatus()
@@ -897,7 +912,11 @@ export function ControlPanel() {
     try {
       await controlPlane.stopDaemon()
     } catch (cause) {
-      setFailure({ summary: '停止接入器失败。', detail: errorText(cause) })
+      setFailure({
+        summary: '停止接入器失败',
+        description: '接入器可能还在运行。',
+        detail: errorText(cause),
+      })
     } finally {
       setBusy(null)
       void refreshStatus()
@@ -912,7 +931,11 @@ export function ControlPanel() {
       try {
         setSharing(next ? await controlPlane.enableSharing() : await controlPlane.disableSharing())
       } catch (cause) {
-        setFailure({ summary: '共享设置失败。', detail: errorText(cause) })
+        setFailure({
+          summary: '共享设置失败',
+          description: '开关没有变化。',
+          detail: errorText(cause),
+        })
         await refreshSharing()
       } finally {
         setBusy(null)
@@ -930,7 +953,11 @@ export function ControlPanel() {
         await controlPlane.setKeepAwake(enabled)
         await refreshSettings()
       } catch (cause) {
-        setFailure({ summary: '保存设置失败。', detail: errorText(cause) })
+        setFailure({
+          summary: '保存设置失败',
+          description: '设置没有保存。',
+          detail: errorText(cause),
+        })
         await refreshSettings()
       } finally {
         setBusy(null)
@@ -949,7 +976,11 @@ export function ControlPanel() {
         await refreshSettings()
         await refreshStatus()
       } catch (cause) {
-        setFailure({ summary: '保存设置失败。', detail: errorText(cause) })
+        setFailure({
+          summary: '保存设置失败',
+          description: '设置没有保存。',
+          detail: errorText(cause),
+        })
         await refreshSettings()
       } finally {
         setBusy(null)
@@ -981,7 +1012,11 @@ export function ControlPanel() {
       await appRuntime?.leaveServer()
       navigate('/')
     } catch (cause) {
-      setFailure({ summary: '离开失败。', detail: errorText(cause) })
+      setFailure({
+        summary: '离开失败',
+        description: '还在这台服务器上。',
+        detail: errorText(cause),
+      })
     } finally {
       setBusy(null)
     }
@@ -1087,8 +1122,6 @@ export function ControlPanel() {
       {header}
       <div className="flex-1 overflow-y-auto">
         <div className="mx-auto w-full max-w-2xl space-y-8 px-5 py-6">
-          {failure ? <FailureBanner failure={failure} /> : null}
-
           {mode === 'local' ? (
             <>
               <Section title="本机服务">
@@ -1492,6 +1525,15 @@ export function ControlPanel() {
           ) : null}
         </div>
       </div>
+
+      <ErrorDetailModal
+        open={failure !== null}
+        onClose={() => setFailure(null)}
+        title={failure?.summary ?? ''}
+        description={failure?.description ?? ''}
+        detail={failure?.detail ?? ''}
+        copyText={failure ? `【艺爪编程】${failure.summary}\n${failure.detail}` : ''}
+      />
 
       <Modal
         open={leaveOpen}

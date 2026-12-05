@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter } from 'react-router'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+
 import { ControlPanel } from '@/pages/desktop/control-panel'
 
 const mocks = vi.hoisted(() => ({
@@ -71,6 +72,13 @@ vi.mock('@/services/remote-computer', async (importOriginal) => {
   }
 })
 
+const media = vi.hoisted(() => ({ desktop: false }))
+
+vi.mock('@/hooks/use-media-query', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/hooks/use-media-query')>()
+  return { ...actual, useIsDesktop: () => media.desktop }
+})
+
 function renderPanel(path = '/desktop') {
   return render(
     <MemoryRouter initialEntries={[path]}>
@@ -130,6 +138,7 @@ const writableUser = {
 
 beforeEach(() => {
   vi.clearAllMocks()
+  media.desktop = false
   mocks.user.value = null
   mocks.serverUrl.value = 'http://192.168.1.20:9630'
   mocks.status.mockResolvedValue(localStatus)
@@ -356,6 +365,33 @@ describe('ControlPanel local mode', () => {
     fireEvent.click(await screen.findByRole('button', { name: '启动服务' }))
     expect(await screen.findByRole('button', { name: '重试' })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '查看安装指引' })).not.toBeInTheDocument()
+  })
+
+  it('opens a closable dialog when enabling sharing fails', async () => {
+    const detail =
+      'Windows 的端口转发服务（IP Helper）没有运行，其他设备暂时连不上。启动该服务后再试。'
+    media.desktop = true
+    mocks.sharingStatus.mockResolvedValue({
+      supported: true,
+      visible: true,
+      enabled: false,
+      state: 'off',
+      listenPort: 9542,
+      lanUrl: null,
+      firewallAllowed: false,
+      blockedByRule: false,
+      iphlpsvcRunning: false,
+      serverPresent: true,
+      error: null,
+    })
+    mocks.enableSharing.mockRejectedValue({ message: detail })
+    renderPanel()
+    const [sharing] = await screen.findAllByRole('switch')
+    fireEvent.click(sharing)
+    expect(await screen.findByText('共享设置失败')).toBeInTheDocument()
+    expect(screen.getByText(detail)).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: '关闭' }))
+    await waitFor(() => expect(screen.queryByText('共享设置失败')).not.toBeInTheDocument())
   })
 
   it('treats a localhost business URL as local when the public URL is a LAN IP', async () => {
