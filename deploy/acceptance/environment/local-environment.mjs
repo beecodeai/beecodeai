@@ -328,7 +328,7 @@ export async function runLocalAcceptance(argv = process.argv.slice(2)) {
         : 'Provider=占位，Agent 不能运行'
       console.log(`Seeded:  验收示例数据（${providerNote} / Agent / 团队 / 代码库 / 凭证 / 多状态任务）`)
     }
-    if (!options.deferComputer) {
+    if (!options.deferComputer && options.seed) {
       const routingEvidence = await runCliRoutingCheck({
         serverUrl: environment.network.serverUrl,
         daemonUrl: environment.network.daemonUrl,
@@ -339,6 +339,8 @@ export async function runLocalAcceptance(argv = process.argv.slice(2)) {
         cwd: repositoryRoot,
       })
       console.log(`CLI routing: ${routingEvidence.length} cases passed（Server/Daemon 双向）`)
+    } else if (!options.deferComputer) {
+      console.log('CLI routing: skipped（no-seed，没有 Repo / Agent）')
     }
     console.log(`Webapp:  ${environment.network.webappUrl}`)
     const loginLine = acceptanceLoginLine(
