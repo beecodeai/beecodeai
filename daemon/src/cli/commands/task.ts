@@ -208,9 +208,10 @@ function recurringParams(opts: RecurringCliOptions): Record<string, unknown> {
 }
 
 /**
- * 创建重复任务时的时区：--timezone > 当前任务时区 > daemon 本机时区 > UTC。
+ * 创建任务时的时区：--timezone > 当前任务时区 > daemon 本机时区。
  *
- * Agent 常常不知道用户在哪个时区，所以不给必传；取值确定，task get 可核对。
+ * Agent 常常不知道用户在哪个时区，所以不给必传；继承当前任务时区是为了拿到客户端时区。
+ * 本机也取不到时直接报错，不静默落 UTC。
  */
 async function createTimezone(
   services: CliCommandServices,
@@ -229,7 +230,8 @@ async function createTimezone(
     }
   }
   const host = Intl.DateTimeFormat().resolvedOptions().timeZone
-  return host && host.length > 0 ? host : 'UTC'
+  if (!host) throw invalidParams('无法确定本机时区，请用 --timezone 指定')
+  return host
 }
 
 function parseRepoIds(values: string[]): number[] {
@@ -328,7 +330,7 @@ export function registerTaskCommands(program: Command, services: CliCommandServi
     )
     .option(
       '--timezone <iana>',
-      '任务时区（IANA 名称，如 Asia/Shanghai）；创建重复任务时不传则依次取当前任务时区、本机时区，都取不到用 UTC',
+      '任务时区（IANA 名称，如 Asia/Shanghai）；不传则依次取当前任务时区、本机时区，都取不到时报错',
     )
     .option(
       '--recurring-agent <id>',
@@ -368,13 +370,8 @@ export function registerTaskCommands(program: Command, services: CliCommandServi
             ? readFileSync(opts.descriptionFile, 'utf8')
             : opts.description
           const recurring = recurringParams(opts)
-          if (opts.timezone !== undefined && recurring.recurrenceRule === undefined)
-            throw invalidParams('--timezone 需要与 --recurrence-rule 和 --dtstart 一起使用')
-          if (
-            opts.replace === undefined &&
-            typeof recurring.recurrenceRule === 'string' &&
-            recurring.recurrenceRule.length > 0
-          )
+          // 新任务都带时区；replace 继承被替代任务的时区，不读入参。
+          if (opts.replace === undefined)
             recurring.timezone = await createTimezone(services, opts.timezone)
           const params: Record<string, unknown> = {
             ...(opts.teamId === undefined ? {} : { teamId: opts.teamId }),
@@ -530,7 +527,7 @@ export function registerTaskCommands(program: Command, services: CliCommandServi
     )
     .option(
       '--timezone <iana>',
-      '任务时区（IANA 名称，如 Asia/Shanghai）；只在同时提交 --recurrence-rule 和 --dtstart 时生效，不传保留任务原时区',
+      '任务时区（IANA 名称，如 Asia/Shanghai）；单独提交只改时区，不重排规则钟点，也不能和其它字段一起改；与 --recurrence-rule / --dtstart 一起提交时按新设置生效',
     )
     .option(
       '--recurring-agent <id>',
@@ -561,6 +558,19 @@ export function registerTaskCommands(program: Command, services: CliCommandServi
           const description = opts.descriptionFile
             ? readFileSync(opts.descriptionFile, 'utf8')
             : opts.description
+          // 改时区是独立动作：单独提交只换时区解释，不和其他字段混在一次更新里。
+          if (
+            opts.timezone !== undefined &&
+            opts.recurrenceRule === undefined &&
+            opts.dtstart === undefined &&
+            (opts.title !== undefined ||
+              description !== undefined ||
+              opts.teamId !== undefined ||
+              opts.repoId !== undefined ||
+              opts.parentTaskId !== undefined ||
+              opts.clearParent)
+          )
+            throw invalidParams('--timezone 单独提交只改时区，不能和标题 / 描述 / 归属一起改')
           const params: Record<string, unknown> = {
             id: opts.id,
             ...currentAuthor(),

@@ -17,6 +17,8 @@ import { extractMentions } from './markdown-mentions.js'
 import {
   assertRecurringAgentSelection,
   assertSchedule,
+  assertTimeZone,
+  nextOccurrence,
   normalizeRecurrenceRule,
   recurringCursor,
 } from './recurrence.js'
@@ -59,6 +61,7 @@ import {
 import { resolveOwnerAccess } from './task-owner-access.js'
 import { assertValidParentLink } from './task-parent.js'
 import { applyRepoChange, applyTeamChange } from './task-repo-change.js'
+import { wallPartsInZone, zonedWallToEpoch } from './timezone.js'
 import { LIGHT_REPLY_MAX_BYTES } from './workflow-config.js'
 import {
   WORKFLOW_EVENT_TYPE,
@@ -364,6 +367,13 @@ function isDescriptionEditable(task: LockedTask): boolean {
   return task.status === 'open' && task.agentIds.length === 0 && task.pausedAgentIds.length === 0
 }
 
+// 同一"任务不可编辑"条件只保留一套文案，不在每个字段各写一句。
+const TASK_CLOSED_MESSAGE = '任务已关闭，设置不可修改'
+const TASK_RUNNING_MESSAGE = '任务已开始运行，设置不可修改'
+function lockedTaskMessage(task: LockedTask): string {
+  return task.status === 'open' ? TASK_RUNNING_MESSAGE : TASK_CLOSED_MESSAGE
+}
+
 const taskUpdate: RpcHandler = async (ctx, raw) => {
   const input = parse(
     z.object({
@@ -415,6 +425,44 @@ const taskUpdate: RpcHandler = async (ctx, raw) => {
           .limit(1)
           .for('update')
       const current = await requiredTask(tx, input.id)
+      // 只提交 timezone：待办任务单独改时区。规则文本、周几 / 几号 / 几点都不动；
+      // 把 dtstart 的同一墙钟时间锚到新时区，并按新时区重算下一次触发。
+      const nextTimezone = input.timezone
+      if (
+        nextTimezone !== undefined &&
+        input.isRecurring === undefined &&
+        input.recurrenceRule === undefined &&
+        input.dtstart === undefined &&
+        input.recurringAgentIds === undefined &&
+        input.title === undefined &&
+        input.description === undefined &&
+        input.teamId === undefined &&
+        input.repoId === undefined &&
+        input.parentTaskId === undefined
+      ) {
+        if (!isDescriptionEditable(current))
+          throw new RpcError('InvalidParams', lockedTaskMessage(current))
+        assertTimeZone(nextTimezone)
+        const at = Date.now()
+        let dtstart = current.dtstart
+        let nextRunAt = current.nextRunAt
+        if (current.isRecurring && current.recurrenceRule !== null && current.dtstart !== null) {
+          const wall = wallPartsInZone(current.timezone, current.dtstart)
+          dtstart = zonedWallToEpoch(nextTimezone, wall)
+          nextRunAt = nextOccurrence(
+            { recurrenceRule: current.recurrenceRule, dtstart, timezone: nextTimezone },
+            at,
+          )
+        }
+        const [task] = await tx
+          .update(tasks)
+          .set({ timezone: nextTimezone, dtstart, nextRunAt, updatedAt: at })
+          .where(eq(tasks.id, input.id))
+          .returning()
+        if (!task) objectNotFound('task', input.id)
+        recordTaskChange(changes, 'updated', task)
+        return task
+      }
       const currentTeamId = Number(current.teamId)
       const nextTeamId = input.teamId ?? currentTeamId
       const teamChanged = nextTeamId !== currentTeamId
@@ -444,16 +492,11 @@ const taskUpdate: RpcHandler = async (ctx, raw) => {
         input.description !== current.description &&
         !isDescriptionEditable(current)
       ) {
-        throw new RpcError(
-          'InvalidParams',
-          current.status === 'open'
-            ? '任务已开始运行，描述不可修改；如需变更请在任务评论中说明'
-            : '任务已关闭，描述不可修改',
-        )
+        throw new RpcError('InvalidParams', lockedTaskMessage(current))
       }
       // 标题只在任务关闭后锁定；开放任务（含进行中）保持可改。
       if (input.title !== undefined && input.title !== current.title && current.status !== 'open') {
-        throw new RpcError('InvalidParams', '任务已关闭，标题不可修改')
+        throw new RpcError('InvalidParams', TASK_CLOSED_MESSAGE)
       }
       // 时区是规则日历的解释锚，不单独改：必须与规则 + 开始时间同一次提交。
       if (
@@ -469,12 +512,7 @@ const taskUpdate: RpcHandler = async (ctx, raw) => {
         input.recurringAgentIds !== undefined
       // 重复设置只在「待办」时可改：运行中（有 Agent）或已关闭都锁定。
       if (recurringChanged && !isDescriptionEditable(current)) {
-        throw new RpcError(
-          'InvalidParams',
-          current.status === 'open'
-            ? '任务已开始运行，重复任务设置不可修改'
-            : '任务已关闭，重复任务设置不可修改',
-        )
+        throw new RpcError('InvalidParams', lockedTaskMessage(current))
       }
       const isRecurring = input.isRecurring ?? current.isRecurring
       const recurrenceRule = isRecurring

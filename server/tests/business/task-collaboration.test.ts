@@ -1247,7 +1247,7 @@ describe('task collaboration (S1)', () => {
       recurrenceRule: 'FREQ=WEEKLY',
     })
     expect(recurringLocked.response.status).toBe(400)
-    expect(String(recurringLocked.body.message)).toContain('重复任务设置不可修改')
+    expect(String(recurringLocked.body.message)).toBe('任务已开始运行，设置不可修改')
 
     const renamed = await rpcAs(userA.token, 'task/update', { id: task.id, title: 'Renamed' })
     expect(renamed.response.status).toBe(200)
@@ -1259,7 +1259,7 @@ describe('task collaboration (S1)', () => {
 
     const titleLocked = await rpcAs(userA.token, 'task/update', { id: task.id, title: 'Nope' })
     expect(titleLocked.response.status).toBe(400)
-    expect(String(titleLocked.body.message)).toContain('任务已关闭，标题不可修改')
+    expect(String(titleLocked.body.message)).toBe('任务已关闭，设置不可修改')
 
     const recurringClosed = await rpcAs(userA.token, 'task/update', {
       id: task.id,

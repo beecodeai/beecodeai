@@ -239,13 +239,8 @@ const taskCreate: RpcHandler = async (ctx, raw) => {
       : normalizeRecurrenceRule(input.recurrenceRule)
     : null
   const dtstart = isRecurring ? (input.dtstart ?? null) : null
-  const timezone = input.timezone ?? 'UTC'
-  // 新任务只有客户端知道用户时区；API 不传按 UTC（与改动前完全一致）。
-  if (isRecurring && input.replaceTaskId === undefined) {
-    assertSchedule({ recurrenceRule, dtstart, timezone })
-  } else if (!isRecurring) {
-    assertTimeZone(timezone)
-  }
+  // 所有 create 都必须由调用方给出时区；replace 继承源任务，不读入参。
+  const timezone = input.timezone
   const sourceEventId = input.sourceEventId ?? null
   const task = await ctx.deps.committedChanges.transaction(ctx.deps.db.orm, async (tx, changes) => {
     // 替代：先读到被替代任务的仓库，按它的仓库做创建权限校验（与 task/update 的锁序一致：先库后任务）。
@@ -459,6 +454,11 @@ const taskCreate: RpcHandler = async (ctx, raw) => {
     } else {
       referencedRepoIds = await resolveReferencedRepoIds(tx, actor, mentions.repoIds)
     }
+    if (replaceTarget === null) {
+      if (timezone === undefined) throw new RpcError('InvalidParams', '创建任务必须提供 timezone')
+      if (isRecurring) assertSchedule({ recurrenceRule, dtstart, timezone })
+      else assertTimeZone(timezone)
+    }
     // 替代时继承旧任务的调度配置；普通创建用入参算出来的值。
     const schedule =
       replaceTarget === null
@@ -466,9 +466,15 @@ const taskCreate: RpcHandler = async (ctx, raw) => {
             isRecurring,
             recurrenceRule,
             dtstart,
-            timezone,
+            // 上面已保证非 replace 时 timezone 存在。
+            timezone: timezone as string,
             recurringAgentIds: isRecurring ? (seriesColumns ?? []) : [],
-            nextRunAt: recurringCursor({ enabled: isRecurring, recurrenceRule, dtstart, timezone }),
+            nextRunAt: recurringCursor({
+              enabled: isRecurring,
+              recurrenceRule,
+              dtstart,
+              timezone: timezone as string,
+            }),
           }
         : {
             isRecurring: true,

@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest'
 import { runWithJsonResponse } from './run-cli-test-helpers'
 
 const author = { authorId: 529838, authorType: 'agent', authorTaskId: 1019 }
+// 新任务都带时区：当前任务没有时区时取 CLI 本机。
+const hostTimeZone = Intl.DateTimeFormat().resolvedOptions().timeZone
 
 describe('task CLI placement', () => {
   it('creates a task with repo-id and team-id', async () => {
@@ -21,12 +23,13 @@ describe('task CLI placement', () => {
       { id: 1 },
     )
     expect(result.exitCode).toBe(0)
-    expect(requests).toHaveLength(1)
-    expect(requests[0]?.body).toEqual({
+    const created = requests.find((entry) => entry.request.url.endsWith('/api/task/create'))
+    expect(created?.body).toEqual({
       teamId: 3,
       repoId: 7,
       title: '有库',
       sourceEventId: 42,
+      timezone: hostTimeZone,
       ...author,
     })
   })
@@ -37,10 +40,12 @@ describe('task CLI placement', () => {
       { id: 1 },
     )
     expect(result.exitCode).toBe(0)
-    expect(requests[0]?.body).toEqual({
+    const created = requests.find((entry) => entry.request.url.endsWith('/api/task/create'))
+    expect(created?.body).toEqual({
       repoId: 7,
       title: '有库',
       sourceEventId: 42,
+      timezone: hostTimeZone,
       ...author,
     })
   })

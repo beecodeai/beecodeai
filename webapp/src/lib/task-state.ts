@@ -49,8 +49,9 @@ export function taskRepoLockReason(
   task: Pick<TaskConfig, 'status' | 'agentIds' | 'pausedAgentIds'>,
   hasSessions: boolean,
 ): string | null {
-  if (task.status !== 'open') return '任务已关闭，代码库不可更换；如需更换请先重新打开任务'
-  if (isTaskRunning(task) || hasSessions) return '任务已开始，代码库不可更换；如需更换请新建任务'
+  if (task.status !== 'open') return '任务已关闭，设置不可修改；如需更换代码库请先重新打开任务'
+  if (isTaskRunning(task) || hasSessions)
+    return '任务已开始运行，设置不可修改；如需更换代码库请新建任务'
   return null
 }
 

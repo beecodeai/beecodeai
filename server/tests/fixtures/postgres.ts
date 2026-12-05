@@ -108,6 +108,12 @@ export async function seedTestTeamDefaults(
   await database.orm.execute(
     sql.raw(`ALTER TABLE "tasks" ALTER COLUMN "teamId" SET DEFAULT ${defaultTeamId}`),
   )
+  // 大量既有夹具直接 INSERT tasks 不带 timezone（早于 0005 删除 default）。测试库补回这一列，
+  // 让它们聚焦各自行为；生产迁移 0005 已删除 default，产品的 create / replace / 继任 / self-test
+  // 都显式写时区。
+  await database.orm.execute(
+    sql.raw(`ALTER TABLE "tasks" ALTER COLUMN "timezone" SET DEFAULT 'UTC'`),
+  )
   return defaultTeamId
 }
 

@@ -176,8 +176,9 @@ export function RecurringTaskCard({
         </span>
         <span
           className={cn(
-            'inline-flex items-center gap-[3px] shrink-0',
-            'text-[12px] font-medium leading-none whitespace-nowrap',
+            // 规则 + 时区在窄列里放不下：允许收缩并在自身区域内横向滚动，不折行、不截断、不溢出卡片（425/426 口径）。
+            'inline-flex min-w-0 max-w-[60%] items-center gap-[3px] overflow-x-auto',
+            'text-[12px] font-medium leading-none whitespace-nowrap text-scroll',
             ruleMeta.className,
           )}
         >

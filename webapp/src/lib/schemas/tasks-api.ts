@@ -80,8 +80,8 @@ export interface CreateTaskParams {
   isRecurring?: boolean
   recurrenceRule?: string | null
   dtstart?: number | null
-  /** 任务时区（IANA）：首次设置重复规则时由客户端传设备时区。 */
-  timezone?: string
+  /** 任务时区（IANA）：所有创建都必须由客户端传设备/本机时区。 */
+  timezone: string
   recurringAgentIds?: number[]
 }
 

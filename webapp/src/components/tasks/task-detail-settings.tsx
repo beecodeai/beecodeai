@@ -33,12 +33,17 @@ import { useClipboard } from '@/hooks/use-clipboard'
 import { formatTaskReferenceFor } from '@/lib/display-labels'
 import { isRepoArchived, isRepoSelectable } from '@/lib/repo-source.js'
 import { draftToRrule, draftToSummary, isDraftRepresentable } from '@/lib/rrule-draft'
-import { describeRrule, timeZoneSuffix } from '@/lib/rrule-utils'
+import { describeRrule } from '@/lib/rrule-utils'
 import type { TaskConfig } from '@/lib/schemas/task-events'
 import { errorText } from '@/lib/sdk'
 import type { TaskAgentChange } from '@/lib/sdk/modules/task.js'
 import { type TaskActivityCounts, taskLifecycle } from '@/lib/task-state'
-import { deviceTimeZone, formatDateTimeInZone } from '@/lib/timezone'
+import {
+  detectedDeviceTimeZone,
+  deviceTimeZone,
+  formatDateTimeInZone,
+  timeZoneDisplayName,
+} from '@/lib/timezone'
 import { cn } from '@/lib/utils'
 import type { AgentConfig } from '@/services/agent-store'
 import { type RepoConfig, useRepoStore } from '@/services/repo-store'
@@ -97,12 +102,23 @@ export function TaskDetailSettings({
   // （与保存口径一致，弹层的时区标注才不会说错）。
   const taskTimeZone =
     task.recurrenceRule === null ? deviceTimeZone() : task.timezone || deviceTimeZone()
+  // 原始设备时区：取不到就是 null，不用带 UTC 兜底的 deviceTimeZone 判断（否则会把 UTC 当成用户时区）。
+  const deviceTz = detectedDeviceTimeZone()
+  // 时区行只对待办 + 有定时规则 + 本机时区已知且与任务不一致的任务出现；下面已有独立行，重复设置不再带后缀。
+  const canChangeTimezone =
+    isPending &&
+    task.isRecurring &&
+    task.recurrenceRule !== null &&
+    deviceTz !== null &&
+    task.timezone !== deviceTz
   // 可视化构造器表达不了的旧规则（YEARLY、带 BYHOUR 的外部规则）：行里显示真实描述，
   // 弹层给一句通用提示；确认即按新设置替换。
   const legacyRule =
     task.isRecurring && task.recurrenceRule !== null && !isDraftRepresentable(task.recurrenceRule)
   const [recurringTouched, setRecurringTouched] = useState(false)
   const [repeatOpen, setRepeatOpen] = useState(false)
+  const [timezoneOpen, setTimezoneOpen] = useState(false)
+  const [changingTimezone, setChangingTimezone] = useState(false)
   const [defaultAgentsOpen, setDefaultAgentsOpen] = useState(false)
   // 显式角色，不用数组下标：执行者 / 审查者各一个槽位；只存被设了角色的人。
   const [defaultAgentsDraft, setSeriesDraft] = useState<{
@@ -121,7 +137,9 @@ export function TaskDetailSettings({
           legacyRule && !recurringTouched
             ? describeRrule(task.recurrenceRule, task.dtstart, 'short', taskTimeZone)
             : draftToSummary(recurringState.draft, 'short', taskTimeZone)
-        }${timeZoneSuffix(taskTimeZone)}`
+        }`
+  // 时区弹层只描述已保存的规则，不受重复设置里未保存的草稿影响。
+  const savedRepeatSummary = describeRrule(task.recurrenceRule, task.dtstart, 'short', taskTimeZone)
   const [isUploading, setIsUploading] = useState(false)
   const [submitting, setSubmitting] = useState(false)
   const [titleDialogOpen, setTitleDialogOpen] = useState(false)
@@ -340,6 +358,23 @@ export function TaskDetailSettings({
     }
   }
 
+  const handleTimezoneChange = async () => {
+    if (!deviceTz) {
+      toast.error('无法确定设备时区，请检查系统时区设置')
+      return
+    }
+    setChangingTimezone(true)
+    try {
+      await updateTask(task.id, { timezone: deviceTz })
+      setTimezoneOpen(false)
+      toast.success('时区已修改')
+    } catch (error) {
+      toast.error(errorText(error))
+    } finally {
+      setChangingTimezone(false)
+    }
+  }
+
   const handleTitleSave = async (value: string): Promise<string | null> => {
     const next = value.trim()
     if (!next || next === task.title) return null
@@ -447,6 +482,14 @@ export function TaskDetailSettings({
     </div>
   ) : null
 
+  const timezoneRow = canChangeTimezone ? (
+    <ActionRow
+      label="时区"
+      value={`${timeZoneDisplayName(task.timezone)}（${task.timezone}）`}
+      onClick={() => setTimezoneOpen(true)}
+    />
+  ) : null
+
   const repeatRow = isPending ? (
     <ActionRow label="重复设置" value={repeatSummary} onClick={() => setRepeatOpen(true)} />
   ) : task.isRecurring ? (
@@ -535,6 +578,12 @@ export function TaskDetailSettings({
               )}
               <Separator />
               {repeatRow}
+              {timezoneRow && (
+                <>
+                  <Separator />
+                  {timezoneRow}
+                </>
+              )}
               {recurringState.isRecurring && (
                 <>
                   <Separator />
@@ -853,6 +902,47 @@ export function TaskDetailSettings({
           </>
         }
       />
+      {/* 设备时区未知时不给入口，弹层只在已知目标时区时存在。 */}
+      {deviceTz !== null && (
+        <Modal
+          open={timezoneOpen}
+          onOpenChange={(next) => !next && setTimezoneOpen(false)}
+          variant="confirm"
+          busy={changingTimezone}
+          title="任务时区"
+          description={
+            <div className="space-y-1">
+              <div>
+                当前：{timeZoneDisplayName(task.timezone)}（{task.timezone}）
+              </div>
+              <div>
+                改为：{timeZoneDisplayName(deviceTz)}（{deviceTz}）
+              </div>
+              <div>规则钟点不变：{savedRepeatSummary}</div>
+            </div>
+          }
+          footer={
+            <>
+              <Button
+                variant="primary"
+                size="lg"
+                disabled={changingTimezone}
+                onClick={() => void handleTimezoneChange()}
+              >
+                {changingTimezone ? '保存中…' : `改为${timeZoneDisplayName(deviceTz)}`}
+              </Button>
+              <Button
+                variant="outline"
+                size="lg"
+                disabled={changingTimezone}
+                onClick={() => setTimezoneOpen(false)}
+              >
+                取消
+              </Button>
+            </>
+          }
+        />
+      )}
       <RepeatSheet
         open={repeatOpen}
         state={recurringState}

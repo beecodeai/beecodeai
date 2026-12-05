@@ -1,7 +1,14 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { draftToRrule } from '@/lib/rrule-draft'
 import { describeRrule, timeZoneSuffix } from '@/lib/rrule-utils'
-import { deviceTimeZone, wallPartsInZone, zonedWallToEpoch } from '@/lib/timezone'
+import {
+  detectedDeviceTimeZone,
+  deviceTimeZone,
+  requireDeviceTimeZone,
+  timeZoneDisplayName,
+  wallPartsInZone,
+  zonedWallToEpoch,
+} from '@/lib/timezone'
 
 function wall(
   timeZone: string,
@@ -82,10 +89,51 @@ describe('describeRrule 按任务时区显示', () => {
 })
 
 describe('timeZoneSuffix', () => {
-  it('同时区不标注，跨时区标注', () => {
+  it('同时区不标注，跨时区标注中文名', () => {
     expect(timeZoneSuffix(deviceTimeZone())).toBe('')
     const other = deviceTimeZone() === 'UTC' ? 'Asia/Shanghai' : 'UTC'
-    expect(timeZoneSuffix(other)).toBe(` · ${other}`)
+    expect(timeZoneSuffix(other)).toBe(` · ${timeZoneDisplayName(other)}`)
+  })
+})
+
+describe('timeZoneDisplayName', () => {
+  it('用中文显示 IANA 时区', () => {
+    expect(timeZoneDisplayName('Asia/Shanghai')).toBe('中国标准时间')
+    expect(timeZoneDisplayName('UTC')).toBe('协调世界时')
+  })
+
+  it('无效时区退回 IANA 原名，不抛错', () => {
+    expect(timeZoneDisplayName('Mars/Base')).toBe('Mars/Base')
+  })
+})
+
+describe('detectedDeviceTimeZone', () => {
+  it('浏览器给不出时区时返回 null，不落 UTC', () => {
+    const spy = vi
+      .spyOn(Intl.DateTimeFormat.prototype, 'resolvedOptions')
+      .mockReturnValue({ timeZone: '' } as Intl.ResolvedDateTimeFormatOptions)
+    try {
+      expect(detectedDeviceTimeZone()).toBeNull()
+    } finally {
+      spy.mockRestore()
+    }
+  })
+
+  it('正常返回设备时区', () => {
+    expect(detectedDeviceTimeZone()).toBe(Intl.DateTimeFormat().resolvedOptions().timeZone)
+  })
+})
+
+describe('requireDeviceTimeZone', () => {
+  it('取不到设备时区时抛错，不落 UTC', () => {
+    const spy = vi
+      .spyOn(Intl.DateTimeFormat.prototype, 'resolvedOptions')
+      .mockReturnValue({ timeZone: '' } as Intl.ResolvedDateTimeFormatOptions)
+    try {
+      expect(() => requireDeviceTimeZone()).toThrow('无法确定设备时区')
+    } finally {
+      spy.mockRestore()
+    }
   })
 })
 

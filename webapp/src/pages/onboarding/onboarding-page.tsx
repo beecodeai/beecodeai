@@ -20,6 +20,7 @@ import type { Computer } from '@/lib/schemas/computers-api'
 import type { ModelApi } from '@/lib/schemas/provider-api'
 import type { AgentModelOptions } from '@/lib/schemas/runtime-api'
 import { errorText, isSdkError } from '@/lib/sdk'
+import { requireDeviceTimeZone } from '@/lib/timezone'
 import { cn } from '@/lib/utils'
 import { getClient } from '@/services/agent-client'
 import { fromApi, useAgentStore } from '@/services/agent-store'
@@ -621,7 +622,11 @@ export function OnboardingPage({ className }: { className?: string }) {
         } else {
           if (!repo) throw new Error('缺少可用的代码库，去「我的 → 代码库」创建一个')
           if (taskIdRef.current === null) {
-            const task = await client.task.create({ repoId: repo.id, title: FIRST_TASK_TITLE })
+            const task = await client.task.create({
+              repoId: repo.id,
+              title: FIRST_TASK_TITLE,
+              timezone: requireDeviceTimeZone(),
+            })
             taskIdRef.current = task.id
             useTaskStore.getState().addTaskFromApi(task)
           }
@@ -638,7 +643,11 @@ export function OnboardingPage({ className }: { className?: string }) {
       }
       if (!repo) throw new Error('缺少可用的代码库，去「我的 → 代码库」创建一个')
       if (taskIdRef.current === null) {
-        const task = await client.task.create({ repoId: repo.id, title: FIRST_TASK_TITLE })
+        const task = await client.task.create({
+          repoId: repo.id,
+          title: FIRST_TASK_TITLE,
+          timezone: requireDeviceTimeZone(),
+        })
         taskIdRef.current = task.id
       }
       await sendFirstComment(client, taskIdRef.current, agentId)

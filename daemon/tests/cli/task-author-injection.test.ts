@@ -2,13 +2,14 @@ import { describe, expect, it } from 'vitest'
 import { runWithJsonResponse } from './run-cli-test-helpers'
 
 const author = { authorId: 529838, authorType: 'agent', authorTaskId: 1019 }
+const hostTimeZone = Intl.DateTimeFormat().resolvedOptions().timeZone
 
 describe('task and comment author injection', () => {
   it.each([
     [
       ['task', 'create', '--repo-id', '7', '--title', 'title', '--source-event', '42'],
       'task/create',
-      { repoId: 7, title: 'title', sourceEventId: 42, ...author },
+      { repoId: 7, title: 'title', sourceEventId: 42, timezone: hostTimeZone, ...author },
     ],
     [
       [
@@ -24,7 +25,14 @@ describe('task and comment author injection', () => {
         '42',
       ],
       'task/create',
-      { repoId: 7, title: 'title', parentTaskId: 5, sourceEventId: 42, ...author },
+      {
+        repoId: 7,
+        title: 'title',
+        parentTaskId: 5,
+        sourceEventId: 42,
+        timezone: hostTimeZone,
+        ...author,
+      },
     ],
     [
       ['task', 'update', '--id', '9', '--title', 'next'],
@@ -73,9 +81,9 @@ describe('task and comment author injection', () => {
     const { result, requests } = await runWithJsonResponse([...argv], { id: 9, ...body })
 
     expect(result.exitCode).toBe(0)
-    expect(requests).toHaveLength(1)
-    expect(requests[0].request.url).toBe(`https://server.example.test/control/api/${method}`)
-    expect(requests[0].body).toEqual(body)
+    const target = requests.find((entry) => entry.request.url.endsWith(`/control/api/${method}`))
+    expect(target?.request.url).toBe(`https://server.example.test/control/api/${method}`)
+    expect(target?.body).toEqual(body)
   })
 
   it('does not require context for task reads', async () => {

@@ -6,7 +6,7 @@
  */
 
 import { RRule, type Weekday as RRuleWeekday } from 'rrule'
-import { deviceTimeZone, wallPartsInZone } from './timezone'
+import { deviceTimeZone, timeZoneDisplayName, wallPartsInZone } from './timezone'
 
 // ─── Types ───────────────────────────────────────────────────────────
 
@@ -108,7 +108,7 @@ export function canDescribeRule(recurrenceRule: string | null): boolean {
 /** 任务时区和当前设备不同时，摘要后追加「 · 时区」。 */
 export function timeZoneSuffix(timeZone: string | null | undefined): string {
   if (!timeZone) return ''
-  return timeZone === deviceTimeZone() ? '' : ` · ${timeZone}`
+  return timeZone === deviceTimeZone() ? '' : ` · ${timeZoneDisplayName(timeZone)}`
 }
 
 /** 规则类型 — 用于 UI 图标和配色区分 */
