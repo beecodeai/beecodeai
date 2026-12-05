@@ -8,6 +8,8 @@ import { join } from 'node:path'
 import {
 	ELF_ALIGNMENT_ALLOWLIST,
 	RuntimeBuildError,
+	bootstrapFileName,
+	bootstrapFileNameProblem,
 	buildBootstrapCheckList,
 	copyPrefixFiles,
 	installScreen,
@@ -22,6 +24,7 @@ import {
 	extractSysroot,
 	materializeCache,
 	parseSymlinkList,
+	readLock,
 	readZipEntries,
 	readZipEntryText,
 	sha256File,
@@ -102,18 +105,20 @@ function makeAssets(t) {
 	write(join(assetsDir, 'tzdata/tzdata_2026f-0+deb13u1_all.deb'), 'tzdata-bytes', 0o644)
 	write(join(assetsDir, 'meilisearch/v1.56.1/meilisearch-android-aarch64'), 'meili-bytes', 0o755)
 	write(join(assetsDir, 'meilisearch/v1.56.1/build-info.json'), '{}', 0o644)
-	write(join(assetsDir, 'bootstrap/bootstrap-aarch64.zip'), BOOTSTRAP_ZIP)
-	write(join(assetsDir, 'bootstrap/bootstrap-aarch64.zip.zst'), 'bootstrap-zstd-bytes')
+	const version = '2026.11.29-r1+apt.android-7'
+	const bootstrapFile = bootstrapFileName(version)
+	write(join(assetsDir, 'bootstrap/' + bootstrapFile), BOOTSTRAP_ZIP)
+	write(join(assetsDir, 'bootstrap/' + bootstrapFile + '.zst'), 'bootstrap-zstd-bytes')
 	const lock = {
 		schemaVersion: 1,
 		termuxBootstrap: {
-			version: 'test',
-			file: 'bootstrap-aarch64.zip',
+			version,
+			file: bootstrapFile,
 			size: BOOTSTRAP_ZIP.length,
-			sha256: sha256File(join(assetsDir, 'bootstrap/bootstrap-aarch64.zip')),
-			zstdFile: 'bootstrap-aarch64.zip.zst',
+			sha256: sha256File(join(assetsDir, 'bootstrap/' + bootstrapFile)),
+			zstdFile: bootstrapFile + '.zst',
 			zstdSize: 20,
-			zstdSha256: sha256File(join(assetsDir, 'bootstrap/bootstrap-aarch64.zip.zst')),
+			zstdSha256: sha256File(join(assetsDir, 'bootstrap/' + bootstrapFile + '.zst')),
 		},
 		termux: { packages: [{ package: 'demo', version: '1.0', arch: 'aarch64', file: 'demo_1.0_aarch64.deb', size: 9, sha256: sha256File(join(assetsDir, 'debs/demo_1.0_aarch64.deb')) }] },
 		pi: { version: '1.4.0', file: 'pi-1.4.0-node_modules.tar.zst', size: 8, sha256: sha256File(join(assetsDir, 'pi/pi-1.4.0-node_modules.tar.zst')) },
@@ -158,6 +163,41 @@ test('update-lock 只替换重算段，保留 bootstrap/sysroot/prebuilt', () =>
 	assert.equal(lock.meilisearch.version, 'v2.0.0')
 })
 
+test('bootstrap 文件名由版本派生，构建校验拒绝固定名', (t) => {
+	assert.equal(bootstrapFileName('2026.11.29-r1+apt.android-7'), 'bootstrap-aarch64-2026.11.29-r1+apt.android-7.zip')
+
+	const { assetsDir, lock } = makeAssets(t)
+	assert.doesNotThrow(() => verifyAssets({ assetsDir, lock }))
+
+	// 云盘 bootstrap/ 全体分支共用：固定名会被别的分支的升级覆盖，用资产之前就拒绝。
+	const fixedName = { ...lock, termuxBootstrap: { ...lock.termuxBootstrap, file: 'bootstrap-aarch64.zip' } }
+	assert.match(bootstrapFileNameProblem(fixedName), /termuxBootstrap\.file 应为 bootstrap-aarch64-/)
+	assert.throws(() => verifyAssets({ assetsDir, lock: fixedName }), /termuxBootstrap\.file 应为/)
+
+	const wrongZstd = { ...lock, termuxBootstrap: { ...lock.termuxBootstrap, zstdFile: 'bootstrap-aarch64.zip.zst' } }
+	assert.throws(() => verifyAssets({ assetsDir, lock: wrongZstd }), /termuxBootstrap\.zstdFile 应为/)
+})
+
+test('升级中间态（version 已是新版、file 还是上一版）能通过 readLock', (t) => {
+	const { lock } = makeAssets(t)
+	const repoRoot = workspace(t)
+	const lockDir = join(repoRoot, 'deploy/android-runtime')
+	mkdirSync(lockDir, { recursive: true })
+	writeFileSync(
+		join(lockDir, 'packages.lock.json'),
+		JSON.stringify({
+			...lock,
+			termuxBootstrap: {
+				...lock.termuxBootstrap,
+				file: 'bootstrap-aarch64-2026.11.15-r1+apt.android-7.zip',
+				zstdFile: 'bootstrap-aarch64-2026.11.15-r1+apt.android-7.zip.zst',
+			},
+		}),
+	)
+	// pack-bootstrap.mjs 读锁就是为了回填这两个字段，这里不能拦。
+	assert.doesNotThrow(() => readLock(repoRoot))
+})
+
 test('verifyAssets 通过并返回解包/拷贝要用的路径', (t) => {
 	const { assetsDir, lock } = makeAssets(t)
 	const result = verifyAssets({ assetsDir, lock })
@@ -166,8 +206,8 @@ test('verifyAssets 通过并返回解包/拷贝要用的路径', (t) => {
 	assert.ok(result.ccusagePath.endsWith('ccusage-linux-arm64-20.1.2.tgz'))
 	assert.ok(result.tzdataPath.endsWith('tzdata_2026f-0+deb13u1_all.deb'))
 	assert.ok(result.meiliBinary.endsWith('meilisearch-android-aarch64'))
-	assert.ok(result.bootstrapPath.endsWith('bootstrap/bootstrap-aarch64.zip'))
-	assert.ok(result.bootstrapZstdPath.endsWith('bootstrap/bootstrap-aarch64.zip.zst'))
+	assert.ok(result.bootstrapPath.endsWith('bootstrap/bootstrap-aarch64-2026.11.29-r1+apt.android-7.zip'))
+	assert.ok(result.bootstrapZstdPath.endsWith('bootstrap/bootstrap-aarch64-2026.11.29-r1+apt.android-7.zip.zst'))
 	assert.deepEqual(result.bootstrapCheckList, ['bin/apt', 'bin/bash', 'bin/dpkg'])
 })
 
