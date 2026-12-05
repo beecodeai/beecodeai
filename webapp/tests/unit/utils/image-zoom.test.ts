@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
+  clampImageOffset,
   clampImageScale,
   IMAGE_PINCH_ZOOM_COEF,
   IMAGE_SCALE_FLOOR,
@@ -39,6 +40,31 @@ describe('clampImageScale', () => {
     expect(clampImageScale(1.2, 12.86)).toBe(1.2)
     expect(clampImageScale(99, 12.86)).toBeCloseTo(12.86, 2)
     expect(clampImageScale(Number.NaN, 4)).toBe(1)
+  })
+})
+
+describe('clampImageOffset', () => {
+  it('适应窗口时图片边缘可以到中线', () => {
+    // 322 宽的图适应窗口，最多平移 161，边缘正好到中线；再多就夹住。
+    expect(clampImageOffset(161, 322)).toBe(161)
+    expect(clampImageOffset(-161, 322)).toBe(-161)
+    expect(clampImageOffset(1000, 322)).toBe(161)
+    expect(clampImageOffset(-1000, 322)).toBe(-161)
+  })
+
+  it('传进来的显示长度已经乘过缩放', () => {
+    // 同一张 322 宽的图放大 2 倍，显示长度是 644，边缘到中线需要 322。
+    expect(clampImageOffset(1000, 644)).toBe(322)
+    expect(clampImageOffset(-1000, 644)).toBe(-322)
+  })
+
+  it('小图只允许移自身尺寸的一半，不会被推飞', () => {
+    expect(clampImageOffset(100, 100)).toBe(50)
+    expect(clampImageOffset(-100, 100)).toBe(-50)
+  })
+
+  it('尺寸还没量出来时不产生平移动量', () => {
+    expect(clampImageOffset(100, 0)).toBe(0)
   })
 })
 

@@ -70,6 +70,22 @@ export function clampImageScale(scale: number, maxScale: number): number {
 }
 
 /**
+ * 标注页的平移范围：图片边缘可以拖到视口中线，但中线始终留在图内。
+ *
+ * displayedLength 是内容在当前缩放下的显示长度（已经乘过 transform.scale）。
+ * 上限 = 它的一半：适应窗口时是图片自身尺寸的一半；放大后按放大后的尺寸算。
+ * 不设固定像素：小图不会被推飞，大图也能把边拖到中间。
+ *
+ * 不能改成「无边界」：标注页没有边界时，手指一甩就把图推出可视区，
+ * 下一个手势从越界位置继续，看起来就是跳位。中线覆盖保证任何时刻都看得见图。
+ * 预览页不用这个函数：它是看图器，平移仍钳在图片边界内。
+ */
+export function clampImageOffset(offset: number, displayedLength: number): number {
+  const limit = Math.max(0, displayedLength) / 2
+  return Math.min(limit, Math.max(-limit, offset))
+}
+
+/**
  * 当前比例相对原图的百分比。
  *
  * nativeScale = 原图宽度 / 适配后的显示宽度（100% 表示原图 1:1）。
