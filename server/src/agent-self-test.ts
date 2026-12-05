@@ -286,8 +286,14 @@ export async function runAgentSelfTest(
       // A frame merged while the evidence query was in flight is authoritative.
       throwIfRuntimeFailure()
       if (comment !== undefined && turnCompleted) break
-      if (state.terminal.kind === 'closed')
-        throw missingEvidenceError(comment !== undefined, turnCompleted)
+      if (state.terminal.kind === 'closed') {
+        // 终态可能在证据查询期间才落地：此时 comment 是查询开始时的旧值，关掉后再读一次，
+        // 避免把已写入但没被上一次快照看到的评论判成缺失。
+        comment = await hasSelfTestComment(db, taskId, agentId)
+        if (!(comment !== undefined && turnCompleted))
+          throw missingEvidenceError(comment !== undefined, turnCompleted)
+        break
+      }
       if (relayEnded) {
         if (!catchUpAttempted) {
           try {

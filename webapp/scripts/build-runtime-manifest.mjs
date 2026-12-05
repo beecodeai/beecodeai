@@ -142,32 +142,46 @@ export function collectManifestEntries({ runtimeRoot, prefixRoot }) {
  * libicu 的库名就是包版本（79.1 → libicuuc.so.79.1）、soname 链接取 major（→ .so.79），
  * 从 lock 推导，升级时不用再改这里；libxml2/zlib 的 soname 与包版本不同，仍写死。
  */
-const libicuVersion = JSON.parse(
-  readFileSync(new URL('../../deploy/android-runtime/packages.lock.json', import.meta.url), 'utf8'),
-).termux.packages.find((pkg) => pkg.package === 'libicu')?.version
-if (!libicuVersion) throw new Error('packages.lock.json 里找不到 libicu')
-const libicuMajor = libicuVersion.split('.')[0]
-export const INTEGRITY_FILES = [
-  'usr/bin/bun',
-  'usr/bin/postgres',
-  'usr/bin/meilisearch',
-  `usr/lib/libicuuc.so.${libicuVersion}`,
-  `usr/lib/libicui18n.so.${libicuVersion}`,
-  'usr/lib/libcrypto.so.3',
-  'usr/lib/libssl.so.3',
-  'usr/lib/libxml2.so.16.1.4',
-  'usr/lib/libz.so.1.3.2',
-  'usr/lib/libandroid-execinfo.so',
-  'usr/lib/libandroid-shmem.so',
-]
+/** libicu 版本从 lock 读；调用时读，导入本脚本不应产生文件系统依赖（单测在 jsdom 里导入它）。 */
+function libicuVersion() {
+  const lock = JSON.parse(
+    readFileSync(
+      new URL('../../deploy/android-runtime/packages.lock.json', import.meta.url),
+      'utf8',
+    ),
+  )
+  const version = lock.termux.packages.find((pkg) => pkg.package === 'libicu')?.version
+  if (!version) throw new Error('packages.lock.json 里找不到 libicu')
+  return version
+}
+
+function integrityFiles() {
+  const version = libicuVersion()
+  return [
+    'usr/bin/bun',
+    'usr/bin/postgres',
+    'usr/bin/meilisearch',
+    `usr/lib/libicuuc.so.${version}`,
+    `usr/lib/libicui18n.so.${version}`,
+    'usr/lib/libcrypto.so.3',
+    'usr/lib/libssl.so.3',
+    'usr/lib/libxml2.so.16.1.4',
+    'usr/lib/libz.so.1.3.2',
+    'usr/lib/libandroid-execinfo.so',
+    'usr/lib/libandroid-shmem.so',
+  ]
+}
 
 /** 必需库的 soname 链接；只写 size/sha 恢复不了链接，必须显式登记 target。 */
-export const INTEGRITY_LINKS = [
-  `usr/lib/libicuuc.so.${libicuMajor}`,
-  `usr/lib/libicui18n.so.${libicuMajor}`,
-  'usr/lib/libxml2.so.16',
-  'usr/lib/libz.so.1',
-]
+function integrityLinks() {
+  const major = libicuVersion().split('.')[0]
+  return [
+    `usr/lib/libicuuc.so.${major}`,
+    `usr/lib/libicui18n.so.${major}`,
+    'usr/lib/libxml2.so.16',
+    'usr/lib/libz.so.1',
+  ]
+}
 
 function sha256(buffer) {
   return createHash('sha256').update(buffer).digest('hex')
@@ -184,7 +198,7 @@ export function writeRuntimeIntegrity({ runtimeRoot }) {
     .split('\n')
     .filter((line) => line.length > 0)
   const linksInManifest = new Map()
-  const filePaths = new Set(INTEGRITY_FILES)
+  const filePaths = new Set(integrityFiles())
   for (const line of manifest) {
     const [path, extra] = line.split('\t')
     if (path.startsWith('LINK:')) {
@@ -205,7 +219,7 @@ export function writeRuntimeIntegrity({ runtimeRoot }) {
       exec: (statSync(absolute).mode & 0o111) === 0 ? 0 : 1,
     }
   })
-  const links = INTEGRITY_LINKS.map((path) => {
+  const links = integrityLinks().map((path) => {
     const target = linksInManifest.get(path)
     if (!target) throw new Error(`integrity 清单里的链接没有 manifest 条目：${path}`)
     return { path, target }
