@@ -150,12 +150,14 @@ export function CreateTaskDialog() {
     // 落点只在草稿有内容时跟着恢复：只换了团队 / 库就关闭，不把这个选择带进下一次。
     const restoreLanding = draftHasContent(savedDraft)
     // 分享预填：追加在已有草稿后面，不清空、不覆盖用户没写完的草稿。
-    // 预填先落到 ref 再消费：StrictMode 会把 effect 跑两遍，第二遍不能再消费一次，
-    // 否则拿到 null 会把刚预填好的正文覆盖回草稿。
+    // 追加必须幂等：effect 可能跑第二遍（StrictMode、或草稿已写回带预填的正文），
+    // 这时草稿里已经包含这段分享，再拼一次就会出现两遍同样的内容。
     const prefill = prefillRef.current ?? useCreateTaskStore.getState().consumePrefill()
-    const shared = prefill?.text
-      ? [savedDraft.description, prefill.text].filter(Boolean).join('\n\n')
-      : savedDraft.description
+    const draftText = savedDraft.description
+    const shared =
+      prefill?.text && !draftText.includes(prefill.text)
+        ? [draftText, prefill.text].filter(Boolean).join('\n\n')
+        : draftText
     prefillRef.current = prefill
     setSkippedFileNames(prefill?.skippedFileNames ?? [])
     pendingPrefillFilesRef.current = prefill?.files ?? []

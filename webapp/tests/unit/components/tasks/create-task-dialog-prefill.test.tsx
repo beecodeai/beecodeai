@@ -250,6 +250,35 @@ describe('创建任务层：分享预填', () => {
     expect(screen.getByText(/recording.mp4」超过 10 MiB/)).toBeInTheDocument()
   })
 
+  it('草稿里已经带上这段分享时不再追加（重复打开不会出现两遍）', async () => {
+    getCreateTaskDraftStore(scope)
+      .getState()
+      .setDraft({
+        description: '两段录屏一起带上\n\n第二条分享：排期确认',
+        teamId: null,
+        repoId: null,
+        recurring: {
+          isRecurring: false,
+          triggerMode: 'manual',
+          draft: { kind: 'manual' },
+          recurringAgentId: null,
+        },
+        agentChanges: [],
+      })
+    setup({ ...basePrefill, text: '第二条分享：排期确认' })
+    render(
+      <MemoryRouter>
+        <CreateTaskDialog />
+      </MemoryRouter>,
+    )
+
+    await waitFor(() =>
+      expect(screen.getByTestId('editor-text')).toHaveTextContent(/第二条分享：排期确认/),
+    )
+    const text = screen.getByTestId('editor-text').textContent ?? ''
+    expect(text.match(/第二条分享：排期确认/g)).toHaveLength(1)
+  })
+
   it('切换代码库不影响已预填的正文和附件', async () => {
     setup({ ...basePrefill, files: [new File(['x'], '截图.png', { type: 'image/png' })] })
     render(
