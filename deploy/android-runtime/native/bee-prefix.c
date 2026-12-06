@@ -40,6 +40,30 @@ static int beeUnder(const char *path, const char *prefix) {
 	return path[length] == '\0' || path[length] == '/';
 }
 
+/*
+ * 路径的规范写法：/data/data 开头统一成 /data/user/0 开头。
+ *
+ * 两者是同一个目录，但设备上 /proc/self/exe 的写法不同（Android 10 是软链，Android 15 是
+ * 两份并列的 bind mount，realpath 各回各的、统一不了）。只用于比较与切片，不用于访问。
+ */
+const char *beeCanonicalPath(const char *path, char *buffer, size_t size) {
+	if (path == NULL) return NULL;
+	if (strncmp(path, "/data/data", 10) == 0 && (path[10] == '\0' || path[10] == '/')) {
+		snprintf(buffer, size, "/data/user/0%s", path + 10);
+		return buffer;
+	}
+	snprintf(buffer, size, "%s", path);
+	return buffer;
+}
+
+/* 路径是否在 prefix 下；两侧先做写法归一（见 beeCanonicalPath）。 */
+static int beeUnderNormalized(const char *path, const char *prefix) {
+	if (path == NULL || prefix == NULL || prefix[0] == '\0') return 0;
+	char left[PATH_MAX];
+	char right[PATH_MAX];
+	return beeUnder(beeCanonicalPath(path, left, sizeof(left)), beeCanonicalPath(prefix, right, sizeof(right)));
+}
+
 const char *beeCorePrefix(void) {
 	if (gCorePrefix[0] != '\0') return gCorePrefix;
 	/*
@@ -100,11 +124,11 @@ const char *beeProcessPrefix(void) {
 		exe[length] = '\0';
 		const char *user = beeUserPrefix();
 		const char *core = beeCorePrefix();
-		if (user != NULL && beeUnder(exe, user)) {
+		if (user != NULL && beeUnderNormalized(exe, user)) {
 			snprintf(cached, sizeof(cached), "%s", user);
 			return cached;
 		}
-		if (core != NULL && beeUnder(exe, core)) {
+		if (core != NULL && beeUnderNormalized(exe, core)) {
 			snprintf(cached, sizeof(cached), "%s", core);
 			return cached;
 		}
@@ -115,11 +139,11 @@ const char *beeProcessPrefix(void) {
 }
 
 int beePathUnderPrefix(const char *path, const char *prefix) {
-	return beeUnder(path, prefix);
+	return beeUnderNormalized(path, prefix);
 }
 
 int beePathUnderUserPrefix(const char *path) {
-	return beeUnder(path, beeUserPrefix());
+	return beeUnderNormalized(path, beeUserPrefix());
 }
 
 /* ---------------- 路径映射 ---------------- */
@@ -128,11 +152,28 @@ static __thread char beePathBuffer[PATH_MAX * 2];
 
 const char *beeMapPath(const char *path) {
 	if (path == NULL || path[0] != '/') return path;
-	if (!beeUnder(path, BEE_TERMUX_FAKE_PREFIX)) return path;
-	const char *prefix = beeProcessPrefix();
-	if (prefix == NULL || prefix[0] == '\0') return path;
-	snprintf(beePathBuffer, sizeof(beePathBuffer), "%s%s", prefix, path + sizeof(BEE_TERMUX_FAKE_PREFIX) - 1);
-	return beePathBuffer;
+	/* 叶子先于根：files/usr 走进程前缀，files/home 走宿主 HOME，其余落到假前缀根。 */
+	if (beeUnder(path, BEE_TERMUX_FAKE_PREFIX)) {
+		const char *prefix = beeProcessPrefix();
+		if (prefix == NULL || prefix[0] == '\0') return path;
+		snprintf(beePathBuffer, sizeof(beePathBuffer), "%s%s", prefix, path + sizeof(BEE_TERMUX_FAKE_PREFIX) - 1);
+		return beePathBuffer;
+	}
+	if (beeUnder(path, BEE_TERMUX_FAKE_HOME)) {
+		const char *home = beeEnvValue("BEE_TERMUX_HOME");
+		if (home != NULL) {
+			snprintf(beePathBuffer, sizeof(beePathBuffer), "%s%s", home, path + sizeof(BEE_TERMUX_FAKE_HOME) - 1);
+			return beePathBuffer;
+		}
+	}
+	if (beeUnder(path, BEE_TERMUX_FAKE_ROOT)) {
+		const char *rootfs = beeEnvValue("BEE_TERMUX_ROOTFS");
+		if (rootfs != NULL) {
+			snprintf(beePathBuffer, sizeof(beePathBuffer), "%s%s", rootfs, path);
+			return beePathBuffer;
+		}
+	}
+	return path;
 }
 
 int beeMapExecPath(const char *path, char *out, size_t size) {

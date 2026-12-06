@@ -58,7 +58,7 @@ bootstrap 的文件名也带版本号（`bootstrap-aarch64-<版本>.zip`）：�
 
 Gitea CLI `tea` 不内置（45252）：与桌面端一致，在「配置 Gitea 身份」时由 daemon 从
 `dl.gitea.com` 下载官方 `linux-arm64` 制品到 `~/.local/bin/tea`。官方是关闭 CGO 的静态 Go
-程序、不是 PIE，由 compat 层交给 proot + 最小运行库执行，daemon 的 `execFile` 校验、登录
+程序、不是 PIE，由兼容层交给 proot + 最小运行库执行，daemon 的 `execFile` 校验、登录
 和 `tea repos list` 都能跑通（45252 真机实测）。首次配置需要网络；完全离线时按桌面端的
 做法手工安装。
 
@@ -90,11 +90,101 @@ Gitea CLI `tea` 不内置（45252）：与桌面端一致，在「配置 Gitea �
   普通对话、Bash 工具、`run_in_background` 都正常。看到上面那句 dlopen 报错属于预期，不是兼容层坏了。
   不做按引擎的安装分支：体积是安装期下载、不进 APK。
 
+## 兼容层：程序分四类，跑法四种
+
+先说清三个词，后面就好懂了。
+
+1. **Android 不是 Linux**：手机上没有 Linux 的 `/usr`、`/lib`；`/etc` 也不是 Linux 那套（有的设备是指向 `/system/etc` 的只读软链，有的只是一些系统文件）。App 只能写自己的沙箱目录。
+2. **Termux 的程序以为自己住在 Termux 里**：它们编译时把"家"写死成 `/data/data/com.termux/files/usr`，改不了。这个写死的路径叫**假前缀**。
+3. **文件其实放在两处**：随 APK 打包的在 `<App>/runtime/usr`（**核心前缀**，每次装新构建整棵替换；可写，但写进去的东西升级会丢）；用户 `pkg` 装的在 `<App>/data/termux/rootfs/data/data/com.termux/files/usr`（**用户前缀**，持久）。
+
+再认识两个词：
+
+- **Termux 根（rootfs）**：`<App>/data/termux/rootfs` 这一整棵树。除了 `files/usr`（用户前缀）和 `files/home`，还有 `etc`、`var/lib/dpkg`（装包记录）、`cache/apt`（下载缓存）。apt/dpkg 要看到整套系统，不是单个前缀。
+- **proot**：给进程一个伪造的文件系统视图——同一个真实目录，在不同程序眼里可以出现在不同路径上。为什么必须用它：`/data/data/com.termux` 在 Android 上根本不存在，App 也没权限在 `/data/data` 下建目录（真机 `mkdir` 返回 `Permission denied`）。
+
+### 程序分四类
+
+| 类型 | 谁装的 | 例子 | 怎么跑 |
+| --- | --- | --- | --- |
+| 内置核心程序 | 我们，随 APK | node、git、bash、pi、adb | 直接跑（原生），不套 proot |
+| 用户装的 Termux 包 | 用户 `pkg`/`apt` | tree、curl、python、openjdk | 跑包：带假前缀 RUNPATH 的动态程序进 proot（假前缀 → 用户前缀），不带 RUNPATH 的自编译程序原生；装/卸包：进 proot，把用户 rootfs 当 `/` |
+| 用户自带的 Linux 程序 | 用户上传/下载 | Debian 版工具、Go 静态二进制 | 进 proot，借一套最小 glibc 运行库，补 DNS |
+| Android 系统程序 | 系统 | `/system/bin/*` | 原样执行 |
+
+### 每类程序的"家"和持久性
+
+| 类型 | 读哪里 | 写哪里 | 持久吗 |
+| --- | --- | --- | --- |
+| 内置核心程序 | 核心前缀（`<App>/runtime/usr`，随 APK 整棵替换）；`etc` 走 `$PREFIX/etc` | 核心前缀、`HOME`、`TMPDIR` | **不持久**：核心前缀每次新构建整棵替换，装进去的东西会丢 |
+| 用户装的 Termux 包 | 用户前缀 + 假前缀根 | 用户前缀、`HOME` | 持久（用户前缀；Termux 根跑法可见整套 rootfs） |
+| 用户自带的 Linux 程序 | 自己的目录、`HOME` | `HOME` | 持久 |
+| Android 系统程序 | 系统 | 系统 | — |
+
+**内置核心程序不需要持久的 rootfs。** 它们直接跑在 Android 上，**需要我们提供或映射**的路径只有自己的前缀（核心前缀）和 `HOME`/`TMPDIR`（App 数据目录，持久）；程序另外还会读 `/system`、`/proc`、`/dev`、`/apex` 这些 Android 自带的目录，不需要我们映射。
+
+核心前缀**不是只读**的（`> $PREFIX/etc/probe` 能成功，落在 `<App>/runtime/usr/etc`）；核心程序读的 `etc` 也是 `$PREFIX/etc`（`bash.bashrc`、`profile`、`tls` 等），不是 Android 的 `/etc`。`resolv.conf` 是给 proot 里的程序读的；核心 bionic 程序走 netd，不靠它做 DNS。
+
+**用户装的 Termux 包：文件天然持久，跑法看程序形态。**
+
+- 普通动态程序（带假前缀 RUNPATH，例如 `curl`、`bash`）走**用户前缀跑法**：不换根，root 仍是宿主 `/`，只把用户前缀绑到假前缀，再借 Debian sysroot 的 `/etc`、`/usr`、`/lib`；
+- `apt`/`dpkg`、用户前缀里的静态 ELF 才需要把**整套 rootfs** 当 `/`（**Termux 根**，`-r rootfs`）。
+
+一句话判据：**看程序形式和加载路径，不看它读写哪几个目录**——内置核心程序、纯脚本、RUNPATH 不写死假前缀的动态程序 → 原生；RUNPATH 写死假前缀的 bionic 程序 → 用户前缀跑法；要把整套 Termux rootfs 当 `/` 的 `apt`/`dpkg` 与用户前缀里的静态 ELF → Termux 根；用户自带的 glibc/musl/静态 Linux 程序 → 外部程序跑法。
+
+修复后，原生面和两种不换根跑法看到的假前缀根（`/data/data/com.termux`）都是持久 rootfs（Termux 根本来就是 `-r rootfs`）。`cache/apt`、`files/home`、`var/lib/dpkg` 不再随会话消失。
+
+### 一个例子：`pkg install tree`
+
+1. **核心 bash 里直接敲**：`pkg` 是脚本，由用户前缀的 bash 直接跑（原生，没进 proot）；它调 `apt` 时，apt 属于"装包操作" → 进整套 Termux 根（`-r`）→ 看到持久 rootfs 的 `cache/apt` → 真实安装成功。`pkg` 自己的缓存判断在原生面：修复前读不到假前缀根，所以每次先跑一轮 `apt update`；修复后三条判定都不命中，20 分钟内不再 update。
+2. **登录 shell（`bash -lc`，应用终端那种）里敲**：外层 `bash` 自己就是用户装的包（RUNPATH 写死假前缀）→ 整个 shell 进 proot（不换根）；里面的 `pkg`、`apt` 跟着这个 proot 走，不再分发。修复前，这个 proot 的 `/data/data/com.termux` 是临时 glue（实测 `<App>/data/tmp/proot-<pid>-XXXX`，里面只有 `files`），没有 `cache` → 真实安装报 `E: Archives directory /data/data/com.termux/cache/apt/archives/partial is missing`；修复后 `cache` 持久，装成功且不再 update。
+
+### 四种跑法（机制参考）
+
+| 跑法 | 一句话 | 谁走这里 |
+| --- | --- | --- |
+| 原生（直接跑） | 不套 proot，只把假前缀翻译成真实路径 | 内置核心程序、脚本 |
+| 用户前缀（proot 不换根） | 不换根，假前缀 → 用户前缀 | 用户装的 Termux 包（RUNPATH 写死假前缀的动态程序） |
+| 外部程序（proot + 最小运行库） | 不换根，额外借一套 Debian 的 `/usr /lib /etc`，补 DNS | 用户自带的 glibc/musl/静态 Linux 程序 |
+| Termux 根（proot `-r`） | 把用户 rootfs 当 `/` | `apt`/`dpkg`、用户前缀里的静态 ELF |
+
+为什么脚本和动态程序不一样：预载库只负责"把一条 exec 分发到某种跑法"；脚本本身只是被解释器执行（原生），它 exec 出来的每个程序各自判定。要不要进 proot 看它怎么装载、需不需要整套 Termux rootfs 当 `/`、需不需要假前缀里的库，不看它读写哪几个目录。进了 proot 之后不再分发——这也是"换个 shell 结果不一样"的原因。
+
+### 怎么判断（排障先看这三条）
+
+1. **目标进程是谁**：查当前 shell 用 `readlink /proc/$$/exe`，查别的进程把 `$$` 换成它的 PID。直接写 `readlink /proc/self/exe` 查到的是 `readlink` 自己（`/system/bin/toybox`），会看错对象。
+2. **在不在 proot 里**：`grep TracerPid /proc/$$/status`——非 0 只说明这个进程被某个进程跟踪，不一定是 proot（调试器也会让它非 0）；再看 `/proc/<TracerPid>/cmdline` 是不是 proot。`mountinfo` 里没有 `TracerPid`，只用来查挂载。
+3. **看到的是哪套路径**：`grep com.termux /proc/$$/mountinfo` 看 `/data/data/com.termux` 绑到哪。`BEE_EXEC_DEBUG=1` 的预载日志只在分发那一步打，进了 proot 之后就没有——没有日志不能单独当作已进 proot 的证据。
+
+### 各跑法必须守住的契约（换写法不能丢）
+
+- **预载库双向切换环境**：用户进程跑核心 ELF 时切回核心 `PREFIX`/`LD_LIBRARY_PATH`，并补 `GIT_EXEC_PATH`/`GIT_SSH`/`OPENSSL_CONF`/`SSL_CERT_FILE`/`CURL_CA_BUNDLE`/`GIT_SSL_CAINFO`；核心进程跑用户程序时反过来切到用户前缀。
+- **shebang 三条**：用户前缀脚本第一次执行时改头行（临时文件 + rename，长度可变）；核心脚本的头行在安装时已按实际路径改写过（`RuntimeInstaller.rewriteTermuxShebangs`），运行期不再动，每次直接 exec 解释器；`#!/usr/bin/env ...` 交给目标前缀的 `bin/env`，`-S` 拆词与 `VAR=...` 由 env 自己处理。
+- **`PATH` 顺序**：用户前缀 `bin` 在核心 `bin` 之前（核心里有 `pkg` 没有 `apt`，反了会先命中核心脚本再失败）。
+- **核心前缀不承载用户包**：它随每次新构建整棵替换，装进去的东西会丢；要装工具用 `pkg`（装到用户前缀）。
+- **DNS**：`RuntimeDns` 是 `resolv.conf` 的唯一写者，写三处（核心 `usr/etc`、用户前缀 `etc`、rootfs `etc`）；没有默认网络是正常状态。
+- **`/tmp`**：三种 proot 跑法共用一个 `guest-tmp`（跨任务可见、不自动清理）。
+- **`HOME`**：绑到宿主 `data/home`，安装脚本写的配置原生侧直接可见。
+
+### 术语表
+
+| 词 | 含义 |
+| --- | --- |
+| 假前缀 | `/data/data/com.termux/files/usr`，Termux 包编译期写死的路径 |
+| guest | proot 里那个文件系统视图：程序在 proot 内看到的 `/`、`/etc`、`/data/data` 等 |
+| 假前缀根 | `/data/data/com.termux`，guest 视角的根；`cache`、`files/home`、`var/lib/dpkg` 都挂在它下面 |
+| Termux 根（rootfs） | `<App>/data/termux/rootfs`，Termux bootstrap 解包出来的宿主目录；跑法里的 `-r rootfs` 指它 |
+| 核心前缀 | `<App>/runtime/usr`，随 APK 整棵替换；可写，但写进去的东西升级会丢 |
+| 用户前缀 | `<rootfs>/data/data/com.termux/files/usr`，用户 `pkg` 装包的地方 |
+| 预载库 | `libtermux-exec-direct-ld-preload.so`，负责路径翻译和"把命令分发到哪种跑法" |
+| 分发 | 预载库决定一条命令走哪种跑法；进了 proot 之后不再分发 |
+| glue | proot 为了让绑定路径存在，现场造的临时占位目录（`<App>/data/tmp/proot-<pid>-XXXX`），退出即删 |
+
 ## 用户 Termux 环境（pkg/apt）
 
 APK 内置 Termux 官方 bootstrap（版本固定在 `packages.lock.json` 的 `termuxBootstrap`，33 MB 压缩、
 约 91 MB 解包）。App 第一次启动服务时解包一次到 `data/termux/rootfs`，之后的包都装进
-`data/termux/rootfs/data/data/com.termux/files/usr`；核心运行时 `data/runtime/usr` 保持不可变。
+`data/termux/rootfs/data/data/com.termux/files/usr`；核心运行时 `data/runtime/usr` 随 APK 整棵替换，用户包不要装进去。
 
 - **装包**：`pkg install <包>` / `apt install <包>`，不需要审批；`apt/dpkg` 在 proot 里跑，
   包脚本、dpkg 数据库都按 Termux 根（`/data/data/com.termux/files/usr`）工作。
@@ -103,13 +193,13 @@ APK 内置 Termux 官方 bootstrap（版本固定在 `packages.lock.json` 的 `t
   exec 入口按目标前缀切换（核心程序用自己的 `$ORIGIN` RUNPATH，用户程序用用户 `lib`，不混在一个变量里）。
   脚本 shebang 用脚本自己所在前缀的解释器，两条路径都保留可选参数（`-u`、`-S ...`）：
   - 用户前缀脚本第一次被执行时把假前缀头行改成真实解释器（临时文件 + rename，文件长度可以变），之后任何入口直接执行；
-  - 核心运行时不可变：核心脚本（`npm` 等）不改文件，每次由 exec 入口直接用核心解释器执行；
+  - 核心脚本的头行在安装时已按实际路径改写过（`RuntimeInstaller.rewriteTermuxShebangs`），运行期不再改文件，每次由 exec 入口直接用核心解释器执行；
   - `#!/usr/bin/env ...` 由 exec 入口执行目标前缀的 `bin/env`，`-S` 拆词、`VAR=...` 赋值交给 env 自己处理。
-- **层内环境**：remap 层从调用方复制环境（不再从零拼白名单），只覆盖 `PREFIX`/`TERMUX__PREFIX`/`HOME`/`TMPDIR`/`PROOT_*`，并剔除 `LD_PRELOAD`/`LD_LIBRARY_PATH`；`PATH` 原样继承（remap 不切根，宿主路径在层里仍可达），App 注入的 `GIT_EXEC_PATH`/`GIT_TEMPLATE_DIR`/证书/时区/镜像因此在层里也可见。
+- **用户前缀跑法的环境**：从调用方复制环境（不再从零拼白名单），只覆盖 `PREFIX`/`TERMUX__PREFIX`/`HOME`/`TMPDIR`/`PROOT_*`，并剔除 `LD_PRELOAD`/`LD_LIBRARY_PATH`；`PATH` 原样继承（这条跑法不切根，宿主路径在 proot 里仍可达），App 注入的 `GIT_EXEC_PATH`/`GIT_TEMPLATE_DIR`/证书/时区/镜像因此也可见。
 - **环境双向切换**：用户进程执行核心 ELF（用户 shell 里的核心 `node`/`git`）时，exec 入口切回核心
   `PREFIX`/`TERMUX__PREFIX`/`LD_LIBRARY_PATH`，并补回核心的 `GIT_EXEC_PATH`/`GIT_SSH`/`OPENSSL_CONF`/
   `SSL_CERT_FILE`/`CURL_CA_BUNDLE`/`GIT_SSL_CAINFO`；核心进程执行用户程序时反过来切到用户前缀。
-- **分流**：用户前缀下的普通动态程序原生；`apt`/`apt-get`/`dpkg`/`dpkg-deb` 和静态 ELF 走 `-r` 的 user-rootfs proot（约 90 ms/次）；RUNPATH 写死假前缀的 bionic 程序（如按需装的 openjdk）走不 `-r` 的 remap 层（假前缀绑到用户前缀，宿主工程目录/真实 cacerts 都可见）；glibc/musl 动态程序走 core 层拿 sysroot 的 loader；remap 层同样绑 sysroot，所以层里的核心 bash 再起 java/rustc 也能跑。
+- **分流**（程序四类与四种跑法的完整说明见上一节「兼容层」）：用户前缀下的普通动态程序原生；`apt`/`apt-get`/`dpkg`/`dpkg-deb` 和用户前缀里的静态 ELF 走 `-r` 的 Termux 根跑法（约 90 ms/次）；RUNPATH 写死假前缀的 bionic 程序（如按需装的 openjdk）走不 `-r` 的用户前缀跑法（假前缀绑到用户前缀，宿主工程目录/真实 cacerts 都可见）；glibc/musl 动态程序走外部程序跑法拿 sysroot 的 loader；用户前缀跑法同样绑 sysroot，所以里面的核心 bash 再起 java/rustc 也能跑。
   核心运行时自己的 `node`/`drill` 读的写死路径由同一条重定向映射回核心前缀。
 - **镜像**：首次解包后把 `sources.list` 固定到 bootstrap 自带镜像条目里的 `MAIN`（当前 `mirrors.aliyun.com`；
   各镜像路径格式不同，不手拼），并注入 `TERMUX_PKG_NO_MIRROR_SELECT=1`，pkg 不会重新测速改选到不可达镜像。
@@ -129,12 +219,12 @@ APK 内置 Termux 官方 bootstrap（版本固定在 `packages.lock.json` 的 `t
 - **PATH**：用户前缀 `bin` 在核心 `bin` 之前——核心里有 `pkg` 脚本但没有 `apt`，顺序反了会先命中核心脚本再失败；
   用户装了同名工具就盖住核心同名命令。`PREFIX` 仍指向核心（termux-exec 和核心脚本依赖），用户进程由 exec 入口
   改成用户前缀；`HOME`/`TMPDIR` 仍是 `data/home`、`data/tmp`。
-  兼容层不改写这条 PATH：core 层与 remap 层原样继承（core 只在最前补 sysroot 的 `/usr/bin`），`-r` 的
-  user-rootfs 层用 guest 路径 `/data/data/com.termux/files/usr/bin:/system/bin`：宿主路径只有绑定进 rootfs 的
-  才可见；HOME 绑到 guest 的 fake home，`~/.local/bin` 等虽可达，但里面是 glibc/bionic 工具，这层没有
+  兼容层不改写这条 PATH：外部程序跑法与用户前缀跑法原样继承（外部程序跑法只在最前补 sysroot 的 `/usr/bin`），`-r` 的
+  Termux 根用 guest 路径 `/data/data/com.termux/files/usr/bin:/system/bin`：宿主路径只有绑定进 rootfs 的
+  才可见；HOME 绑到 guest 的 fake home，`~/.local/bin` 等虽可达，但里面是 glibc/bionic 工具，这种跑法没有
   sysroot loader、跑不起来，所以不放进 PATH。
-- **DNS**：`RuntimeDns` 是 `resolv.conf` 的唯一写者，同一份内容写三处：核心 `usr/etc/resolv.conf`（glibc/musl/静态外部层绑定到 guest 的 `/etc`）、
-  用户前缀 `etc/resolv.conf`（Termux 编译、写死 `$PREFIX` 路径的程序读它）、用户 rootfs `etc/resolv.conf`（user-rootfs 里静态 ELF 的 `/etc`）。
+- **DNS**：`RuntimeDns` 是 `resolv.conf` 的唯一写者，同一份内容写三处：核心 `usr/etc/resolv.conf`（外部程序跑法绑定到 guest 的 `/etc`）、
+  用户前缀 `etc/resolv.conf`（Termux 编译、写死 `$PREFIX` 路径的程序读它）、用户 rootfs `etc/resolv.conf`（Termux 根里静态 ELF 的 `/etc`）。
   任一文件缺失时下一次刷新会重写（即使 DNS 内容没变）；没有默认网络是正常状态，只保留旧文件并记日志。
 - **首次配置**：解包后跑 Termux 的 `termux-bootstrap-second-stage.sh`（执行 bootstrap 包的 postinst，
   补 ca-certificates 之类的配置），输出在 `data/termux-second-stage.log`；失败只记日志，不阻断服务。
@@ -159,9 +249,10 @@ APK 内置 Termux 官方 bootstrap（版本固定在 `packages.lock.json` 的 `t
   正常路径会先重写）；严格 Private DNS / VPN 与兼容层同一条限制（用系统暴露的普通 DNS）。
   用户 rootfs 里不要 `sudo`、也不要直接写 `/data/data/com.termux/...`（真实路径不存在，重定向只在 Termux 程序里生效）。
   运行中的进程不会跟随 DNS 变化：`resolv.conf` 只在启动/首次解析时被读取并缓存，换网络后需要重启进程。
-  remap 层里用户自装 git 会继承 App 的 `GIT_EXEC_PATH`（指向核心 git 的插件），可能和它自己的插件版本不一致；`GIT_SSH` 也会随环境透传进层，ssh 行为未单独验证。
-  三个层共用一个 `/tmp`（`<PROOT_TMP_DIR>/guest-tmp`），跨任务可见、不自动清理；一个任务清空 `/tmp` 会影响同时运行的其他任务。
+  用户前缀跑法里用户自装 git 会继承 App 的 `GIT_EXEC_PATH`（指向核心 git 的插件），可能和它自己的插件版本不一致；`GIT_SSH` 也会随环境透传进去，ssh 行为未单独验证。
+  三种 proot 跑法共用一个 `/tmp`（`<PROOT_TMP_DIR>/guest-tmp`），跨任务可见、不自动清理；一个任务清空 `/tmp` 会影响同时运行的其他任务。
   不进 proot 的 bionic 程序仍然写不了 Android 的系统 `/tmp`。
+- **基础包以 APK 自带版本为准**：装新 APK 后，用户用 `pkg upgrade` 升过的基础包会被对齐回 APK 版本；`dpkg` 记录可能仍是更高版本，`pkg upgrade` 不会主动纠正，要 `pkg install --reinstall <包名>` 才回到一致。
 
 ## 外部 Linux 程序兼容层
 
@@ -184,18 +275,18 @@ Android 没有 `/etc/resolv.conf`，静态 Go 会回退到 `127.0.0.1:53` 直接
 判定结果缓存在 `$PREFIX/var/bee-exec-cache`，键是 `dev/ino/size/mtime_ns/ctime_ns` + 判定版本
 （取 shim 自身的大小与 mtime，APK 升级自动失效）；只缓存「是不是外来程序、要哪种映射」。
 
-### DNS 契约（按层区分）
+### DNS 契约（按跑法区分）
 
 `resolv.conf` 的唯一写者是 `ServerRuntimeService` 里的 `RuntimeDns`：网络回调只投递刷新任务，
 所有写入走同一个串行执行器（实时读状态 → 临时文件 + rename）。刷新触发有三个：网络回调（权威来源）、
 服务启动（兜底）、兼容层 exec 前的 `snap`（补充确认，1 秒超时）。socket 名是
 `bee-dns.<包名>.<userId>`（同一用户内稳定），由 App 写在 `$PREFIX/var/bee-dns.name`。
 
-| 层 | 进入前查询 App | 绑定 `resolv.conf` | 拿不到状态/文件缺失时 |
+| 跑法 | 进入前查询 App | 绑定 `resolv.conf` | 拿不到状态/文件缺失时 |
 | --- | --- | --- | --- |
 | glibc / musl / 静态外部 | 是（best-effort） | guest `/etc/resolv.conf` ← 核心那份 | 文件存在就放行；缺失则跳过绑定、放行 |
-| remap（用户前缀 bionic 程序） | 是（best-effort） | guest `/etc/resolv.conf` ← 核心那份；`$PREFIX/etc` ← 用户前缀副本 | 放行 |
-| user-rootfs（apt/dpkg、静态 ELF） | 否 | guest `/etc/resolv.conf` 就是 rootfs 里那份 | 放行 |
+| 用户前缀（用户装的 bionic 程序） | 是（best-effort） | guest `/etc/resolv.conf` ← 核心那份；`$PREFIX/etc` ← 用户前缀副本 | 放行 |
+| Termux 根（apt/dpkg、静态 ELF） | 否 | guest `/etc/resolv.conf` 就是 rootfs 里那份 | 放行 |
 
 刷新永远是 best-effort：拿不到状态只记 debug，不阻断命令；没有默认网络视为正常状态。
 **残留风险**：文件可能是上一次网络的内容——若那台 DNS 仍可达，程序会解析成功但拿到不是当前网络预期的
@@ -207,13 +298,15 @@ Android 没有 `/etc/resolv.conf`，静态 Go 会回退到 `127.0.0.1:53` 直接
 
 | 绑定 | glibc | musl | Go 静态 | 其它静态 | 作用 |
 | --- | --- | --- | --- | --- | --- |
-| `bee-sysroot/usr:/usr` | ✓ | ✓ | ✓ | ✓ | 合并 /usr：`/usr/bin`、`/usr/include`、`/usr/lib` 一次全可见（C6） |
+| `bee-sysroot/usr:/usr` | ✓ | ✓ | ✓ | ✓ | 合并 /usr：`/usr/bin`、`/usr/include`、`/usr/lib` 一次全可见 |
 | `bee-sysroot/usr/lib:/lib` | ✓ | ✓ | ✓ | ✓ | loader 与 libc（静态程序也会 spawn 动态子进程） |
 | `bee-sysroot/etc:/etc` | ✓ | ✓ | ✓ | ✓ | nsswitch / hosts / passwd / CA |
 | `<core>/bin/env:/usr/bin/env` | ✓ | ✓ | ✓ | ✓ | `#!/usr/bin/env node` 这类脚本头；**必须排在 `bee-sysroot/usr:/usr` 之后**（后绑覆盖前绑） |
-| `<core>:/data/data/com.termux/files/usr` | ✓ | ✓ | ✓ | ✓ | Termux 假前缀：旧式 `#!/data/data/com.termux/files/usr/bin/sh`（remap 层这一项换成用户前缀） |
-| 本次 resolv.conf（源文件不存在则跳过） | ✓ | ✓ | ✓ | ✓ | DNS；remap 层同样绑这一份 |
-| `<PROOT_TMP_DIR>/guest-tmp:/tmp` | ✓ | ✓ | ✓ | ✓ | 三个层共用：guest 的 `/tmp` 可写；只暴露专用子目录，proot 自己的在途文件留在父目录 |
+| `<rootfs>/data/data/com.termux:/data/data/com.termux` | ✓ | ✓ | ✓ | ✓ | 假前缀根：cache/apt、files/home、var/lib/dpkg 落在持久 rootfs 上（本次修复前是临时 glue） |
+| `<core>:/data/data/com.termux/files/usr` | ✓ | ✓ | ✓ | ✓ | Termux 假前缀：旧式 `#!/data/data/com.termux/files/usr/bin/sh`（用户前缀跑法这一项换成用户前缀） |
+| `<BEE_TERMUX_HOME>:/data/data/com.termux/files/home` | ✓ | ✓ | ✓ | ✓ | 假 home 绑到宿主 `data/home`，安装脚本写的配置原生侧可见 |
+| 本次 resolv.conf（源文件不存在则跳过） | ✓ | ✓ | ✓ | ✓ | DNS；用户前缀跑法同样绑这一份 |
+| `<PROOT_TMP_DIR>/guest-tmp:/tmp` | ✓ | ✓ | ✓ | ✓ | 三种 proot 跑法共用：guest 的 `/tmp` 可写；只暴露专用子目录，proot 自己的在途文件留在父目录 |
 
 所有绑定对所有外来程序分类生效（44754 真机实测）：静态程序本身不需要 loader，但它会
 spawn 动态子进程——Codex 自带的 `rg` 是 glibc 动态的，只按静态分类绑定时缺
@@ -224,9 +317,9 @@ spawn 动态子进程——Codex 自带的 `rg` 是 glibc 动态的，只按静�
 
 `env` 缺失时构建直接失败（`verifyRuntime` 会查），不会带着不完整的兼容层发版。
 
-层内重入（C1）：guest 里有 `PROOT_LOADER` 就按「已在兼容层里」直接 exec，不再套第二层 proot；core 层与 remap 层都带 sysroot 的 loader（remap 里可以跑 glibc 子进程），只有 user-rootfs 层没有，glibc/musl 目标会给出明确错误而不是嵌套。
+已经在 proot 里（guest 有 `PROOT_LOADER`）就直接 exec，不再套第二层 proot；外部程序跑法与用户前缀跑法都带 sysroot 的 loader（用户前缀里可以跑 glibc 子进程），只有 Termux 根没有，glibc/musl 目标会给出明确错误而不是嵌套。
 
-**按需的 glibc C 工具链（C6）**：Debian trixie arm64 的 `gcc`（元包，提供 `/usr/bin/gcc`）、`gcc-14`、`libc6-dev`、`binutils`、`openssl`（含依赖）解到 `<core>/lib/bee-sysroot/usr` 后，core 层的 `/usr/bin` 排在 PATH 最前（按路径段去重；bionic 可执行在层内本来就跑不动，放末尾会让 gcc 按名字撞上 bionic 的 ld/as）；`command -v gcc` 是 `/usr/bin/gcc`。Debian 的 gcc 元包不提供 `cc`，装了工具链时把 `<sysroot>/usr/bin/gcc` 绑成 `/usr/bin/cc`，build script 按名字调 `cc` 也命中 glibc gcc。工具链装在核心运行时里，APK 升级重解运行时会丢，升级后要重装。
+**按需的 glibc C 工具链**：Debian trixie arm64 的 `gcc`（元包，提供 `/usr/bin/gcc`）、`gcc-14`、`libc6-dev`、`binutils`、`openssl`（含依赖）解到 `<core>/lib/bee-sysroot/usr` 后，外部程序跑法的 `/usr/bin` 排在 PATH 最前（按路径段去重；bionic 可执行在 proot 里本来就跑不动，放末尾会让 gcc 按名字撞上 bionic 的 ld/as）；`command -v gcc` 是 `/usr/bin/gcc`。Debian 的 gcc 元包不提供 `cc`，装了工具链时把 `<sysroot>/usr/bin/gcc` 绑成 `/usr/bin/cc`，build script 按名字调 `cc` 也命中 glibc gcc。工具链装在核心运行时里，APK 升级重解运行时会丢，升级后要重装。
 
 已知限制：musl 只补 loader + libc，**C++ 的 musl 程序缺 `libstdc++`/`libgcc_s`**（Alpine 版约 2.9 MB，本期不补）；x86 不能运行；严格 Private DNS 下
 兼容层只能用系统暴露给应用的普通 DNS，系统加密与按域名分流对它不生效（详见内置技能）。
