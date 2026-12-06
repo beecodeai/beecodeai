@@ -100,18 +100,12 @@ sh ~/.agents/skills/android-device-control/scripts/adb-device.sh shell am start 
 
 ## 安装应用
 
-```bash
-sh ~/.agents/skills/android-device-control/scripts/adb-install.sh <apk>
-```
+装 APK 前先读 `references/install.md`，按里面的判断和读屏步骤做。要点：
 
-小米手机上 `adb install` 会弹「USB 安装提示」，**约 10 秒不点就自动拒绝**（返回 `INSTALL_FAILED_USER_RESTRICTED`）。脚本会：
-
-- 后台执行 `adb install -r`，同时每 0.3 秒读一次界面节点；
-- 只在读到「继续安装」时点它的 bounds 中心，其它情况一概不点（不盲点坐标）；
-- 点击前后各存一张截图（脚本最后一行会打印目录），事后可核对是不是真的点掉了；
-- 安装失败时原样输出 adb 的错误，并说明「确认框没出现」还是「装了但失败」。
-
-不要自己写 `sleep 3 && input tap x y`：坐标随机型/语言/分辨率变化，而且确认框有时间窗，盲点很容易点空。
+- MIUI/HyperOS 且持有虚拟屏时直接走设备侧安装器；其它系统先 `adb install -r`，`INSTALL_FAILED_USER_RESTRICTED` 不重试，按参考文档转设备侧安装器。
+- 设备侧安装器用 `am start` 在当前屏打开；读屏用 `vision tree` / `vision screenshot`，点按用 `adb-device.sh`，不要混用 `uiautomator dump` / `exec-out screencap`。
+- 安装器按钮文案随系统变；读当前页面再点，不盲点坐标；不确定就截图问用户。
+- 装完用 `pm list packages --show-versioncode` 前后对比核对；没有变化不报成功。
 
 装完先查入口 Activity，再用 `am start` 打开：
 

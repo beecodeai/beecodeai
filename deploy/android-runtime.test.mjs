@@ -603,6 +603,16 @@ test('verifyRuntime 拦下缺失的内置技能文件', (t) => {
 	)
 })
 
+test('verifyRuntime 拦下缺失的安装参考文档', (t) => {
+	const { runtimeRoot } = makeRuntime(t, (root) => {
+		rmSync(join(root, 'skills/android-device-control/references/install.md'))
+	})
+	assert.throws(
+		() => verifyRuntime({ runtimeRoot, lock: EMPTY_VISION_LOCK }),
+		/缺少内置技能文件：skills\/android-device-control\/references\/install.md/,
+	)
+})
+
 test('verifyRuntime 拦下缺失的中文输入脚本', (t) => {
 	const { runtimeRoot } = makeRuntime(t, (root) => {
 		rmSync(join(root, 'skills/android-device-control/scripts/type-text.sh'))
@@ -665,7 +675,7 @@ function makeRuntime(t, mutate) {
 	write(join(runtimeRoot, 'skills/android-device-control/references/device-control.md'), '# 设备控制\n')
 	write(join(runtimeRoot, 'skills/android-device-control/scripts/adb-device.sh'), '#!/bin/sh\nexit 1\n')
 	write(join(runtimeRoot, 'skills/android-device-control/scripts/type-text.sh'), '#!/bin/sh\nexit 1\n')
-	write(join(runtimeRoot, 'skills/android-device-control/scripts/adb-install.sh'), '#!/bin/sh\nexit 1\n', 0o755)
+	write(join(runtimeRoot, 'skills/android-device-control/references/install.md'), '# 安装 APK\n')
 	write(join(runtimeRoot, 'skills/android-dev/SKILL.md'), '---\nname: android-dev\n---\n')
 	write(join(runtimeRoot, 'skills/android-dev/scripts/env.sh'), '#!/system/bin/sh\n', 0o755)
 	write(join(runtimeRoot, 'skills/android-dev/scripts/build-native-apk.sh'), '#!/system/bin/sh\n', 0o755)

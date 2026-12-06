@@ -76,13 +76,15 @@ node node_modules/.bin/cap sync android   # 约 1.5 秒，同步 web 产物与�
 
 ## 四、装到真机并交付
 
+安装按 `~/.agents/skills/android-device-control/references/install.md` 判断和操作：先确认当前屏，再按 MIUI/其它系统选择 `adb install` 或设备侧安装器，读屏点按，最后核对包名/版本。不要用固定坐标盲点确认框。
+
 ```sh
-sh ~/.agents/skills/android-device-control/scripts/adb-install.sh <apk>
+# 装完启动
 sh ~/.agents/skills/android-device-control/scripts/adb-device.sh shell monkey -p <包名> -c android.intent.category.LAUNCHER 1
 vision screenshot --physical  # 存到 ./tmp/screen.png，交付时作为证据（看物理屏）
 ```
 
-小米手机会弹「USB 安装提示」，约 10 秒不点自动拒绝；`adb-install.sh` 会自动点掉并保留点击前后截图。
+安装失败时按 `android-device-control/references/install.md` 的停止条件处理；小米的 `adb install` 确认框可能在物理屏，不要盲点。
 
 交付边界：
 - 交付证据看物理屏（`--physical`）：智能体可能在虚拟屏幕里操作，默认截图不一定是用户看到的屏幕。
@@ -99,7 +101,7 @@ vision screenshot --physical  # 存到 ./tmp/screen.png，交付时作为证据�
 | `invalid source release: 21` | `JAVA_HOME` 还是 17，Gradle 用 17 编译 21 目标 | `JAVA_HOME` 指 JDK 21 |
 | `找不到主类 "-Xmx64m"` | 用 mksh 跑 gradlew | `bash gradlew` |
 | `Exec format error`（aapt2） | 用了 Maven 的 x86_64 aapt2 | `android.aapt2FromMavenOverride` 指 Termux 的 arm64 版 |
-| `INSTALL_FAILED_USER_RESTRICTED` | 小米安装确认框超时自动拒绝 | 用 `adb-install.sh` |
+| `INSTALL_FAILED_USER_RESTRICTED` | 小米「USB 安装」关闭或确认框超时 | 按 `android-device-control/references/install.md` 走设备侧安装器；不要盲点物理屏 |
 | `INSTALL_FAILED_UPDATE_INCOMPATIBLE` | 与已装包签名不同 | 换 `--deployment` 代号 |
 
 程序在手机上怎么跑、兼容层边界，见 `android-runtime` 技能。
