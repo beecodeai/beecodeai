@@ -60,6 +60,7 @@ import {
   assertTimeZone,
   normalizeRecurrenceRule,
   recurringCursor,
+  successorRecurringAgentIds,
 } from './recurrence.js'
 import {
   canReadTeam,
@@ -217,6 +218,24 @@ const taskCreate: RpcHandler = async (ctx, raw) => {
   // 外部来源键只用于"新建"：替代重复任务不是外部对象的新建，语义冲突直接拒绝。
   if (input.replaceTaskId !== undefined && input.externalSourceKey !== undefined)
     throw new RpcError('InvalidParams', '替代重复任务时不能传 externalSourceKey')
+  // 替代只接受标题、描述和触发事件：团队、代码库、父任务、重复规则、时区、默认智能体、
+  // 成员/职责都由被替代任务决定。显式传了却不生效比报错更难排查，一律拒绝。
+  if (
+    input.replaceTaskId !== undefined &&
+    (input.teamId !== undefined ||
+      input.repoId !== undefined ||
+      input.parentTaskId !== undefined ||
+      input.isRecurring !== undefined ||
+      input.recurrenceRule !== undefined ||
+      input.dtstart !== undefined ||
+      input.timezone !== undefined ||
+      input.recurringAgentIds !== undefined ||
+      (input.agentChanges?.length ?? 0) > 0)
+  )
+    throw new RpcError(
+      'InvalidParams',
+      '替代重复任务时只能改标题和描述；团队、代码库、父任务、重复规则、时区、默认智能体、成员或职责都不要传',
+    )
   const programTokenId = ctx.humanPrincipal?.programTokenId
   const externalSourceKey = input.externalSourceKey ?? null
   const author = await resolveRequestAuthor(ctx)
@@ -476,14 +495,25 @@ const taskCreate: RpcHandler = async (ctx, raw) => {
               timezone: timezone as string,
             }),
           }
-        : {
-            isRecurring: true,
-            recurrenceRule: replaceTarget.recurrenceRule,
-            dtstart: replaceTarget.dtstart,
-            timezone: replaceTarget.timezone,
-            recurringAgentIds: replaceTarget.recurringAgentIds,
-            nextRunAt: replaceTarget.nextRunAt,
-          }
+        : (() => {
+            // 默认智能体与关闭滚动同一口径：优先当前执行者、审查者。
+            // 重复任务必须有默认智能体；旧任务没有（系列被清空、已暂停）时拒绝，
+            // 避免建出 isRecurring 但 nextRunAt 为空、永不触发的任务。
+            const series = successorRecurringAgentIds(replaceTarget)
+            if (series.length === 0)
+              throw new RpcError(
+                'InvalidParams',
+                '被替代任务没有默认智能体；先给它设置默认智能体，再替代',
+              )
+            return {
+              isRecurring: true,
+              recurrenceRule: replaceTarget.recurrenceRule,
+              dtstart: replaceTarget.dtstart,
+              timezone: replaceTarget.timezone,
+              recurringAgentIds: series,
+              nextRunAt: replaceTarget.nextRunAt,
+            }
+          })()
     const [created] = await tx
       .insert(tasks)
       .values({

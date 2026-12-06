@@ -104,6 +104,10 @@ function inUse(message: string): never {
   throw new RpcError('ObjectInUse', message)
 }
 
+/** 移除执行者/审查者时要么在同一请求交接，要么一次清空全部成员。 */
+const HANDOVER_REQUIRED =
+  '移除执行者或审查者时，需在同一请求中指定接任者；不保留成员时一次移除全部成员'
+
 /**
  * Computes the canonical applied event and final Task membership/role snapshot.
  * This is intentionally pure so every entrypoint shares the exact same invariants.
@@ -241,7 +245,7 @@ export function planAgentChanges(
     executor = null
     reviewer = null
   } else if (!executor || !reviewer || !finalMembers.has(executor) || !finalMembers.has(reviewer)) {
-    inUse('移除职责成员前必须在同一请求中完成交接')
+    inUse(HANDOVER_REQUIRED)
   }
 
   const removedRoleHolder = effectiveMembership.some(
@@ -254,7 +258,7 @@ export function planAgentChanges(
       (originalExecutor && !finalMembers.has(originalExecutor) && !roleChanges.has('executor')) ||
       (originalReviewer && !finalMembers.has(originalReviewer) && !roleChanges.has('reviewer'))
     ) {
-      inUse('移除职责成员前必须在同一请求中完成交接')
+      inUse(HANDOVER_REQUIRED)
     }
   }
 

@@ -108,7 +108,7 @@ describe('canonical applied agent changes', () => {
     expect(applyAgentChanges(resumed.task, removed.changes)).toEqual(removed.task)
     expect(() =>
       planAgentChanges(resumed.task, [{ action: 'remove_agent', agentId: 'a' }]),
-    ).toThrow(/移除职责成员/)
+    ).toThrow(/移除执行者或审查者/)
   })
 
   it('drops no-op retries without producing an empty business event', () => {
