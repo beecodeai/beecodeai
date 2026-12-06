@@ -7,7 +7,7 @@ use std::collections::VecDeque;
 use std::fs;
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Child, Command};
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -214,16 +214,25 @@ fn tail_start(bytes: &[u8], start: usize) -> usize {
 }
 
 fn truncation_marker(dropped: u64) -> String {
+    if dropped < 1024 {
+        return format!("\n…（中间已截断 {dropped} B）…\n");
+    }
     format!(
         "\n…（中间已截断 {} KB）…\n",
         (dropped as f64 / 1024.0).round() as u64
     )
 }
 
+/// 整份读的上限：头 + 尾缓冲能覆盖的全部范围（2 MB + 两次行扫描余量）。
+/// 只比 2 MB 多一点的文件整份给出，不因为按行对齐在中间凭空丢几十 KB。
+fn whole_file_limit() -> u64 {
+    CAP_BYTES + LINE_SCAN_BYTES * 2
+}
+
 fn read_file_window(path: &Path) -> std::io::Result<Window> {
     let size = fs::metadata(path)?.len();
     let mut file = fs::File::open(path)?;
-    if size <= CAP_BYTES {
+    if size <= whole_file_limit() {
         let mut data = Vec::with_capacity(size as usize);
         file.read_to_end(&mut data)?;
         return Ok(Window::new(
@@ -246,8 +255,8 @@ fn read_file_window(path: &Path) -> std::io::Result<Window> {
     let head_stop = head_end(&head, HEAD_BYTES as usize);
     let tail_index = tail_len.saturating_sub(TAIL_BYTES) as usize;
     let tail_begin = tail_start(&tail, tail_index);
+    // 超过 whole_file_limit 之后，头尾之间至少隔着一个行扫描余量，dropped 一定 > 0。
     let dropped = (tail_offset as usize + tail_begin).saturating_sub(head_stop);
-
     let text = format!(
         "{}{}{}",
         String::from_utf8_lossy(&head[..head_stop]),
@@ -255,6 +264,17 @@ fn read_file_window(path: &Path) -> std::io::Result<Window> {
         String::from_utf8_lossy(&tail[tail_begin..])
     );
     Ok(Window::new(size, text, true))
+}
+
+/// 杀掉整棵进程树：`sh -lc` 里的 docker / sudo 是孙进程，只杀 shell 的话
+/// 管道仍被它持有，读线程会一直等。子进程在 spawn 时自成一个进程组，超时就整组杀。
+fn kill_tree(child: &mut Child) {
+    #[cfg(unix)]
+    unsafe {
+        libc::kill(-(child.id() as i32), libc::SIGKILL);
+    }
+    let _ = child.kill();
+    let _ = child.wait();
 }
 
 /// 把一次子进程输出按「头 + 尾」窗口收集，不把整份日志读进内存。
@@ -265,6 +285,11 @@ fn collect_window(mut command: Command, timeout: Duration) -> Result<Window, Str
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt;
+        command.process_group(0);
+    }
     let mut child = command
         .spawn()
         .map_err(|error| format!("无法执行：{error}"))?;
@@ -319,21 +344,17 @@ fn collect_window(mut command: Command, timeout: Duration) -> Result<Window, Str
             Ok(None) => {
                 if Instant::now() >= deadline {
                     timed_out = true;
-                    let _ = child.kill();
+                    kill_tree(&mut child);
                     break None;
                 }
                 thread::sleep(Duration::from_millis(10));
             }
             Err(error) => {
-                let _ = child.kill();
-                let _ = child.wait();
+                kill_tree(&mut child);
                 return Err(format!("等待命令失败：{error}"));
             }
         }
     };
-    if status.is_none() {
-        let _ = child.wait();
-    }
     if let Some(handle) = out_thread {
         let _ = handle.join();
     }
@@ -385,8 +406,9 @@ impl StreamState {
     }
 
     fn into_window(self) -> Window {
-        let truncated = self.total > CAP_BYTES;
-        if !truncated {
+        // 环形队列没丢过字节（头 + 尾就是整条流）：整份给出，不当截断。
+        let complete = self.total <= (self.head.len() + self.tail.len()) as u64;
+        if complete {
             let mut bytes = self.head;
             bytes.extend(self.tail);
             return Window::new(
@@ -396,12 +418,12 @@ impl StreamState {
             );
         }
 
-        let head_len = self.head.len();
         let head_stop = head_end(&self.head, HEAD_BYTES as usize);
         let tail: Vec<u8> = self.tail.into_iter().collect();
         let tail_index = tail.len().saturating_sub(TAIL_BYTES as usize);
         let tail_begin = tail_start(&tail, tail_index);
-        let tail_offset = self.total.saturating_sub((head_len + tail.len()) as u64);
+        // tail 是流里最近的 TAIL_BYTES + 64 KB；它之前的字节在 head 里，或者已被环形队列丢掉。
+        let tail_offset = self.total.saturating_sub(tail.len() as u64);
         let dropped = (tail_offset as usize + tail_begin).saturating_sub(head_stop);
         let text = format!(
             "{}{}{}",
@@ -968,6 +990,10 @@ pub async fn export_diagnostic_log(
     client_text: String,
     filename: String,
 ) -> Result<Option<ExportedLog>, String> {
+    // 先选路径再读日志：用户在保存对话框点取消时立即返回，不用先读几份大日志。
+    let Some(path) = super::pick_save_path(&filename) else {
+        return Ok(None);
+    };
     let joined = tauri::async_runtime::spawn_blocking(move || {
         let code = deployment()?;
         let (segments, notes) = read_all(&code);
@@ -976,9 +1002,6 @@ pub async fn export_diagnostic_log(
     .await
     .map_err(|error| format!("导出诊断日志失败：{error}"))?;
     let text = joined?;
-    let Some(path) = super::pick_save_path(&filename) else {
-        return Ok(None);
-    };
     fs::write(&path, text.as_bytes()).map_err(|error| format!("保存失败：{error}"))?;
     let name = path
         .file_name()
@@ -1324,5 +1347,95 @@ mod tests {
         command.args(["-c", "sleep 5"]);
         let error = collect_window(command, Duration::from_millis(100)).unwrap_err();
         assert!(error.contains("超时"));
+    }
+
+    // 超时必须是硬上界：sh -lc 里的 docker / sudo 是孙进程，只杀 shell 的话管道还在它手里。
+    #[cfg(unix)]
+    #[test]
+    fn timeout_kills_grandchild_holding_stdout() {
+        let mut command = Command::new("/bin/sh");
+        command.args(["-c", "sleep 5 & wait"]);
+        let started = Instant::now();
+        let error = collect_window(command, Duration::from_millis(150)).unwrap_err();
+        assert!(error.contains("超时"), "{error}");
+        assert!(
+            started.elapsed() < Duration::from_secs(2),
+            "超时没有硬上界，用了 {:?}",
+            started.elapsed()
+        );
+    }
+
+    fn file_with_lines(dir: &Path, name: &str, limit: u64) -> (PathBuf, String) {
+        let path = dir.join(name);
+        let line = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\n";
+        let mut content = String::new();
+        while (content.len() as u64) + (line.len() as u64) <= limit {
+            content.push_str(line);
+        }
+        fs::write(&path, &content).unwrap();
+        (path, content)
+    }
+
+    #[test]
+    fn file_just_over_cap_is_read_whole_without_marker() {
+        let dir = temp_dir("just-over-cap");
+        let (path, content) = file_with_lines(&dir, "daemon.log", CAP_BYTES + LINE_SCAN_BYTES);
+        assert!(content.len() as u64 > CAP_BYTES);
+        let window = read_file_window(&path).unwrap();
+        assert_eq!(window.bytes, content.len() as u64);
+        assert!(!window.truncated, "只比 2 MB 多一点的文件不该标截断");
+        assert!(!window.text.contains("中间已截断"));
+        assert_eq!(window.text, content);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn file_at_window_limit_is_read_whole() {
+        let dir = temp_dir("window-limit");
+        let (path, content) = file_with_lines(&dir, "daemon.log", whole_file_limit());
+        let window = read_file_window(&path).unwrap();
+        assert!(!window.truncated);
+        assert!(!window.text.contains("中间已截断"));
+        assert_eq!(window.text, content);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn file_over_window_limit_marks_real_dropped_bytes() {
+        let dir = temp_dir("over-window-limit");
+        let (path, _) = file_with_lines(&dir, "daemon.log", whole_file_limit() + 256 * 1024);
+        let window = read_file_window(&path).unwrap();
+        assert!(window.truncated);
+        assert!(window.text.contains("中间已截断"));
+        assert!(!window.text.contains("截断 0 KB"), "不能写「截断 0 KB」");
+        assert!(window.text.len() < (whole_file_limit() + 4096) as usize);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn stream_just_over_cap_is_complete() {
+        let mut state = StreamState::default();
+        let line = b"line-0123456789abcdef0123456789abcdef0123456789abcdef01234567\n";
+        while (state.total as usize) <= CAP_BYTES as usize {
+            state.push(line);
+        }
+        let window = state.into_window();
+        assert!(!window.truncated, "环形队列没丢字节，不该标截断");
+        assert!(!window.text.contains("中间已截断"));
+        assert_eq!(window.text.len() as u64, window.bytes);
+    }
+
+    #[test]
+    fn stream_ring_overflow_reports_real_dropped_bytes() {
+        let mut state = StreamState::default();
+        let chunk = vec![b'x'; 64 * 1024];
+        let target = (CAP_BYTES + LINE_SCAN_BYTES * 4) as usize;
+        while (state.total as usize) < target {
+            state.push(&chunk);
+        }
+        let window = state.into_window();
+        assert!(window.truncated);
+        assert!(window.text.contains("中间已截断"));
+        assert!(!window.text.contains("截断 0 KB"), "不能写「截断 0 KB」");
     }
 }
