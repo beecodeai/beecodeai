@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter } from 'react-router'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -30,16 +30,22 @@ vi.mock('@/components/ui/modal', () => ({
 vi.mock('@/components/tasks/task-message-editor', async () => {
   const React = await import('react')
   const MockEditor = React.forwardRef(function MockEditor(
-    props: { text: string; children?: React.ReactNode },
+    props: {
+      text: string
+      children?: React.ReactNode
+      leadingActions?: React.ReactNode
+    },
     ref: React.Ref<unknown>,
   ) {
     React.useImperativeHandle(ref, () => ({
-      getMentionedAgentIds: () => [],
+      // 和真实编辑器一致：@ 了谁由正文里的 mention 链接决定。
+      getMentionedAgentIds: () => (props.text.includes('mention://agent/5') ? [5] : []),
       focus: () => {},
     }))
     return (
       <div>
         <div data-testid="editor-text">{props.text}</div>
+        {props.leadingActions}
         {props.children}
       </div>
     )
@@ -111,7 +117,13 @@ const repo = {
 }
 
 /** 打开创建层；isRecurring 通过草稿注入，避免在测试里操作重复设置弹层。 */
-function setup({ isRecurring }: { isRecurring: boolean }) {
+function setup({
+  isRecurring,
+  description = '重复任务正文',
+}: {
+  isRecurring: boolean
+  description?: string
+}) {
   useTeamStore.setState({
     teams: [team],
     activeTeamId: 1,
@@ -127,7 +139,7 @@ function setup({ isRecurring }: { isRecurring: boolean }) {
   getCreateTaskDraftStore(scope)
     .getState()
     .setDraft({
-      description: '重复任务正文',
+      description,
       teamId: 1,
       repoId: 10,
       recurring: {
@@ -181,5 +193,39 @@ describe('创建任务：重复任务缺默认智能体的提醒', () => {
     await waitFor(() => expect(createTask).toHaveBeenCalledTimes(1))
     expect(toastError).not.toHaveBeenCalled()
     expect(screen.queryByTestId('agent-sheet-open')).toBeNull()
+  })
+
+  it('@ 提醒态：重复任务缺 agent 时亮，带 @ 草稿和普通任务不亮', async () => {
+    // 重复 + 缺 agent：提醒态（浅蓝底 + 主色），title 说明是「添加默认智能体」
+    setup({ isRecurring: true })
+    renderDialog()
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: '添加默认智能体' }).className).toContain(
+        'bg-[#EAF3FE]',
+      ),
+    )
+    cleanup()
+
+    // 重复 + 草稿里已有 @：打开就同步，不能误亮
+    setup({
+      isRecurring: true,
+      description: '重复任务正文 [@验收 CodeBuddy](mention://agent/5)',
+    })
+    renderDialog()
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: '添加成员' }).className).not.toContain(
+        'bg-[#EAF3FE]',
+      ),
+    )
+    cleanup()
+
+    // 普通任务：常态，不亮
+    setup({ isRecurring: false })
+    renderDialog()
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: '添加成员' }).className).not.toContain(
+        'bg-[#EAF3FE]',
+      ),
+    )
   })
 })

@@ -148,6 +148,14 @@ export function CreateTaskDialog() {
     return () => window.clearInterval(timer)
   }, [open])
 
+  // 草稿里已有的 @ 必须在打开时就同步进来：上面那个 effect 只在 open 变化时跑一次，
+  // 那一刻编辑器还没拿到草稿正文，@ 提醒态会在带 @ 的草稿上误亮，直到用户再输入。
+  useEffect(() => {
+    if (!open || !hydrated) return
+    const next = editorRef.current?.getMentionedAgentIds() ?? []
+    setMentionedAgentIds((prev) => (sameAgentIds(prev, next) ? prev : next))
+  }, [open, hydrated, text])
+
   useEffect(() => {
     if (!open) return
     void fetchTeams()
