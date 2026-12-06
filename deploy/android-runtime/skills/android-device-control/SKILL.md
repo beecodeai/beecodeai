@@ -102,9 +102,9 @@ sh ~/.agents/skills/android-device-control/scripts/adb-device.sh shell am start 
 
 装 APK 前先读 `references/install.md`，按里面的判断和读屏步骤做。要点：
 
-- MIUI/HyperOS 且持有虚拟屏时直接走设备侧安装器；其它系统先 `adb install -r`，`INSTALL_FAILED_USER_RESTRICTED` 不重试，按参考文档转设备侧安装器。
+- MIUI/HyperOS 且持有虚拟屏时直接走设备侧安装器；其它系统先 `adb-device.sh install -r <apk>`，`INSTALL_FAILED_USER_RESTRICTED` 不重试，按参考文档转设备侧安装器。
 - 设备侧安装器用 `am start` 在当前屏打开；读屏用 `vision tree` / `vision screenshot`，点按用 `adb-device.sh`，不要混用 `uiautomator dump` / `exec-out screencap`。
-- 安装器按钮文案随系统变；读当前页面再点，不盲点坐标；不确定就截图问用户。
+- 安装页面可能是三段：ICP 备案、MIUI 安全审核（先勾选才能点「继续安装」）、增强防护（点「放弃」）；按页面语义操作，不按按钮颜色和固定次数判断；不确定就截图问用户。
 - 装完用 `pm list packages --show-versioncode` 前后对比核对；没有变化不报成功。
 
 装完先查入口 Activity，再用 `am start` 打开：
