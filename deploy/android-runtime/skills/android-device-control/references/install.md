@@ -101,4 +101,5 @@ sh ~/.agents/skills/android-device-control/scripts/adb-device.sh
 - 没有虚拟屏（Android 12 及以下，或没有 `screen acquire`）时，先 `screen acquire`；系统不支持虚拟屏时，按 `SKILL.md` 的说明征得用户同意再用 `--physical`，不要自动点。
 - 不要改系统设置、不要登录小米账号、不要开无障碍、不要装输入法。
 - 旧的 `adb-install.sh` 已移除；升级后的设备上可能残留，不要调用，按本文档做。
+- 只处理单个 APK；split APK / `.apks` 不支持，遇到时报告，不要猜着装。
 - 安装器页面可能有广告/推荐；只点主按钮。
