@@ -152,7 +152,7 @@ Gitea CLI `tea` 不内置（45252）：与桌面端一致，在「配置 Gitea �
 ### 怎么判断（排障先看这三条）
 
 1. `readlink /proc/self/exe`：在核心前缀、用户前缀，还是别处。
-2. `BEE_EXEC_DEBUG=1` 跑命令：预载日志会打 `user-class=7 (user-remap)`、`exec proot(user-prefix|termux-root|external)`；进了 proot 之后就没有这些日志了（说明已经在 proot 里）。
+2. `BEE_EXEC_DEBUG=1` 跑命令：预载日志会打 `user-class=7 (user-prefix)`、`exec proot(user-prefix|termux-root|external)`；进了 proot 之后就没有这些日志了（说明已经在 proot 里）。
 3. `grep -E 'TracerPid|com.termux' /proc/self/mountinfo`：`TracerPid` 指向 proot 说明在 proot 里；`/data/data/com.termux` 绑到哪一目了然。
 
 ### 各跑法必须守住的契约（换写法不能丢）
@@ -170,6 +170,7 @@ Gitea CLI `tea` 不内置（45252）：与桌面端一致，在「配置 Gitea �
 | 词 | 含义 |
 | --- | --- |
 | 假前缀 | `/data/data/com.termux/files/usr`，Termux 包编译期写死的路径 |
+| guest | proot 里那个文件系统视图：程序在 proot 内看到的 `/`、`/etc`、`/data/data` 等 |
 | 假前缀根 | `/data/data/com.termux`，guest 视角的根；`cache`、`files/home`、`var/lib/dpkg` 都挂在它下面 |
 | Termux 根（rootfs） | `<App>/data/termux/rootfs`，Termux bootstrap 解包出来的宿主目录；跑法里的 `-r rootfs` 指它 |
 | 核心前缀 | `<App>/runtime/usr`，随 APK 整棵替换；可写，但写进去的东西升级会丢 |
@@ -191,7 +192,7 @@ APK 内置 Termux 官方 bootstrap（版本固定在 `packages.lock.json` 的 `t
   exec 入口按目标前缀切换（核心程序用自己的 `$ORIGIN` RUNPATH，用户程序用用户 `lib`，不混在一个变量里）。
   脚本 shebang 用脚本自己所在前缀的解释器，两条路径都保留可选参数（`-u`、`-S ...`）：
   - 用户前缀脚本第一次被执行时把假前缀头行改成真实解释器（临时文件 + rename，文件长度可以变），之后任何入口直接执行；
-  - 核心运行时不可变：核心脚本（`npm`、`corepack` 等）不改文件，每次由 exec 入口直接用核心解释器执行；
+  - 核心脚本的头行在安装时已按实际路径改写过（`RuntimeInstaller.rewriteTermuxShebangs`），运行期不再改文件，每次由 exec 入口直接用核心解释器执行；
   - `#!/usr/bin/env ...` 由 exec 入口执行目标前缀的 `bin/env`，`-S` 拆词、`VAR=...` 赋值交给 env 自己处理。
 - **用户前缀跑法的环境**：从调用方复制环境（不再从零拼白名单），只覆盖 `PREFIX`/`TERMUX__PREFIX`/`HOME`/`TMPDIR`/`PROOT_*`，并剔除 `LD_PRELOAD`/`LD_LIBRARY_PATH`；`PATH` 原样继承（这条跑法不切根，宿主路径在 proot 里仍可达），App 注入的 `GIT_EXEC_PATH`/`GIT_TEMPLATE_DIR`/证书/时区/镜像因此也可见。
 - **环境双向切换**：用户进程执行核心 ELF（用户 shell 里的核心 `node`/`git`）时，exec 入口切回核心
