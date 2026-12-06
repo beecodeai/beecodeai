@@ -276,4 +276,87 @@ describe('task create --replace', () => {
       relatedIds: [2],
     })
   })
+
+  it('inherits the current executor/reviewer as the new series', async () => {
+    // 旧实例被触发过：有成员和角色，系列仍是创建时的 [1]。
+    await target.client.query(
+      `UPDATE "tasks" SET "agentIds"='[1,2]'::jsonb, "executorAgentId"=1, "reviewerAgentId"=2, "workflowStage"='developing' WHERE "id"=2`,
+    )
+    const { response, body } = await agentCreate(
+      { replaceTaskId: 2, description: 'v2', sourceEventId: 100 },
+      1,
+    )
+    expect(response.status).toBe(200)
+    expect(await taskRow(Number(body.id))).toMatchObject({
+      isRecurring: true,
+      recurringAgentIds: [1, 2],
+      nextRunAt: 2000,
+    })
+  })
+
+  it('falls back to the old series when the instance has no roles', async () => {
+    const { response, body } = await agentCreate(
+      { replaceTaskId: 2, description: 'v2', sourceEventId: 100 },
+      1,
+    )
+    expect(response.status).toBe(200)
+    expect(await taskRow(Number(body.id))).toMatchObject({ recurringAgentIds: [1] })
+  })
+
+  it('dedupes a single agent that holds both roles', async () => {
+    await target.client.query(
+      `UPDATE "tasks" SET "agentIds"='[1]'::jsonb, "executorAgentId"=1, "reviewerAgentId"=1 WHERE "id"=2`,
+    )
+    const { response, body } = await agentCreate(
+      { replaceTaskId: 2, description: 'v2', sourceEventId: 100 },
+      1,
+    )
+    expect(response.status).toBe(200)
+    expect(await taskRow(Number(body.id))).toMatchObject({ recurringAgentIds: [1] })
+  })
+
+  it('rejects a replacement whose source series is empty', async () => {
+    // 执行者被删除后系列清空并暂停：替代不能建出永不触发的任务。
+    await target.client.query(`UPDATE "tasks" SET "recurringAgentIds"='[]'::jsonb WHERE "id"=2`)
+    const { response, body } = await agentCreate(
+      { replaceTaskId: 2, description: 'v2', sourceEventId: 100 },
+      1,
+    )
+    expect(response.status).toBe(400)
+    expect(body.message).toBe('被替代任务没有默认智能体；先给它设置默认智能体，再替代')
+  })
+
+  it('rejects parameters that a replacement cannot change', async () => {
+    const rejected: Record<string, unknown>[] = [
+      { teamId: 1 },
+      { repoId: 1 },
+      { parentTaskId: 1 },
+      { isRecurring: true },
+      { recurrenceRule: 'FREQ=DAILY;INTERVAL=2' },
+      { dtstart: 1000 },
+      { timezone: 'UTC' },
+      { recurringAgentIds: [1] },
+      { agentChanges: [{ action: 'assign_agent', agentId: 1 }] },
+    ]
+    for (const patch of rejected) {
+      const { response, body } = await agentCreate(
+        { replaceTaskId: 2, description: 'v2', sourceEventId: 100, ...patch },
+        1,
+      )
+      expect(response.status, JSON.stringify(patch)).toBe(400)
+      expect(body.message).toBe(
+        '替代重复任务时只能改标题和描述；团队、代码库、父任务、重复规则、时区、默认智能体、成员或职责都不要传',
+      )
+    }
+    // 旧任务没有被替代，仍可正常使用。
+    expect(await taskRow(2)).toMatchObject({ isRecurring: true })
+  })
+
+  it('still allows title and description on a replacement', async () => {
+    const { response } = await agentCreate(
+      { replaceTaskId: 2, title: '新标题', description: 'v2', sourceEventId: 100 },
+      1,
+    )
+    expect(response.status).toBe(200)
+  })
 })

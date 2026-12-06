@@ -152,7 +152,7 @@ interface RecurringCliOptions {
   recurrenceRule?: string
   dtstart?: string
   timezone?: string
-  recurringAgent: string[]
+  recurringAgent?: string[]
   clearRecurrenceRule?: boolean
 }
 
@@ -182,7 +182,8 @@ function parseDtstart(value: string): number {
 function recurringParams(opts: RecurringCliOptions): Record<string, unknown> {
   const explicit = opts.isRecurring === true ? true : opts.recurring === false ? false : undefined
   const clear = opts.clearRecurrenceRule === true
-  const hasAgent = opts.recurringAgent.length > 0
+  const recurringAgents = opts.recurringAgent ?? []
+  const hasAgent = recurringAgents.length > 0
   const detailProvided = opts.recurrenceRule !== undefined || opts.dtstart !== undefined || hasAgent
   if (explicit === true && opts.recurring === false)
     throw invalidParams('--is-recurring 与 --no-recurring 不能同时使用')
@@ -199,7 +200,7 @@ function recurringParams(opts: RecurringCliOptions): Record<string, unknown> {
   if (opts.recurrenceRule !== undefined) params.recurrenceRule = opts.recurrenceRule
   if (opts.dtstart !== undefined) params.dtstart = parseDtstart(opts.dtstart)
   if (opts.timezone !== undefined) params.timezone = opts.timezone
-  if (hasAgent) params.recurringAgentIds = opts.recurringAgent.map(parsePositiveId)
+  if (hasAgent) params.recurringAgentIds = recurringAgents.map(parsePositiveId)
   if (clear) {
     params.recurrenceRule = null
     params.dtstart = null
@@ -295,15 +296,11 @@ export function registerTaskCommands(program: Command, services: CliCommandServi
     .command('create')
     .description('创建任务')
     .option('--team-id <team>', '归属团队 ID；可选，必须与代码库所属团队一致', parsePositiveId)
-    .option(
-      '--repo-id <repo>',
-      '项目 ID（用 --replace 时可省略，取被替代的重复任务）',
-      parsePositiveId,
-    )
-    .option('--title <title>', '任务标题（用 --replace 时可省略，取被替代的重复任务）')
+    .option('--repo-id <repo>', '项目 ID', parsePositiveId)
+    .option('--title <title>', '任务标题')
     .option(
       '--replace <id>',
-      '创建新任务替代一个未关闭的重复任务：新任务沿用其重复规则、默认执行智能体、凭证和负责人；旧任务不再是重复任务，由使用者按正常流程关闭；替代重复任务用 --replace，不要另建新任务；改描述时用 diff -u 生成旧→新 diff 给负责人看，确认后再创建',
+      '改重复任务（改描述或标题）时用它替代未关闭的重复任务，不要另建新任务。\n新任务沿用重复规则、时区、默认智能体、凭证和负责人。\n成员不复制，下次触发时按默认智能体加入。\n旧任务只是停止重复，仍要按正常流程关闭。\n改描述时先给负责人看旧→新 diff，确认后再创建。\n替代时只能改标题和描述，不传就沿用旧任务（--source-event 照常传）。\n团队、代码库、父任务、重复规则、时区、默认智能体、成员或职责都不要传。',
       parsePositiveId,
     )
     .option('--description <description>', '任务描述')
@@ -334,9 +331,8 @@ export function registerTaskCommands(program: Command, services: CliCommandServi
     )
     .option(
       '--recurring-agent <id>',
-      '重复任务的默认执行智能体 ID，可重复；未设置默认执行智能体不会触发',
+      '重复任务的默认智能体，可重复：1 个兼任执行者和审查者，2 个第一个执行者、第二个审查者。\n没设置时不能创建或开启重复任务。',
       collect,
-      [],
     )
     .action(
       withErrorHandling(
@@ -531,9 +527,8 @@ export function registerTaskCommands(program: Command, services: CliCommandServi
     )
     .option(
       '--recurring-agent <id>',
-      '重复任务的默认执行智能体 ID，可重复；未设置默认执行智能体不会触发',
+      '重复任务的默认智能体，可重复：1 个兼任执行者和审查者，2 个第一个执行者、第二个审查者。\n没设置时不能创建或开启重复任务。',
       collect,
-      [],
     )
     .option('--clear-recurrence-rule', '清除定时规则改为手动触发（保留重复任务）')
     .action(

@@ -22,6 +22,21 @@ export function assertRecurringAgentSelection(ids: readonly number[]): void {
   if (unique.length > 2) throw new RpcError('InvalidParams', '默认智能体最多一个执行者和一个审查者')
 }
 
+/**
+ * 继任/替代实例共用的默认智能体：优先当前实例的执行者、审查者（顺序即角色），
+ * 都没有（例如刚被移至待办）才沿用原系列。重复任务必须有默认智能体，取不到由调用方报错。
+ */
+export function successorRecurringAgentIds(task: {
+  executorAgentId: number | null
+  reviewerAgentId: number | null
+  recurringAgentIds: number[]
+}): number[] {
+  const roles = [task.executorAgentId, task.reviewerAgentId].filter(
+    (id): id is number => id !== null,
+  )
+  return roles.length > 0 ? [...new Set(roles)] : [...task.recurringAgentIds]
+}
+
 /** 规则入库前统一成大写：rrule 对 lowercase 的 BYDAY 会解析成 null，导致触发错误。 */
 export function normalizeRecurrenceRule(rule: string): string {
   return rule.trim().toUpperCase()

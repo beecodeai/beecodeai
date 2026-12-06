@@ -10,7 +10,7 @@ import {
   tasks,
   taskUserStates,
 } from './db/schema.js'
-import { nextOccurrence } from './recurrence.js'
+import { nextOccurrence, successorRecurringAgentIds } from './recurrence.js'
 import { RpcError } from './rpc.js'
 import { enqueueSearchRefresh } from './search/search-outbox.js'
 import { planAgentChanges } from './task-agent-changes.js'
@@ -182,13 +182,7 @@ export async function closeTaskAndChainRecurring(
       recurrenceRule: task.recurrenceRule,
       dtstart: task.dtstart,
       timezone: task.timezone,
-      recurringAgentIds: (() => {
-        // 继任只继承有角色的执行者 / 审查者；两者都没有（例如刚被移至待办）才沿用旧系列。
-        const roles = [task.executorAgentId, task.reviewerAgentId].filter(
-          (id): id is number => id !== null,
-        )
-        return roles.length > 0 ? [...new Set(roles)] : task.recurringAgentIds
-      })(),
+      recurringAgentIds: successorRecurringAgentIds(task),
       nextRunAt: task.nextRunAt,
       credentialIds: task.credentialIds.filter((id) => liveCredentialIds.has(Number(id))),
       referencedRepoIds: task.referencedRepoIds,

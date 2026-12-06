@@ -326,7 +326,7 @@ const commentCreate: RpcHandler = async (ctx, raw) => {
       const requested: RequestedTaskAgentChange[] = []
       if (input.agentChanges) {
         if (current.status !== 'open')
-          throw new RpcError('InvalidParams', '智能体变更要求任务处于进行中')
+          throw new RpcError('InvalidParams', '任务已关闭，不能变更成员')
         requested.push(...input.agentChanges)
       }
 
