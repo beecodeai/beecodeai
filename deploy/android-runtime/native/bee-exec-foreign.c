@@ -533,7 +533,7 @@ static bool beeRuntimeSocketName(char *buffer, size_t size) {
 /*
  * 让 App 串行刷新一次 resolv.conf，并读取当前状态（严格 Private DNS 只记录、不拦截）。
  *
- * 永远是 best-effort：拿不到状态只记 debug、继续执行。拒绝执行的条件只有「这一层没有
+ * 永远是 best-effort：拿不到状态只记 debug、继续执行。拒绝执行的条件只有「这种跑法没有
  * 文件可用」，由各层自己在绑定前判断（`beeBindResolvIfPresent`），不在这里做门禁。
  * 读名字文件和连接都设 1 秒超时：服务卡住不能把每条命令拖住。
  */
@@ -1036,7 +1036,7 @@ static bool beeRunProotTermuxRoot(BeeKind kind, const char *path, char *const ar
 		beeError("运行时缺少兼容层加载器（%s），请升级 App。", loader);
 		return false;
 	}
-	/* 这一层不需要刷新：apt/dpkg 走 netd，静态 ELF 读的 rootfs/etc 由 RuntimeDns 写好。 */
+	/* 这种跑法不需要刷新：apt/dpkg 走 netd，静态 ELF 读的 rootfs/etc 由 RuntimeDns 写好。 */
 
 	/* 用户 rootfs 里的 tmp；home 优先把宿主的 data/home 绑进去，工具配置两边一致。 */
 	char homePath[PATH_MAX], homeBind[PATH_MAX * 2], tmpPath[PATH_MAX];
@@ -1161,7 +1161,7 @@ static void beeBindResolvIfPresent(char **next, size_t *count, const char *prefi
 /*
  * 用户前缀跑法：不 -r（guest 的根仍是宿主 /），把真实用户前缀绑到 Termux 假前缀。
  *
- * 用户前缀的 bionic 程序（例如 core bash）会从这里再起 glibc 子进程（java/rustc），
+ * 用户前缀的 bionic 程序（例如核心 bash）会从这里再起 glibc 子进程（java/rustc），
  * 所以除了假前缀与宿主路径，还要绑 sysroot 的 loader/libc/NSS 与 guest 的 /tmp。
  */
 static bool beeRunProotUserPrefix(BeeKind kind, const char *path, char *const argv[], char *const envp[]) {
@@ -1228,7 +1228,7 @@ static bool beeRunProotUserPrefix(BeeKind kind, const char *path, char *const ar
 		return false;
 	}
 	/*
-	 * 这一层也会跑 glibc 子进程（core bash -> java/rustc）与 #!/usr/bin/env 脚本：
+	 * 这种跑法也会跑 glibc 子进程（核心 bash -> java/rustc）与 #!/usr/bin/env 脚本：
 	 * 绑 loader/libc、NSS/CA 和用户前缀的 env，再给 guest 一个可写的 /tmp。
 	 */
 	snprintf(bindUsr, sizeof(bindUsr), "%s/usr:/usr", sysroot);
@@ -1262,7 +1262,7 @@ static bool beeRunProotUserPrefix(BeeKind kind, const char *path, char *const ar
 		next[count++] = "-b";
 		next[count++] = bindHome;
 	}
-	/* env 必须取用户前缀的 coreutils：它的 RUNPATH 是假前缀绝对值，在这一层解析到用户 lib；
+	/* env 必须取用户前缀的 coreutils：它的 RUNPATH 是假前缀绝对值，在这种跑法里解析到用户 lib；
 	 * 核心前缀的 coreutils 用 $ORIGIN，在 proot 里拿不到核心 lib。 */
 	snprintf(bindEnv, sizeof(bindEnv), "%s/bin/env:/usr/bin/env", user);
 	char envHost[PATH_MAX];
@@ -1470,7 +1470,7 @@ int beeExecForeignExec(const char *path, char *const argv[], char *const envp[])
 	}
 
 	/* 4. 用户前缀：apt/dpkg 与静态 ELF 走 Termux 根；假前缀 RUNPATH 的 bionic 走用户前缀跑法；
-	 * glibc/musl 进 core；其余动态程序原生。 */
+	 * glibc/musl 走外部程序跑法；其余动态程序原生。 */
 	if (beePathUnderUserPrefix(path)) {
 		BeeKind userKind = beeClassifyUser(path);
 		if (userKind == BEE_USER_PKG || userKind == BEE_USER_STATIC) {
