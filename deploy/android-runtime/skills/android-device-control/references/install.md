@@ -76,7 +76,7 @@ sh ~/.agents/skills/android-device-control/scripts/adb-device.sh
    adb-device.sh shell input tap <x> <y>
    ```
 
-   - 勾选框：点勾选框或旁边的文字，点完确认勾选状态变了（`vision tree` 里 `checked=true` 或截图）。
+   - 勾选框：点勾选框或旁边的文字；点完截图确认复选框变成勾选状态，并且「继续安装」从灰变可用。`vision tree` 目前没有 `checked` 字段，不要用它判断。
    - 按钮：点按钮中心。
    - 一次只做一个动作；做完重新 `vision screenshot` + `vision tree`，确认页面变了再继续。
    - 不按固定次数判断完成；按页面状态走：还有可操作的勾选框/继续/安装/放弃就继续，同一页面连续两次读不到可操作项就停，截图报告。
