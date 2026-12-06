@@ -10,10 +10,10 @@ sh ~/.agents/skills/android-device-control/scripts/adb-device.sh
 
 ## 前置
 
-- 确认设备在线；连不上按 `SKILL.md` 的「设备控制没开时」处理。
+- 先跑 `adb-device.sh shell getprop ro.build.version.sdk` 确认设备在线；连不上按 `SKILL.md` 的「设备控制没开时」处理。
 - `screen display-id --json` 看当前虚拟屏和 holder：holder 不是本任务时先停手，按 `SKILL.md` 的占用说明处理；没有 `displayId` 就 `screen acquire`。安装器要开在当前屏。
-- 设备亮屏、解锁；锁屏时先请用户解锁，不要盲点。
-- 确认 APK 文件存在。
+- 设备亮屏、解锁；需要时 `adb-device.sh shell input keyevent KEYCODE_WAKEUP`，有密码/图案锁请用户解锁，不要猜。
+- 确认 APK 文件存在：`test -f <apk>`。
 
 ## 先判断走哪条路
 
