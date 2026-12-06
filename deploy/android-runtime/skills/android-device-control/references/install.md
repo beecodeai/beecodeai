@@ -11,7 +11,7 @@ sh ~/.agents/skills/android-device-control/scripts/adb-device.sh
 ## 前置
 
 - 确认设备在线；连不上按 `SKILL.md` 的「设备控制没开时」处理。
-- `screen display-id --json` 看当前虚拟屏：有 `displayId` 就按当前屏操作；没有就 `screen acquire`。如果 `am start` / `input` 报「屏幕已被 … 占用」，停手告诉用户，不要抢。
+- `screen display-id --json` 看当前虚拟屏和 holder：holder 不是本任务时先停手，按 `SKILL.md` 的占用说明处理；没有 `displayId` 就 `screen acquire`。安装器要开在当前屏。
 - 设备亮屏、解锁；锁屏时先请用户解锁，不要盲点。
 - 确认 APK 文件存在。
 
@@ -97,7 +97,7 @@ sh ~/.agents/skills/android-device-control/scripts/adb-device.sh
 ## 边界
 
 - 读屏用 `vision tree` / `vision screenshot`，不要用 `uiautomator dump` / `exec-out screencap`：它们读/截物理屏，和虚拟屏的点按不是同一块屏。
-- 不要点物理屏。要操作物理屏先说明并征得用户确认；`--physical` 只用于用户明确同意的情况。
+- 不要点物理屏。要操作物理屏先说明并征得用户确认；`--physical` 只用于用户明确同意的情况。如果安装器出现在物理屏、虚拟屏看不到，不要点物理屏；截图问用户，或征得同意后用 `--physical`。
 - 没有虚拟屏（Android 12 及以下，或没有 `screen acquire`）时，先 `screen acquire`；系统不支持虚拟屏时，按 `SKILL.md` 的说明征得用户同意再用 `--physical`，不要自动点。
 - 不要改系统设置、不要登录小米账号、不要开无障碍、不要装输入法。
 - 旧的 `adb-install.sh` 已移除；升级后的设备上可能残留，不要调用，按本文档做。
