@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
-import { formatMarkdownIssues, lintMarkdown } from '../../src/markdown-lint.js'
+import { analyzeDocument, formatMarkdownIssues, lintMarkdown } from '../../src/markdown-lint.js'
 
 const BT = String.fromCharCode(96)
 const fence = (lang: string, body: string) =>
@@ -247,5 +247,36 @@ describe('与前端契约一致', () => {
     )
     const locked = webappLock.packages?.['node_modules/mermaid']?.version
     expect(server.dependencies.mermaid).toBe(locked)
+  })
+})
+
+describe('附件引用收集', () => {
+  it('收集内联与引用式的链接/图片，行号取使用处，行内代码不算', async () => {
+    const content = [
+      '![图](mention://attachment/12.png)',
+      '',
+      '[文档][a]',
+      '',
+      '[a]: mention://attachment/7.md',
+      '',
+      '行内 ' + BT + '[x](mention://attachment/8.md)' + BT,
+    ].join('\n')
+    const { attachmentRefs } = await analyzeDocument(content)
+    expect(attachmentRefs).toEqual([
+      { ref: '12.png', line: 1, image: true },
+      { ref: '7.md', line: 3, image: false },
+    ])
+  })
+
+  it('引用式图片同样收成图片节点', async () => {
+    const { attachmentRefs } = await analyzeDocument(
+      '![图][a]\n\n[a]: mention://attachment/9.png\n',
+    )
+    expect(attachmentRefs).toEqual([{ ref: '9.png', line: 1, image: true }])
+  })
+
+  it('格式不合法的引用不收集（交给格式规则报错）', async () => {
+    const { attachmentRefs } = await analyzeDocument('[x](mention://attachment/abc)')
+    expect(attachmentRefs).toEqual([])
   })
 })
