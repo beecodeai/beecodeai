@@ -56,6 +56,9 @@ int beePathUnderPrefix(const char *path, const char *prefix);
 /* 目标是否用户前缀下的路径。 */
 int beePathUnderUserPrefix(const char *path);
 
+/* 路径的规范写法（/data/data ↔ /data/user/0 是同一个目录的两种写法）；返回 buffer 或原 path。 */
+const char *beeCanonicalPath(const char *path, char *buffer, size_t size);
+
 /*
  * 读取脚本 shebang 行：解释器写入 interp，可选参数（如 -u、-S ...）按内核语义整段写入 args。
  * 没有 shebang 返回 0；args 没有内容时写入空串。

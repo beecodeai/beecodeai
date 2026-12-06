@@ -170,18 +170,11 @@ static bool beeExecutableExists(const char *path) {
 	return path != NULL && access(path, X_OK) == 0;
 }
 
-/* prefix 本身或其子路径（避免 /a/bc 被当成 /a/b 的子路径）。 */
-static bool beePathUnder(const char *path, const char *prefix) {
-	if (path == NULL || prefix == NULL || prefix[0] == '\0') return false;
-	size_t length = strlen(prefix);
-	if (strncmp(path, prefix, length) != 0) return false;
-	return path[length] == '\0' || path[length] == '/';
-}
 
 static bool beeIsSystemPath(const char *path) {
 	static const char *roots[] = {"/system", "/apex", "/vendor", "/product", NULL};
 	for (int index = 0; roots[index] != NULL; index++) {
-		if (beePathUnder(path, roots[index])) return true;
+		if (beePathUnderPrefix(path, roots[index])) return true;
 	}
 	return false;
 }
@@ -221,7 +214,7 @@ static bool beeUnderLinuxDir(const char *path) {
 	if (home == NULL) return false;
 	char dir[PATH_MAX];
 	snprintf(dir, sizeof(dir), "%s/.local/linux/bin", home);
-	return beePathUnder(path, dir);
+	return beePathUnderPrefix(path, dir);
 }
 
 /* ---------------- ELF 解析 ---------------- */
@@ -674,7 +667,7 @@ static BeeKind beeClassifyUser(const char *path) {
 static BeeKind beeClassify(const char *path) {
 	const char *prefix = beePrefix();
 	if (beeIsSystemPath(path)) return BEE_NONE;
-	if (prefix != NULL && beePathUnder(path, prefix)) return BEE_NONE;
+	if (prefix != NULL && beePathUnderPrefix(path, prefix)) return BEE_NONE;
 	if (beePathUnderUserPrefix(path)) return beeClassifyUser(path);
 
 	bool inLinuxDir = beeUnderLinuxDir(path);
@@ -1021,7 +1014,7 @@ static bool beeRunProotTermuxRoot(BeeKind kind, const char *path, char *const ar
 		beeError("运行时前缀未知（缺少 PREFIX），无法启动兼容层。");
 		return false;
 	}
-	if (!beePathUnder(path, rootfs)) {
+	if (!beePathUnderPrefix(path, rootfs)) {
 		beeError("程序不在用户 Termux 根目录里：%s", path);
 		return false;
 	}
@@ -1096,8 +1089,12 @@ static bool beeRunProotTermuxRoot(BeeKind kind, const char *path, char *const ar
 	snprintf(bindTmp, sizeof(bindTmp), "%s:/tmp", guestTmp);
 	next[count++] = "-b";
 	next[count++] = bindTmp;
-	/* rootfs 里的路径：proot 起来后看到的就是 /data/data/...。 */
-	next[count++] = (char *)(path + strlen(rootfs));
+	/* rootfs 里的路径：proot 起来后看到的就是 /data/data/...。两种等价写法长度差 2，
+	 * 先把 path 与 rootfs 都归一再切，不能直接用原串长度偏移。 */
+	char canonPath[PATH_MAX], canonRootfs[PATH_MAX];
+	const char *guest = beeCanonicalPath(path, canonPath, sizeof(canonPath))
+			+ strlen(beeCanonicalPath(rootfs, canonRootfs, sizeof(canonRootfs)));
+	next[count++] = (char *)guest;
 	for (size_t index = 1; index < argc; index++) next[count++] = argv[index];
 	next[count] = NULL;
 
@@ -1177,7 +1174,7 @@ static bool beeRunProotUserPrefix(BeeKind kind, const char *path, char *const ar
 		beeError("用户 Termux 环境未就绪（缺少 BEE_TERMUX_USER_PREFIX），请重新打开 App。");
 		return false;
 	}
-	if (!beePathUnder(path, user)) {
+	if (!beePathUnderPrefix(path, user)) {
 		beeError("程序不在用户 Termux 前缀里：%s", path);
 		return false;
 	}
@@ -1275,8 +1272,11 @@ static bool beeRunProotUserPrefix(BeeKind kind, const char *path, char *const ar
 	next[count++] = "-b";
 	next[count++] = bindTmp;
 	/* guest 里按假前缀路径执行；宿主路径仍然可见，cwd 不变。 */
-	char guestPath[PATH_MAX];
-	snprintf(guestPath, sizeof(guestPath), "%s%s", BEE_TERMUX_FAKE_PREFIX, path + strlen(user));
+	/* 同上：/data/data 与 /data/user/0 长度差 2，先归一取相对部分再拼假前缀。 */
+	char guestPath[PATH_MAX], canonPath[PATH_MAX], canonUser[PATH_MAX];
+	const char *guestRest = beeCanonicalPath(path, canonPath, sizeof(canonPath))
+			+ strlen(beeCanonicalPath(user, canonUser, sizeof(canonUser)));
+	snprintf(guestPath, sizeof(guestPath), "%s%s", BEE_TERMUX_FAKE_PREFIX, guestRest);
 	next[count++] = guestPath;
 	for (size_t index = 1; index < argc; index++) next[count++] = argv[index];
 	next[count] = NULL;

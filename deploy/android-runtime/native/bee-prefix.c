@@ -41,26 +41,27 @@ static int beeUnder(const char *path, const char *prefix) {
 }
 
 /*
- * 比较用的规范写法：/data/data 开头统一成 /data/user/0 开头。
+ * 路径的规范写法：/data/data 开头统一成 /data/user/0 开头。
  *
  * 两者是同一个目录，但设备上 /proc/self/exe 的写法不同（Android 10 是软链，Android 15 是
- * 两份并列的 bind mount，realpath 各回各的、统一不了）。只用于 strncmp 比较，不用于访问。
+ * 两份并列的 bind mount，realpath 各回各的、统一不了）。只用于比较与切片，不用于访问。
  */
-static const char *beeComparable(const char *path, char *buffer) {
+const char *beeCanonicalPath(const char *path, char *buffer, size_t size) {
+	if (path == NULL) return NULL;
 	if (strncmp(path, "/data/data", 10) == 0 && (path[10] == '\0' || path[10] == '/')) {
-		snprintf(buffer, PATH_MAX, "/data/user/0%s", path + 10);
+		snprintf(buffer, size, "/data/user/0%s", path + 10);
 		return buffer;
 	}
-	snprintf(buffer, PATH_MAX, "%s", path);
+	snprintf(buffer, size, "%s", path);
 	return buffer;
 }
 
-/* 路径是否在 prefix 下；两侧先做写法归一（见 beeComparable）。 */
+/* 路径是否在 prefix 下；两侧先做写法归一（见 beeCanonicalPath）。 */
 static int beeUnderNormalized(const char *path, const char *prefix) {
 	if (path == NULL || prefix == NULL || prefix[0] == '\0') return 0;
 	char left[PATH_MAX];
 	char right[PATH_MAX];
-	return beeUnder(beeComparable(path, left), beeComparable(prefix, right));
+	return beeUnder(beeCanonicalPath(path, left, sizeof(left)), beeCanonicalPath(prefix, right, sizeof(right)));
 }
 
 const char *beeCorePrefix(void) {

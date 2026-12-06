@@ -129,7 +129,7 @@ Gitea CLI `tea` 不内置（45252）：与桌面端一致，在「配置 Gitea �
 - 普通动态程序（带假前缀 RUNPATH，例如 `curl`、`bash`）走**用户前缀跑法**：不换根，root 仍是宿主 `/`，只把用户前缀绑到假前缀，再借 Debian sysroot 的 `/etc`、`/usr`、`/lib`；
 - `apt`/`dpkg`、用户前缀里的静态 ELF 才需要把**整套 rootfs** 当 `/`（**Termux 根**，`-r rootfs`）。
 
-一句话判据：**读写 `$PREFIX` + `HOME`/`TMPDIR` → 原生就够；要把整个 rootfs 当 `/`（apt/dpkg、静态 ELF）→ Termux 根；其余用户装的动态程序 → 用户前缀跑法。**
+一句话判据：**看程序形式和加载路径，不看它读写哪几个目录**——内置核心程序、纯脚本、RUNPATH 不写死假前缀的动态程序 → 原生；RUNPATH 写死假前缀的 bionic 程序 → 用户前缀跑法；要把整套 Termux rootfs 当 `/` 的 `apt`/`dpkg` 与用户前缀里的静态 ELF → Termux 根；用户自带的 glibc/musl/静态 Linux 程序 → 外部程序跑法。
 
 修复后，原生面和两种不换根跑法看到的假前缀根（`/data/data/com.termux`）都是持久 rootfs（Termux 根本来就是 `-r rootfs`）。`cache/apt`、`files/home`、`var/lib/dpkg` 不再随会话消失。
 
@@ -147,13 +147,13 @@ Gitea CLI `tea` 不内置（45252）：与桌面端一致，在「配置 Gitea �
 | 外部程序（proot + 最小运行库） | 不换根，额外借一套 Debian 的 `/usr /lib /etc`，补 DNS | 用户自带的 glibc/musl/静态 Linux 程序 |
 | Termux 根（proot `-r`） | 把用户 rootfs 当 `/` | `apt`/`dpkg`、用户前缀里的静态 ELF |
 
-为什么脚本和动态程序不一样：预载库只负责"把一条 exec 分发到某种跑法"；脚本本身只是被解释器执行（原生），它 exec 出来的每个程序各自判定。进了 proot 之后不再分发——这也是"换个 shell 结果不一样"的原因。
+为什么脚本和动态程序不一样：预载库只负责"把一条 exec 分发到某种跑法"；脚本本身只是被解释器执行（原生），它 exec 出来的每个程序各自判定。要不要进 proot 看它怎么装载、需不需要整套 Termux rootfs 当 `/`、需不需要假前缀里的库，不看它读写哪几个目录。进了 proot 之后不再分发——这也是"换个 shell 结果不一样"的原因。
 
 ### 怎么判断（排障先看这三条）
 
-1. `readlink /proc/self/exe`：在核心前缀、用户前缀，还是别处。
-2. `BEE_EXEC_DEBUG=1` 跑命令：预载日志会打 `user-class=7 (user-prefix)`、`exec proot(user-prefix|termux-root|external)`；进了 proot 之后就没有这些日志了（说明已经在 proot 里）。
-3. `grep -E 'TracerPid|com.termux' /proc/self/mountinfo`：`TracerPid` 指向 proot 说明在 proot 里；`/data/data/com.termux` 绑到哪一目了然。
+1. **目标进程是谁**：查当前 shell 用 `readlink /proc/$$/exe`，查别的进程把 `$$` 换成它的 PID。直接写 `readlink /proc/self/exe` 查到的是 `readlink` 自己（`/system/bin/toybox`），会看错对象。
+2. **在不在 proot 里**：`grep TracerPid /proc/$$/status`——非 0 只说明这个进程被某个进程跟踪，不一定是 proot（调试器也会让它非 0）；再看 `/proc/<TracerPid>/cmdline` 是不是 proot。`mountinfo` 里没有 `TracerPid`，只用来查挂载。
+3. **看到的是哪套路径**：`grep com.termux /proc/$$/mountinfo` 看 `/data/data/com.termux` 绑到哪。`BEE_EXEC_DEBUG=1` 的预载日志只在分发那一步打，进了 proot 之后就没有——没有日志不能单独当作已进 proot 的证据。
 
 ### 各跑法必须守住的契约（换写法不能丢）
 
@@ -198,7 +198,7 @@ APK 内置 Termux 官方 bootstrap（版本固定在 `packages.lock.json` 的 `t
 - **环境双向切换**：用户进程执行核心 ELF（用户 shell 里的核心 `node`/`git`）时，exec 入口切回核心
   `PREFIX`/`TERMUX__PREFIX`/`LD_LIBRARY_PATH`，并补回核心的 `GIT_EXEC_PATH`/`GIT_SSH`/`OPENSSL_CONF`/
   `SSL_CERT_FILE`/`CURL_CA_BUNDLE`/`GIT_SSL_CAINFO`；核心进程执行用户程序时反过来切到用户前缀。
-- **分流**（程序四类与四种跑法的完整说明见上一节「兼容层」）：用户前缀下的普通动态程序原生；`apt`/`apt-get`/`dpkg`/`dpkg-deb` 和静态 ELF 走 `-r` 的 Termux 根跑法（约 90 ms/次）；RUNPATH 写死假前缀的 bionic 程序（如按需装的 openjdk）走不 `-r` 的用户前缀跑法（假前缀绑到用户前缀，宿主工程目录/真实 cacerts 都可见）；glibc/musl 动态程序走外部程序跑法拿 sysroot 的 loader；用户前缀跑法同样绑 sysroot，所以里面的核心 bash 再起 java/rustc 也能跑。
+- **分流**（程序四类与四种跑法的完整说明见上一节「兼容层」）：用户前缀下的普通动态程序原生；`apt`/`apt-get`/`dpkg`/`dpkg-deb` 和用户前缀里的静态 ELF 走 `-r` 的 Termux 根跑法（约 90 ms/次）；RUNPATH 写死假前缀的 bionic 程序（如按需装的 openjdk）走不 `-r` 的用户前缀跑法（假前缀绑到用户前缀，宿主工程目录/真实 cacerts 都可见）；glibc/musl 动态程序走外部程序跑法拿 sysroot 的 loader；用户前缀跑法同样绑 sysroot，所以里面的核心 bash 再起 java/rustc 也能跑。
   核心运行时自己的 `node`/`drill` 读的写死路径由同一条重定向映射回核心前缀。
 - **镜像**：首次解包后把 `sources.list` 固定到 bootstrap 自带镜像条目里的 `MAIN`（当前 `mirrors.aliyun.com`；
   各镜像路径格式不同，不手拼），并注入 `TERMUX_PKG_NO_MIRROR_SELECT=1`，pkg 不会重新测速改选到不可达镜像。
@@ -244,6 +244,7 @@ APK 内置 Termux 官方 bootstrap（版本固定在 `packages.lock.json` 的 `t
   用户前缀跑法里用户自装 git 会继承 App 的 `GIT_EXEC_PATH`（指向核心 git 的插件），可能和它自己的插件版本不一致；`GIT_SSH` 也会随环境透传进去，ssh 行为未单独验证。
   三种 proot 跑法共用一个 `/tmp`（`<PROOT_TMP_DIR>/guest-tmp`），跨任务可见、不自动清理；一个任务清空 `/tmp` 会影响同时运行的其他任务。
   不进 proot 的 bionic 程序仍然写不了 Android 的系统 `/tmp`。
+- **基础包以 APK 自带版本为准**：装新 APK 后，用户用 `pkg upgrade` 升过的基础包会被对齐回 APK 版本；`dpkg` 记录可能仍是更高版本，`pkg upgrade` 不会主动纠正，要 `pkg install --reinstall <包名>` 才回到一致。
 
 ## 外部 Linux 程序兼容层
 
