@@ -353,6 +353,24 @@ describe('buildExcerpt', () => {
   })
 })
 
+describe('客户端段为空', () => {
+  it('内存客户端日志没有日志时是「空」，不是「没有这个文件」', async () => {
+    const log = new DiagnosticLog({ native: false })
+    const segment = await log.exportClientSegment()
+    expect(segment.bytes).toBe(0)
+    expect(segment.missing).toBe(false)
+    expect(buildExcerpt([segment]).text).toContain('===== 客户端日志 · 空 =====')
+    expect(buildExcerpt([segment]).text).toContain('（空）')
+  })
+
+  it('native 文件客户端日志没有文件时仍是「没有这个文件」', async () => {
+    const storage = new InMemoryStorage()
+    const log = new DiagnosticLog({ native: true, storage })
+    const segment = await log.exportClientSegment()
+    expect(segment.missing).toBe(true)
+  })
+})
+
 describe('客户端段读取失败', () => {
   it('文件名与原因写进客户端段，exportClientSegment 带 error', async () => {
     const storage = new InMemoryStorage()
