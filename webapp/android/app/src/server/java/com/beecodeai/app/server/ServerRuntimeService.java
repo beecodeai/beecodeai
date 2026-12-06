@@ -81,6 +81,8 @@ public class ServerRuntimeService extends Service {
     /** 控制面读取的运行状态；只在主进程内使用。 */
     public static volatile String state = STATE_IDLE;
     private RuntimeDns runtimeDns;
+    /** 本机服务日志轮转线程；随服务 onCreate 起、onDestroy 停。 */
+    private ServiceLogRotation logRotation;
     /** 本次运行解析出的四端口段；prod/qa 固定，其它 deployment 优先/后备。 */
     private volatile RuntimePorts ports = RuntimePorts.current();
     public static volatile String detail = "";
@@ -552,6 +554,8 @@ public class ServerRuntimeService extends Service {
     public void onCreate() {
         super.onCreate();
         instance = this;
+        // 日志轮转：服务启动 60 秒后首检，之后每 24 小时；CPU 唤醒锁保证线程定时等待不被休眠暂停。
+        logRotation = ServiceLogRotation.startForService(getFilesDir());
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             NotificationChannel channel = new NotificationChannel(
                     CHANNEL_ID, getString(com.beecodeai.app.R.string.app_name), NotificationManager.IMPORTANCE_LOW);
@@ -2137,6 +2141,10 @@ public class ServerRuntimeService extends Service {
 
     @Override
     public void onDestroy() {
+        if (logRotation != null) {
+            logRotation.stop();
+            logRotation = null;
+        }
         // 先在同一把锁里置销毁标志并停 DNS：之后再走到启动路径的 worker 不会创建实例。
         shutdownRuntimeDns();
         stopBrowser();
