@@ -1500,7 +1500,7 @@ export function ControlPanel() {
             />
           )}
 
-          <Section title="其他">
+          <Section title="帮助与支持">
             <Card>
               <LinkRow
                 label="运行日志"
@@ -1510,6 +1510,11 @@ export function ControlPanel() {
                     : '查看并导出接入器的运行记录。'
                 }
                 onClick={() => navigate('/diagnostics')}
+              />
+              <LinkRow
+                label="帮助中心"
+                description="安装、使用与常见问题"
+                onClick={() => navigate('/help')}
               />
             </Card>
           </Section>

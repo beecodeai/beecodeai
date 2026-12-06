@@ -88,6 +88,15 @@ describe('SetupScreen', () => {
     expect(screen.queryByRole('button', { name: '返回' })).not.toBeInTheDocument()
   })
 
+  it('offers the help center from the desktop first-run entry', () => {
+    renderSetup()
+
+    expect(screen.getByRole('link', { name: '遇到问题？帮助中心' })).toHaveAttribute(
+      'href',
+      '/help',
+    )
+  })
+
   it('hides local create when the desktop build has no local server command', async () => {
     mocks.tauriInvoke.mockRejectedValue('Command local_server_status not found')
     renderSetup()

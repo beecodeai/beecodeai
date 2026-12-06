@@ -229,6 +229,15 @@ export function SetupScreen({
               <ChevronRight className="shrink-0 text-muted-foreground/50" size={18} />
             </button>
           </div>
+          <div className="mt-8 flex justify-center">
+            <Link
+              to="/help"
+              className="flex items-center gap-2 text-sm text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
+            >
+              <MessageCircle size={18} />
+              <span>遇到问题？帮助中心</span>
+            </Link>
+          </div>
         </div>
       </main>
     )
