@@ -27,6 +27,19 @@ export function supportsPiBashBackground(version: string | undefined | null): bo
   return compareSemver(parsed, PI_BASH_BACKGROUND_MIN_VERSION) >= 0
 }
 
+/**
+ * pi 音视频理解扩展的最低版本：公开的 read 工具工厂、before_provider_request
+ * 钩子与会话 toolResult details 在 1.5.1 / 1.8.0 实测通过；低于它不传
+ * --extension，read 保持今天的行为。
+ */
+export const PI_MEDIA_MIN_VERSION = '1.5.1'
+
+export function supportsPiMediaExtension(version: string | undefined | null): boolean {
+  const parsed = extractSemver(version)
+  if (!parsed) return false
+  return compareSemver(parsed, PI_MEDIA_MIN_VERSION) >= 0
+}
+
 export function isPiNodeVersionSupported(value: string): boolean {
   const match = /(?:^|\s)v?(\d+)\.(\d+)\.(\d+)/u.exec(value)
   if (!match) return false
