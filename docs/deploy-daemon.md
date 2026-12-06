@@ -112,7 +112,7 @@ TCC 授权绑定的是二进制签名身份：ad-hoc 签名每次构建 cdhash �
 
 macOS 安装必须由目标普通用户启动并授权：桌面 APP 内安装走 macOS 系统授权弹窗（osascript），命令行安装走 sudo。安装器把二进制放进 `~/.beecodeai-<代号>/bin/beecodeai`（owner = 安装用户），system definition 为 `/Library/LaunchDaemons/com.beecodeai.daemon.<代号>.plist`（root-owned，由 system domain 承载）；LaunchDaemon 使用 `UserName`/`GroupName` 降权到安装用户，并使用该用户 HOME、shell 和 `~/.beecodeai-<代号>/logs/`。不再安装共享 CLI symlink。另一管理员不能静默接管既有安装。安装前会做**同部署 scope** 的 legacy 检测：若 `~/Library/LaunchAgents/com.beecodeai.daemon.<代号>.plist` 存在或 `gui/<uid>/com.beecodeai.daemon.<代号>` 已加载，则明确失败并要求先卸载；不检测其他部署的 label，因此 v6/v7 互不误伤。
 
-macOS 桌面端由独立 LaunchDaemon `/Library/LaunchDaemons/com.beecodeai.desktop.<代号>.tick.plist` 承载（RunAtLoad + StartInterval=10、无 KeepAlive），以 root 每 10s 执行 `/usr/local/libexec/beecodeai-desktop-<代号>/beecodeai-desktop tick --data-root ~/.beecodeai-<代号>`（cwd=dataRoot）；桌面端二进制由安装器更新，desktop/sync 只替换 daemon 二进制。
+macOS 桌面端由独立 LaunchDaemon `/Library/LaunchDaemons/com.beecodeai.desktop.<代号>.tick.plist` 承载（RunAtLoad + StartInterval=60、无 KeepAlive），以 root 每 60s 执行 `/usr/local/libexec/beecodeai-desktop-<代号>/beecodeai-desktop tick --data-root ~/.beecodeai-<代号>`（cwd=dataRoot）；桌面端二进制由安装器更新，desktop/sync 只替换 daemon 二进制。
 
 `--no-start` 时 daemon 与桌面端的 plist 都保留但 `launchctl disable`；`daemon start`/`restart` 先 `enable`，未加载时 `bootstrap`。macOS 安装（daemon/桌面端的 plist 与桌面端配置）失败会回滚到安装前的定义、配置与 loaded 状态；`daemon start`/`restart` 的桌面端激活失败只告警，不影响 daemon 已启动的结果。
 
@@ -124,7 +124,7 @@ system LaunchDaemon 能在安装用户未图形登录时启动 Daemon；它不�
 
 Server 自带本 build 的接入器制品清单（`/app/server-artifacts/<buildId>/metadata.json`；主机版 APK 只带清单，二进制按需从 CDN 拉）。已经装过接入器的桌面电脑会自动向服务器版本收敛，不需要逐台点「升级接入器」；Android 主机版的接入器与内置 Server 同属一个 APK，不在这个链路里——没有独立接入器制品，接入器随 App 更新（见 [android-app.md](./android-app.md)）。
 
-**机制**：每台桌面电脑的 host 每 10 秒调一次 `daemon/desktop/sync`；Server 在这个回答里判断该不该升，要升就写目标版本并返回安装计划，host 自己下载、校验、原子替换、重启服务，健康门禁不过就回滚。
+**机制**：每台桌面电脑的 host 每 60 秒调一次 `daemon/desktop/sync`；Server 在这个回答里判断该不该升，要升就写目标版本并返回安装计划，host 自己下载、校验、原子替换、重启服务，健康门禁不过就回滚。
 
 - **第 1 轮**（Server 进程启动后的前 10 分钟）只升空闲机器（没有准备中 / 正在跑 turn / 跑后台任务的会话）；正在跑任务的机器等这一轮结束。
 - **第 2 轮起**不再区分是否空闲，全部强制升级；被中断的 turn 由接入器重启后的续跑机制恢复。

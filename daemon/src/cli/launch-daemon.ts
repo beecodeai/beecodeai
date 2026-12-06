@@ -20,7 +20,7 @@ export interface LaunchDaemonRuntime {
    * 周期拉起、跑一次即退出，设 false 不写 KeepAlive。
    */
   keepAlive?: boolean
-  /** 秒；设置则写 `StartInterval`（host=10）。 */
+  /** 秒；设置则写 `StartInterval`（host 由 desktop 的 tick 周期决定）。 */
   startInterval?: number
 }
 

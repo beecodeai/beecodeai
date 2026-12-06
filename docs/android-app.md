@@ -43,7 +43,7 @@
 
 主机版的接入器和内置 Server 来自同一个 APK，构建号相同；运行时文件由 APK 资产恢复（`RuntimeInstaller`），单独替换接入器没有制品，也会在下次启动被还原。
 
-所以主机版不调用 `daemon/desktop/sync`，桌面那套自动升级（Linux / macOS / Windows 的 host 每 10 秒同步）不覆盖它。电脑表里的 `daemonInstalledBuildId` / `daemonSyncStatus` / `daemonLastSyncAt` 对安卓保持为空是预期，不是缺数据；验收时不要按桌面口径检查这三个字段。
+所以主机版不调用 `daemon/desktop/sync`，桌面那套自动升级（Linux / macOS / Windows 的 host 每 60 秒同步）不覆盖它。电脑表里的 `daemonInstalledBuildId` / `daemonSyncStatus` / `daemonLastSyncAt` 对安卓保持为空是预期，不是缺数据；验收时不要按桌面口径检查这三个字段。
 
 - 版本展示：在线时电脑页读 `computer/status.buildId`（接入器实际运行的构建号）；离线时显示「暂不可获取」。接入器落后服务器时，电脑详情页给「随 App 升级」说明，不显示独立升级入口。
 - 更新方式：从官网下载新的主机版 APK 覆盖安装（签名一致、versionCode 递增时系统允许），手机上的数据保留；接入器和内置 Server 一起换新，不会出现一个 App 里两个版本。
