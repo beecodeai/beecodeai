@@ -303,7 +303,7 @@ export function registerTaskCommands(program: Command, services: CliCommandServi
     .option('--title <title>', '任务标题（用 --replace 时可省略，取被替代的重复任务）')
     .option(
       '--replace <id>',
-      '创建新任务替代一个未关闭的重复任务：新任务沿用其重复规则、默认执行智能体、凭证和负责人；旧任务不再是重复任务，由使用者按正常流程关闭',
+      '创建新任务替代一个未关闭的重复任务：新任务沿用其重复规则、默认执行智能体、凭证和负责人；旧任务不再是重复任务，由使用者按正常流程关闭；替代重复任务用 --replace，不要另建新任务；改描述时用 diff -u 生成旧→新 diff 给负责人看，确认后再创建',
       parsePositiveId,
     )
     .option('--description <description>', '任务描述')
