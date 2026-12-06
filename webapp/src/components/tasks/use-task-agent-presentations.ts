@@ -16,7 +16,7 @@ export interface TaskAgentPresentation {
 }
 
 export function useTaskAgentPresentations(
-  task: Pick<TaskConfig, 'id' | 'agentIds' | 'pausedAgentIds'>,
+  task: Pick<TaskConfig, 'id' | 'agentIds' | 'pausedAgentIds' | 'status'>,
 ): {
   agents: TaskAgentPresentation[]
   hasRunningAgent: boolean
@@ -25,10 +25,15 @@ export function useTaskAgentPresentations(
   const latestSessionIdByTaskAgent = useSessionStore((state) => state.latestSessionIdByTaskAgent)
   const computers = useComputerStore((state) => state.computers)
   const configuredAgents = useAgentStore((state) => state.agents)
+  // 已关闭任务的卡片不展示智能体状态：关闭后会话只剩终态（在明细里可查），卡片上再逐个显示
+  // 「已关闭」没有增量信息；而且关闭后不再同步会话摘要，缓存里的旧快照可能是「空闲/运行中」。
+  const showSessionState = task.status !== 'closed'
   const agents = useMemo(
     () =>
       [...task.agentIds, ...task.pausedAgentIds].map((agentId) => {
-        const latestId = latestSessionIdByTaskAgent[`${task.id}:${agentId}`]
+        const latestId = showSessionState
+          ? latestSessionIdByTaskAgent[`${task.id}:${agentId}`]
+          : undefined
         const session = latestId ? sessionById[latestId] : undefined
         return {
           id: agentId,
@@ -53,6 +58,7 @@ export function useTaskAgentPresentations(
       computers,
       latestSessionIdByTaskAgent,
       sessionById,
+      showSessionState,
       task.agentIds,
       task.id,
       task.pausedAgentIds,

@@ -126,7 +126,8 @@ export function RecurringTaskCard({
   const repoLabel = taskRepoLabel(task, repoName)
   const { agents: agentStates } = useTaskAgentPresentations(task)
   const hasAgentSession = agentStates.some((agent) => agent.presentation !== null)
-  const isRunning = task.agentIds.length > 0
+  // 已关闭任务的会话只剩终态，卡片不展示 Agent 状态（与普通任务卡片同一规则），行 3 改为显示「已关闭」。
+  const isRunning = task.status === 'open' && task.agentIds.length > 0
   // 系列为空（执行者被删）：不会再自动触发，也不该给「执行」按钮；点卡片进详情重新选择。
   const isPaused = task.isRecurring && !isRunning && task.recurringAgentIds.length === 0
   const showRunButton = task.status === 'open' && !isRunning && !isPaused && !triggering
