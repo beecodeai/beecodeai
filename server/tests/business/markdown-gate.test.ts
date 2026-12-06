@@ -110,6 +110,16 @@ function markdownForm(filename: string, content: string, taskId?: number) {
   return form
 }
 
+/** 任意字节的附件（图片类型校验用）。 */
+function fileForm(filename: string, bytes: Uint8Array, taskId?: number) {
+  const form = new FormData()
+  form.set('file', new File([bytes], filename))
+  if (taskId !== undefined) form.set('taskId', String(taskId))
+  return form
+}
+
+const pngBytes = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0])
+
 async function upload(form: FormData, headers: Record<string, string>) {
   const response = await fetch(`${base}/api/attachment/upload`, {
     method: 'POST',
@@ -226,5 +236,110 @@ describe('上传口 Markdown 校验', () => {
 
     const good = await upload(markdownForm('good.md', '# 正常文档', 1), agentUploadHeaders())
     expect(good.response.status).toBe(200)
+  })
+})
+
+describe('上传口附件引用校验', () => {
+  it('引用不存在、扩展名不符、图片指向文档都会被拒，且不留附件', async () => {
+    const before = await attachmentCount()
+    const target = await upload(markdownForm('target.md', '# 目标', 1), agentUploadHeaders())
+    expect(target.response.status).toBe(200)
+    const targetRef = String(target.body.attachmentRef)
+
+    const cases = [
+      {
+        name: 'missing.md',
+        content: '[x](mention://attachment/999999999.png)',
+        expected: '不存在',
+      },
+      {
+        name: 'mismatch.md',
+        content: '[x](' + targetRef.replace(/\.md$/, '.png') + ')',
+        expected: '扩展名不一致',
+      },
+      { name: 'image.md', content: '![x](' + targetRef + ')', expected: '不是图片' },
+    ]
+    for (const item of cases) {
+      const result = await upload(markdownForm(item.name, item.content, 1), agentUploadHeaders())
+      expect(result.response.status, item.name).toBe(400)
+      expect(String(result.body.message), item.name).toContain(item.expected)
+      expect(String(result.body.message), item.name).toContain('第 1 行')
+    }
+    expect(await attachmentCount()).toBe(before + 1)
+  })
+
+  it('未知扩展名的图片放行；正常引用通过', async () => {
+    const image = await upload(fileForm('shot', pngBytes, 1), agentUploadHeaders())
+    expect(image.response.status).toBe(200)
+    const imageRef = String(image.body.attachmentRef)
+    expect(imageRef.endsWith('.bin')).toBe(true)
+
+    const doc = await upload(
+      markdownForm('ok.md', '![图](' + imageRef + ')\n\n[文件](' + imageRef + ')', 1),
+      agentUploadHeaders(),
+    )
+    expect(doc.response.status).toBe(200)
+  })
+
+  it('格式问题与引用问题合并成一条 400', async () => {
+    const result = await upload(
+      markdownForm('both.md', 'https://example.com\n\n[x](mention://attachment/999999999.md)\n', 1),
+      agentUploadHeaders(),
+    )
+    expect(result.response.status).toBe(400)
+    const message = String(result.body.message)
+    expect(message).toContain('Markdown 格式问题')
+    expect(message).toContain('引用问题')
+  })
+
+  it('引用式写法：行号取使用处', async () => {
+    const result = await upload(
+      markdownForm('ref.md', '[文档][a]\n\n[a]: mention://attachment/999999999.md\n', 1),
+      agentUploadHeaders(),
+    )
+    expect(result.response.status).toBe(400)
+    const message = String(result.body.message)
+    expect(message).toContain('引用问题')
+    expect(message).toContain('第 1 行')
+  })
+
+  it('结构被破坏时只报格式，被吞掉的引用这一轮不报', async () => {
+    const result = await upload(
+      markdownForm(
+        'fence.md',
+        BT + BT + BT + '\ncode\n\n[x](mention://attachment/999999999.md)\n',
+        1,
+      ),
+      agentUploadHeaders(),
+    )
+    expect(result.response.status).toBe(400)
+    const message = String(result.body.message)
+    expect(message).toContain('代码围栏没有闭合')
+    expect(message).not.toContain('引用问题')
+  })
+
+  it('人类上传不拦；评论与任务描述的引用校验行为不变', async () => {
+    const human = await upload(
+      markdownForm('human-bad.md', '[x](mention://attachment/999999999.png)'),
+      humanHeaders(humanToken),
+    )
+    expect(human.response.status).toBe(200)
+
+    const comment = await agentRpc('comment/create', {
+      taskId: 1,
+      content: '[x](mention://attachment/999999999.png)',
+    })
+    expect(comment.response.status).toBe(409)
+    expect(comment.body.code).toBe('AttachmentNotReady')
+
+    const task = await agentRpc('task/create', {
+      repoId: 1,
+      title: '坏引用',
+      description: '[x](mention://attachment/999999999.png)',
+      sourceEventId: 100,
+      timezone: 'Asia/Shanghai',
+    })
+    expect(task.response.status).toBe(404)
+    expect(task.body.code).toBe('ObjectNotFound')
   })
 })

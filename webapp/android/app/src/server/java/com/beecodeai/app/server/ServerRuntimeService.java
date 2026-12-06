@@ -256,7 +256,7 @@ public class ServerRuntimeService extends Service {
                 refreshNotification();
                 return;
             }
-            ensurePackageConfig(root, log);
+            ensurePackageConfig(root, dataRoot, log);
             File home = new File(dataRoot, "home");
             File tmp = new File(dataRoot, "tmp");
             home.mkdirs();
@@ -841,8 +841,8 @@ public class ServerRuntimeService extends Service {
                 fail(log, "runtime.corrupted", "运行环境损坏且无法自动修复", "运行环境损坏，请升级或重装 App");
                 return;
             }
-            // npm/pip 的镜像配置跟着运行时走：升级 APK 后仍然生效，且不依赖 shell 环境。
-            ensurePackageConfig(root, log);
+            // npm/pip 的镜像与全局安装落点跟着运行时走：升级 APK 后仍然生效，且不依赖 shell 环境。
+            ensurePackageConfig(root, dataRoot, log);
             File home = new File(dataRoot, "home");
             File tmp = new File(dataRoot, "tmp");
             home.mkdirs(); tmp.mkdirs();
@@ -1937,26 +1937,45 @@ public class ServerRuntimeService extends Service {
     }
 
     /**
-     * 写入 npm / pip 的国内镜像配置。
+     * 写入 npm / pip 的国内镜像与「全局安装落点」，并封住核心前缀里的装包目录。
      *
      * Android 上 /etc 不可写，pip 的“全局”配置（/etc/pip.conf）写了也不会读。可行落点：
      * - npm：$PREFIX/etc/npmrc —— npm 的 globalconfig 由 node 安装位置推导；
      * - pip：$PREFIX/pip.conf —— site 级配置，sys.prefix 就是我们的 prefix。
      * 每次启动重写：升级 APK 后仍然是镜像源，不依赖任何一次性初始化。
+     *
+     * 全局安装要落到 $HOME/.local：npm 有「全局安装目录」这个配置，直接写 prefix 就行；
+     * pip 没有等价配置（写 prefix/user 会和显式 --target/--user 打架），靠「核心 site-packages
+     * 不可写 → pip 自己改装用户目录」这条它自带的规则达到同样的落点。
+     * 封存只动这两个装包目录，etc/var/bin 必须保持可写：App 每次启动要写配置与运行时状态，
+     * 启动自愈还要在 usr/bin 里「同目录临时文件 + rename」。
      */
-    private static void ensurePackageConfig(File root, FileOutputStream log) {
+    private static void ensurePackageConfig(File root, File dataRoot, FileOutputStream log) {
         String prefix = new File(root, "usr").getAbsolutePath();
         File etc = new File(prefix, "etc");
         if (!etc.isDirectory() && !etc.mkdirs()) {
             writeLog(log, "cannot create " + etc);
             return;
         }
-        writeText(new File(etc, "npmrc"), "registry=" + NPM_REGISTRY + "\n");
+        File userPrefix = new File(new File(dataRoot, "home"), ".local");
+        writeText(new File(etc, "npmrc"),
+                "registry=" + NPM_REGISTRY + "\nprefix=" + userPrefix.getAbsolutePath() + "\n");
         // resolv.conf 由 RuntimeDns 独占写入（系统当前 DNS + 搜索域），这里不能再写死，
         // 否则会把 App 刚写好的快照覆盖成固定公共 DNS（tailnet 名字就解析不了）。
         writeText(new File(prefix, "pip.conf"),
                 "[global]\nindex-url = " + PIP_INDEX_URL + "\ntrusted-host = " + PIP_TRUSTED_HOST + "\n");
-        writeLog(log, "mirrors: npm=" + NPM_REGISTRY + " pip=" + PIP_INDEX_URL);
+        int sealed = RuntimeInstaller.sealPackageDir(new File(prefix, "lib/node_modules"));
+        File lib = new File(prefix, "lib");
+        File[] versions = lib.listFiles();
+        if (versions != null) {
+            for (File version : versions) {
+                if (!version.isDirectory() || !version.getName().startsWith("python")) continue;
+                sealed += RuntimeInstaller.sealPackageDir(new File(version, "site-packages"));
+            }
+        }
+        writeLog(log, "mirrors: npm=" + NPM_REGISTRY + " pip=" + PIP_INDEX_URL
+                + "；全局安装落 " + userPrefix.getAbsolutePath()
+                + (sealed > 0 ? "；封存 " + sealed + " 个路径" : "；装包目录已封存"));
     }
 
     /** 启动 DNS 快照服务：resolv.conf 的唯一写者 + 兼容层启动查询 socket（幂等）。 */

@@ -28,8 +28,23 @@ export interface MarkdownIssue {
   message: string
 }
 
+/** 正文里出现的一处附件引用；行号取节点（引用式取使用处）。 */
+export interface AttachmentRefOccurrence {
+  /** 引用的附件相对路径 `<id>.<扩展名>`，不含 `mention://attachment/` 前缀。 */
+  ref: string
+  /** 节点在正文里的起始行（1 基）。 */
+  line: number
+  /** 图片节点（`![...]` / `![...][id]`）；文件链接为 false。 */
+  image: boolean
+}
+
+export interface MarkdownAnalysis {
+  issues: MarkdownIssue[]
+  attachmentRefs: AttachmentRefOccurrence[]
+}
+
 /** 错误一次最多展示的条数；其余汇总。 */
-const MAX_ISSUES = 20
+export const MAX_ISSUES = 20
 
 const NUMERIC_MENTION_TYPES = new Set([
   'agent',
@@ -121,6 +136,25 @@ function hasVisibleContent(node: unknown): boolean {
 
 function pushIssue(issues: MarkdownIssue[], line: number, column: number, message: string): void {
   issues.push({ line, column, message })
+}
+
+/**
+ * 收集一处附件引用。格式不合法的引用已被 checkLink/checkImage 报错，这里跳过，
+ * 不重复报、也不在引用检查阶段抛异常。
+ */
+function pushAttachmentRef(
+  refs: AttachmentRefOccurrence[],
+  url: string,
+  line: number,
+  image: boolean,
+): void {
+  if (!url.startsWith('mention://attachment/')) return
+  try {
+    parseAttachmentRef(url)
+  } catch {
+    return
+  }
+  refs.push({ ref: url.slice('mention://attachment/'.length), line, image })
 }
 
 function validateMentionUrl(
@@ -246,11 +280,12 @@ interface MermaidBlock {
 interface PendingLint {
   issues: MarkdownIssue[]
   mermaid: MermaidBlock[]
+  attachmentRefs: AttachmentRefOccurrence[]
 }
 
 function collect(content: string): PendingLint {
   const source = normalize(content)
-  const pending: PendingLint = { issues: [], mermaid: [] }
+  const pending: PendingLint = { issues: [], mermaid: [], attachmentRefs: [] }
 
   const extensions = [gfmTable(), math({ singleDollarTextMath: false })]
   const options: Options = {
@@ -340,20 +375,30 @@ function collect(content: string): PendingLint {
       case 'link': {
         const raw = source.slice(offsets(current).start, offsets(current).end)
         checkLink(current.url ?? '', line, column, pending.issues, raw.startsWith('<'))
+        // 内联链接：地址就在节点上。
+        pushAttachmentRef(pending.attachmentRefs, current.url ?? '', line, false)
         break
       }
       case 'linkReference': {
         const url = definitions.get((current.identifier ?? '').toLowerCase())
-        if (url !== undefined) checkLink(url, line, column, pending.issues, false)
+        if (url !== undefined) {
+          checkLink(url, line, column, pending.issues, false)
+          // 引用式：地址用格式门禁已经解析出的定义地址，不另做查找。
+          pushAttachmentRef(pending.attachmentRefs, url, line, false)
+        }
         break
       }
       case 'image': {
         checkImage(current.url ?? '', line, column, pending.issues)
+        pushAttachmentRef(pending.attachmentRefs, current.url ?? '', line, true)
         break
       }
       case 'imageReference': {
         const url = definitions.get((current.identifier ?? '').toLowerCase())
-        if (url !== undefined) checkImage(url, line, column, pending.issues)
+        if (url !== undefined) {
+          checkImage(url, line, column, pending.issues)
+          pushAttachmentRef(pending.attachmentRefs, url, line, true)
+        }
         break
       }
       case 'text': {
@@ -398,7 +443,7 @@ function collect(content: string): PendingLint {
  * 校验一段 Markdown，返回按行号排序的问题列表。
  * Mermaid 语法错误按图块处理；校验器自身故障会抛出（由 markdown-gate 映射成 500）。
  */
-export async function lintMarkdown(content: string): Promise<MarkdownIssue[]> {
+export async function analyzeDocument(content: string): Promise<MarkdownAnalysis> {
   const pending = collect(content)
   for (const block of pending.mermaid) {
     const result = await parseMermaid(block.definition)
@@ -410,7 +455,17 @@ export async function lintMarkdown(content: string): Promise<MarkdownIssue[]> {
     const summary = result.message.split('\n')[0] ?? result.message
     pushIssue(pending.issues, line, 1, 'Mermaid 图语法错误：' + summary)
   }
-  return pending.issues.sort((left, right) => left.line - right.line || left.column - right.column)
+  return {
+    issues: pending.issues.sort(
+      (left, right) => left.line - right.line || left.column - right.column,
+    ),
+    attachmentRefs: pending.attachmentRefs,
+  }
+}
+
+/** 只要格式问题（发布口：评论正文、任务描述）。 */
+export async function lintMarkdown(content: string): Promise<MarkdownIssue[]> {
+  return (await analyzeDocument(content)).issues
 }
 
 /** 把问题列表渲染成给人看的一段话（最多 20 条）。 */
