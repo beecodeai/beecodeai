@@ -43,7 +43,7 @@ final class TermuxBootstrap {
     private static final String ASSET_VERSION = "termux-bootstrap.version";
     /** 构建期从 zip 的 unix 权限位导出的可执行文件清单（一行一个相对路径）。 */
     private static final String ASSET_EXECUTABLES = "termux-bootstrap.exec.txt";
-    /** 构建期从 zip 导出的关键条目清单：命令、库、链接、证书、软件源公钥。 */
+    /** 构建期从 zip 导出的关键条目清单：命令、库、链接、证书、软件源公钥，以及空目录（结尾带 /）。 */
     private static final String ASSET_CHECK = "termux-bootstrap.check.txt";
     /** rootfs 里 Termux 前缀的相对路径（也是 termux-exec 认的假前缀）。 */
     static final String TERMUX_PREFIX_PATH = "data/data/com.termux/files/usr";
@@ -228,7 +228,7 @@ final class TermuxBootstrap {
         return !name.startsWith("var/");
     }
 
-    /** 启动自检：关键条目都在、不是空文件，三个命令跑得起来。 */
+    /** 启动自检：关键条目都在、不是空文件，空目录都在，三个命令跑得起来。 */
     private static boolean checkHealthy(Context context, File runtimeRoot, File rootfs, File dataRoot, Logger logger) {
         File prefix = new File(rootfs, TERMUX_PREFIX_PATH);
         Set<String> check = readCheckList(context);
@@ -238,7 +238,13 @@ final class TermuxBootstrap {
         }
         for (String name : check) {
             File file = new File(prefix, name);
-            if (Files.isSymbolicLink(file.toPath())) {
+            if (name.endsWith("/")) {
+                // 空目录没有文件路径隐含它；打包丢了目录条目时只能在这里发现（apt 会整组报错）。
+                if (!file.isDirectory()) {
+                    logger.log("termux: 自检缺目录 " + name);
+                    return false;
+                }
+            } else if (Files.isSymbolicLink(file.toPath())) {
                 if (!linkResolves(rootfs, file)) {
                     logger.log("termux: 自检链接解析失败 " + name);
                     return false;

@@ -15,9 +15,10 @@
  * 不同 zip 写入器（顺序/元数据）和 zstd 版本会差几十 KB，所以 lock 以本脚本产物的实际
  * size/sha256 为准，不拿别的工具压出来的数当标准。
  *
- * 版本与文件名都取 packages.lock.json 的 termuxBootstrap：产物按版本命名
- * （bootstrap-aarch64-<版本>.zip 与同名 .zip.zst），不沿用官方文件名——云盘 bootstrap/
- * 全体分支共用，固定名会被别的分支的升级覆盖，其他分支（含主干）的锁当场校验失败。
+ * 文件名取 packages.lock.json 的 termuxBootstrap：官方 ZIP 按 Termux release tag 命名
+ * （bootstrap-aarch64-<版本>.zip），进 APK 的 zst 再带内容 sha 前 12 位
+ * （bootstrap-aarch64-<版本>-<sha12>.zip.zst）。云盘 bootstrap/ 全体分支共用：固定名会被
+ * 别的分支覆盖，同一官方版本重打包也只能靠内容区分，所以不往版本号上叠自造序号。
  *
  * 用法：
  *   node deploy/android-runtime/pack-bootstrap.mjs --zip <官方 bootstrap-aarch64.zip> [--update-lock]
@@ -31,7 +32,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-import { DEFAULT_ASSETS_DIR, bootstrapFileName, readLock, readZipEntryTable, sha256File } from './build.mjs'
+import { DEFAULT_ASSETS_DIR, bootstrapFileName, bootstrapZstdFileName, readLock, readZipEntryTable, sha256File } from './build.mjs'
 
 const HERE = dirname(fileURLToPath(import.meta.url))
 const REPO_ROOT = join(HERE, '../..')
@@ -118,16 +119,18 @@ function main() {
 
 		compareEntryTables(readZipEntryTable(readFileSync(zipPath)), readZipEntryTable(readFileSync(stored)))
 
-		const zstdPath = join(temp, file + '.zst')
+		const zstdPath = join(temp, 'bootstrap.zip.zst')
 		run('zstd', ['-q', '-19', '-T1', '-f', stored, '-o', zstdPath])
 		const check = spawnSync('bash', ['-o', 'pipefail', '-c', 'zstd -dc "$1" | cmp -s - "$2"', 'pack-bootstrap', zstdPath, stored])
 		if (check.status !== 0) throw new Error('zstd 产物解压后与中间 ZIP 不一致')
 
-		const output = join(assetsDir, 'bootstrap', file + '.zst')
+		// 产物名由内容 sha 派生：同一官方版本重打包时文件名跟着内容变，不叠自造版本号。
+		const zstdSha256 = sha256File(zstdPath)
+		const zstdFile = bootstrapZstdFileName(version, zstdSha256)
+		const output = join(assetsDir, 'bootstrap', zstdFile)
 		mkdirSync(dirname(output), { recursive: true })
 		copyFileSync(zstdPath, output)
 		const zstdSize = statSync(output).size
-		const zstdSha256 = sha256File(output)
 
 		const result = {
 			version,
@@ -135,7 +138,7 @@ function main() {
 			size,
 			sha256,
 			unpackedSize,
-			zstdFile: file + '.zst',
+			zstdFile,
 			zstdSize,
 			zstdSha256,
 		}

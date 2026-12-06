@@ -168,11 +168,23 @@ export function parseDebFileName(file) {
 }
 
 /**
- * bootstrap 资产的文件名。云盘 bootstrap/ 是全体分支共用的一份，文件名必须带版本号：
- * 固定名会被别的分支的升级覆盖，其他分支（含主干）的锁当场校验失败。
+ * bootstrap 官方 ZIP 的文件名：按 Termux 官方 release tag 派生。
+ *
+ * 云盘 bootstrap/ 是全体分支共用的一份，文件名必须带版本号：固定名会被别的分支的升级覆盖，
+ * 其他分支（含主干）的锁当场校验失败。
  */
 export function bootstrapFileName(version) {
 	return `bootstrap-aarch64-${version}.zip`
+}
+
+/**
+ * 进 APK 的 zst 文件名：官方版本 + 内容 sha 前 12 位。
+ *
+ * 同一官方版本重打包时内容会变（例如补回空目录），文件名跟着内容变；
+ * 不在版本号后面叠我们自己的 repack 序号，避免把内部打包次数伪装成 Termux 版本。
+ */
+export function bootstrapZstdFileName(version, zstdSha256) {
+	return `bootstrap-aarch64-${version}-${zstdSha256.slice(0, 12)}.zip.zst`
 }
 
 /**
@@ -184,10 +196,12 @@ export function bootstrapFileName(version) {
 export function bootstrapFileNameProblem(lock) {
 	const file = bootstrapFileName(lock.termuxBootstrap.version)
 	if (lock.termuxBootstrap.file !== file) {
-		return `packages.lock.json 的 termuxBootstrap.file 应为 ${file}（文件名要带版本号：云盘 bootstrap/ 全体分支共用，固定名会被别的分支的升级覆盖；用 pack-bootstrap.mjs 生成）`
+		return `packages.lock.json 的 termuxBootstrap.file 应为 ${file}（文件名按 Termux 官方 release tag 派生；用 pack-bootstrap.mjs 生成）`
 	}
-	if (lock.termuxBootstrap.zstdFile !== file + '.zst') {
-		return `packages.lock.json 的 termuxBootstrap.zstdFile 应为 ${file}.zst`
+	if (!lock.termuxBootstrap.zstdSha256) return 'packages.lock.json 的 termuxBootstrap 缺少 zstdSha256'
+	const zstdFile = bootstrapZstdFileName(lock.termuxBootstrap.version, lock.termuxBootstrap.zstdSha256)
+	if (lock.termuxBootstrap.zstdFile !== zstdFile) {
+		return `packages.lock.json 的 termuxBootstrap.zstdFile 应为 ${zstdFile}（文件名带 zst 内容 sha 前 12 位：云盘 bootstrap/ 全体分支共用，同一官方版本重打包靠内容区分）`
 	}
 	return null
 }
@@ -306,18 +320,24 @@ export function isCriticalBootstrapPath(name) {
 }
 
 /**
- * 启动自检清单 = bootstrap 里的关键文件 + 关键目录下的链接。
+ * 启动自检清单 = bootstrap 里的关键文件 + 关键目录下的链接 + 没有任何文件的空目录。
  *
- * 只查"在不在、是不是空"，不比对大小/哈希：用户用 pkg upgrade 升过的基础包不能被当成损坏。
+ * 文件只查"在不在、是不是空"，不比对大小/哈希：用户用 pkg upgrade 升过的基础包不能被当成损坏。
+ * 空目录必须单列：没有文件路径隐含它（apt.conf.d、var/lib/dpkg/updates 等），
+ * 打包丢了目录条目时文件检查发现不了，apt 会在每次使用时整组报错。
  */
 export function buildBootstrapCheckList(zipPath) {
 	const buffer = readFileSync(zipPath)
 	const entries = readZipEntries(buffer)
-	const files = [...entries.keys()].filter((name) => !name.endsWith('/')).filter(isCriticalBootstrapPath)
+	const names = [...entries.keys()]
+	const files = names.filter((name) => !name.endsWith('/')).filter(isCriticalBootstrapPath)
 	const links = parseSymlinkList(readZipEntryText(buffer, 'SYMLINKS.txt').toString('utf8'))
 		.map((link) => link.path)
 		.filter(isCriticalBootstrapPath)
-	return [...new Set([...files, ...links])].sort()
+	const emptyDirs = names
+		.filter((name) => name.endsWith('/'))
+		.filter((dir) => !names.some((name) => !name.endsWith('/') && name.startsWith(dir)))
+	return [...new Set([...files, ...links, ...emptyDirs])].sort()
 }
 
 export function verifyBootstrapZip({ path }) {
@@ -1605,7 +1625,7 @@ export function assemble({
 	writeFileSync(join(assetRoot, 'termux-bootstrap.exec.txt'), `${assets.bootstrapExecutables.join('\n')}\n`)
 	writeFileSync(join(assetRoot, 'termux-bootstrap.check.txt'), `${assets.bootstrapCheckList.join('\n')}\n`)
 	log(
-		`Termux bootstrap：${lock.termuxBootstrap.version}（${Math.round(lock.termuxBootstrap.zstdSize / 1024 / 1024)} MB 压缩，${assets.bootstrapCheckList.length} 个关键条目）`,
+		`Termux bootstrap：${lock.termuxBootstrap.version}（${Math.round(lock.termuxBootstrap.zstdSize / 1024 / 1024)} MB 压缩，${assets.bootstrapCheckList.length} 个自检条目）`,
 	)
 	rmSync(runtimeRoot, { recursive: true, force: true })
 	mkdirSync(runtimeRoot, { recursive: true })
