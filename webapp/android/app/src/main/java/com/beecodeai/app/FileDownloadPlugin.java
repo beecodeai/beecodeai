@@ -3,8 +3,6 @@ package com.beecodeai.app;
 import android.Manifest;
 import android.app.DownloadManager;
 import android.content.BroadcastReceiver;
-import android.content.ContentResolver;
-import android.content.ContentValues;
 import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
@@ -12,7 +10,6 @@ import android.database.Cursor;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Environment;
-import android.provider.MediaStore;
 import android.widget.Toast;
 
 import com.getcapacitor.JSObject;
@@ -28,9 +25,7 @@ import android.content.ActivityNotFoundException;
 import androidx.core.content.FileProvider;
 
 import java.io.File;
-import java.io.FileOutputStream;
 import java.io.IOException;
-import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.HashMap;
 import java.util.Map;
@@ -208,11 +203,12 @@ public class FileDownloadPlugin extends Plugin {
         }
 
         try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                saveToPublicDownloads(call, data, filename, mimeType);
-            } else {
-                saveToAppDocuments(call, data, filename);
-            }
+            DownloadsSaver.Saved saved = DownloadsSaver.saveBytes(getContext(), filename, mimeType, data);
+            JSObject result = new JSObject();
+            result.put("status", "saved");
+            result.put("uri", saved.uri);
+            result.put("filename", saved.filename);
+            call.resolve(result);
         } catch (Exception e) {
             call.reject("Save failed: " + e.getMessage());
         }
@@ -279,90 +275,6 @@ public class FileDownloadPlugin extends Plugin {
         } catch (Exception e) {
             call.reject("Open failed: " + e.getMessage());
         }
-    }
-
-    private void saveToPublicDownloads(PluginCall call, byte[] data, String filename, String mimeType) throws IOException {
-        ContentResolver resolver = getContext().getContentResolver();
-        Uri collection = MediaStore.Downloads.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY);
-
-        // 同名孤儿/冲突行会让 insert 返回 null；用唯一后缀重试，保证总能落盘。
-        Uri item = null;
-        String savedName = filename;
-        for (int attempt = 1; attempt <= 5 && item == null; attempt++) {
-            savedName = attempt == 1 ? filename : withSuffix(filename, attempt);
-            ContentValues values = new ContentValues();
-            values.put(MediaStore.Downloads.DISPLAY_NAME, savedName);
-            values.put(MediaStore.Downloads.MIME_TYPE, mimeType);
-            values.put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS);
-            values.put(MediaStore.Downloads.IS_PENDING, 1);
-            item = resolver.insert(collection, values);
-        }
-        if (item == null) {
-            throw new IOException("Failed to create download entry");
-        }
-
-        try (OutputStream output = resolver.openOutputStream(item)) {
-            if (output == null) {
-                throw new IOException("Failed to open output stream");
-            }
-            output.write(data);
-        } catch (Exception e) {
-            // 写失败必须清掉 IS_PENDING=1 的挂起行，否则同名后续 insert 会一直失败。
-            resolver.delete(item, null, null);
-            throw e instanceof IOException ? (IOException) e : new IOException(e);
-        }
-
-        ContentValues done = new ContentValues();
-        done.put(MediaStore.Downloads.IS_PENDING, 0);
-        resolver.update(item, done, null, null);
-
-        // 同名冲突时 MediaStore 会自动改名（name (1).pdf），查回实际落盘名返回给调用方。
-        String actualName = savedName;
-        try (Cursor cursor = resolver.query(item, new String[]{MediaStore.Downloads.DISPLAY_NAME}, null, null, null)) {
-            if (cursor != null && cursor.moveToFirst()) {
-                String queried = cursor.getString(0);
-                if (queried != null && !queried.isEmpty()) {
-                    actualName = queried;
-                }
-            }
-        }
-        JSObject result = new JSObject();
-        result.put("status", "saved");
-        result.put("uri", item.toString());
-        result.put("filename", actualName);
-        call.resolve(result);
-    }
-
-    /** 给文件名加唯一后缀：name.pdf -> name (2).pdf。 */
-    private static String withSuffix(String filename, int index) {
-        int dot = filename.lastIndexOf('.');
-        if (dot <= 0) {
-            return filename + " (" + index + ")";
-        }
-        return filename.substring(0, dot) + " (" + index + ")" + filename.substring(dot);
-    }
-
-    private void saveToAppDocuments(PluginCall call, byte[] data, String filename) throws IOException {
-        File dir = getContext().getExternalFilesDir(Environment.DIRECTORY_DOCUMENTS);
-        if (dir == null) {
-            throw new IOException("External storage unavailable");
-        }
-        // 文件名从 WebView 过桥进来，这里按单段路径处理：只取 basename，并要求 canonical
-        // 父目录仍是 Documents。实测 `../../x.txt` 会落到应用外部目录根下（Documents 之外），
-        // 所以不能直接 new File(dir, filename)。
-        File documents = dir.getCanonicalFile();
-        File target = new File(documents, new File(filename).getName()).getCanonicalFile();
-        if (!documents.equals(target.getParentFile())) {
-            throw new IOException("Invalid filename");
-        }
-        try (FileOutputStream output = new FileOutputStream(target)) {
-            output.write(data);
-        }
-        JSObject result = new JSObject();
-        result.put("status", "saved");
-        result.put("uri", Uri.fromFile(target).toString());
-        result.put("filename", target.getName());
-        call.resolve(result);
     }
 
     @Override

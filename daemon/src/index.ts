@@ -8,6 +8,7 @@
 
 // 强制 stdout 行缓冲（当 piped 时默认 block-buffer，导致日志延迟）
 import { writeSync } from 'node:fs'
+import { installConsoleBridge } from './console-bridge'
 import { createLineStamper } from './line-stamp'
 
 // 时间戳在输出链路的唯一出口统一加，不要在各个 console.log 处各加一遍。
@@ -45,6 +46,9 @@ if (!process.stdout.isTTY) {
     if (cb) cb()
     return true
   } as typeof process.stderr.write
+
+  // console.* 不走上面两个补丁（Bun 直接写 fd），必须桥接到 stdout 才能带上时间戳。
+  installConsoleBridge()
 }
 
 import { Daemon } from './daemon'

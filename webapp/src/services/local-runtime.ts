@@ -139,6 +139,24 @@ export interface LocalBackupStatus {
   lastResult: LocalBackupResult | null
 }
 
+/** 本机服务侧的一段诊断日志元信息：进页面只取这些，不搬正文。 */
+export interface LocalLogSegment {
+  key: string
+  title: string
+  bytes: number
+  truncated: boolean
+  missing: boolean
+  /** 这一段读取失败的原因；读不到也保留段头，导出写进该段 entry。 */
+  error?: string
+}
+
+/** 预览时的一段：正文只含最近 50 行，omitted 表示还有更早的行。 */
+export interface LocalLogPreviewSegment extends LocalLogSegment {
+  shownBytes: number
+  omitted: boolean
+  text: string
+}
+
 export interface LocalRuntimePlugin {
   getStatus(): Promise<LocalRuntimeStatus>
   /** 虚拟屏幕 / 浏览器状态；原生侧 1.5 秒超时后按不可用返回。 */
@@ -181,7 +199,29 @@ export interface LocalRuntimePlugin {
   pairAdb(options: { code: string }): Promise<void>
   enableAdb(): Promise<void>
   disableAdb(): Promise<void>
-  readLog(): Promise<{ text: string; truncated: boolean }>
+  /** 本机服务侧诊断日志的元信息：8 段，不含正文。 */
+  readLogs(): Promise<{ segments: LocalLogSegment[] }>
+  /** 预览：8 段，每段最近 50 行；读不到的段带 error。 */
+  readLogPreview(): Promise<{ segments: LocalLogPreviewSegment[] }>
+  /** 由 JS 指定文件，原生只读首行 / 尾行，返回客户端日志的时间范围。 */
+  readLogEdgeLines(options: { files: string[] }): Promise<{
+    oldest: string | null
+    newest: string | null
+  }>
+  /** 把客户端段与本机服务日志打成 zip，存进系统「下载」。 */
+  exportLogArchive(options: {
+    clientText: string
+    clientBytes: number
+    clientShownBytes: number
+    clientTruncated: boolean
+    clientError?: string
+  }): Promise<{
+    status: string
+    uri: string
+    filename: string
+    bytes: number
+    format: string
+  }>
   backupExport(options: { password: string }): Promise<void>
   backupStatus(): Promise<LocalBackupStatus>
   backupCancel(): Promise<void>
@@ -321,9 +361,27 @@ export const localRuntime = {
     ensureAvailable()
     await LocalRuntime.disableAdb()
   },
-  readLog: async (): Promise<{ text: string; truncated: boolean }> => {
+  readLogs: async (): Promise<{ segments: LocalLogSegment[] }> => {
     ensureAvailable()
-    return LocalRuntime.readLog()
+    return LocalRuntime.readLogs()
+  },
+  readLogPreview: async (): Promise<{ segments: LocalLogPreviewSegment[] }> => {
+    ensureAvailable()
+    return LocalRuntime.readLogPreview()
+  },
+  readLogEdgeLines: async (options: { files: string[] }) => {
+    ensureAvailable()
+    return LocalRuntime.readLogEdgeLines(options)
+  },
+  exportLogArchive: async (options: {
+    clientText: string
+    clientBytes: number
+    clientShownBytes: number
+    clientTruncated: boolean
+    clientError?: string
+  }) => {
+    ensureAvailable()
+    return LocalRuntime.exportLogArchive(options)
   },
   backupExport: async (password: string): Promise<void> => {
     ensureAvailable()

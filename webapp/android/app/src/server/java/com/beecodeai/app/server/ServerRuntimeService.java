@@ -312,11 +312,19 @@ public class ServerRuntimeService extends Service {
     /** 接入器正在启动：避免连点两次起两个进程。 */
     private static volatile boolean daemonStarting;
     private static volatile ServerRuntimeService instance;
+    /** 当前自己拉起的 Server 进程；接管来的进程没有句柄。 */
+    private static volatile Process serverProcess;
+    /** 主动停止的原因；进程自己退出时保持 null，按 unexpected 记。 */
+    private static volatile String serverStopReason;
+    private static volatile String daemonStopReason;
+    /** 接管来的 Server 端口；>0 时由探测线程负责发现它消失。-1 表示没有接管。 */
+    private static volatile int adoptedServerPort = -1;
 
     /** 停止本机服务器：只停 PG / Server，接入器的生命周期独立，不在这里动。 */
     public static void stopRuntime() {
         ServerRuntimeService service = instance;
         if (service != null) service.stopBrowser();
+        markServerStopping("user-stop");
         cancelled = true;
         killChildren();
         if (STATE_INSTALLING.equals(state)) {
@@ -336,6 +344,8 @@ public class ServerRuntimeService extends Service {
      * 也不调 stopRuntime() 之后依赖 refreshNotification——idle 时它不比原来更好。
      */
     static void prepareForBackup() {
+        markServerStopping("backup");
+        markDaemonStopping("backup");
         cancelled = true;
         stopDaemonProcess(instance);
         if (!DAEMON_UNCONFIGURED.equals(daemonState)) daemonState = DAEMON_STOPPED;
@@ -404,6 +414,7 @@ public class ServerRuntimeService extends Service {
     /** 停掉接入器；服务器继续跑。服务器本来就没跑时把只有接入器的服务一并收掉。 */
     public static void stopDaemon() {
         // 先立取消标记：正在解压运行环境时也能在下一个文件前退出。
+        markDaemonStopping("user-stop");
         daemonCancelled = true;
         stopDaemonProcess(instance);
         if (!DAEMON_UNCONFIGURED.equals(daemonState)) {
@@ -417,6 +428,7 @@ public class ServerRuntimeService extends Service {
 
     /** 退出服务器：停接入器 + 删配置码与 daemon-config.json；服务器继续跑。 */
     public static void uninstallDaemon(Context context) {
+        markDaemonStopping("user-stop");
         daemonCancelled = true;
         stopDaemonProcess(context);
         File dataRoot = new File(context.getFilesDir(), "data");
@@ -885,6 +897,10 @@ public class ServerRuntimeService extends Service {
                 state = STATE_RUNNING;
                 detail = "服务已启动";
                 updateNotification("服务已启动");
+                // 接管来的 Server 没有 Process 句柄：靠 health 探测发现它消失。
+                serverStopReason = null;
+                adoptedServerPort = ports.server;
+                watchAdoptedServer(ports.server);
                 return;
             }
 
@@ -1192,15 +1208,25 @@ public class ServerRuntimeService extends Service {
         env.put("BEECODEAI_SERVER_MEILISEARCH_INDEX", "tasks");
         builder.environment().putAll(env);
         Process process = builder.start();
+        serverProcess = process;
+        // 新进程从干净状态开始：上一次停止原因不能串到这一次。
+        serverStopReason = null;
         CHILDREN.add(process);
         writeLog(log, "server started, server id=" + serverId);
+        final long serverStartedAt = System.currentTimeMillis();
         Thread watcher = new Thread(() -> {
+            int code;
             try {
-                process.waitFor();
+                code = process.waitFor();
             } catch (InterruptedException ignored) {
                 return;
             }
             CHILDREN.remove(process);
+            if (serverProcess == process) serverProcess = null;
+            // 先记录再看状态：启动阶段就退出（state 还没到 RUNNING）同样要留下退出码。
+            appendRuntimeLog("server exited code=" + code
+                    + " uptime=" + Math.max(0, (System.currentTimeMillis() - serverStartedAt) / 1000) + "s"
+                    + " reason=" + takeStopReason(true));
             if (cancelled || !STATE_RUNNING.equals(state)) return;
             fail(null, "server.start_failed", "服务启动后退出", "服务进程已退出");
         }, "bee-server-watch");
@@ -1551,6 +1577,12 @@ public class ServerRuntimeService extends Service {
                 }
                 if (daemonAdoptedPid != pid) return;
                 if (!new File("/proc/" + pid).exists()) {
+                    String reason = takeStopReason(false);
+                    ServerRuntimeService service = instance;
+                    if (service != null) {
+                        service.appendRuntimeLog("daemon adopted lost pid=" + pid
+                                + " code=unknown reason=" + reason);
+                    }
                     daemonAdoptedPid = -1;
                     daemonStartedAt = 0;
                     daemonState = DAEMON_STOPPED;
@@ -1560,6 +1592,39 @@ public class ServerRuntimeService extends Service {
                 }
             }
         }, "bee-daemon-adopted-watch");
+        watcher.setDaemon(true);
+        watcher.start();
+    }
+
+    /**
+     * 接管的 Server 没有 Process 句柄，退出码也拿不到：用 health 探测。
+     * 连续 3 次失败才算丢失（端口探测会受瞬时负载影响，单次失败不足以判定）。
+     */
+    private void watchAdoptedServer(int port) {
+        Thread watcher = new Thread(() -> {
+            int misses = 0;
+            while (adoptedServerPort == port) {
+                try {
+                    Thread.sleep(10_000);
+                } catch (InterruptedException ignored) {
+                    return;
+                }
+                if (adoptedServerPort != port) return;
+                if (probeServerId(port) != null) {
+                    misses = 0;
+                    continue;
+                }
+                misses += 1;
+                if (misses < 3) continue;
+                adoptedServerPort = -1;
+                appendRuntimeLog("server adopted lost port=" + port
+                        + " code=unknown reason=" + takeStopReason(true));
+                state = STATE_IDLE;
+                detail = "";
+                refreshNotification();
+                return;
+            }
+        }, "bee-server-adopted-watch");
         watcher.setDaemon(true);
         watcher.start();
     }
@@ -1579,6 +1644,7 @@ public class ServerRuntimeService extends Service {
         builder.environment().putAll(env);
         Process process = builder.start();
         daemonProcess = process;
+        daemonStopReason = null;
         daemonStartedAt = System.currentTimeMillis();
         writeIntFile(new File(daemonDir, DAEMON_ADB_PORT_FILE), RuntimePorts.current().adb);
         CHILDREN.add(process);
@@ -1586,12 +1652,17 @@ public class ServerRuntimeService extends Service {
         refreshNotification();
         daemonDetail = "";
         writeLog(log, "daemon: started");
+        final long daemonProcessStartedAt = daemonStartedAt;
         Thread watcher = new Thread(() -> {
+            int code = -1;
             try {
-                process.waitFor();
+                code = process.waitFor();
             } catch (InterruptedException ignored) {
             } finally {
                 CHILDREN.remove(process);
+                appendRuntimeLog("daemon exited code=" + code
+                        + " uptime=" + Math.max(0, (System.currentTimeMillis() - daemonProcessStartedAt) / 1000) + "s"
+                        + " reason=" + takeStopReason(false));
                 // 只处理自己这一次进程的退出：重启时已换成新进程，不能把新进程标成已停止。
                 if (daemonProcess == process) {
                     daemonProcess = null;
@@ -1897,6 +1968,8 @@ public class ServerRuntimeService extends Service {
         // Android 只有 /system/usr/share/zoneinfo 的自有格式，没有 IANA 区域文件；ccusage 等
         // 按 IANA 名称解析 --timezone 的程序需要 TZDIR 指向随包解出的 zoneinfo。
         env.put("TZDIR", new File(prefix, "share/zoneinfo").getAbsolutePath());
+        // 日志用设备本地时间：proot 里默认没有 TZ，Bun 会按 UTC 取 Date，daemon 日志会和 Server 差 8 小时。
+        env.put("TZ", java.util.TimeZone.getDefault().getID());
         // git 的 exec-path 不再通过环境变量注入：`usr/bin/git` 是安装期生成的包装脚本，
         // 自己按核心前缀给 GIT_EXEC_PATH / GIT_TEMPLATE_DIR，谁执行都成立（原生面、兼容层、
         // 登录 shell 都不依赖调用方继承这两个值）。这里只兜「包装被清掉 / 安装没收尾」。
@@ -2101,9 +2174,9 @@ public class ServerRuntimeService extends Service {
         }
     }
 
-    /** 阶段行统一带毫秒级时间戳，首启各段（解压/PG/搜索/Server）才能拆开算。 */
+    /** 阶段行统一带完整时间戳（本地日期 + 毫秒 + 偏移），可与 Server / daemon 日志直接对齐。 */
     private static String logTimestamp() {
-        return new SimpleDateFormat("HH:mm:ss.SSS", Locale.US).format(new Date());
+        return LogTimestamp.now();
     }
 
     private static int readIntFile(File file, int fallback) {
@@ -2121,6 +2194,31 @@ public class ServerRuntimeService extends Service {
                     String.valueOf(value).getBytes(StandardCharsets.UTF_8));
         } catch (Exception error) {
             Log.w(TAG, "write " + file.getName() + " failed", error);
+        }
+    }
+
+    /** 取出并清空主动停止原因；没有就是意外退出。 */
+    private static String takeStopReason(boolean server) {
+        String reason = server ? serverStopReason : daemonStopReason;
+        if (server) {
+            serverStopReason = null;
+        } else {
+            daemonStopReason = null;
+        }
+        return reason == null ? "unexpected" : reason;
+    }
+
+    /** 只有进程真的存在时才记主动停止：否则标记会留到下一次意外退出，写成错误原因。 */
+    private static void markServerStopping(String reason) {
+        // 先到的原因优先：用户点停止后又走 service-destroy，不能被改写成系统销毁。
+        if ((serverProcess != null || adoptedServerPort > 0) && serverStopReason == null) {
+            serverStopReason = reason;
+        }
+    }
+
+    private static void markDaemonStopping(String reason) {
+        if ((daemonProcess != null || daemonAdoptedPid > 0) && daemonStopReason == null) {
+            daemonStopReason = reason;
         }
     }
 
@@ -2151,6 +2249,8 @@ public class ServerRuntimeService extends Service {
         // 服务销毁时子进程随之被 killChildren 清掉；把 RUNNING 收回未启动，
         // 否则上面 onStartCommand 的守卫会挡住下一次启动，界面停在假的“运行中”。
         // 子进程是被主动清掉的，先置 cancelled，避免 server watcher 把它们记成「进程已退出」。
+        markServerStopping("service-destroy");
+        markDaemonStopping("service-destroy");
         if (STATE_RUNNING.equals(state)) markStopped();
         cancelled = true;
         killChildren();

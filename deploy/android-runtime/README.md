@@ -228,12 +228,13 @@ APK 内置 Termux 官方 bootstrap（版本固定在 `packages.lock.json` 的 `t
   用户前缀 `etc/resolv.conf`（Termux 编译、写死 `$PREFIX` 路径的程序读它）、用户 rootfs `etc/resolv.conf`（Termux 根里静态 ELF 的 `/etc`）。
   任一文件缺失时下一次刷新会重写（即使 DNS 内容没变）；没有默认网络是正常状态，只保留旧文件并记日志。
 - **首次配置**：解包后跑 Termux 的 `termux-bootstrap-second-stage.sh`（执行 bootstrap 包的 postinst，
-  补 ca-certificates 之类的配置），输出在 `data/termux-second-stage.log`；失败只记日志，不阻断服务。
+  补 ca-certificates 之类的配置），输出追加到 `data/termux.log`；失败只记日志，不阻断服务。
 - **HOME**：用户环境 `HOME` 是 `data/home`，proot 里把 `data/home` 绑到 guest 的
   `/data/data/com.termux/files/home`，安装脚本写 `$HOME` 的配置（git/npm/pip）native 侧直接可见。
 - **检查与对齐**：每次启动只做一次检查——版本标记、约 718 个关键条目（命令/库/链接/证书/公钥/
   软件源配置）在不在且非空、54 个没有任何文件的空目录在不在、三个命令（`dpkg`/`apt-get`/`curl`）
-  跑不跑得起来。全过就不动；版本不同按全量清单对齐，自检失败按关键清单对齐（缺的空目录由对齐时
+  跑不跑得起来。每次启动的自检结果都会带时间戳追加一行到 `data/termux.log`（与首次配置输出同一份）。
+  全过就不动；版本不同按全量清单对齐，自检失败按关键清单对齐（缺的空目录由对齐时
   的目录条目补建）。写回走临时文件 + rename；`etc/` 只补缺失的配置文件（证书照常更新），已有配置
   一律不动；`var/`、HOME 和用户自己装的包都不碰；全程离线，失败只记日志、下次启动重试。对齐只写
   差异、不删除文件：新基础包移除的文件/链接会留在旧环境（避免误删用户文件），所以旧环境的链接数

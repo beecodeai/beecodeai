@@ -287,23 +287,70 @@ final class TermuxBootstrap {
                 "/" + TERMUX_PREFIX_PATH + "/bin/bash", "-c", PROBE_COMMAND);
         if (command == null) {
             logger.log("termux: 缺 proot/loader/bash，跳过命令自检");
+            appendTermuxLog(dataRoot, "termux: 缺 proot/loader/bash，跳过命令自检");
             return false;
         }
         ProcessBuilder builder = new ProcessBuilder(command);
         configureProotEnvironment(builder, runtimeRoot, dataRoot);
+        // 每次启动都跑一次，结果必须落一行：成功时命令本身静默，不写就永远是 0 字节。
+        int code = runStamped(builder, dataRoot, PROBE_TIMEOUT_SECONDS);
+        if (code == 0) {
+            appendTermuxLog(dataRoot, "termux: 自检通过（dpkg/apt/curl）");
+            return true;
+        }
+        if (code == -1) {
+            logger.log("termux: 命令自检超时（" + PROBE_TIMEOUT_SECONDS + "s）");
+            appendTermuxLog(dataRoot, "termux: 自检超时（" + PROBE_TIMEOUT_SECONDS + "s）");
+            return false;
+        }
+        if (code == -2) return false;
+        appendTermuxLog(dataRoot, "termux: 自检失败，退出码 " + code);
+        return false;
+    }
+
+    /** 运行环境相关的日志统一进 data/termux.log（安装输出 + 每次启动的自检结果）。 */
+    private static void appendTermuxLog(File dataRoot, String line) {
+        try (FileOutputStream out = new FileOutputStream(new File(dataRoot, "termux.log"), true)) {
+            out.write((LogTimestamp.stamp(line) + "\n").getBytes(StandardCharsets.UTF_8));
+        } catch (IOException error) {
+            Log.w(TAG, "termux: write termux.log failed", error);
+        }
+    }
+
+    /**
+     * 跑一个短生命周期子进程（命令自检 / second stage），输出逐行加时间戳追加进 termux.log。
+     *
+     * 为什么走 pipe 而不是 Redirect.appendTo：重定向写出的行拿不到时间戳，而这两段正好是
+     * 排查环境准备失败时唯一要看的东西。返回退出码；超时 -1（已强杀）、启动失败 -2。
+     */
+    private static int runStamped(ProcessBuilder builder, File dataRoot, long timeoutSeconds) {
         builder.redirectErrorStream(true);
-        builder.redirectOutput(ProcessBuilder.Redirect.appendTo(new File(dataRoot, "termux-probe.log")));
         try {
             Process process = builder.start();
-            if (!process.waitFor(PROBE_TIMEOUT_SECONDS, TimeUnit.SECONDS)) {
+            Thread reader = new Thread(() -> {
+                try (BufferedReader input = new BufferedReader(
+                        new InputStreamReader(process.getInputStream(), StandardCharsets.UTF_8))) {
+                    for (String line; (line = input.readLine()) != null; ) {
+                        appendTermuxLog(dataRoot, line);
+                    }
+                } catch (IOException ignored) {
+                    // 进程被强杀时读流会抛；已经写出去的行保留，不再补写。
+                }
+            }, "termux-log-reader");
+            reader.setDaemon(true);
+            reader.start();
+            if (!process.waitFor(timeoutSeconds, TimeUnit.SECONDS)) {
                 process.destroyForcibly();
-                logger.log("termux: 命令自检超时（" + PROBE_TIMEOUT_SECONDS + "s）");
-                return false;
+                return -1;
             }
-            return process.exitValue() == 0;
+            reader.join(2000);
+            return process.exitValue();
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+            return -1;
         } catch (Throwable error) {
-            logger.log("termux: 命令自检启动失败 " + error);
-            return false;
+            appendTermuxLog(dataRoot, "termux: 子进程启动失败 " + error);
+            return -2;
         }
     }
 
@@ -580,23 +627,20 @@ final class TermuxBootstrap {
         }
         ProcessBuilder builder = new ProcessBuilder(command);
         configureProotEnvironment(builder, runtimeRoot, dataRoot);
-        builder.redirectErrorStream(true);
-        File output = new File(dataRoot, "termux-second-stage.log");
-        builder.redirectOutput(ProcessBuilder.Redirect.appendTo(output));
-        try {
-            Process process = builder.start();
-            if (!process.waitFor(SECOND_STAGE_TIMEOUT_SECONDS, TimeUnit.SECONDS)) {
-                process.destroyForcibly();
-                logger.log("termux: second stage 超时（" + SECOND_STAGE_TIMEOUT_SECONDS + "s），已放弃");
-                return 124;
-            }
-            int code = process.exitValue();
-            logger.log("termux: second stage 结束，退出码 " + code + "（输出见 " + output.getName() + "）");
-            return code;
-        } catch (Throwable error) {
-            logger.log("termux: second stage 启动失败 " + error);
+        appendTermuxLog(dataRoot, "termux: second stage 开始");
+        int code = runStamped(builder, dataRoot, SECOND_STAGE_TIMEOUT_SECONDS);
+        if (code == -1) {
+            logger.log("termux: second stage 超时（" + SECOND_STAGE_TIMEOUT_SECONDS + "s），已放弃");
+            appendTermuxLog(dataRoot, "termux: second stage 超时（" + SECOND_STAGE_TIMEOUT_SECONDS + "s）");
+            return 124;
+        }
+        if (code == -2) {
+            logger.log("termux: second stage 启动失败");
             return 125;
         }
+        logger.log("termux: second stage 结束，退出码 " + code + "（输出见 termux.log）");
+        appendTermuxLog(dataRoot, "termux: second stage 结束，退出码 " + code);
+        return code;
     }
 
     /**
