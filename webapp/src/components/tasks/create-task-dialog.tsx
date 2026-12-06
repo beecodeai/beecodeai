@@ -318,6 +318,10 @@ export function CreateTaskDialog() {
   const title = splitTaskInput(text).title
   const canSend =
     Boolean(title) && repoId !== null && !loading && !noRepo && !uploading && !submitting
+  // 重复任务必须有默认智能体：没有 @ 任何智能体时，@ 按钮进入提醒态。
+  const recurringAgentMissing =
+    recurring.isRecurring &&
+    mergeMentionedAgentChanges(mentionedAgentIds, agentChanges).length === 0
 
   const scheduleLabel = !recurring.isRecurring
     ? '重复'
@@ -347,7 +351,9 @@ export function CreateTaskDialog() {
     const mentioned = editorRef.current?.getMentionedAgentIds() ?? []
     const merged = mergeMentionedAgentChanges(mentioned, agentChanges)
     if (recurring.isRecurring && merged.length === 0) {
-      toast.error('重复任务需要选择默认智能体')
+      // toast 讲为什么，选择层给怎么选：同一次点击里两件事一起发生。
+      toast.error('重复任务需要 @ 一个智能体')
+      setMemberOpen(true)
       return
     }
     // 附件引用在正文里（传完就落进描述），这里不再另外拼接
@@ -583,9 +589,14 @@ export function CreateTaskDialog() {
             <button
               type="button"
               onClick={() => setMemberOpen(true)}
-              className="inline-flex h-9 w-9 items-center justify-center rounded-full text-[#999] transition-all hover:bg-[#F5F5F5] hover:text-[#333] active:scale-95"
-              title="添加成员"
-              aria-label="添加成员"
+              // 提醒态沿用「选中 / 有状态 = 浅蓝底 + 主色」这套既有语言，不引入新符号。
+              className={`inline-flex h-9 w-9 items-center justify-center rounded-full transition-all active:scale-95 ${
+                recurringAgentMissing
+                  ? 'bg-[#EAF3FE] text-[#1976D2] hover:text-[#1976D2]'
+                  : 'text-[#999] hover:bg-[#F5F5F5] hover:text-[#333]'
+              }`}
+              title={recurringAgentMissing ? '添加默认智能体' : '添加成员'}
+              aria-label={recurringAgentMissing ? '添加默认智能体' : '添加成员'}
             >
               <AtSign size={20} />
             </button>
