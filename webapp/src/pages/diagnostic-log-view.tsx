@@ -38,7 +38,7 @@ export interface DiagnosticLogViewProps {
  * 诊断日志页的界面部分：只有「时间范围 / 占用大小」两行、说明和两个动作。
  *
  * 没有日志、读不到某一段都不是独立页面状态：导出始终可用，读不到的原因写进导出文件。
- * 页面不显示读取错误：证据在导出的 zip 里；只有整包写盘失败才 toast。
+ * 页面不显示读取错误：证据在导出文件里；失败出口是命令整体失败 / 整包写盘失败。
  */
 export function DiagnosticLogView({
   rangeText,

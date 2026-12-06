@@ -4,6 +4,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const mocks = vi.hoisted(() => ({
   host: true,
+  desktop: false,
+  readDesktopLogs: vi.fn(),
+  readDesktopLogPreview: vi.fn(),
+  exportDesktopLogArchive: vi.fn(),
   getSummary: vi.fn(),
   buildClientSegment: vi.fn(),
   buildExcerpt: vi.fn(),
@@ -27,6 +31,12 @@ vi.mock('@/services/diagnostic-log', async () => {
     buildExcerpt: mocks.buildExcerpt,
   }
 })
+vi.mock('@/services/desktop-diagnostic-log', () => ({
+  hasDesktopLocalLogs: () => mocks.desktop,
+  readDesktopLogs: mocks.readDesktopLogs,
+  readDesktopLogPreview: mocks.readDesktopLogPreview,
+  exportDesktopLogArchive: mocks.exportDesktopLogArchive,
+}))
 vi.mock('@/services/local-runtime', () => ({
   hasLocalRuntime: () => mocks.host,
   localRuntime: {
@@ -98,6 +108,10 @@ function renderPage() {
 beforeEach(() => {
   vi.clearAllMocks()
   mocks.host = true
+  mocks.desktop = false
+  mocks.readDesktopLogs.mockResolvedValue({ segments: [], notes: [] })
+  mocks.readDesktopLogPreview.mockResolvedValue({ segments: [], notes: [] })
+  mocks.exportDesktopLogArchive.mockResolvedValue(null)
   mocks.getSummary.mockResolvedValue(SUMMARY)
   mocks.buildClientSegment.mockResolvedValue(CLIENT)
   mocks.buildExcerpt.mockReturnValue({ text: 'excerpt', bytes: 7 })
@@ -271,5 +285,108 @@ describe('DiagnosticLogPage', () => {
       expect(mocks.toastError).toHaveBeenCalledWith('导出失败', { description: 'disk full' }),
     )
     expect(button).toBeEnabled()
+  })
+})
+
+describe('DiagnosticLogPage 桌面', () => {
+  const DESKTOP_SEGMENT = {
+    key: 'file:daemon.log',
+    title: '接入器日志 · daemon.log',
+    bytes: 2048,
+    truncated: false,
+    missing: false,
+    oldest: '2026-10-04T09:30:00',
+    newest: '2026-10-04T09:40:00',
+  }
+
+  beforeEach(() => {
+    mocks.host = false
+    mocks.desktop = true
+    mocks.readDesktopLogs.mockResolvedValue({ segments: [DESKTOP_SEGMENT], notes: [] })
+    mocks.getSummary.mockResolvedValue({
+      ...SUMMARY,
+      oldest: '2026-10-04T08:00:00',
+      newest: '2026-10-04T08:05:00',
+      bytes: 1536,
+    })
+  })
+
+  it('汇总合计客户端 + 桌面段，说明用桌面文案', async () => {
+    renderPage()
+    expect(await screen.findByText('3.5 KB')).toBeInTheDocument()
+    expect(screen.getByText('10-04 08:00 ~ 09:40')).toBeInTheDocument()
+    expect(
+      screen.getByText('客户端日志只在本次运行期间保留；导出会带上这台电脑上的运行日志。'),
+    ).toBeInTheDocument()
+    expect(mocks.readLogs).not.toHaveBeenCalled()
+  })
+
+  it('预览：客户端 + 桌面段，omitted 原样传给节选，未包含写在末尾', async () => {
+    mocks.readDesktopLogPreview.mockResolvedValue({
+      segments: [
+        {
+          ...DESKTOP_SEGMENT,
+          shownBytes: 100,
+          omitted: true,
+          text: 'daemon line',
+        },
+      ],
+      notes: ['本机服务端 · 未安装'],
+    })
+    renderPage()
+    fireEvent.click(await screen.findByRole('button', { name: '预览' }))
+    await waitFor(() => expect(mocks.buildExcerpt).toHaveBeenCalledTimes(1))
+    const segments = mocks.buildExcerpt.mock.calls[0][0]
+    expect(segments).toHaveLength(2)
+    expect(segments[1].omitted).toBe(true)
+    expect(segments[1].text).toBe('daemon line')
+    const pre = await screen.findByText(
+      (_, element) =>
+        element?.tagName === 'PRE' && element.textContent?.includes('未包含') === true,
+    )
+    expect(pre.textContent).toContain('本机服务端 · 未安装')
+  })
+
+  it('导出：走桌面命令，成功 toast 文件名，取消不弹成功', async () => {
+    mocks.exportDesktopLogArchive.mockResolvedValue({ filename: 'x.txt', path: '/tmp/x.txt' })
+    renderPage()
+    fireEvent.click(await screen.findByRole('button', { name: '导出日志' }))
+    await waitFor(() =>
+      expect(mocks.exportDesktopLogArchive).toHaveBeenCalledWith({
+        clientText: 'client text',
+        filename: expect.stringMatching(/^beecodeai-diagnostics-.*\.txt$/),
+      }),
+    )
+    expect(mocks.toastSuccess).toHaveBeenCalledWith('已导出诊断日志', {
+      description: 'x.txt · 已保存到「下载」',
+    })
+
+    mocks.toastSuccess.mockClear()
+    mocks.exportDesktopLogArchive.mockResolvedValue(null)
+    fireEvent.click(screen.getByRole('button', { name: '导出日志' }))
+    await waitFor(() => expect(mocks.exportDesktopLogArchive).toHaveBeenCalledTimes(2))
+    expect(mocks.toastSuccess).not.toHaveBeenCalled()
+  })
+
+  it('命令整体失败：预览 / 导出 toast 原始错误，不打开弹层、不落盘', async () => {
+    mocks.readDesktopLogs.mockRejectedValue(new Error('read failed'))
+    mocks.readDesktopLogPreview.mockRejectedValue(new Error('preview failed'))
+    mocks.exportDesktopLogArchive.mockRejectedValue(new Error('export failed'))
+    renderPage()
+    // 汇总读不到：页面保持客户端数据。
+    expect(await screen.findByText('1.5 KB')).toBeInTheDocument()
+
+    fireEvent.click(await screen.findByRole('button', { name: '预览' }))
+    await waitFor(() =>
+      expect(mocks.toastError).toHaveBeenCalledWith('预览失败', { description: 'preview failed' }),
+    )
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: '导出日志' }))
+    await waitFor(() =>
+      expect(mocks.toastError).toHaveBeenCalledWith('导出失败', { description: 'export failed' }),
+    )
+    expect(mocks.saveLocalText).not.toHaveBeenCalled()
+    expect(mocks.exportLogArchive).not.toHaveBeenCalled()
   })
 })

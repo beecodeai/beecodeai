@@ -14,7 +14,7 @@
 import { buildId } from '@/lib/build-id'
 import { localRuntime } from '@/services/local-runtime'
 import { getServerUrl } from '@/services/server-url'
-import { isCapacitor } from '@/utils/platform'
+import { isCapacitor, isTauri } from '@/utils/platform'
 
 // ─── 常量 ────────────────────────────────────────────────────────────────
 
@@ -267,6 +267,8 @@ class CapacitorStorage implements DiagnosticStorage {
 // ─── Header ──────────────────────────────────────────────────────────────
 
 async function resolvePlatform(): Promise<string> {
+  // 桌面壳不是 Capacitor；导出头要能区分 desktop / web。
+  if (isTauri()) return 'desktop'
   try {
     const { Capacitor } = await import('@capacitor/core')
     return Capacitor.getPlatform()
