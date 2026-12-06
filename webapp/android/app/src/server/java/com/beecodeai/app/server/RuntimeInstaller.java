@@ -366,15 +366,12 @@ public final class RuntimeInstaller {
                 return;
             }
         }
-        if (isGitShim(git)) return;
-        String script = "#!/system/bin/sh\n"
-                + "# 手机服务端版：git 的 exec-path 编译期写死在 Termux 假前缀上，在兼容层里会解析到用户前缀\n"
-                + "# （用户没装 git 时那里没有 libexec/git-core）。这里显式指向核心前缀，不依赖调用方传环境变量。\n"
-                + "GIT_EXEC_PATH=\"" + prefix + "/libexec/git-core\"\n"
-                + "GIT_TEMPLATE_DIR=\"" + prefix + "/share/git-core/templates\"\n"
-                + "export GIT_EXEC_PATH GIT_TEMPLATE_DIR\n"
-                + "exec \"" + prefix + "/bin/git.bin\" \"$@\"\n";
+        String script = gitShimScript(prefix);
         try {
+            if (git.isFile()
+                    && new String(Files.readAllBytes(git.toPath()), StandardCharsets.UTF_8).equals(script)) {
+                return;
+            }
             Files.write(git.toPath(), script.getBytes(StandardCharsets.UTF_8));
             //noinspection ResultOfMethodCallIgnored
             git.setExecutable(true, false);
@@ -383,14 +380,26 @@ public final class RuntimeInstaller {
         }
     }
 
-    private static boolean isGitShim(File git) {
-        if (!git.isFile() || git.length() <= 0 || git.length() > 4096) return false;
-        try {
-            String head = new String(Files.readAllBytes(git.toPath()), StandardCharsets.UTF_8);
-            return head.startsWith("#!/system/bin/sh") && head.contains("bin/git.bin");
-        } catch (IOException error) {
-            return false;
-        }
+    /**
+     * 包装脚本的内容。除了给出 exec-path / 模板目录，还要保住 git 的 argv[0] 分发：
+     * Termux 的 bin/ 与 libexec/git-core/ 里有大量 git-* 符号链接指向 bin/git
+     * （git-receive-pack、git-upload-pack 等），这些程序靠 argv[0] 的名字决定跑哪个子命令。
+     * bin/git 换成脚本后，内核只把脚本路径交给解释器、名字仍在 $0 里，所以按 $0 的
+     * git-<cmd> 还原成 `git <cmd>`；不还原时 push/clone 会报 "'<路径>' is not a git command"。
+     */
+    private static String gitShimScript(String prefix) {
+        return "#!/system/bin/sh\n"
+                + "# 手机服务端版：git 的 exec-path 编译期写死在 Termux 假前缀上，在兼容层里会解析到用户前缀\n"
+                + "# （用户没装 git 时那里没有 libexec/git-core）。这里显式指向核心前缀，不依赖调用方传环境变量。\n"
+                + "GIT_EXEC_PATH=\"" + prefix + "/libexec/git-core\"\n"
+                + "GIT_TEMPLATE_DIR=\"" + prefix + "/share/git-core/templates\"\n"
+                + "export GIT_EXEC_PATH GIT_TEMPLATE_DIR\n"
+                + "# bin/ 与 libexec/git-core/ 里的 git-* 链接都指向本文件，靠 argv[0] 分发，这里还原成子命令。\n"
+                + "name=${0##*/}\n"
+                + "case \"$name\" in\n"
+                + "  git-*) exec \"" + prefix + "/bin/git.bin\" \"${name#git-}\" \"$@\" ;;\n"
+                + "esac\n"
+                + "exec \"" + prefix + "/bin/git.bin\" \"$@\"\n";
     }
 
     /** 统计 assets 目录下的普通文件数；APK 里没有空目录，list 为空即按文件计。 */
