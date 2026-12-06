@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { installConsoleBridge } from '../src/console-bridge'
 import { createLineStamper, formatNow } from '../src/line-stamp'
 
 const TS = '2026-11-03 20:00:00'
@@ -37,7 +38,30 @@ describe('createLineStamper', () => {
 })
 
 describe('formatNow', () => {
-  it('formats local time as yyyy-MM-dd HH:mm:ss', () => {
-    expect(formatNow(new Date(2026, 10, 3, 20, 5, 7))).toBe('2026-11-03 20:05:07')
+  it('formats local time with milliseconds and offset', () => {
+    // 固定时刻 + 正则校验偏移，避免测试机时区不同导致断言失败。
+    expect(formatNow(new Date(2026, 10, 3, 20, 5, 7, 42))).toMatch(
+      /^2026-11-03 20:05:07\.042[+-]\d{2}:\d{2}$/,
+    )
+  })
+})
+
+describe('installConsoleBridge', () => {
+  it('routes console.log through process.stdout.write with util.format semantics', () => {
+    const originalLog = console.log
+    const originalWrite = process.stdout.write
+    const writes: string[] = []
+    process.stdout.write = ((chunk: string) => {
+      writes.push(String(chunk))
+      return true
+    }) as typeof process.stdout.write
+    try {
+      installConsoleBridge()
+      console.log('task %s done, %d items', 't1', 3)
+      expect(writes).toEqual(['task t1 done, 3 items\n'])
+    } finally {
+      console.log = originalLog
+      process.stdout.write = originalWrite
+    }
   })
 })

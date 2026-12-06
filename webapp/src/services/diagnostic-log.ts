@@ -12,6 +12,7 @@
  */
 
 import { buildId } from '@/lib/build-id'
+import { localRuntime } from '@/services/local-runtime'
 import { getServerUrl } from '@/services/server-url'
 import { isCapacitor } from '@/utils/platform'
 
@@ -58,7 +59,6 @@ export interface DiagnosticStorage {
 }
 
 export interface DiagnosticSummary {
-  count: number
   oldest: string | null
   newest: string | null
   bytes: number
@@ -69,11 +69,19 @@ export interface DiagnosticSummary {
 export interface DiagnosticLogOptions {
   native: boolean
   storage?: DiagnosticStorage
+  /** native：由 JS 选出最旧 / 最新文件，原生只读首尾行；避免整份读两个 2MB 文件。 */
+  readEdges?: (files: string[]) => Promise<{ oldest: string | null; newest: string | null }>
 }
 
 // ─── 纯函数（可单测） ─────────────────────────────────────────────────────
 
 const textEncoder = new TextEncoder()
+
+/** 错误转一行；客户端读不到时写进导出，不吞掉。 */
+function describeError(error: unknown): string {
+  if (error instanceof Error) return error.message
+  return String(error)
+}
 
 function utf8Bytes(value: string): number {
   return textEncoder.encode(value).length
@@ -317,6 +325,7 @@ export async function buildExportHeader(): Promise<string> {
 export class DiagnosticLog {
   private readonly native: boolean
   private readonly storage: DiagnosticStorage | null
+  private readonly readEdges: DiagnosticLogOptions['readEdges'] | null
   private readonly capBytes: number
 
   private memory: string[] = []
@@ -333,6 +342,7 @@ export class DiagnosticLog {
   constructor(options: DiagnosticLogOptions) {
     this.native = options.native
     this.storage = options.storage ?? (options.native ? new CapacitorStorage() : null)
+    this.readEdges = options.readEdges ?? null
     this.capBytes = options.native ? NATIVE_TOTAL_CAP_BYTES : WEB_CAP_BYTES
   }
 
@@ -379,7 +389,6 @@ export class DiagnosticLog {
   async getSummary(): Promise<DiagnosticSummary> {
     if (!this.native) {
       return {
-        count: this.memory.length,
         oldest: parseTimestamp(this.memory[0]),
         newest: parseTimestamp(this.memory[this.memory.length - 1]),
         bytes: this.memoryBytes,
@@ -389,33 +398,99 @@ export class DiagnosticLog {
     }
 
     await this.flush()
-    const files = await this.readNativeFiles()
-    let count = 0
+    const files = await this.listFiles()
     let bytes = 0
+    for (const file of files) bytes += file.size
     let oldest: string | null = null
     let newest: string | null = null
-    for (const file of files) {
-      const lines = splitLines(file.data)
-      count += lines.length
-      bytes += file.size > 0 ? file.size : utf8Bytes(file.data)
-      if (oldest === null) oldest = parseTimestamp(lines[0])
-      const last = parseTimestamp(lines[lines.length - 1])
-      if (last !== null) newest = last
+    if (files.length > 0) {
+      // 文件顺序由 JS 的 orderLogFiles 定；原生只负责读这两个文件的首行 / 尾行。
+      if (this.readEdges) {
+        try {
+          const edges = await this.readEdges([files[0].name, files[files.length - 1].name])
+          oldest = edges.oldest
+          newest = edges.newest
+        } catch {
+          // 原生读不到时退回整份读，汇总不能因此变成空。
+        }
+      }
+      if (!oldest && !newest) {
+        oldest = await this.fileFirstTimestamp(files[0].name)
+        newest = await this.fileLastTimestamp(files[files.length - 1].name)
+      }
     }
-    return { count, oldest, newest, bytes, capBytes: this.capBytes, available: this.available }
+    return { oldest, newest, bytes, capBytes: this.capBytes, available: this.available }
+  }
+
+  /** 客户端段：全部轮转日志拼起来，按 UTF-8 字节切「头 512KB + 尾 1.5MB」。 */
+  async exportClientSegment(): Promise<DiagnosticSegment> {
+    const { text, errors } = await this.collectClientText()
+    const bytes = this.native ? await this.totalFileBytes() : this.memoryBytes
+    const window = byteWindow(text)
+    return {
+      key: 'client',
+      title: '客户端日志',
+      bytes,
+      shownBytes: utf8Bytes(window.text),
+      truncated: window.truncated,
+      missing: bytes === 0 && errors.length === 0,
+      error: errors.length > 0 ? errors.join('；') : undefined,
+      text: window.text,
+    }
+  }
+
+  private async listFiles(): Promise<DiagnosticFileInfo[]> {
+    if (!this.storage) return []
+    try {
+      return orderLogFiles(await this.storage.list())
+    } catch {
+      return []
+    }
+  }
+
+  private async totalFileBytes(): Promise<number> {
+    const files = await this.listFiles()
+    let bytes = 0
+    for (const file of files) bytes += file.size
+    return bytes
+  }
+
+  private async fileFirstTimestamp(name: string): Promise<string | null> {
+    if (!this.storage) return null
+    try {
+      return parseTimestamp(splitLines(await this.storage.read(name))[0])
+    } catch {
+      return null
+    }
+  }
+
+  private async fileLastTimestamp(name: string): Promise<string | null> {
+    if (!this.storage) return null
+    try {
+      const lines = splitLines(await this.storage.read(name))
+      return parseTimestamp(lines[lines.length - 1])
+    } catch {
+      return null
+    }
   }
 
   async exportText(): Promise<string> {
+    return (await this.collectClientText()).text
+  }
+
+  /** 客户端段正文 + 读不到的文件；导出 / 预览 / README 共用这一份错误。 */
+  private async collectClientText(): Promise<{ text: string; errors: string[] }> {
     const header = await buildExportHeader()
-    let body = ''
-    if (this.native) {
-      await this.flush()
-      const files = await this.readNativeFiles()
-      body = files.map((file) => file.data).join('')
-    } else if (this.memory.length > 0) {
-      body = `${this.memory.join('\n')}\n`
+    if (!this.native) {
+      const body = this.memory.length > 0 ? `${this.memory.join('\n')}\n` : ''
+      return { text: body ? `${header}${body}` : header, errors: [] }
     }
-    return body ? `${header}${body}` : header
+    await this.flush()
+    const { files, errors } = await this.readNativeFiles()
+    const body = files.map((file) => file.data).join('')
+    const errorBlock =
+      errors.length > 0 ? `\n${errors.map((item) => `（读取失败：${item}）`).join('\n')}\n` : ''
+    return { text: body ? `${header}${body}${errorBlock}` : `${header}${errorBlock}`, errors }
   }
 
   // ── 内部：Web 内存淘汰 ──
@@ -508,30 +583,39 @@ export class DiagnosticLog {
     }
   }
 
-  private async readNativeFiles(): Promise<Array<{ name: string; size: number; data: string }>> {
-    if (!this.storage) return []
+  private async readNativeFiles(): Promise<{
+    files: Array<{ name: string; size: number; data: string }>
+    errors: string[]
+  }> {
+    if (!this.storage) return { files: [], errors: [] }
     let listing: DiagnosticFileInfo[]
     try {
       listing = await this.storage.list()
-    } catch {
-      return []
+    } catch (error) {
+      return { files: [], errors: [`目录：${describeError(error)}`] }
     }
-    const out: Array<{ name: string; size: number; data: string }> = []
+    const files: Array<{ name: string; size: number; data: string }> = []
+    const errors: string[] = []
     for (const file of orderLogFiles(listing)) {
       try {
         const data = await this.storage.read(file.name)
-        out.push({ name: file.name, size: file.size, data })
-      } catch {
-        // 读取失败时跳过该文件，其余文件仍可用于汇总与导出。
+        files.push({ name: file.name, size: file.size, data })
+      } catch (error) {
+        // 读不到也不能静默丢：文件名 + 原因写进客户端段与 README。
+        errors.push(`${file.name}：${describeError(error)}`)
       }
     }
-    return out
+    return { files, errors }
   }
 }
 
 // ─── 默认单例 ─────────────────────────────────────────────────────────────
 
-const defaultLog = new DiagnosticLog({ native: isCapacitor() })
+const capacitorNative = isCapacitor()
+const defaultLog = new DiagnosticLog({
+  native: capacitorNative,
+  readEdges: capacitorNative ? (files) => localRuntime.readLogEdgeLines({ files }) : undefined,
+})
 
 export function recordLine(line: string): void {
   defaultLog.recordLine(line)
@@ -541,26 +625,29 @@ export function getSummary(): Promise<DiagnosticSummary> {
   return defaultLog.getSummary()
 }
 
-export function exportText(): Promise<string> {
-  return defaultLog.exportText()
-}
+// ─── 诊断日志分段 / 预览节选 / 客户端窗口 ────────────────────────────────────
 
-// ─── 诊断日志节选 / 导出拼接 ────────────────────────────────────────────────
+/** 预览每段展示的行数：人读日志的单位是行，不是字节。 */
+export const PREVIEW_LINES_PER_SEGMENT = 50
+/** 导出时每段取多少：头 512KB + 尾 1.5MB。 */
+export const SEGMENT_CAP_BYTES = 2 * 1024 * 1024
+const SEGMENT_HEAD_BYTES = 512 * 1024
+/** 行边界最多再找 64KB：单行超过窗口时宁可在行内截断，也不能把整行/整文件读进内存。 */
+const LINE_SCAN_BYTES = 64 * 1024
 
-/** 预览与复制共用的节选预算：一次只取 64KB，剪贴板不会整包 10MB+ 日志。 */
-export const EXCERPT_BUDGET_BYTES = 64 * 1024
-
-/** 单段节选上限（客户端段 / 主机段各一半），保证两段都存在时都出现。 */
-const SECTION_BUDGET_BYTES = EXCERPT_BUDGET_BYTES / 2
-const ERROR_QUOTA_BYTES = 16 * 1024
-const EDGE_QUOTA_BYTES = 8 * 1024
-const CONTEXT_LINES = 2
-const ERROR_LINE_PATTERN = /(error|warn|failed|exception|失败|异常)/i
-const GAP_MARKER = '…（节选，完整内容请用「导出日志」）'
-
-export interface DiagnosticHostSection {
-  text: string
+/** 一段诊断日志：本机服务侧由 native 读，客户端段由这里切。 */
+export interface DiagnosticSegment {
+  key: string
+  title: string
+  bytes: number
+  shownBytes: number
   truncated: boolean
+  missing: boolean
+  /** 预览是否只给了后 50 行；native 预览直接给 50 行时由它说明，不能按行数反推。 */
+  omitted?: boolean
+  /** 这一段读取失败的原因；有值时预览 / 导出都写这一行，页面仍可继续。 */
+  error?: string
+  text: string
 }
 
 export interface DiagnosticExcerpt {
@@ -568,113 +655,93 @@ export interface DiagnosticExcerpt {
   bytes: number
 }
 
-/**
- * 单段节选：异常行 + 前后各 2 行上下文优先（≤16KB），其余留给首 8KB + 尾 8KB。
- * 整段（含标题与省略标记）不超过 SECTION_BUDGET_BYTES。
- */
-function excerptSection(header: string, lines: string[]): string {
-  const selected = new Set<number>()
-  const lineBytes = (index: number): number => utf8Bytes(lines[index]) + 1
-  let used = utf8Bytes(header) + 1
-
-  const errorIndexes: number[] = []
-  for (let index = 0; index < lines.length; index += 1) {
-    if (ERROR_LINE_PATTERN.test(lines[index])) errorIndexes.push(index)
-  }
-  // 从最近的异常往前取；放不下的整块跳过。
-  let errorBytes = 0
-  for (let cursor = errorIndexes.length - 1; cursor >= 0; cursor -= 1) {
-    const center = errorIndexes[cursor]
-    const block: number[] = []
-    for (
-      let index = Math.max(0, center - CONTEXT_LINES);
-      index <= Math.min(lines.length - 1, center + CONTEXT_LINES);
-      index += 1
-    ) {
-      if (!selected.has(index)) block.push(index)
-    }
-    let need = 0
-    for (const index of block) need += lineBytes(index)
-    if (errorBytes + need > ERROR_QUOTA_BYTES || used + need > SECTION_BUDGET_BYTES) continue
-    for (const index of block) {
-      selected.add(index)
-      errorBytes += lineBytes(index)
-      used += lineBytes(index)
-    }
-  }
-
-  let headBytes = 0
-  for (let index = 0; index < lines.length && headBytes < EDGE_QUOTA_BYTES; index += 1) {
-    if (selected.has(index)) continue
-    const size = lineBytes(index)
-    if (headBytes + size > EDGE_QUOTA_BYTES || used + size > SECTION_BUDGET_BYTES) break
-    selected.add(index)
-    headBytes += size
-    used += size
-  }
-
-  let tailBytes = 0
-  for (let index = lines.length - 1; index >= 0 && tailBytes < EDGE_QUOTA_BYTES; index -= 1) {
-    if (selected.has(index)) continue
-    const size = lineBytes(index)
-    if (tailBytes + size > EDGE_QUOTA_BYTES || used + size > SECTION_BUDGET_BYTES) break
-    selected.add(index)
-    tailBytes += size
-    used += size
-  }
-
-  const out: string[] = [header]
-  let gap = false
-  for (let index = 0; index < lines.length; index += 1) {
-    if (selected.has(index)) {
-      if (gap) {
-        const markerBytes = utf8Bytes(GAP_MARKER) + 1
-        if (used + markerBytes <= SECTION_BUDGET_BYTES) {
-          out.push(GAP_MARKER)
-          used += markerBytes
-        }
-        gap = false
-      }
-      out.push(lines[index])
-    } else {
-      gap = true
-    }
-  }
-  return out.join('\n')
+/** 去掉整数后的 .0：166.0 KB → 166 KB，2.0 MB → 2 MB。 */
+function trimZero(value: string): string {
+  return value.endsWith('.0') ? value.slice(0, -2) : value
 }
 
-/** 主机日志的三种输入：包含 / 读不到 / 该端没有主机日志（web、桌面）。 */
-export type DiagnosticHostInput =
-  | { status: 'included'; text: string; truncated: boolean }
-  | { status: 'missing'; reason: string }
-  | { status: 'unsupported' }
+export function formatDiagnosticBytes(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`
+  if (bytes < 1024 * 1024) return `${trimZero((bytes / 1024).toFixed(1))} KB`
+  return `${trimZero((bytes / 1024 / 1024).toFixed(1))} MB`
+}
 
-/** 生成预览 / 复制共用的 64KB 节选：客户端段与主机段各 32KB；无主机端的端不追加主机段。 */
-export function buildDiagnosticExcerpt(input: {
-  client: string
-  host: DiagnosticHostInput
-}): DiagnosticExcerpt {
-  const client = excerptSection('===== 客户端日志（节选）=====', splitLines(input.client))
-  const host = (() => {
-    if (input.host.status === 'unsupported') return ''
-    if (input.host.status === 'missing') {
-      return ['===== 主机日志 =====', `（主机日志读不到：${input.host.reason}）`].join('\n')
-    }
-    return excerptSection('===== 主机日志（节选）=====', splitLines(input.host.text))
-  })()
-  const text = host ? `${client}\n${host}\n` : `${client}\n`
+/** 头部窗口按行边界结束：最多再多读一行。 */
+function headEnd(bytes: Uint8Array, headBytes: number): number {
+  let end = Math.min(headBytes, bytes.length)
+  const limit = Math.min(bytes.length, end + LINE_SCAN_BYTES)
+  while (end < limit) {
+    const value = bytes[end]
+    end += 1
+    if (value === 0x0a) break
+  }
+  return end
+}
+
+/** 尾部窗口按行边界开始：跳到下一个换行之后。 */
+function tailStart(bytes: Uint8Array, start: number): number {
+  if (start <= 0) return 0
+  let index = start
+  const limit = Math.min(bytes.length, start + LINE_SCAN_BYTES)
+  while (index < limit) {
+    const value = bytes[index]
+    index += 1
+    if (value === 0x0a) break
+  }
+  return index
+}
+
+/** 按字节切「头 + 尾」窗口；边界落在行首/行尾，不会劈开多字节字符。 */
+export function byteWindow(
+  text: string,
+  cap = SEGMENT_CAP_BYTES,
+): { text: string; truncated: boolean } {
+  const bytes = new TextEncoder().encode(text)
+  if (bytes.length <= cap) return { text, truncated: false }
+  const headStop = headEnd(bytes, SEGMENT_HEAD_BYTES)
+  const tailBegin = tailStart(bytes, bytes.length - (cap - SEGMENT_HEAD_BYTES))
+  const dropped = Math.max(0, tailBegin - headStop)
+  const decoder = new TextDecoder()
+  const head = decoder.decode(bytes.slice(0, headStop))
+  const tail = decoder.decode(bytes.slice(tailBegin))
+  return {
+    text: `${head}\n…（中间已截断 ${Math.round(dropped / 1024)} KB）…\n${tail}`,
+    truncated: true,
+  }
+}
+
+function segmentHeader(segment: DiagnosticSegment, omitted: boolean): string {
+  if (segment.error) return `===== ${segment.title} · 读取失败 =====`
+  if (segment.missing) return `===== ${segment.title} · 没有这个文件 =====`
+  if (segment.bytes === 0) return `===== ${segment.title} · 空 =====`
+  const size = formatDiagnosticBytes(segment.bytes)
+  // 预览只取最近 50 行：段头说明的是「预览少显示了」，不是 2MB 窗口截断。
+  return omitted
+    ? `===== ${segment.title} · ${size} · 最近 ${PREVIEW_LINES_PER_SEGMENT} 行 =====`
+    : `===== ${segment.title} · ${size} =====`
+}
+
+/**
+ * 预览：每段只取最近 50 行，段头写清原始大小与是否截断。
+ *
+ * 不按字节设上限：字节会切在行中间，而且不同日志行长差三倍，同样 16KB 看到的行数完全不同。
+ * 总量随段数自然有界（9 段 × 50 行），不随文件增长。
+ */
+export function buildExcerpt(segments: DiagnosticSegment[]): DiagnosticExcerpt {
+  const blocks = segments.map((segment) => {
+    if (segment.error) return `${segmentHeader(segment, false)}\n（读取失败：${segment.error}）`
+    if (segment.missing) return `${segmentHeader(segment, false)}\n（没有这个文件）`
+    const lines = splitLines(segment.text)
+    if (lines.length === 0) return `${segmentHeader(segment, false)}\n（空）`
+    const omitted = segment.omitted ?? lines.length > PREVIEW_LINES_PER_SEGMENT
+    const shown = lines.slice(Math.max(0, lines.length - PREVIEW_LINES_PER_SEGMENT))
+    return [segmentHeader(segment, omitted), ...shown].join('\n')
+  })
+  const text = blocks.join('\n\n')
   return { text, bytes: utf8Bytes(text) }
 }
 
-/** 导出拼接：客户端全量（exportText 已含 header）+ 主机段（保留最近 5MB，带截断说明）。 */
-export function appendHostSection(base: string, host: DiagnosticHostInput): string {
-  if (host.status === 'unsupported') return base
-  const parts = [base.trimEnd(), '', '===== 主机日志 =====']
-  if (host.status === 'missing') {
-    parts.push(`（主机日志读不到：${host.reason}）`)
-  } else {
-    parts.push(host.text.trimEnd())
-    if (host.truncated) parts.push('（主机日志已截断：仅保留最近 5 MB）')
-  }
-  return `${parts.join('\n')}\n`
+/** 客户端日志窗口（预览与导出共用同一份）。 */
+export function buildClientSegment(): Promise<DiagnosticSegment> {
+  return defaultLog.exportClientSegment()
 }

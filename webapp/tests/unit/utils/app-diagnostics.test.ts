@@ -5,7 +5,7 @@
  */
 
 import { beforeEach, describe, expect, it } from 'vitest'
-import { exportText } from '@/services/diagnostic-log'
+import { buildClientSegment } from '@/services/diagnostic-log'
 import {
   installAppDiagnostics,
   registerEventLogProvider,
@@ -166,21 +166,21 @@ describe('console hook → 诊断日志 sink', () => {
     installAppDiagnostics()
     const sdkLine = `[${new Date().toISOString()}] [sdk:warn] WS attempt timed out {"requestId":"app-1"}`
     console.warn(sdkLine)
-    const text = await exportText()
+    const text = (await buildClientSegment()).text
     expect(text).toContain(sdkLine)
   })
 
   it('非 SDK 调用包成 [app:<level>]', async () => {
     installAppDiagnostics()
     console.info('[connection]', 'connected')
-    const text = await exportText()
+    const text = (await buildClientSegment()).text
     expect(text).toContain('[app:info] [connection] connected')
   })
 
   it('换行转义为字面 \\n', async () => {
     installAppDiagnostics()
     console.warn('line1\nline2')
-    const text = await exportText()
+    const text = (await buildClientSegment()).text
     expect(text).toContain('line1\\nline2')
   })
 
@@ -188,14 +188,14 @@ describe('console hook → 诊断日志 sink', () => {
     installAppDiagnostics()
     const marker = 'debug-marker-should-not-land'
     console.debug(marker)
-    const text = await exportText()
+    const text = (await buildClientSegment()).text
     expect(text).not.toContain(marker)
   })
 
   it('reportError 也会写一行（非 console 来源）', async () => {
     installAppDiagnostics()
     reportError('uncaught', new Error('line-from-reportError'))
-    const text = await exportText()
+    const text = (await buildClientSegment()).text
     expect(text).toContain('uncaught line-from-reportError')
   })
 })
@@ -211,7 +211,7 @@ describe('浏览器良性告警过滤与监听器守卫', () => {
 
     const errors = window.__APP_DIAGNOSTICS__!.getErrors()
     expect(errors.some((e) => e.message.includes('ResizeObserver loop'))).toBe(false)
-    const text = await exportText()
+    const text = (await buildClientSegment()).text
     expect(text).not.toContain('ResizeObserver loop')
   })
 
@@ -233,7 +233,7 @@ describe('浏览器良性告警过滤与监听器守卫', () => {
     expect(
       window.__APP_DIAGNOSTICS__!.getErrors().some((e) => e.message === 'real-boom-marker'),
     ).toBe(true)
-    const text = await exportText()
+    const text = (await buildClientSegment()).text
     expect(text).toContain('real-boom-marker')
   })
 

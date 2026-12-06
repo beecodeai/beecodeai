@@ -6,6 +6,10 @@ const source = readFileSync(
   resolve(process.cwd(), 'android/app/src/main/java/com/beecodeai/app/FileDownloadPlugin.java'),
   'utf8',
 )
+const saver = readFileSync(
+  resolve(process.cwd(), 'android/app/src/main/java/com/beecodeai/app/DownloadsSaver.java'),
+  'utf8',
+)
 
 describe('Android FileDownload plugin completion behavior', () => {
   it('saves to the public Download directory and reports the location without opening the file', () => {
@@ -35,26 +39,29 @@ describe('Android FileDownload plugin binary/text export', () => {
     expect(source).toContain('call.getString("mimeType")')
   })
 
-  it('exposes saveLocalFile and writes to MediaStore Downloads on API 29+', () => {
+  it('saveLocalFile 走共享 DownloadsSaver（与诊断 zip 同一份落盘实现）', () => {
     expect(source).toContain('public void saveLocalFile(PluginCall call)')
-    expect(source).toContain('Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q')
-    expect(source).toContain(
-      'MediaStore.Downloads.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)',
-    )
-    expect(source).toContain('values.put(MediaStore.Downloads.DISPLAY_NAME, savedName)')
-    expect(source).toContain('values.put(MediaStore.Downloads.MIME_TYPE, mimeType)')
-    expect(source).toContain(
-      'values.put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS)',
-    )
-    expect(source).toContain('values.put(MediaStore.Downloads.IS_PENDING, 1)')
-    expect(source).toContain('done.put(MediaStore.Downloads.IS_PENDING, 0)')
-    expect(source).toContain('result.put("filename", actualName)')
+    expect(source).toContain('DownloadsSaver.saveBytes(getContext(), filename, mimeType, data)')
+    expect(source).toContain('result.put("filename", saved.filename)')
   })
 
-  it('falls back to app Documents on API < 29 with an explicit path message', () => {
-    expect(source).toContain('getExternalFilesDir(Environment.DIRECTORY_DOCUMENTS)')
-    // 文件名经过 basename 消毒后再回传（task 44725），断言实际落盘名
-    expect(source).toContain('result.put("filename", target.getName())')
-    expect(source).toContain('call.reject("base64 or text is required")')
+  it('API 29+ 写 MediaStore 公共下载目录', () => {
+    expect(saver).toContain('Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q')
+    expect(saver).toContain(
+      'MediaStore.Downloads.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)',
+    )
+    expect(saver).toContain('values.put(MediaStore.Downloads.DISPLAY_NAME, savedName)')
+    expect(saver).toContain('values.put(MediaStore.Downloads.MIME_TYPE, mimeType)')
+    expect(saver).toContain(
+      'values.put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS)',
+    )
+    expect(saver).toContain('values.put(MediaStore.Downloads.IS_PENDING, 1)')
+    expect(saver).toContain('done.put(MediaStore.Downloads.IS_PENDING, 0)')
+  })
+
+  it('API < 29 回退到 App 专属 Documents，文件名只取 basename', () => {
+    expect(saver).toContain('getExternalFilesDir(Environment.DIRECTORY_DOCUMENTS)')
+    expect(saver).toContain('new File(filename).getName()')
+    expect(saver).toContain('return new Saved(Uri.fromFile(target).toString(), target.getName())')
   })
 })

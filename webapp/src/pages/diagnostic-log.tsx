@@ -1,29 +1,48 @@
-import { Loader2 } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { toast } from 'sonner'
-import { PageHeader } from '@/components/page-header'
-import { PageLayout } from '@/components/page-layout'
-import { Button } from '@/components/ui'
-import { Modal } from '@/components/ui/modal'
 import { useClipboard } from '@/hooks/use-clipboard'
 import { errorText } from '@/lib/sdk'
 import { localBinaryLocationLabel, saveLocalText } from '@/plugins/file-download'
 import {
-  appendHostSection,
-  buildDiagnosticExcerpt,
+  buildClientSegment,
+  buildExcerpt,
   type DiagnosticExcerpt,
-  type DiagnosticHostInput,
+  type DiagnosticSegment,
   type DiagnosticSummary,
-  exportText,
+  formatDiagnosticBytes,
   getSummary,
 } from '@/services/diagnostic-log'
-import { hasLocalRuntime, localRuntime } from '@/services/local-runtime'
-import { isCapacitor } from '@/utils/platform'
+import {
+  hasLocalRuntime,
+  type LocalLogPreviewSegment,
+  type LocalLogSegment,
+  localRuntime,
+} from '@/services/local-runtime'
+import { DiagnosticLogView } from './diagnostic-log-view'
 
-const WEB_NOTE = '仅保留本次运行日志，退出应用前请先导出。'
-const DEVICE_NOTE =
-  '日志只保存在本机；点「导出日志」生成一个文件（含客户端与主机日志），可作为附件发给开发者排查问题。'
-const PREVIEW_NOTE = '预览为 64 KB 节选，完整内容请用「导出日志」'
+const WEB_NOTE = '日志只在本次运行期间保留，导出后可发给开发者排查问题。'
+const DEVICE_NOTE = '日志只保存在本机，导出后可发给开发者排查问题。'
+
+/** 取最早 / 最晚的时间；解析不了的值跳过。 */
+function earliest(values: Array<string | null>): string | null {
+  let best: string | null = null
+  for (const value of values) {
+    const date = parseDate(value)
+    if (!date) continue
+    if (!best || date < new Date(best)) best = value
+  }
+  return best
+}
+
+function latest(values: Array<string | null>): string | null {
+  let best: string | null = null
+  for (const value of values) {
+    const date = parseDate(value)
+    if (!date) continue
+    if (!best || date > new Date(best)) best = value
+  }
+  return best
+}
 
 function pad2(value: number): string {
   return String(value).padStart(2, '0')
@@ -48,12 +67,6 @@ export function diagnosticExportFilename(now: Date = new Date()): string {
   return `beecodeai-diagnostics-${now.toISOString().replace(/[:.]/g, '-')}.txt`
 }
 
-export function formatDiagnosticBytes(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`
-  return `${(bytes / 1024 / 1024).toFixed(1)} MB`
-}
-
 /**
  * 时间范围：同日显示 "MM-DD HH:mm ~ HH:mm"，跨天两端都带日期。
  * 任一为空时只显示存在的一端，都为空显示 "—"。
@@ -75,47 +88,46 @@ export function formatDiagnosticRange(oldest: string | null, newest: string | nu
   return '—'
 }
 
-interface InfoRowProps {
-  label: string
-  value: string
-  note?: string
+function toSegment(segment: LocalLogPreviewSegment): DiagnosticSegment {
+  return {
+    key: segment.key,
+    title: segment.title,
+    bytes: segment.bytes,
+    shownBytes: segment.shownBytes,
+    truncated: segment.truncated,
+    missing: segment.missing,
+    omitted: segment.omitted,
+    error: segment.error,
+    text: segment.text,
+  }
 }
 
-function InfoRow({ label, value, note }: InfoRowProps) {
-  return (
-    <li className="grid grid-cols-[auto_minmax(0,1fr)] items-start gap-4 px-4 py-4">
-      <span className="text-[17px] text-foreground">{label}</span>
-      <div className="min-w-0 text-right">
-        <span className="break-all font-mono text-sm leading-6 text-foreground">{value}</span>
-        {note && <p className="mt-0.5 text-xs text-muted-foreground">{note}</p>}
-      </div>
-    </li>
-  )
-}
-
-interface HostState {
-  status: 'loading' | 'ok' | 'missing' | 'error'
-  bytes: number
-  truncated: boolean
-  reason: string | null
+/** 预览拿不到时也保留段头：把读取失败写进该段，不把整页变成错误页。 */
+function failedSegments(segments: LocalLogSegment[], reason: string): DiagnosticSegment[] {
+  return segments.map((segment) => ({
+    key: segment.key,
+    title: segment.title,
+    bytes: segment.bytes,
+    shownBytes: 0,
+    truncated: segment.truncated,
+    missing: segment.missing,
+    omitted: false,
+    error: reason,
+    text: '',
+  }))
 }
 
 export function DiagnosticLogPage() {
-  const native = isCapacitor()
+  const host = hasLocalRuntime()
   const [summary, setSummary] = useState<DiagnosticSummary | null>(null)
+  const [serverSegments, setServerSegments] = useState<LocalLogSegment[]>([])
   const [exporting, setExporting] = useState(false)
   const [preparing, setPreparing] = useState(false)
   const [preview, setPreview] = useState<DiagnosticExcerpt | null>(null)
-  const [host, setHost] = useState<HostState>({
-    status: 'loading',
-    bytes: 0,
-    truncated: false,
-    reason: null,
-  })
   const { copy, copied } = useClipboard()
   const copiedBytesRef = useRef<number | null>(null)
 
-  // 进入页面时读取一次汇总；导出后刷新大小。
+  // 进页面读一次汇总；失败按 0 处理，页面不升级成错误态。
   const refresh = useCallback(async () => {
     try {
       setSummary(await getSummary())
@@ -125,9 +137,30 @@ export function DiagnosticLogPage() {
     }
   }, [])
 
+  const readServerSegments = useCallback(async (): Promise<LocalLogSegment[]> => {
+    if (!host) return []
+    try {
+      const result = await localRuntime.readLogs()
+      return result.segments
+    } catch (error) {
+      console.error('[DiagnosticLogPage] read server logs failed:', error)
+      return []
+    }
+  }, [host])
+
   useEffect(() => {
     void refresh()
   }, [refresh])
+
+  useEffect(() => {
+    let cancelled = false
+    void readServerSegments().then((segments) => {
+      if (!cancelled) setServerSegments(segments)
+    })
+    return () => {
+      cancelled = true
+    }
+  }, [readServerSegments])
 
   useEffect(() => {
     if (!copied || copiedBytesRef.current === null) return
@@ -135,80 +168,36 @@ export function DiagnosticLogPage() {
     copiedBytesRef.current = null
   }, [copied])
 
-  const readHost = useCallback(async (): Promise<DiagnosticHostInput> => {
-    // web / 桌面没有主机日志：整段不出现，不要凭空写「主机日志读不到」。
-    if (!hasLocalRuntime()) return { status: 'unsupported' }
+  const serverBytes = serverSegments.reduce(
+    (total, segment) => total + (segment.missing || segment.error ? 0 : segment.bytes),
+    0,
+  )
+  // 占用大小 = 客户端 + 本机服务全部日志；不展示容量上限，也不单独拆本机服务那一块。
+  const totalBytes = (summary?.bytes ?? 0) + serverBytes
+  // 时间范围同样覆盖全部段：客户端来自 summary，本机 8 段取各自首尾行。
+  const rangeText = formatDiagnosticRange(
+    earliest([summary?.oldest ?? null, ...serverSegments.map((item) => item.oldest ?? null)]),
+    latest([summary?.newest ?? null, ...serverSegments.map((item) => item.newest ?? null)]),
+  )
+  const sizeText = formatDiagnosticBytes(totalBytes)
+
+  const readHostPreview = useCallback(async (): Promise<DiagnosticSegment[]> => {
+    if (!host) return []
     try {
-      const result = await localRuntime.readLog()
-      if (!result.text || result.text === '暂无日志') {
-        return { status: 'missing', reason: '运行时日志尚未生成' }
-      }
-      return { status: 'included', text: result.text, truncated: result.truncated }
+      const result = await localRuntime.readLogPreview()
+      return result.segments.map(toSegment)
     } catch (error) {
-      return { status: 'missing', reason: errorText(error) }
+      return failedSegments(serverSegments, errorText(error))
     }
-  }, [])
-
-  // 主机段是导出/预览的一部分：进页面先探一次，作为「主机日志」行的展示依据。
-  useEffect(() => {
-    let cancelled = false
-    if (!hasLocalRuntime()) {
-      setHost({ status: 'missing', bytes: 0, truncated: false, reason: null })
-      return
-    }
-    void localRuntime
-      .readLog()
-      .then((result) => {
-        if (cancelled) return
-        if (!result.text || result.text === '暂无日志') {
-          setHost({ status: 'missing', bytes: 0, truncated: false, reason: null })
-          return
-        }
-        setHost({
-          status: 'ok',
-          bytes: new TextEncoder().encode(result.text).length,
-          truncated: result.truncated,
-          reason: null,
-        })
-      })
-      .catch((error) => {
-        if (!cancelled) {
-          setHost({ status: 'error', bytes: 0, truncated: false, reason: errorText(error) })
-        }
-      })
-    return () => {
-      cancelled = true
-    }
-  }, [])
-
-  const count = summary?.count ?? 0
-  const countText = summary ? `${summary.count} 条` : '—'
-  const rangeText = formatDiagnosticRange(summary?.oldest ?? null, summary?.newest ?? null)
-  const sizeText = summary
-    ? native
-      ? `${formatDiagnosticBytes(summary.bytes)} / 10 MB`
-      : `${formatDiagnosticBytes(summary.bytes)} / 2 MB`
-    : '—'
-
-  const hostValue = (() => {
-    if (!hasLocalRuntime()) return '不适用'
-    if (host.status === 'loading') return '读取中…'
-    if (host.status === 'ok') {
-      return `已包含 · ${formatDiagnosticBytes(host.bytes)}${host.truncated ? '（已截断）' : ''}`
-    }
-    if (host.status === 'error') return `读不到（${host.reason ?? '未知原因'}）`
-    return '未生成'
-  })()
-
-  // 客户端 0 条但主机段存在时，导出/预览仍可用（否则主机日志导不出去）。
-  const canExport = summary !== null && (count > 0 || host.status === 'ok')
+  }, [host, serverSegments])
 
   const openPreview = async () => {
-    if (!canExport || preparing) return
+    if (preparing) return
     setPreparing(true)
     try {
-      const client = await exportText()
-      setPreview(buildDiagnosticExcerpt({ client, host: await readHost() }))
+      const client = await buildClientSegment()
+      const segments = [client, ...(await readHostPreview())]
+      setPreview(buildExcerpt(segments))
     } catch (error) {
       toast.error('预览失败', { description: errorText(error) })
     } finally {
@@ -223,90 +212,52 @@ export function DiagnosticLogPage() {
   }
 
   const handleExport = async () => {
-    if (!canExport || exporting) return
+    if (exporting) return
     setExporting(true)
     try {
-      const client = await exportText()
-      const text = appendHostSection(client, await readHost())
-      const savedName = await saveLocalText(text, diagnosticExportFilename())
-      // 用户在保存对话框取消：不弹成功，也不当失败。
-      if (savedName === null) return
-      toast.success('已导出诊断日志', {
-        description: `${savedName} · 已保存到${localBinaryLocationLabel()}`,
-      })
+      const client = await buildClientSegment()
+      if (host) {
+        const saved = await localRuntime.exportLogArchive({
+          clientText: client.text,
+          clientBytes: client.bytes,
+          clientShownBytes: client.shownBytes,
+          clientTruncated: client.truncated,
+          clientError: client.error,
+        })
+        toast.success('已导出诊断日志', {
+          description: `${saved.filename} · 已保存到${localBinaryLocationLabel()}`,
+        })
+      } else {
+        // Web / 桌面：只有客户端日志，打成 zip 没有意义，直接给一个 txt。
+        const savedName = await saveLocalText(client.text, diagnosticExportFilename())
+        if (savedName === null) return
+        toast.success('已导出诊断日志', {
+          description: `${savedName} · 已保存到${localBinaryLocationLabel()}`,
+        })
+      }
       await refresh()
+      setServerSegments(await readServerSegments())
     } catch (error) {
-      toast.error('导出失败', {
-        description: errorText(error),
-      })
+      toast.error('导出失败', { description: errorText(error) })
     } finally {
       setExporting(false)
     }
   }
 
   return (
-    <PageLayout className="bg-muted/30">
-      <PageHeader title="诊断日志" backButton />
-      <div
-        className="flex-1 overflow-auto space-y-4 px-4 py-4"
-        style={{ paddingBottom: `calc(1rem + var(--safe-area-bottom))` }}
-      >
-        <ul className="divide-y divide-border overflow-hidden rounded-lg bg-background">
-          <InfoRow label="日志条数" value={countText} />
-          <InfoRow label="时间范围" value={rangeText} />
-          <InfoRow
-            label="占用大小"
-            value={sizeText}
-            note={native ? undefined : '仅本次运行，上限 2 MB'}
-          />
-          {hasLocalRuntime() && <InfoRow label="主机日志" value={hostValue} />}
-        </ul>
-        <p className="px-1 text-xs text-muted-foreground">{native ? DEVICE_NOTE : WEB_NOTE}</p>
-      </div>
-      <div
-        className="shrink-0 border-t border-border bg-background px-4 py-3"
-        style={{ paddingBottom: `calc(0.75rem + var(--safe-area-bottom))` }}
-      >
-        <div className="flex gap-3">
-          <Button
-            variant="outline"
-            size="lg"
-            className="flex-1"
-            disabled={!canExport || preparing}
-            onClick={() => void openPreview()}
-          >
-            {preparing ? <Loader2 className="size-4 animate-spin" /> : '预览'}
-          </Button>
-          <Button
-            variant="primary"
-            size="lg"
-            className="flex-1"
-            disabled={!canExport || exporting}
-            onClick={() => void handleExport()}
-          >
-            {exporting ? '正在导出…' : '导出日志'}
-          </Button>
-        </div>
-      </div>
-      <Modal
-        open={preview !== null}
-        onOpenChange={(open) => {
-          if (!open) setPreview(null)
-        }}
-        variant="content"
-        title="预览"
-        description={`${PREVIEW_NOTE}${preview ? ` · ${formatDiagnosticBytes(preview.bytes)}` : ''}`}
-        bodyClassName="px-6 py-3"
-        footer={
-          <Button variant="primary" onClick={() => void handleCopy()}>
-            复制全文
-          </Button>
-        }
-      >
-        <pre className="whitespace-pre rounded-lg bg-muted p-3 font-mono text-xs leading-5 text-foreground">
-          {preview?.text ?? ''}
-        </pre>
-      </Modal>
-    </PageLayout>
+    <DiagnosticLogView
+      rangeText={rangeText}
+      sizeText={sizeText}
+      note={host ? DEVICE_NOTE : WEB_NOTE}
+      preparing={preparing}
+      exporting={exporting}
+      preview={preview}
+      onPreview={() => void openPreview()}
+      onExport={() => void handleExport()}
+      onCopy={() => void handleCopy()}
+      onPreviewOpenChange={(open) => {
+        if (!open) setPreview(null)
+      }}
+    />
   )
 }

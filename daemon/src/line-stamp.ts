@@ -5,8 +5,9 @@
  * 只能靠文件 mtime 倒推，也分不清"日志停写"和"日志本来就没有这一行"。
  *
  * 契约：输出里每一行都以时间戳开头（跨 chunk 的未完成行续着写，不重复打前缀）。
- * 代价：结构化 JSON 行也会带前缀，不再是可直接 JSON.parse 的整行；需要解析时按行首
- * 固定宽度剥掉即可（cli 的 logs 只做 tail，目前没有解析方）。
+ * 格式：本地时间 + 毫秒 + 时区偏移，如 `2026-12-06 20:22:24.123+08:00`，与 Server 侧一致，
+ * 便于同一事件跨进程对齐。代价：结构化 JSON 行也会带前缀，不再是可直接 JSON.parse 的整行；
+ * 需要解析时按行首固定宽度剥掉即可（cli 的 logs 只做 tail，目前没有解析方）。
  */
 export function createLineStamper(now: () => string = formatNow): (text: string) => string {
   let atLineStart = true
@@ -25,10 +26,20 @@ export function createLineStamper(now: () => string = formatNow): (text: string)
   }
 }
 
-export function formatNow(date: Date = new Date()): string {
+/** 本地时区偏移（如 +08:00），按给定时刻算，避免夏令时下写死。 */
+function offsetText(date: Date): string {
   const pad = (value: number): string => String(value).padStart(2, '0')
+  const minutes = -date.getTimezoneOffset()
+  const sign = minutes >= 0 ? '+' : '-'
+  const abs = Math.abs(minutes)
+  return `${sign}${pad(Math.floor(abs / 60))}:${pad(abs % 60)}`
+}
+
+export function formatNow(date: Date = new Date()): string {
+  const pad = (value: number, width = 2): string => String(value).padStart(width, '0')
   return (
     `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ` +
-    `${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`
+    `${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}.` +
+    `${pad(date.getMilliseconds(), 3)}${offsetText(date)}`
   )
 }
