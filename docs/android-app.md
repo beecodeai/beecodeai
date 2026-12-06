@@ -39,6 +39,16 @@
 - 边界：非 direct-boot 应用在解锁后才收到开机广播；强行停止（应用信息 → 结束运行）后系统不再投递，直到再次打开 App。
 - 代码：`BootReceiver`（开机/更新广播）、`AutoStart`（开关存储）、`ServerRuntimeService.hasUsableDaemonConfig`（接入配置判据）、`LocalRuntimePlugin`（`autoStart` / `setAutoStart` / `autoStartPlatform` / `openAutoStartSettings`）。
 
+## 主机版：接入器版本与更新
+
+主机版的接入器和内置 Server 来自同一个 APK，构建号相同；运行时文件由 APK 资产恢复（`RuntimeInstaller`），单独替换接入器没有制品，也会在下次启动被还原。
+
+所以主机版不调用 `daemon/desktop/sync`，桌面那套自动升级（Linux / macOS / Windows 的 host 每 10 秒同步）不覆盖它。电脑表里的 `daemonInstalledBuildId` / `daemonSyncStatus` / `daemonLastSyncAt` 对安卓保持为空是预期，不是缺数据；验收时不要按桌面口径检查这三个字段。
+
+- 版本展示：在线时电脑页读 `computer/status.buildId`（接入器实际运行的构建号）；离线时显示「暂不可获取」。接入器落后服务器时，电脑详情页给「随 App 升级」说明，不显示独立升级入口。
+- 更新方式：从官网下载新的主机版 APK 覆盖安装（签名一致、versionCode 递增时系统允许），手机上的数据保留；接入器和内置 Server 一起换新，不会出现一个 App 里两个版本。
+- 每日运行统计不受影响：它按 `computers` 行计数、按隧道判在线，上报内容不含单机接入器版本。
+
 ## 主机版：数据存在哪、怎么备份
 
 主机版的全部数据都在 App 私有目录 `/data/user/0/<包名>/files/data` 下：PostgreSQL 数据目录 `home/pgdata`、附件 `attachments`、会话与接入器 `daemon/`、服务端身份与密钥（`server-secret`、`server-id`、`bootstrap-code`、`host-mode`）。**卸载 App 或清除数据会把这些全部删掉**，系统没有卸载前提醒的钩子。
