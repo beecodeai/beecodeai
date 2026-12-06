@@ -52,7 +52,12 @@ const INSPECT_TIMEOUT: Duration = Duration::from_secs(10);
 const INSPECT_TIMEOUT_HOOK: Duration = Duration::from_secs(4);
 /// 安装/更新 hook：/End 后等旧 daemon 退出（不 /Run，由 APP/登录拉起 Host）。
 const HOOK_STOP_WAIT: Duration = Duration::from_secs(2);
-const SYNC_WAIT_MS: u32 = 10_000;
+/// host 轮询周期：等 daemon 子进程最多这么久，到点跑一轮 `desktop/sync`。
+///
+/// 与 Linux/macOS 的 host tick 周期保持一致（`daemon/src/cli/desktop.ts` 的
+/// `DESKTOP_TICK_INTERVAL_SECONDS`）。daemon 退出时 `wait_timeout` 立即返回，不拖慢重启；
+/// 但主循环每轮才读一次 `.quit` 标记与 keep_awake 设置，这个周期也是它们的最迟生效时间。
+const SYNC_WAIT_MS: u32 = 60_000;
 const SYNC_MAX_RUN_MS: u64 = 8_000;
 const SYNC_REQUEST_TIMEOUT_MS: i32 = 2_500;
 /// 下载接收超时：连续这么久收不到数据才算失败。主机版首次 /dl 时服务端要先把整包

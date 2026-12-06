@@ -541,7 +541,7 @@ export class TaskSweep {
     } finally {
       if (roundError === null && !this.stopped && !roundAbort.signal.aborted) {
         // 整轮成功确认候选后，清「已非候选」（reopen）与「目录已不存在」的残留标记；
-        // 不计数、不更新 lastSuccessAt——root 回收归 host。host 每 10s 也会消费孤儿，谁先扫到谁清。
+        // 不计数、不更新 lastSuccessAt——root 回收归 host。host 每轮 tick（60s）也会消费孤儿，谁先扫到谁清。
         for (const marker of [...this.markers]) {
           if (!allowedIds.has(marker.taskId)) {
             await this.taskCleanups.remove(marker.taskId)

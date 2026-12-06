@@ -2,7 +2,7 @@
  * 桌面端 — daemon 升级代理的 CLI 侧能力（安装 / 服务定义 / 状态）
  *
  * 运行期已迁到 Rust：`beecodeai-desktop tick --data-root <dataRoot>`，由 systemd timer /
- * launchd 每 10s 拉起。本模块只保留 CLI 侧职责：
+ * launchd 按 DESKTOP_TICK_INTERVAL_SECONDS 周期拉起。本模块只保留 CLI 侧职责：
  * - 服务定义生成（systemd unit/timer、launchd plist）与 root-owned 连接事实副本
  * - `daemon inspect` 的服务定义组装（复用 daemon 服务定义生成器）
  * - 桌面端安装/卸载（Linux systemd / macOS launchd）
@@ -128,6 +128,16 @@ export function desktopLogName(deployment: string): string {
 // ─── 桌面端服务定义 ────────────────────────────────────────────────
 
 /**
+ * host tick 的周期间隔（秒），Linux timer 与 macOS StartInterval 共用这一个值。
+ *
+ * 每轮要做 root-tick 回收、配置自愈、未提交升级 recover、探针和一次 `desktop/sync`
+ * （Server 每次都要锁电脑行并写 `daemonLastSyncAt`），10s 周期对空闲机器是纯浪费。
+ * 自动升级早已按轮次推进（首轮 10 分钟，之后翻倍封顶 24 小时），收敛速度不由 tick 决定；
+ * 唯一对时延敏感的是手动升级：界面等 5 分钟，60s 周期留 4 分钟给下载安装。
+ */
+const DESKTOP_TICK_INTERVAL_SECONDS = 60
+
+/**
  * 服务定义：oneshot、root、跑一次 `beecodeai-desktop tick --data-root`。
  *
  * Linux/macOS 的接入器由 systemd/launchd 管理，桌面端只做一轮维护；WorkingDirectory 固定到 data-root，
@@ -155,7 +165,7 @@ TimeoutStartSec=0
 `
 }
 
-/** timer 定义：开机 10s 后启动，之后每 10s 触发一次。 */
+/** timer 定义：开机 10s 后首跑，之后每 DESKTOP_TICK_INTERVAL_SECONDS 秒触发一次。 */
 export function generateDesktopTimerFile(deployment: string): string {
   const unit = desktopUnitBase(deployment)
   return `[Unit]
@@ -163,7 +173,7 @@ Description=BeeCodeAI Desktop Timer (${deployment})
 
 [Timer]
 OnBootSec=10s
-OnUnitActiveSec=10s
+OnUnitActiveSec=${DESKTOP_TICK_INTERVAL_SECONDS}s
 AccuracySec=1s
 Unit=${unit}.service
 
@@ -173,7 +183,7 @@ WantedBy=timers.target
 }
 
 /**
- * LaunchDaemon 定义（macOS）：以 root 运行、RunAtLoad + StartInterval=10、
+ * LaunchDaemon 定义（macOS）：以 root 运行、RunAtLoad + StartInterval 同 timer 周期、
  * 不设 KeepAlive（oneshot 跑完即退，由 StartInterval 周期拉起）。
  */
 export function generateDesktopLaunchDaemonPlist(options: {
@@ -190,7 +200,7 @@ export function generateDesktopLaunchDaemonPlist(options: {
     executablePath: options.executablePath,
     programArguments: ['tick', '--data-root', options.dataRoot],
     keepAlive: false,
-    startInterval: 10,
+    startInterval: DESKTOP_TICK_INTERVAL_SECONDS,
     stdoutPath: options.stdoutPath,
     stderrPath: options.stderrPath,
     environment: {

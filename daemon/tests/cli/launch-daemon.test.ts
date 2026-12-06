@@ -134,7 +134,7 @@ describe('macOS code signature installation boundary', () => {
 })
 
 describe('generateLaunchDaemonPlist host variant', () => {
-  it('runs as root with StartInterval=10, RunAtLoad and no KeepAlive', () => {
+  it('writes RunAtLoad + StartInterval for the host variant, without KeepAlive', () => {
     const plist = generateLaunchDaemonPlist({
       label: 'com.beecodeai.desktop.v6',
       cwd: '/',
