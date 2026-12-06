@@ -73,6 +73,8 @@ Gitea CLI `tea` 不内置（45252）：与桌面端一致，在「配置 Gitea �
   动态包原生执行，`apt/dpkg` 与静态程序走 proot（约 90 ms/进程）。见下面「用户 Termux 环境」。
 - 核心运行时仍不预置编译链；用户环境里 `pkg install clang` 之后可以编译（原生执行）。
   `pip install` 的纯 Python 包在核心 Python 下仍可用，C 扩展需要在用户环境里装编译链。
+- 项目依赖装进虚拟环境：`python3 -m venv --without-pip .venv`，再用 `python3 -m pip --python .venv install …`
+  （随包 Python 的 ensurepip 只有代码、没有离线 wheel，裸 `python3 -m venv` 建出来的 venv 里没有 `pip`）。
 - `dig` 由安装器包一层默认 DNS（`@223.5.5.5`）；`nslookup` / `host` 没有包装，
   不带 `@server` 时不可用。
 - npm registry 走 `registry.npmmirror.com`、pip index 走 `mirrors.aliyun.com`；
@@ -115,7 +117,13 @@ APK 内置 Termux 官方 bootstrap（版本固定在 `packages.lock.json` 的 `t
   已有用户环境（含用户自己改过的源）不动；镜像不可达时 pkg 明确失败。
 - **PREFIX**：Agent 命令环境里 `PREFIX` 是用户前缀（用户/AI 脚本写 `$PREFIX` 落到用户前缀）；登录 shell 的 rc 阶段
   仍是核心前缀（`/etc/profile` 用 `$PREFIX` source profile.d，不能换）；核心程序在 exec 入口切回核心环境。
-  `pip install`（不带 `--user`）、`npm install -g` 这类全局安装仍会写核心前缀，属于双环境边界（见「已知限制」）。
+- **全局安装落点**：`npm install -g` 与 `pip install` 默认都装到 `$HOME/.local`（`bin` 已在 PATH 最前，
+  包在 `lib/node_modules`、`lib/python3.X/site-packages`），随 App 数据目录持久，升级不丢。
+  npm 由 `$PREFIX/etc/npmrc` 的 `prefix=` 指定；pip 靠「核心 `site-packages` 不可写 → 它自己改装用户目录」，
+  会打一行 `Defaulting to user installation…`。
+  核心前缀里被封的**只有这两个装包目录**：`etc`/`var`/`bin` 仍可写（App 每次启动要写配置与运行时状态、
+  启动自愈还要在 `usr/bin` 里同目录临时文件 + rename）。所以显式把包装进核心其它目录（例如 `--target $PREFIX/bin/x`）
+  仍会成功，但升级时随整棵替换丢掉——这属于显式自选，不要宣称"核心前缀整体防写"。
 - **启动自愈**：`runtime/integrity.json` 登记「启动必需集」（bun/postgres/meilisearch + 必需库含 soname 链接 +
   server/daemon 资产）。服务启动时按校验戳（stat 不变就跳过哈希）校验，文件坏了从 APK 资产恢复、链接坏了重建；
   恢复失败显式报错、不带着坏文件启动。其余运行时包不逐次校验，坏了走 APK 升级或人工修复。
@@ -146,7 +154,8 @@ APK 内置 Termux 官方 bootstrap（版本固定在 `packages.lock.json` 的 `t
   `libandroid-spawn.so`（只有 named 用）和 pi 的 `linux-x64/*.node`（arm64 不加载）在允许清单里。
   设备池没有 16 KB 真机，真机行为仍是缺口。
 - **自愈范围外的核心能力**：git/node/adb/proot/loader 不在启动自愈的必需集里；它们坏了要升级/重装 APK 或人工修复。
-- **已知限制**：`dlopen` 用写死假前缀的插件加载不了（bionic 链接器入口，预载库拦不到）；
+- **已知限制**：升级前已经装在核心前缀里的全局包会随这次升级消失（重装到 `$HOME/.local` 即可）；
+  `dlopen` 用写死假前缀的插件加载不了（bionic 链接器入口，预载库拦不到）；
   `/system/bin/sh` 用裸 syscall 直接 exec 且还没被重写过头行的用户脚本会报 bad interpreter（Agent shell 是 Termux bash，
   正常路径会先重写）；严格 Private DNS / VPN 与兼容层同一条限制（用系统暴露的普通 DNS）。
   用户 rootfs 里不要 `sudo`、也不要直接写 `/data/data/com.termux/...`（真实路径不存在，重定向只在 Termux 程序里生效）。

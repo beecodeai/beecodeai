@@ -111,4 +111,36 @@ public class RuntimeInstallerTest {
         assertTrue(first.matches("[0-9a-f]{32}"));
         assertEquals(first, InstallReporter.ensureServerId(data));
     }
+
+    @Test
+    public void sealPackageDirRemovesWriteBitsRecursivelyAndIsIdempotent() throws Exception {
+        File root = folder.newFolder();
+        File nested = new File(root, "pkg/sub");
+        assertTrue(nested.mkdirs());
+        File file = new File(nested, "module.py");
+        Files.write(file.toPath(), "x".getBytes(StandardCharsets.UTF_8));
+        assertTrue(file.canWrite());
+
+        assertTrue(RuntimeInstaller.sealPackageDir(root) > 0);
+        assertFalse(root.canWrite());
+        assertFalse(nested.canWrite());
+        assertFalse(file.canWrite());
+        assertEquals(0, RuntimeInstaller.sealPackageDir(root));
+
+        RuntimeInstaller.makeWritable(root);
+        assertTrue(file.canWrite());
+    }
+
+    @Test
+    public void deleteTreeRemovesSealedTree() throws Exception {
+        File root = folder.newFolder();
+        File nested = new File(root, "pkg");
+        assertTrue(nested.mkdirs());
+        Files.write(new File(nested, "module.py").toPath(), "x".getBytes(StandardCharsets.UTF_8));
+        RuntimeInstaller.sealPackageDir(root);
+        assertFalse(root.canWrite());
+
+        RuntimeInstaller.deleteTree(root);
+        assertFalse(root.exists());
+    }
 }

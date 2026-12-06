@@ -17,4 +17,6 @@ if [ -s "$TARGET_FILE" ]; then
 	fi
 fi
 
-exec "$BIN/python3" "$BIN/../lib/vision/main.py" "$@"
+# -E -s：不读 PYTHON* 环境变量、不把用户 site 加进 sys.path。
+# vision 只用随包依赖（numpy/Pillow 在核心前缀）；不加就会让用户自己装的同名包盖住内置版本。
+exec "$BIN/python3" -E -s "$BIN/../lib/vision/main.py" "$@"
