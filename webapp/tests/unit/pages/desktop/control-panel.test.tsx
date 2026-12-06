@@ -1,5 +1,5 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
-import { MemoryRouter } from 'react-router'
+import { MemoryRouter, Route, Routes } from 'react-router'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { ControlPanel } from '@/pages/desktop/control-panel'
@@ -83,6 +83,18 @@ function renderPanel(path = '/desktop') {
   return render(
     <MemoryRouter initialEntries={[path]}>
       <ControlPanel />
+    </MemoryRouter>,
+  )
+}
+
+/** 带 /help 落点的渲染：验证帮助中心行真的会导航，而不是只渲染文案。 */
+function renderPanelWithHelp(path = '/desktop') {
+  return render(
+    <MemoryRouter initialEntries={[path]}>
+      <Routes>
+        <Route path="/desktop" element={<ControlPanel />} />
+        <Route path="/help" element={<div>帮助中心页</div>} />
+      </Routes>
     </MemoryRouter>,
   )
 }
@@ -175,6 +187,63 @@ describe('ControlPanel local mode', () => {
     fireEvent.click(screen.getByRole('button', { name: '停止服务' }))
     await waitFor(() => expect(mocks.stopDaemon).toHaveBeenCalledOnce())
     await waitFor(() => expect(mocks.localServerStop).toHaveBeenCalledOnce())
+  })
+
+  it('offers help and support before the local server is installed', async () => {
+    mocks.serverUrl.value = null
+    mocks.localServerStatus.mockResolvedValue({
+      ...localServer,
+      installed: false,
+      running: false,
+      publicUrl: null,
+      serverBuildId: null,
+      wsl: null,
+    })
+    renderPanelWithHelp()
+    expect(await screen.findByRole('heading', { name: '帮助与支持' })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: /帮助中心/ }))
+    expect(await screen.findByText('帮助中心页')).toBeInTheDocument()
+  })
+
+  it('keeps help and support while the local server is running', async () => {
+    mocks.serverUrl.value = null
+    mocks.status.mockResolvedValue({ ...localStatus, configured: true, computer_id: 12 })
+    renderPanelWithHelp()
+    expect(await screen.findByRole('heading', { name: '帮助与支持' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /帮助中心/ })).toBeInTheDocument()
+  })
+
+  it('keeps help and support after the local install fails', async () => {
+    mocks.serverUrl.value = null
+    mocks.localServerStatus.mockResolvedValue({
+      ...localServer,
+      installed: false,
+      running: false,
+      publicUrl: null,
+      serverBuildId: null,
+      wsl: null,
+    })
+    mocks.localServerInstall.mockRejectedValue({ message: '安装脚本退出码 1' })
+    renderPanelWithHelp()
+    fireEvent.click(await screen.findByRole('button', { name: '安装并启动' }))
+    expect(await screen.findByText('本机服务没有安装完成。')).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: '帮助与支持' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /帮助中心/ })).toBeInTheDocument()
+  })
+
+  it('shows the help section in remote mode too', async () => {
+    mocks.localServerStatus.mockResolvedValue({
+      ...localServer,
+      installed: false,
+      running: false,
+      publicUrl: null,
+      serverBuildId: null,
+      wsl: null,
+    })
+    renderPanelWithHelp()
+    expect(await screen.findByRole('heading', { name: '帮助与支持' })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: /帮助中心/ }))
+    expect(await screen.findByText('帮助中心页')).toBeInTheDocument()
   })
 
   it('shows daemon disconnected while the tunnel is retrying', async () => {
