@@ -390,8 +390,46 @@ public final class RuntimeInstaller {
         return count;
     }
 
-    private static void deleteTree(File file) {
+    /**
+     * 把「包管理器往核心前缀里装东西」的落点设成不可写：只去掉写位，不动读/执行位。
+     *
+     * 为什么只封这两个目录（node_modules 与 python 的 site-packages）：核心前缀里其它地方
+     * App 每次启动都要写（etc/npmrc、pip.conf、etc/resolv.conf、var/bee-dns.name、bin/ssh-git），
+     * 启动自愈还要在 usr/bin 里「同目录临时文件 + rename」，整棵封了就没法自修。
+     *
+     * 已经封过就整个跳过（判据是顶层目录不可写），所以一个构建只遍历一次。
+     * 返回本次实际改动的路径数。
+     */
+    static int sealPackageDir(File dir) {
+        if (dir == null || !dir.isDirectory() || !dir.canWrite()) return 0;
+        return setWritableRecursively(dir, false);
+    }
+
+    /**
+     * 删除前恢复写权限。
+     *
+     * 目录递归去掉写位以后，子项的 unlink/rename 都要父目录可写，deleteTree 会失败，
+     * 旧树会一直留在 filesDir 下（升级几次就堆几棵）。删之前先解开。
+     */
+    static void makeWritable(File root) {
+        if (root == null || !root.exists()) return;
+        setWritableRecursively(root, true);
+    }
+
+    /** 递归设置写位；跳过符号链接，避免把权限改到链接目标上。 */
+    private static int setWritableRecursively(File file, boolean writable) {
+        if (file == null || Files.isSymbolicLink(file.toPath())) return 0;
+        int changed = file.setWritable(writable, false) ? 1 : 0;
+        File[] children = file.listFiles();
+        if (children == null) return changed;
+        for (File child : children) changed += setWritableRecursively(child, writable);
+        return changed;
+    }
+
+    static void deleteTree(File file) {
         if (file == null || !file.exists()) return;
+        // 封存过的树删不动：先恢复写权限，否则旧树会一直留在盘上。
+        makeWritable(file);
         try (Stream<Path> paths = Files.walk(file.toPath())) {
             paths.sorted(java.util.Comparator.reverseOrder()).forEach((path) -> {
                 try {

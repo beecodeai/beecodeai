@@ -36,7 +36,11 @@ pkg install python git clang
 - 用户前缀是 `$BEE_TERMUX_USER_PREFIX`；Agent 命令里的 `$PREFIX` 也是用户前缀（登录 rc 阶段是核心前缀）。
   用户装的同名命令会盖住核心同名命令；核心程序（node/git/npm）仍用自己的环境和库。
 - pkg 已固定国内镜像（bootstrap 自带镜像条目），npm/pip 和 corepack 也走国内镜像；不需要挂代理，镜像不可达就换源，不要静默重试。
-- 不要把包全局装进核心：`pip install`（不带 `--user`）、`npm install -g` 会写核心前缀，装包优先用 `pkg`。
+- 全局安装默认落 `$HOME/.local`（`npm install -g`、`pip install` 都落这里，`bin` 已在 PATH 最前），随 App 升级保留；
+  pip 打印 `Defaulting to user installation…` 属正常。`pkg install` 装用户前缀，同样持久。
+- 核心前缀的两个装包目录不可写，硬装会报权限错误；显式装到核心其它目录（如 `$PREFIX/bin`）仍会成功，但升级后丢。
+- 项目依赖用虚拟环境：`python3 -m venv --without-pip .venv`，再 `python3 -m pip --python .venv install …`
+  （随包 Python 没有 ensurepip 的离线 wheel，裸 `python3 -m venv` 建出来的 venv 里没有 pip）。
 - 启动时会自愈核心必需集（bun/postgres/meilisearch 及其库）；git/node/adb/proot 等不在自愈范围，坏了让用户升级/重装 App。
 - 包装进 App 私有目录的用户前缀，核心运行时不变；升级 App 不会丢已装的包。
 - 不支持 `sudo`；不要直接写 `/data/data/com.termux/...`（真实路径不存在，前缀重定向只对 Termux 程序生效）。
