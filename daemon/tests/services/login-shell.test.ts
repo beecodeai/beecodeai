@@ -129,8 +129,6 @@ describe('buildLoginSeed', () => {
         PATH: '/system/bin',
         LD_PRELOAD: runtime + '/lib/libtermux-exec-direct-ld-preload.so',
         TERMUX__PREFIX: runtime,
-        GIT_EXEC_PATH: runtime + '/libexec/git-core',
-        GIT_TEMPLATE_DIR: runtime + '/share/git-core/templates',
         TMPDIR: '/data/user/0/app/files/data/tmp',
         ANDROID_ADB_SERVER_PORT: '23107',
         TZDIR: runtime + '/share/zoneinfo',
@@ -146,8 +144,6 @@ describe('buildLoginSeed', () => {
     expect(seed).toMatchObject({
       LD_PRELOAD: runtime + '/lib/libtermux-exec-direct-ld-preload.so',
       TERMUX__PREFIX: runtime,
-      GIT_EXEC_PATH: runtime + '/libexec/git-core',
-      GIT_TEMPLATE_DIR: runtime + '/share/git-core/templates',
       TMPDIR: '/data/user/0/app/files/data/tmp',
       ANDROID_ADB_SERVER_PORT: '23107',
       TZDIR: runtime + '/share/zoneinfo',

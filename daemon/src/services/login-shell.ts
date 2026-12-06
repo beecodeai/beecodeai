@@ -119,9 +119,10 @@ interface BuildLoginSeedOptions {
  * App 运行时（Android 由 ServerRuntimeService 注入）必须一路传到 Agent shell 的变量。
  *
  * 登录 shell 不会自己产生这些：LD_PRELOAD 与 TERMUX__PREFIX 决定 `#!/usr/bin/env node`
- * 这类 shebang 能否执行（Android 没有 /usr/bin/env，靠 termux-exec 改写），GIT_EXEC_PATH
- * 决定 git 子命令能否找得到，CA 变量决定 HTTPS 握手，TMPDIR 是 App 沙箱里唯一可写临时目录，
- * TZDIR 指向随包解出的 IANA 时区数据（ccusage 的 --timezone 需要它）。
+ * 这类 shebang 能否执行（Android 没有 /usr/bin/env，靠 termux-exec 改写），CA 变量决定 HTTPS
+ * 握手，TMPDIR 是 App 沙箱里唯一可写临时目录，TZDIR 指向随包解出的 IANA 时区数据（ccusage 的
+ * --timezone 需要它）。git 的 exec-path/template 不在这里传：核心 `bin/git` 是安装期生成的
+ * 包装脚本，自己按核心前缀给（见 RuntimeInstaller.ensureGitShim），进不进登录 shell 都成立。
  * 不进 seed 就到不了 worker / Agent shell —— 实测漏掉时 Agent 里 LD_PRELOAD 为空，
  * git / gh 包装脚本直接报 `/usr/bin/env: bad interpreter`。
  */
@@ -133,8 +134,6 @@ const RUNTIME_ENV_KEYS = [
   'BEE_TERMUX_ROOTFS',
   'BEE_TERMUX_HOME',
   'PREFIX',
-  'GIT_EXEC_PATH',
-  'GIT_TEMPLATE_DIR',
   'GIT_SSH',
   'SSL_CERT_FILE',
   'CURL_CA_BUNDLE',

@@ -158,7 +158,7 @@ Gitea CLI `tea` 不内置（45252）：与桌面端一致，在「配置 Gitea �
 
 ### 各跑法必须守住的契约（换写法不能丢）
 
-- **预载库双向切换环境**：用户进程跑核心 ELF 时切回核心 `PREFIX`/`LD_LIBRARY_PATH`，并补 `GIT_EXEC_PATH`/`GIT_SSH`/`OPENSSL_CONF`/`SSL_CERT_FILE`/`CURL_CA_BUNDLE`/`GIT_SSL_CAINFO`；核心进程跑用户程序时反过来切到用户前缀。
+- **预载库双向切换环境**：用户进程跑核心 ELF 时切回核心 `PREFIX`/`LD_LIBRARY_PATH`，并补 `GIT_SSH`/`OPENSSL_CONF`/`SSL_CERT_FILE`/`CURL_CA_BUNDLE`/`GIT_SSL_CAINFO`；核心进程跑用户程序时反过来切到用户前缀。`GIT_EXEC_PATH` 不在这里补：核心 `bin/git` 是安装期生成的包装脚本，自己按核心前缀给（见下一条），补在这里会变成第二个来源。
 - **shebang 三条**：用户前缀脚本第一次执行时改头行（临时文件 + rename，长度可变）；核心脚本的头行在安装时已按实际路径改写过（`RuntimeInstaller.rewriteTermuxShebangs`），运行期不再动，每次直接 exec 解释器；`#!/usr/bin/env ...` 交给目标前缀的 `bin/env`，`-S` 拆词与 `VAR=...` 由 env 自己处理。
 - **`PATH` 顺序**：用户前缀 `bin` 在核心 `bin` 之前（核心里有 `pkg` 没有 `apt`，反了会先命中核心脚本再失败）。
 - **核心前缀不承载用户包**：它随每次新构建整棵替换，装进去的东西会丢；要装工具用 `pkg`（装到用户前缀）。
@@ -195,9 +195,9 @@ APK 内置 Termux 官方 bootstrap（版本固定在 `packages.lock.json` 的 `t
   - 用户前缀脚本第一次被执行时把假前缀头行改成真实解释器（临时文件 + rename，文件长度可以变），之后任何入口直接执行；
   - 核心脚本的头行在安装时已按实际路径改写过（`RuntimeInstaller.rewriteTermuxShebangs`），运行期不再改文件，每次由 exec 入口直接用核心解释器执行；
   - `#!/usr/bin/env ...` 由 exec 入口执行目标前缀的 `bin/env`，`-S` 拆词、`VAR=...` 赋值交给 env 自己处理。
-- **用户前缀跑法的环境**：从调用方复制环境（不再从零拼白名单），只覆盖 `PREFIX`/`TERMUX__PREFIX`/`HOME`/`TMPDIR`/`PROOT_*`，并剔除 `LD_PRELOAD`/`LD_LIBRARY_PATH`；`PATH` 原样继承（这条跑法不切根，宿主路径在 proot 里仍可达），App 注入的 `GIT_EXEC_PATH`/`GIT_TEMPLATE_DIR`/证书/时区/镜像因此也可见。
+- **用户前缀跑法的环境**：从调用方复制环境（不再从零拼白名单），只覆盖 `PREFIX`/`TERMUX__PREFIX`/`HOME`/`TMPDIR`/`PROOT_*`，并剔除 `LD_PRELOAD`/`LD_LIBRARY_PATH`；`PATH` 原样继承（这条跑法不切根，宿主路径在 proot 里仍可达），App 注入的证书/时区/镜像因此也可见；git 的 `GIT_EXEC_PATH`/`GIT_TEMPLATE_DIR` 由核心 `bin/git` 包装自己给，不依赖调用方继承。
 - **环境双向切换**：用户进程执行核心 ELF（用户 shell 里的核心 `node`/`git`）时，exec 入口切回核心
-  `PREFIX`/`TERMUX__PREFIX`/`LD_LIBRARY_PATH`，并补回核心的 `GIT_EXEC_PATH`/`GIT_SSH`/`OPENSSL_CONF`/
+  `PREFIX`/`TERMUX__PREFIX`/`LD_LIBRARY_PATH`，并补回核心的 `GIT_SSH`/`OPENSSL_CONF`/
   `SSL_CERT_FILE`/`CURL_CA_BUNDLE`/`GIT_SSL_CAINFO`；核心进程执行用户程序时反过来切到用户前缀。
 - **分流**（程序四类与四种跑法的完整说明见上一节「兼容层」）：用户前缀下的普通动态程序原生；`apt`/`apt-get`/`dpkg`/`dpkg-deb` 和用户前缀里的静态 ELF 走 `-r` 的 Termux 根跑法（约 90 ms/次）；RUNPATH 写死假前缀的 bionic 程序（如按需装的 openjdk）走不 `-r` 的用户前缀跑法（假前缀绑到用户前缀，宿主工程目录/真实 cacerts 都可见）；glibc/musl 动态程序走外部程序跑法拿 sysroot 的 loader；用户前缀跑法同样绑 sysroot，所以里面的核心 bash 再起 java/rustc 也能跑。
   核心运行时自己的 `node`/`drill` 读的写死路径由同一条重定向映射回核心前缀。
@@ -249,7 +249,7 @@ APK 内置 Termux 官方 bootstrap（版本固定在 `packages.lock.json` 的 `t
   正常路径会先重写）；严格 Private DNS / VPN 与兼容层同一条限制（用系统暴露的普通 DNS）。
   用户 rootfs 里不要 `sudo`、也不要直接写 `/data/data/com.termux/...`（真实路径不存在，重定向只在 Termux 程序里生效）。
   运行中的进程不会跟随 DNS 变化：`resolv.conf` 只在启动/首次解析时被读取并缓存，换网络后需要重启进程。
-  用户前缀跑法里用户自装 git 会继承 App 的 `GIT_EXEC_PATH`（指向核心 git 的插件），可能和它自己的插件版本不一致；`GIT_SSH` 也会随环境透传进去，ssh 行为未单独验证。
+  核心 `bin/git` 是安装期生成的包装（真实二进制改名成 `bin/git.bin`）：它自己按核心前缀给 `GIT_EXEC_PATH`/`GIT_TEMPLATE_DIR`，所以原生面、兼容层、登录 shell 都不依赖调用方继承这两个变量；用户 `pkg install git` 装的是另一个文件，用它自己的插件目录。`GIT_SSH` 会随环境透传进用户前缀跑法，ssh 行为未单独验证。
   三种 proot 跑法共用一个 `/tmp`（`<PROOT_TMP_DIR>/guest-tmp`），跨任务可见、不自动清理；一个任务清空 `/tmp` 会影响同时运行的其他任务。
   不进 proot 的 bionic 程序仍然写不了 Android 的系统 `/tmp`。
 - **基础包以 APK 自带版本为准**：装新 APK 后，用户用 `pkg upgrade` 升过的基础包会被对齐回 APK 版本；`dpkg` 记录可能仍是更高版本，`pkg upgrade` 不会主动纠正，要 `pkg install --reinstall <包名>` 才回到一致。
