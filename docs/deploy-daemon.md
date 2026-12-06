@@ -122,9 +122,9 @@ system LaunchDaemon 能在安装用户未图形登录时启动 Daemon；它不�
 
 ## 自动升级（收敛到服务器同版本）
 
-Server 自带本 build 的接入器制品清单（`/app/server-artifacts/<buildId>/metadata.json`；主机版 APK 只带清单，二进制按需从 CDN 拉）。已经装过接入器的电脑会自动向服务器版本收敛，不需要逐台点「升级接入器」。
+Server 自带本 build 的接入器制品清单（`/app/server-artifacts/<buildId>/metadata.json`；主机版 APK 只带清单，二进制按需从 CDN 拉）。已经装过接入器的桌面电脑会自动向服务器版本收敛，不需要逐台点「升级接入器」；Android 主机版的接入器与内置 Server 同属一个 APK，不在这个链路里——没有独立接入器制品，接入器随 App 更新（见 [android-app.md](./android-app.md)）。
 
-**机制**：每台电脑的 host 每 10 秒调一次 `daemon/desktop/sync`；Server 在这个回答里判断该不该升，要升就写目标版本并返回安装计划，host 自己下载、校验、原子替换、重启服务，健康门禁不过就回滚。
+**机制**：每台桌面电脑的 host 每 10 秒调一次 `daemon/desktop/sync`；Server 在这个回答里判断该不该升，要升就写目标版本并返回安装计划，host 自己下载、校验、原子替换、重启服务，健康门禁不过就回滚。
 
 - **第 1 轮**（Server 进程启动后的前 10 分钟）只升空闲机器（没有准备中 / 正在跑 turn / 跑后台任务的会话）；正在跑任务的机器等这一轮结束。
 - **第 2 轮起**不再区分是否空闲，全部强制升级；被中断的 turn 由接入器重启后的续跑机制恢复。
