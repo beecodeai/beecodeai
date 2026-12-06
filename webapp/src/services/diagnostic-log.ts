@@ -428,19 +428,17 @@ export class DiagnosticLog {
   async exportClientSegment(): Promise<DiagnosticSegment> {
     const { text, errors } = await this.collectClientText()
     const bytes = this.native ? await this.totalFileBytes() : this.memoryBytes
-    // 内存里的客户端日志不是文件：没有日志就是「空」，预览不摆导出头那几行。
-    // 只有 native 的文件存储才谈「没有这个文件」。
-    const empty = bytes === 0 && errors.length === 0
     const window = byteWindow(text)
     return {
       key: 'client',
       title: '客户端日志',
       bytes,
-      shownBytes: empty ? 0 : utf8Bytes(window.text),
+      shownBytes: utf8Bytes(window.text),
       truncated: window.truncated,
-      missing: this.native && empty,
+      // 内存里的客户端日志不是文件：没有日志就是「空」。只有 native 的文件存储才谈「没有这个文件」。
+      missing: this.native && bytes === 0 && errors.length === 0,
       error: errors.length > 0 ? errors.join('；') : undefined,
-      text: empty ? '' : window.text,
+      text: window.text,
     }
   }
 

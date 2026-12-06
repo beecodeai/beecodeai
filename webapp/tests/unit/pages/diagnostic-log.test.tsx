@@ -347,6 +347,35 @@ describe('DiagnosticLogPage 桌面', () => {
     expect(pre.textContent).toContain('本机服务端 · 未安装')
   })
 
+  it('预览：客户端日志为空时正文留空，按「空」展示', async () => {
+    mocks.buildClientSegment.mockResolvedValue({
+      ...CLIENT,
+      bytes: 0,
+      shownBytes: 0,
+      text: '===== 艺爪编程诊断日志 =====\nAPP buildId=x',
+    })
+    renderPage()
+    fireEvent.click(await screen.findByRole('button', { name: '预览' }))
+    await waitFor(() => expect(mocks.buildExcerpt).toHaveBeenCalledTimes(1))
+    const segments = mocks.buildExcerpt.mock.calls[0][0]
+    expect(segments[0].bytes).toBe(0)
+    expect(segments[0].text).toBe('')
+  })
+
+  it('导出：客户端日志为空时仍把导出头交给桌面命令', async () => {
+    const header = '===== 艺爪编程诊断日志 =====\nAPP buildId=x'
+    mocks.buildClientSegment.mockResolvedValue({ ...CLIENT, bytes: 0, shownBytes: 0, text: header })
+    mocks.exportDesktopLogArchive.mockResolvedValue({ filename: 'x.txt', path: '/tmp/x.txt' })
+    renderPage()
+    fireEvent.click(await screen.findByRole('button', { name: '导出日志' }))
+    await waitFor(() =>
+      expect(mocks.exportDesktopLogArchive).toHaveBeenCalledWith({
+        clientText: header,
+        filename: expect.stringMatching(/^beecodeai-diagnostics-.*\.txt$/),
+      }),
+    )
+  })
+
   it('导出：走桌面命令，成功 toast 文件名，取消不弹成功', async () => {
     mocks.exportDesktopLogArchive.mockResolvedValue({ filename: 'x.txt', path: '/tmp/x.txt' })
     renderPage()

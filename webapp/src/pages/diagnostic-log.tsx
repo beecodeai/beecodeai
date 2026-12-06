@@ -224,8 +224,10 @@ export function DiagnosticLogPage() {
     setPreparing(true)
     try {
       const client = await buildClientSegment()
+      // 内存里的客户端日志为空：预览里不摆导出头，直接显示「（空）」；导出仍用带头的正文。
+      const previewClient = client.bytes === 0 && !client.missing ? { ...client, text: '' } : client
       const hostPreview = await readHostPreview()
-      const excerpt = buildExcerpt([client, ...hostPreview.segments])
+      const excerpt = buildExcerpt([previewClient, ...hostPreview.segments])
       setPreview(withNotes(excerpt, hostPreview.notes))
     } catch (error) {
       toast.error('预览失败', { description: errorText(error) })
