@@ -155,6 +155,22 @@ describe('diagnosticExportFilename', () => {
 })
 
 describe('DiagnosticLogPage', () => {
+  it('时间范围覆盖本机段的首尾行，不只客户端', async () => {
+    mocks.getSummary.mockResolvedValue({
+      ...SUMMARY,
+      oldest: '2026-10-04T08:00:00',
+      newest: '2026-10-04T08:05:00',
+    })
+    mocks.readLogs.mockResolvedValue({
+      segments: [
+        { ...SERVER, oldest: '2026-10-04T09:30:00', newest: '2026-10-04T09:40:00' },
+        { ...SERVER, key: 'pg', title: '数据库日志', oldest: null, newest: null },
+      ],
+    })
+    renderPage()
+    expect(await screen.findByText('10-04 08:00 ~ 09:40')).toBeInTheDocument()
+  })
+
   it('主机版：客户端 + 本机服务合计，说明用本机文案', async () => {
     renderPage()
     expect(await screen.findByText('3.5 KB')).toBeInTheDocument()

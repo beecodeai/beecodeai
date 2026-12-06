@@ -148,6 +148,9 @@ export interface LocalLogSegment {
   missing: boolean
   /** 这一段读取失败的原因；读不到也保留段头，导出写进该段 entry。 */
   error?: string
+  /** 该段首行 / 尾行时间（ISO），页面时间范围要覆盖全部段。 */
+  oldest?: string
+  newest?: string
 }
 
 /** 预览时的一段：正文只含最近 50 行，omitted 表示还有更早的行。 */

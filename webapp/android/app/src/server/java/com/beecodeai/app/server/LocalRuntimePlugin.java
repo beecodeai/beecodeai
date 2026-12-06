@@ -863,12 +863,57 @@ public class LocalRuntimePlugin extends Plugin {
             item.put("missing", !exists);
             item.put("bytes", bytes);
             item.put("truncated", bytes > SEGMENT_CAP_BYTES);
-            if (exists && !segment.file.canRead()) item.put("error", "Permission denied");
+            if (exists && !segment.file.canRead()) {
+                item.put("error", "Permission denied");
+            } else if (exists) {
+                // 页面「时间范围」要覆盖全部 9 段：这里只读首行/尾行，不搬正文。
+                String[] edges = readSegmentEdges(segment.file);
+                if (edges[0] != null) item.put("oldest", edges[0]);
+                if (edges[1] != null) item.put("newest", edges[1]);
+            }
             segments.put(item);
         }
         JSObject result = new JSObject();
         result.put("segments", segments);
         call.resolve(result);
+    }
+
+    /**
+     * 一段日志的首行 / 尾行时间，转成 ISO（带设备偏移）；解析不出返回 null。
+     *
+     * 只读首行与尾行：页面要的是范围，不是正文。格式覆盖本次统一的
+     * `2026-12-07 00:25:27.448+08:00`、客户端的 `[2026-12-06T16:25:27.448Z]`、PG 的 `... CST`。
+     */
+    private static String[] readSegmentEdges(File file) {
+        try (java.io.RandomAccessFile raf = new java.io.RandomAccessFile(file, "r")) {
+            return new String[] { edgeToIso(firstLine(raf)), edgeToIso(lastLine(raf)) };
+        } catch (Exception ignored) {
+            return new String[] { null, null };
+        }
+    }
+
+    private static String edgeToIso(String line) {
+        if (line == null) return null;
+        java.util.regex.Matcher matcher = java.util.regex.Pattern
+                .compile("(\\d{4})-(\\d{2})-(\\d{2})[ T](\\d{2}):(\\d{2}):(\\d{2})(?:\\.(\\d{1,3}))?")
+                .matcher(line);
+        if (!matcher.find()) return null;
+        String fraction = matcher.group(7) == null ? "000" : (matcher.group(7) + "000").substring(0, 3);
+        String base = matcher.group(1) + "-" + matcher.group(2) + "-" + matcher.group(3) + "T"
+                + matcher.group(4) + ":" + matcher.group(5) + ":" + matcher.group(6) + "." + fraction;
+        java.util.regex.Matcher offset = java.util.regex.Pattern
+                .compile("([+-])(\\d{2}):?(\\d{2})")
+                .matcher(line.substring(matcher.end()));
+        if (offset.find()) return base + offset.group(1) + offset.group(2) + ":" + offset.group(3);
+        if (line.contains("Z")) return base + "Z";
+        return base + deviceOffset();
+    }
+
+    /** 设备当前时区偏移，形如 +08:00。 */
+    private static String deviceOffset() {
+        int minutes = java.util.TimeZone.getDefault().getOffset(System.currentTimeMillis()) / 60000;
+        int abs = Math.abs(minutes);
+        return String.format(java.util.Locale.US, "%s%02d:%02d", minutes >= 0 ? "+" : "-", abs / 60, abs % 60);
     }
 
     /**
@@ -1158,6 +1203,26 @@ public class LocalRuntimePlugin extends Plugin {
         }
     }
 
+    /** 每段时间格式：各写入方格式不同，README 里逐段写清，跨日志对齐才不用猜。 */
+    private static String timeFormatFor(String key) {
+        switch (key) {
+            case "pg":
+                return "本地时间（PostgreSQL 输出 CST，无显式偏移）";
+            case "meili":
+                return "UTC";
+            case "adb":
+                return "本地时间，带月日与毫秒，无年份";
+            case "runtime":
+            case "server":
+            case "daemon":
+            case "termux":
+            case "backup":
+                return "本地时间 + 毫秒 + 时区偏移（如 2026-12-07 00:25:27.448+08:00）";
+            default:
+                return "未知";
+        }
+    }
+
     /** 说明文件：让拿到 zip 的人不用问就知道每段是什么、截断多少、时区是什么。 */
     private static String buildReadme(long clientBytes, long clientShownBytes, boolean clientTruncated,
             String clientError, java.util.List<String> states, java.util.List<LogSegment> segments) {
@@ -1176,9 +1241,10 @@ public class LocalRuntimePlugin extends Plugin {
                 .append("\n");
         for (int position = 0; position < segments.size(); position++) {
             LogSegment segment = segments.get(position);
-            text.append(String.format(java.util.Locale.US, "%02d-%s.log  %s  %s  %s\n",
+            text.append(String.format(java.util.Locale.US, "%02d-%s.log  %s  %s  %s  时间格式：%s\n",
                     position + 2, segment.key, segment.title,
-                    segment.file == null ? "-" : segment.file.getName(), states.get(position)));
+                    segment.file == null ? "-" : segment.file.getName(), states.get(position),
+                    timeFormatFor(segment.key)));
         }
         return text.toString();
     }

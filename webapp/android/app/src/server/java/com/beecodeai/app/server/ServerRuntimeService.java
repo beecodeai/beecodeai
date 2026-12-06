@@ -2199,27 +2199,24 @@ public class ServerRuntimeService extends Service {
 
     /** 取出并清空主动停止原因；没有就是意外退出。 */
     private static String takeStopReason(boolean server) {
-        String reason = server ? serverStopReason : daemonStopReason;
+        String reason = StopReason.take(server ? serverStopReason : daemonStopReason);
         if (server) {
             serverStopReason = null;
         } else {
             daemonStopReason = null;
         }
-        return reason == null ? "unexpected" : reason;
+        return reason;
     }
 
     /** 只有进程真的存在时才记主动停止：否则标记会留到下一次意外退出，写成错误原因。 */
     private static void markServerStopping(String reason) {
-        // 先到的原因优先：用户点停止后又走 service-destroy，不能被改写成系统销毁。
-        if ((serverProcess != null || adoptedServerPort > 0) && serverStopReason == null) {
-            serverStopReason = reason;
-        }
+        serverStopReason = StopReason.mark(
+                serverStopReason, serverProcess != null || adoptedServerPort > 0, reason);
     }
 
     private static void markDaemonStopping(String reason) {
-        if ((daemonProcess != null || daemonAdoptedPid > 0) && daemonStopReason == null) {
-            daemonStopReason = reason;
-        }
+        daemonStopReason = StopReason.mark(
+                daemonStopReason, daemonProcess != null || daemonAdoptedPid > 0, reason);
     }
 
     private static void writeLog(FileOutputStream log, String line) {
