@@ -29,8 +29,8 @@ import java.util.zip.ZipInputStream;
  * 内置 Termux bootstrap 的安装、升级和自愈。
  *
  * APK 里只带一份 Termux 官方 bootstrap（压成 .zip.zst，约 24 MB，解包约 91 MB）；它解包一次到
- * {@code <dataRoot>/termux/rootfs}，之后用户/AI 用 pkg/apt 装的包都进这个前缀，核心运行时
- * 目录保持不变。解包完成后跑 Termux 的 second-stage 脚本（执行 bootstrap 包的 postinst），
+ * {@code <dataRoot>/termux/rootfs}，之后用户/AI 用 pkg/apt 装的包都进这个前缀；核心运行时目录
+ * 由 APK 安装单独管理（每次新构建整棵替换），不在这里动。解包完成后跑 Termux 的 second-stage 脚本（执行 bootstrap 包的 postinst），
  * 否则 ca-certificates 之类的包是"未配置"状态，apt 装新包时会先失败。
  *
  * 启动只做一次检查：版本标记 + 关键条目（命令、库、链接、证书、软件源公钥）+ 三个命令探针。
@@ -147,8 +147,8 @@ final class TermuxBootstrap {
      * 按 APK 里的 bootstrap 把基础文件对齐回来。
      *
      * full=true（版本变了）比全量清单；full=false（自检没过）只比关键清单。两种情况都只写内容
-     * 不同的文件，临时文件 + rename 原子替换；etc/ 只更新证书，var/、HOME、用户装的包都不碰。
-     * 返回更新的文件数。
+     * 不同的文件，临时文件 + rename 原子替换；etc/ 只更新证书，var/、HOME、用户装的包都不碰
+     * （目录条目只补建缺失的，用来恢复 bootstrap 里的空目录）。返回更新的文件数。
      */
     private static int applyBaseLayer(Context context, File rootfs, boolean full, Logger logger) throws IOException {
         File prefix = new File(rootfs, TERMUX_PREFIX_PATH);
@@ -162,7 +162,15 @@ final class TermuxBootstrap {
         try (ZipInputStream zip = openBootstrap(context)) {
             for (ZipEntry entry; (entry = zip.getNextEntry()) != null; ) {
                 String name = entry.getName();
-                if (name.isEmpty() || name.endsWith("/")) {
+                if (name.isEmpty()) {
+                    zip.closeEntry();
+                    continue;
+                }
+                if (name.endsWith("/")) {
+                    // bootstrap 里的空目录也是基础层的一部分（apt.conf.d、var/lib/dpkg/updates 等）：
+                    // 目录条目在打包时保留，这里按条目补建，缺目录时 apt 会整组报错。
+                    File dir = new File(prefix, name);
+                    if (!dir.isDirectory()) mkdirs(dir, true);
                     zip.closeEntry();
                     continue;
                 }

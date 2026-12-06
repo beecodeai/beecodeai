@@ -26,9 +26,9 @@ import java.util.concurrent.TimeUnit;
  * Android 的系统解析器在 netd，外部 Linux 程序读不到它，只能读文件。这里把系统当前
  * 暴露给应用的 DNS + 搜索域取出来，原子写入三份文件：
  *
- *   1. <runtime>/usr/etc/resolv.conf        —— glibc/musl/静态外部层绑定到 guest 的 /etc；
+ *   1. <runtime>/usr/etc/resolv.conf        —— 外部程序跑法绑到 guest 的 /etc（glibc/musl/静态）；
  *   2. <用户前缀>/etc/resolv.conf            —— Termux 编译、路径写死 $PREFIX 的程序（c-ares/ldns）；
- *   3. <rootfs>/etc/resolv.conf              —— user-rootfs 的 guest /etc（静态 ELF）。
+ *   3. <rootfs>/etc/resolv.conf              —— Termux 根跑法的 guest /etc（静态 ELF）。
  *
  * 刷新时机：网络回调（权威来源）+ 服务启动（兜底）+ 兼容层 exec 前的 snap（补充确认）。
  * 刷新永远是 best-effort：失败只保留旧文件并记日志，不阻断任何命令；没有默认网络

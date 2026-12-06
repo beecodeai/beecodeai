@@ -31,17 +31,36 @@ pkg install jq                 # 或 apt install jq
 pkg install python git clang
 ```
 
-- 装完直接按命令名运行。动态包原生执行，速度和系统命令相近。
+- 装完直接按命令名运行。带假前缀 RUNPATH 的动态包走用户前缀跑法（不换根，一次 proot 约 90 ms）；不带 RUNPATH 的自编译程序原生，速度和系统命令相近。
 - `apt`/`dpkg` 和静态程序走 proot（每次约 90 ms）：适合安装和偶尔运行，不要用它们跑高频脚本或大量子进程的构建。
 - 用户前缀是 `$BEE_TERMUX_USER_PREFIX`；Agent 命令里的 `$PREFIX` 也是用户前缀（登录 rc 阶段是核心前缀）。
   用户装的同名命令会盖住核心同名命令；核心程序（node/git/npm）仍用自己的环境和库。
 - pkg 已固定国内镜像（bootstrap 自带镜像条目），npm/pip 和 corepack 也走国内镜像；不需要挂代理，镜像不可达就换源，不要静默重试。
-- 不要把包全局装进核心：`pip install`（不带 `--user`）、`npm install -g` 会写核心前缀，装包优先用 `pkg`。
+- 核心前缀不承载用户包：它随每次新构建整棵替换，装进去的东西会丢；装工具用 `pkg`（装到用户前缀）。
 - 启动时会自愈核心必需集（bun/postgres/meilisearch 及其库）；git/node/adb/proot 等不在自愈范围，坏了让用户升级/重装 App。
 - 包装进 App 私有目录的用户前缀，核心运行时不变；升级 App 不会丢已装的包。
 - 不支持 `sudo`；不要直接写 `/data/data/com.termux/...`（真实路径不存在，前缀重定向只对 Termux 程序生效）。
 - `dlopen` 用写死 Termux 前缀加载插件的包可能失败；用 `pkg` 装官方包一般不受影响。
 - 严格 Private DNS / VPN 下仍用系统暴露的普通 DNS，和兼容层同一条限制。
+
+## 程序分四类，跑法四种（排障用）
+
+同一个命令换个 shell 结果可能不一样，先确定它在哪一类、哪种跑法（完整说明见运行时代码库 `deploy/android-runtime/README.md` 的「兼容层」一节）：
+
+| 程序从哪来 | 例子 | 怎么跑 | 数据在哪 |
+| --- | --- | --- | --- |
+| 内置核心程序（随 APK） | node、git、bash、pi | 原生，不套 proot | 核心前缀（随新构建整棵替换）+ `HOME`/`TMPDIR` |
+| 用户 `pkg` 装 | curl、tree、python、openjdk | 带假前缀 RUNPATH 的走用户前缀跑法；自编译无 RUNPATH 的原生；装/卸包走 Termux 根 | 用户前缀（持久） |
+| 用户自带的 Linux 程序 | 静态 Go、glibc/musl 二进制 | 外部程序跑法（proot + 最小运行库） | 工作目录、`HOME` |
+| Android 系统程序 | `/system/bin/*` | 原样 | 系统 |
+
+排障三条：
+
+1. `readlink /proc/self/exe`：程序在核心前缀、用户前缀还是别处。
+2. `BEE_EXEC_DEBUG=1 <命令>`：预载日志里的 `user-class=`、`exec proot(user-prefix|termux-root|external)`；进了 proot 之后没有这类日志。
+3. `grep -E 'TracerPid|com.termux' /proc/self/mountinfo`：`TracerPid` 指向 proot 说明在 proot 里；`/data/data/com.termux` 绑到哪一目了然。
+
+`/data/data/com.termux`（假前缀根）在原生面映射到持久 Termux 根，`cache/apt`、`files/home`、`var/lib/dpkg` 都持久；`files/usr` 仍按进程前缀解析（核心或用户）。
 
 用法：
 

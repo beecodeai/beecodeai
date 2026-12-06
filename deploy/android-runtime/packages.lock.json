@@ -1,14 +1,14 @@
 {
   "schemaVersion": 1,
   "termuxBootstrap": {
-    "version": "2026.11.29-r1+apt.android-7",
-    "file": "bootstrap-aarch64-2026.11.29-r1+apt.android-7.zip",
+    "version": "2026.11.29-r1+apt.android-7+repack1",
+    "file": "bootstrap-aarch64-2026.11.29-r1+apt.android-7+repack1.zip",
     "size": 33095803,
     "sha256": "a8f258ab7f34d004c58d82c816040c8829e274ca1d22bcb2dec4b0beaade5be1",
     "unpackedSize": 91119903,
-    "zstdFile": "bootstrap-aarch64-2026.11.29-r1+apt.android-7.zip.zst",
-    "zstdSize": 23899315,
-    "zstdSha256": "509eb617ce00322b4265cef8da799015bdeb8305a18411aa5f005761a4f3d8ab"
+    "zstdFile": "bootstrap-aarch64-2026.11.29-r1+apt.android-7+repack1.zip.zst",
+    "zstdSize": 23895484,
+    "zstdSha256": "da648794745ee5a25941f22f86f603fb019e59138e6992d59e69e7b471df6b48"
   },
   "termux": {
     "source": "https://packages.termux.dev/apt/termux-main",
@@ -1299,13 +1299,13 @@
     "files": [
       {
         "file": "libtermux-exec-direct-ld-preload.so",
-        "size": 90088,
-        "sha256": "145d05b676af3dfe6fd06c3c6da68cecb800418cf679fbf4db3be4a3ce986386"
+        "size": 91728,
+        "sha256": "f38fad3837dea817dabba673923e696f310d39c7ed545f2ad6cdfbcce3941a75"
       },
       {
         "file": "linux-run",
-        "size": 45552,
-        "sha256": "c55b5ef63018423d8cd1bbc43268b420d75fb2be915d6f32848517d33472a672"
+        "size": 44080,
+        "sha256": "1f56e717b2d5d516b7e565b692f793c4a0127d59f87f837681c36585c023b7f3"
       }
     ]
   }

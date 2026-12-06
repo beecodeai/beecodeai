@@ -6,8 +6,12 @@
  * 再整体压缩，33 MB 能压到约 24 MB，手机端仍用现有 ZipInputStream 读取。
  *
  * 压法固定成下面两条命令，换机器也要用同一组参数：
- *   zip -q -0 -X -D -r <stored.zip> .    逐项 Stored，-X 去额外属性，-D 不写目录条目
+ *   zip -q -0 -X -r <stored.zip> .    逐项 Stored，-X 去额外属性；保留目录条目（空目录也在）
  *   zstd -q -19 -T1 -f <stored.zip> -o <zst>   级别 19、单线程，输出可复现
+ *
+ * 目录条目必须保留：bootstrap 里有一批空目录（etc/apt/apt.conf.d、preferences.d 等），
+ * 不写目录条目它们就会从包里消失，安装后建不出来。重打包后逐条比对完整条目表（名字、
+ * 目录标志、权限位），不信"文件对上了"就等于包对上了。
  * 不同 zip 写入器（顺序/元数据）和 zstd 版本会差几十 KB，所以 lock 以本脚本产物的实际
  * size/sha256 为准，不拿别的工具压出来的数当标准。
  *
@@ -27,7 +31,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-import { DEFAULT_ASSETS_DIR, bootstrapFileName, readLock, readZipEntries, readZipEntryTable, sha256File } from './build.mjs'
+import { DEFAULT_ASSETS_DIR, bootstrapFileName, readLock, readZipEntryTable, sha256File } from './build.mjs'
 
 const HERE = dirname(fileURLToPath(import.meta.url))
 const REPO_ROOT = join(HERE, '../..')
@@ -45,6 +49,32 @@ function run(command, args, options = {}) {
 	const result = spawnSync(command, args, { stdio: 'inherit', ...options })
 	if (result.error) throw result.error
 	if (result.status !== 0) throw new Error('命令失败（' + result.status + '）：' + command + ' ' + args.join(' '))
+}
+
+/**
+ * 重打包产物必须和官方 ZIP 的完整条目表一致：名字、目录标志、权限位。
+ *
+ * 只比文件会漏掉目录条目（官方 zip 有 295 个目录，其中 54 个是空目录），
+ * 而那正是空目录缺失的根因。
+ */
+function compareEntryTables(before, after) {
+	const missing = [...before.keys()].filter((name) => !after.has(name)).sort()
+	const extra = [...after.keys()].filter((name) => !before.has(name)).sort()
+	if (missing.length || extra.length) {
+		const detail = [
+			missing.length ? '缺少：' + missing.slice(0, 10).join(', ') : '',
+			extra.length ? '多出：' + extra.slice(0, 10).join(', ') : '',
+		].filter(Boolean).join('；')
+		throw new Error('重打包后条目不一致（' + detail + '）')
+	}
+	for (const [name, info] of before) {
+		const got = after.get(name)
+		if (got.directory !== info.directory) throw new Error('重打包后目录标志不一致：' + name)
+		if (got.mode !== info.mode) throw new Error('重打包后权限位不一致：' + name)
+		if (!info.directory && got.uncompressedSize !== info.uncompressedSize) {
+			throw new Error('重打包后条目大小不一致：' + name)
+		}
+	}
 }
 
 function main() {
@@ -83,17 +113,10 @@ function main() {
 		mkdirSync(stage)
 		run('unzip', ['-q', '-o', zipPath, '-d', stage])
 		const stored = join(temp, 'bootstrap-stored.zip')
-		// -0 逐项不压缩，-X 去掉额外属性，-D 不写目录条目；这样 zstd 才能压出效果。
-		run('zip', ['-q', '-0', '-X', '-D', '-r', stored, '.'], { cwd: stage })
+		// -0 逐项不压缩，-X 去掉额外属性；不加 -D，目录条目（含空目录）必须留在包里。
+		run('zip', ['-q', '-0', '-X', '-r', stored, '.'], { cwd: stage })
 
-		const before = readZipEntries(readFileSync(zipPath))
-		const after = readZipEntries(readFileSync(stored))
-		const beforeFiles = [...before.keys()].filter((name) => !name.endsWith('/')).sort()
-		const afterFiles = [...after.keys()].filter((name) => !name.endsWith('/')).sort()
-		if (beforeFiles.join('\n') !== afterFiles.join('\n')) throw new Error('重打包后条目不一致')
-		for (const name of beforeFiles) {
-			if (before.get(name) !== after.get(name)) throw new Error('重打包后权限位不一致：' + name)
-		}
+		compareEntryTables(readZipEntryTable(readFileSync(zipPath)), readZipEntryTable(readFileSync(stored)))
 
 		const zstdPath = join(temp, file + '.zst')
 		run('zstd', ['-q', '-19', '-T1', '-f', stored, '-o', zstdPath])

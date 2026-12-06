@@ -5,12 +5,14 @@
  * BeeCodeAI：Termux 前缀重定向。
  *
  * Termux 包在编译期把 /data/data/com.termux/files/usr 写死；装进 App 私有目录后这些
- * 路径不存在。这里在进程内把这个假前缀映射到"当前可执行文件自己的真实前缀"：
+ * 路径不存在。这里在进程内把假前缀映射到"当前可执行文件自己的真实前缀"：
  *   - 核心运行时程序（node/drill/...）→ 核心前缀；
  *   - 用户用 pkg/apt 装的 Termux 包     → 用户前缀。
  *
- * 只改这一种前缀，其它路径原样放行；动态链接器/静态程序的库路径另由 LD_LIBRARY_PATH
- * 与 proot 处理。实现挂在 termux-exec 的单一 exec 入口上，不新增第二个拦截层。
+ * 假前缀根（/data/data/com.termux，cache、files/home 都在它下面）映射到用户 Termux 根
+ * （BEE_TERMUX_ROOTFS）；files/home 映射到 BEE_TERMUX_HOME。其它路径原样放行，动态链接器/
+ * 静态程序的库路径另由 LD_LIBRARY_PATH 与 proot 处理。实现挂在 termux-exec 的单一 exec
+ * 入口上，不新增第二个拦截层。
  */
 
 #include <stddef.h>
@@ -22,6 +24,13 @@ extern "C" {
 /* 假前缀（Termux 编译期常量）。 */
 #define BEE_TERMUX_FAKE_PREFIX "/data/data/com.termux/files/usr"
 
+/*
+ * 假前缀根：guest 里 /data/data/com.termux 这一层（cache/apt、files/home 等）。
+ * 映射到用户 Termux 根（BEE_TERMUX_ROOTFS）；files/usr 仍走进程前缀。
+ */
+#define BEE_TERMUX_FAKE_ROOT "/data/data/com.termux"
+#define BEE_TERMUX_FAKE_HOME "/data/data/com.termux/files/home"
+
 /* 核心运行时前缀（环境变量 PREFIX）。 */
 const char *beeCorePrefix(void);
 /* 用户 Termux 前缀（环境变量 BEE_TERMUX_USER_PREFIX），未配置返回 NULL。 */
@@ -29,7 +38,10 @@ const char *beeUserPrefix(void);
 /* 当前进程自己的真实前缀：可执行文件在哪个前缀下就用哪个，判断不出时用核心前缀。 */
 const char *beeProcessPrefix(void);
 
-/* 把假前缀开头的路径映射到当前进程前缀；不需要映射时原样返回 path。 */
+/*
+ * 把假前缀开头的路径映射到当前进程前缀；假前缀根 / files/home 映射到持久 rootfs / HOME。
+ * 不需要映射时原样返回 path。
+ */
 const char *beeMapPath(const char *path);
 
 /*
@@ -55,7 +67,7 @@ int beeTermuxShebang(const char *path, char *interp, size_t size);
 
 /*
  * 把脚本头行的假前缀就地改成真实解释器（可选参数原样保留）；成功返回 0。
- * 只对用户前缀脚本调用：核心运行时不可变，核心脚本直接 exec 解释器、不改文件。
+ * 只对用户前缀脚本调用：核心脚本在安装期已改写过，运行期直接 exec 解释器、不改文件。
  */
 int beeRewriteShebang(const char *path, const char *realInterpreter, const char *optionalArgs);
 
