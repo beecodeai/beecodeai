@@ -4,6 +4,7 @@
 pub mod connection;
 pub mod env_block;
 pub mod http;
+pub mod logs;
 pub mod paths;
 pub mod probe;
 pub mod settings;
@@ -352,6 +353,10 @@ pub fn run_tick(data_root: Option<&std::path::Path>) -> Result<(), RunError> {
     let data_root = data_root
         .ok_or_else(|| RunError::new("InvalidParams", "--data-root <path> is required"))?;
     let paths = connection::resolve_desktop_paths(data_root)?;
+    // 日志滚动：复用 launchd / systemd timer 每 10 秒拉起的这一轮，不新增定时器。
+    for warning in logs::trim_logs(&paths.data_root.join("logs")) {
+        eprintln!("{warning}");
+    }
     let transport: Arc<dyn Transport> = Arc::new(UreqTransport);
     let report = run_once(&paths, transport);
     println!(
