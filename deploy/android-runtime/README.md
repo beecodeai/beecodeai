@@ -78,7 +78,6 @@ Gitea CLI `tea` 不内置（45252）：与桌面端一致，在「配置 Gitea �
 - `dig` 由安装器包一层默认 DNS（`@223.5.5.5`）；`nslookup` / `host` 没有包装，
   不带 `@server` 时不可用。
 - npm registry 走 `registry.npmmirror.com`、pip index 走 `mirrors.aliyun.com`；
-  corepack 下载 pnpm/yarn 走腾讯云 npm（pnpm 包比 npmmirror 快）；
   引擎安装走 npmmirror，Goose 例外走腾讯云 npm（npmmirror 的平台二进制包落后）；
   postinstall 从 CDN 拉二进制的包（playwright、sharp 等）不受镜像影响。
 - 首跑只提供 Pi；引擎页可另装 Claude Code / Codex / CodeBuddy（44754）：npm 装到 `~/.local`，安装期由运行时里的
@@ -104,7 +103,7 @@ APK 内置 Termux 官方 bootstrap（版本固定在 `packages.lock.json` 的 `t
   exec 入口按目标前缀切换（核心程序用自己的 `$ORIGIN` RUNPATH，用户程序用用户 `lib`，不混在一个变量里）。
   脚本 shebang 用脚本自己所在前缀的解释器，两条路径都保留可选参数（`-u`、`-S ...`）：
   - 用户前缀脚本第一次被执行时把假前缀头行改成真实解释器（临时文件 + rename，文件长度可以变），之后任何入口直接执行；
-  - 核心运行时不可变：核心脚本（`npm`、`corepack` 等）不改文件，每次由 exec 入口直接用核心解释器执行；
+  - 核心运行时不可变：核心脚本（`npm` 等）不改文件，每次由 exec 入口直接用核心解释器执行；
   - `#!/usr/bin/env ...` 由 exec 入口执行目标前缀的 `bin/env`，`-S` 拆词、`VAR=...` 赋值交给 env 自己处理。
 - **层内环境**：remap 层从调用方复制环境（不再从零拼白名单），只覆盖 `PREFIX`/`TERMUX__PREFIX`/`HOME`/`TMPDIR`/`PROOT_*`，并剔除 `LD_PRELOAD`/`LD_LIBRARY_PATH`；`PATH` 原样继承（remap 不切根，宿主路径在层里仍可达），App 注入的 `GIT_EXEC_PATH`/`GIT_TEMPLATE_DIR`/证书/时区/镜像因此在层里也可见。
 - **环境双向切换**：用户进程执行核心 ELF（用户 shell 里的核心 `node`/`git`）时，exec 入口切回核心

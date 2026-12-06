@@ -136,7 +136,6 @@ describe('buildLoginSeed', () => {
         TZDIR: runtime + '/share/zoneinfo',
         SSL_CERT_FILE: runtime + '/etc/tls/cert.pem',
         npm_config_registry: 'https://registry.npmmirror.com',
-        COREPACK_NPM_REGISTRY: 'https://mirrors.cloud.tencent.com/npm',
         PIP_INDEX_URL: 'https://mirrors.aliyun.com/pypi/simple/',
         TERMUX_PKG_NO_MIRROR_SELECT: '1',
         HTTPS_PROXY: 'http://daemon-proxy',
@@ -154,7 +153,6 @@ describe('buildLoginSeed', () => {
       TZDIR: runtime + '/share/zoneinfo',
       SSL_CERT_FILE: runtime + '/etc/tls/cert.pem',
       npm_config_registry: 'https://registry.npmmirror.com',
-      COREPACK_NPM_REGISTRY: 'https://mirrors.cloud.tencent.com/npm',
       PIP_INDEX_URL: 'https://mirrors.aliyun.com/pypi/simple/',
       TERMUX_PKG_NO_MIRROR_SELECT: '1',
     })

@@ -35,7 +35,7 @@ pkg install python git clang
 - `apt`/`dpkg` 和静态程序走 proot（每次约 90 ms）：适合安装和偶尔运行，不要用它们跑高频脚本或大量子进程的构建。
 - 用户前缀是 `$BEE_TERMUX_USER_PREFIX`；Agent 命令里的 `$PREFIX` 也是用户前缀（登录 rc 阶段是核心前缀）。
   用户装的同名命令会盖住核心同名命令；核心程序（node/git/npm）仍用自己的环境和库。
-- pkg 已固定国内镜像（bootstrap 自带镜像条目），npm/pip 和 corepack 也走国内镜像；不需要挂代理，镜像不可达就换源，不要静默重试。
+- pkg 已固定国内镜像（bootstrap 自带镜像条目），npm/pip 也走国内镜像；不需要挂代理，镜像不可达就换源，不要静默重试。
 - 全局安装默认落 `$HOME/.local`（`npm install -g`、`pip install` 都落这里，`bin` 已在 PATH 最前），随 App 升级保留；
   pip 打印 `Defaulting to user installation…` 属正常。`pkg install` 装用户前缀，同样持久。
 - 核心前缀的两个装包目录不可写，硬装会报权限错误；显式装到核心其它目录（如 `$PREFIX/bin`）仍会成功，但升级后丢。
