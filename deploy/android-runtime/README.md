@@ -78,7 +78,6 @@ Gitea CLI `tea` 不内置（45252）：与桌面端一致，在「配置 Gitea �
 - `dig` 由安装器包一层默认 DNS（`@223.5.5.5`）；`nslookup` / `host` 没有包装，
   不带 `@server` 时不可用。
 - npm registry 走 `registry.npmmirror.com`、pip index 走 `mirrors.aliyun.com`；
-  corepack 下载 pnpm/yarn 走腾讯云 npm（pnpm 包比 npmmirror 快）；
   引擎安装走 npmmirror，Goose 例外走腾讯云 npm（npmmirror 的平台二进制包落后）；
   postinstall 从 CDN 拉二进制的包（playwright、sharp 等）不受镜像影响。
 - 首跑只提供 Pi；引擎页可另装 Claude Code / Codex / CodeBuddy（44754）：npm 装到 `~/.local`，安装期由运行时里的
