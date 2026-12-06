@@ -1,12 +1,12 @@
 {
   "schemaVersion": 1,
   "termuxBootstrap": {
-    "version": "2026.11.29-r1+apt.android-7+repack1",
-    "file": "bootstrap-aarch64-2026.11.29-r1+apt.android-7+repack1.zip",
+    "version": "2026.11.29-r1+apt.android-7",
+    "file": "bootstrap-aarch64-2026.11.29-r1+apt.android-7.zip",
     "size": 33095803,
     "sha256": "a8f258ab7f34d004c58d82c816040c8829e274ca1d22bcb2dec4b0beaade5be1",
     "unpackedSize": 91119903,
-    "zstdFile": "bootstrap-aarch64-2026.11.29-r1+apt.android-7+repack1.zip.zst",
+    "zstdFile": "bootstrap-aarch64-2026.11.29-r1+apt.android-7-da648794745e.zip.zst",
     "zstdSize": 23895484,
     "zstdSha256": "da648794745ee5a25941f22f86f603fb019e59138e6992d59e69e7b471df6b48"
   },

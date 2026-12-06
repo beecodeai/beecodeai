@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { execFileSync, spawn } from 'node:child_process'
 import test from 'node:test'
 import { checkApkRuntimeAssets } from '../webapp/scripts/check-apk-runtime-assets.mjs'
-import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import {
@@ -10,6 +10,7 @@ import {
 	RuntimeBuildError,
 	bootstrapFileName,
 	bootstrapFileNameProblem,
+	bootstrapZstdFileName,
 	buildBootstrapCheckList,
 	copyPrefixFiles,
 	installScreen,
@@ -108,7 +109,12 @@ function makeAssets(t) {
 	const version = '2026.11.29-r1+apt.android-7'
 	const bootstrapFile = bootstrapFileName(version)
 	write(join(assetsDir, 'bootstrap/' + bootstrapFile), BOOTSTRAP_ZIP)
-	write(join(assetsDir, 'bootstrap/' + bootstrapFile + '.zst'), 'bootstrap-zstd-bytes')
+	// zst 文件名按内容 sha 派生：先落到临时名算 sha，再改成正式名。
+	const zstdTemp = join(assetsDir, 'bootstrap/.zstd-temp')
+	write(zstdTemp, 'bootstrap-zstd-bytes')
+	const zstdSha256 = sha256File(zstdTemp)
+	const bootstrapZstdFile = bootstrapZstdFileName(version, zstdSha256)
+	renameSync(zstdTemp, join(assetsDir, 'bootstrap/' + bootstrapZstdFile))
 	const lock = {
 		schemaVersion: 1,
 		termuxBootstrap: {
@@ -116,9 +122,9 @@ function makeAssets(t) {
 			file: bootstrapFile,
 			size: BOOTSTRAP_ZIP.length,
 			sha256: sha256File(join(assetsDir, 'bootstrap/' + bootstrapFile)),
-			zstdFile: bootstrapFile + '.zst',
+			zstdFile: bootstrapZstdFile,
 			zstdSize: 20,
-			zstdSha256: sha256File(join(assetsDir, 'bootstrap/' + bootstrapFile + '.zst')),
+			zstdSha256,
 		},
 		termux: { packages: [{ package: 'demo', version: '1.0', arch: 'aarch64', file: 'demo_1.0_aarch64.deb', size: 9, sha256: sha256File(join(assetsDir, 'debs/demo_1.0_aarch64.deb')) }] },
 		pi: { version: '1.4.0', file: 'pi-1.4.0-node_modules.tar.zst', size: 8, sha256: sha256File(join(assetsDir, 'pi/pi-1.4.0-node_modules.tar.zst')) },
@@ -163,8 +169,13 @@ test('update-lock 只替换重算段，保留 bootstrap/sysroot/prebuilt', () =>
 	assert.equal(lock.meilisearch.version, 'v2.0.0')
 })
 
-test('bootstrap 文件名由版本派生，构建校验拒绝固定名', (t) => {
+test('bootstrap 文件名由版本与内容派生，构建校验拒绝固定名', (t) => {
 	assert.equal(bootstrapFileName('2026.11.29-r1+apt.android-7'), 'bootstrap-aarch64-2026.11.29-r1+apt.android-7.zip')
+	// zst 文件名带内容 sha 前 12 位：同一官方版本重打包时靠内容区分，不往版本号上叠自造序号。
+	assert.equal(
+		bootstrapZstdFileName('2026.11.29-r1+apt.android-7', 'da648794745ee5a25941f22f86f603fb019e59138e6992d59e69e7b471df6b48'),
+		'bootstrap-aarch64-2026.11.29-r1+apt.android-7-da648794745e.zip.zst',
+	)
 
 	const { assetsDir, lock } = makeAssets(t)
 	assert.doesNotThrow(() => verifyAssets({ assetsDir, lock }))
@@ -176,6 +187,32 @@ test('bootstrap 文件名由版本派生，构建校验拒绝固定名', (t) => 
 
 	const wrongZstd = { ...lock, termuxBootstrap: { ...lock.termuxBootstrap, zstdFile: 'bootstrap-aarch64.zip.zst' } }
 	assert.throws(() => verifyAssets({ assetsDir, lock: wrongZstd }), /termuxBootstrap\.zstdFile 应为/)
+})
+
+test('自检清单包含没有任何文件的空目录', (t) => {
+	const root = workspace(t)
+	const src = join(root, 'src')
+	write(join(src, 'SYMLINKS.txt'), '')
+	write(join(src, 'bin/bash'), 'bash', 0o755)
+	write(join(src, 'bin/apt'), 'apt', 0o755)
+	write(join(src, 'bin/dpkg'), 'dpkg', 0o755)
+	write(join(src, 'etc/apt/sources.list'), 'deb https://example.invalid stable main')
+	write(join(src, 'etc/apt/trusted.gpg.d/key.gpg'), 'key')
+	write(join(src, 'share/doc/grep/README'), 'doc')
+	write(join(src, 'var/lib/dpkg/updates/0000'), '')
+	mkdirSync(join(src, 'etc/apt/apt.conf.d'), { recursive: true })
+	mkdirSync(join(src, 'var/lib/dpkg/triggers'), { recursive: true })
+	const zipPath = join(root, 'bootstrap.zip')
+	execFileSync('zip', ['-qr0', zipPath, '.'], { cwd: src })
+
+	const list = buildBootstrapCheckList(zipPath)
+	// 没有文件路径隐含的空目录必须进清单：打包丢了目录条目时，文件检查发现不了。
+	assert.ok(list.includes('etc/apt/apt.conf.d/'), '缺少 etc/apt/apt.conf.d/')
+	assert.ok(list.includes('var/lib/dpkg/triggers/'), '缺少 var/lib/dpkg/triggers/')
+	// 有文件的目录由文件检查覆盖，不重复列目录条目。
+	assert.ok(!list.includes('etc/apt/'), 'etc/apt/ 有文件，不该列目录条目')
+	assert.ok(!list.includes('share/doc/grep/'), 'share/doc/grep/ 有文件，不该列目录条目')
+	assert.ok(list.includes('bin/bash'))
 })
 
 test('升级中间态（version 已是新版、file 还是上一版）能通过 readLock', (t) => {
@@ -207,7 +244,7 @@ test('verifyAssets 通过并返回解包/拷贝要用的路径', (t) => {
 	assert.ok(result.tzdataPath.endsWith('tzdata_2026f-0+deb13u1_all.deb'))
 	assert.ok(result.meiliBinary.endsWith('meilisearch-android-aarch64'))
 	assert.ok(result.bootstrapPath.endsWith('bootstrap/bootstrap-aarch64-2026.11.29-r1+apt.android-7.zip'))
-	assert.ok(result.bootstrapZstdPath.endsWith('bootstrap/bootstrap-aarch64-2026.11.29-r1+apt.android-7.zip.zst'))
+	assert.ok(result.bootstrapZstdPath.endsWith('bootstrap/' + lock.termuxBootstrap.zstdFile))
 	assert.deepEqual(result.bootstrapCheckList, ['bin/apt', 'bin/bash', 'bin/dpkg'])
 })
 
