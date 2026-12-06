@@ -1282,7 +1282,7 @@ static bool beeRunProotUserPrefix(BeeKind kind, const char *path, char *const ar
 	next[count] = NULL;
 
 	/*
-	 * 从调用方环境复制，再覆盖层内必须变的键（PREFIX/TERMUX__PREFIX/HOME/TMPDIR/PROOT_*）。
+	 * 从调用方环境复制，再覆盖 proot 里必须变的键（PREFIX/TERMUX__PREFIX/HOME/TMPDIR/PROOT_*）。
 	 * PATH 原样继承：这条跑法不切根（proot 里的 / 就是宿主 /），调用方 PATH 在里面仍然成立；
 	 * 重建会丢掉会话 wrappers 等目录（守卫失效），还会注入调用方没有的目录。
 	 * 不能从零拼白名单：App 注入的 GIT_EXEC_PATH/GIT_SSL_CAINFO/SSL_CERT_FILE/TZDIR/OPENSSL_CONF/
@@ -1351,7 +1351,7 @@ static int beeExecScriptWith(const char *script, const char *real, const char *o
 
 /*
  * 假前缀 shebang：换真实解释器执行。
- * 只改写用户前缀脚本（用户可写、改完以后内核直接能跑）；核心运行时不可变，
+ * 只改写用户前缀脚本（用户可写、改完以后内核直接能跑）；核心脚本在安装期已改写过，
  * 核心脚本每次直接 exec 解释器，不落盘。可选参数两条路径都保留。
  */
 static int beeExecScript(const char *path, char *const argv[], char *const envp[]) {
@@ -1437,7 +1437,7 @@ static bool beeExecInLayer(const char *path, char *const argv[], char *const env
 	next[out] = NULL;
 	beeDebug("exec in-layer: %s", path);
 	syscall(SYS_execve, path, argv, next);
-	beeError("层内执行失败（%s）：%s", path, strerror(errno));
+	beeError("proot 里执行失败（%s）：%s", path, strerror(errno));
 	return false;
 }
 
