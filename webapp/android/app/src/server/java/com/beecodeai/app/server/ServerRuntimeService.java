@@ -1897,12 +1897,10 @@ public class ServerRuntimeService extends Service {
         // Android 只有 /system/usr/share/zoneinfo 的自有格式，没有 IANA 区域文件；ccusage 等
         // 按 IANA 名称解析 --timezone 的程序需要 TZDIR 指向随包解出的 zoneinfo。
         env.put("TZDIR", new File(prefix, "share/zoneinfo").getAbsolutePath());
-        // Termux 的 git 编译时把 exec-path 写死成 /data/data/com.termux/files/usr/libexec/git-core，
-        // 不改会让 git-remote-https 等外部子命令找不到（实测报 "'remote-https' is not a git command"）。
-        env.put("GIT_EXEC_PATH", prefix + "/libexec/git-core");
-        // 模板目录和 exec-path 一样是 git 编译期写死的假前缀；两者都要给，否则 clone 会打
-        // "templates not found" 警告。登录 shell 侧还要在 login-shell.ts 的 RUNTIME_ENV_KEYS 里同步。
-        env.put("GIT_TEMPLATE_DIR", prefix + "/share/git-core/templates");
+        // git 的 exec-path 不再通过环境变量注入：`usr/bin/git` 是安装期生成的包装脚本，
+        // 自己按核心前缀给 GIT_EXEC_PATH / GIT_TEMPLATE_DIR，谁执行都成立（原生面、兼容层、
+        // 登录 shell 都不依赖调用方继承这两个值）。这里只兜「包装被清掉 / 安装没收尾」。
+        RuntimeInstaller.ensureGitShim(new File(prefix, "bin"), prefix);
         // 镜像：文件配置见 ensurePackageConfig()，这里再给一份环境变量，
         // 覆盖用户改了 $HOME 下配置、或 shell 里直接调用包管理器的情况。
         env.put("npm_config_registry", NPM_REGISTRY);

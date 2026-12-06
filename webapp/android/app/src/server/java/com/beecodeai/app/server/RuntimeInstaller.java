@@ -207,6 +207,7 @@ public final class RuntimeInstaller {
         // resolv.conf 做不到（路径长度不同、目标目录不可写）。退一步：装一个同名包装，
         // 用户没带 @server 时补一个国内 DNS，避免"dig 一跑就报找不到服务器"。
         installDigDefaultDns(tmp, finalPrefix);
+        ensureGitShim(new File(tmp, "usr/bin"), finalPrefix);
         // Server 的静态目录（BEECODEAI_SERVER_WEB_ROOT）仍指向 runtime/web：这里从 assets/public
         // 装出一份，保证 WebView 与远端浏览器看到的是同一次构建的产物。
         try {
@@ -343,6 +344,62 @@ public final class RuntimeInstaller {
         } catch (Exception error) {
             Log.w(TAG, "cannot write dig wrapper", error);
         }
+    }
+
+    /**
+     * Termux 的 git 编译期把 exec-path 写死在假前缀 /data/data/com.termux/files/usr/libexec/git-core 上。
+     * 原生面由预载库补 GIT_EXEC_PATH；进了兼容层预载被丢掉，这个路径会解析到用户前缀（那里没有 git），
+     * clone/push 报 "'remote-https' is not a git command"。
+     *
+     * 所以把真实二进制改名成 git.bin，在 `git` 上留一个包装：自己给出 exec-path / 模板目录再转交。
+     * 判定跟着「执行的是哪个 git」走——用户 pkg 装的 git 是另一个文件，不会被这段影响。
+     * 安装时在临时树里做完（和 dig 同一套写法），最后随临时目录一起改名就位。
+     */
+    static void ensureGitShim(File bin, String prefix) {
+        File git = new File(bin, "git");
+        File real = new File(bin, "git.bin");
+        if (!real.isFile()) {
+            // 只认原来的 git 二进制（3 MB 级）；已经是我们写的包装、或根本不是文件时不动。
+            if (!git.isFile() || git.length() < 1_000_000) return;
+            if (!git.renameTo(real)) {
+                Log.w(TAG, "cannot rename git to git.bin");
+                return;
+            }
+        }
+        String script = gitShimScript(prefix);
+        try {
+            if (git.isFile()
+                    && new String(Files.readAllBytes(git.toPath()), StandardCharsets.UTF_8).equals(script)) {
+                return;
+            }
+            Files.write(git.toPath(), script.getBytes(StandardCharsets.UTF_8));
+            //noinspection ResultOfMethodCallIgnored
+            git.setExecutable(true, false);
+        } catch (Exception error) {
+            Log.w(TAG, "cannot write git wrapper", error);
+        }
+    }
+
+    /**
+     * 包装脚本的内容。除了给出 exec-path / 模板目录，还要保住 git 的 argv[0] 分发：
+     * Termux 的 bin/ 与 libexec/git-core/ 里有大量 git-* 符号链接指向 bin/git
+     * （git-receive-pack、git-upload-pack 等），这些程序靠 argv[0] 的名字决定跑哪个子命令。
+     * bin/git 换成脚本后，内核只把脚本路径交给解释器、名字仍在 $0 里，所以按 $0 的
+     * git-<cmd> 还原成 `git <cmd>`；不还原时 push/clone 会报 "'<路径>' is not a git command"。
+     */
+    private static String gitShimScript(String prefix) {
+        return "#!/system/bin/sh\n"
+                + "# 手机服务端版：git 的 exec-path 编译期写死在 Termux 假前缀上，在兼容层里会解析到用户前缀\n"
+                + "# （用户没装 git 时那里没有 libexec/git-core）。这里显式指向核心前缀，不依赖调用方传环境变量。\n"
+                + "GIT_EXEC_PATH=\"" + prefix + "/libexec/git-core\"\n"
+                + "GIT_TEMPLATE_DIR=\"" + prefix + "/share/git-core/templates\"\n"
+                + "export GIT_EXEC_PATH GIT_TEMPLATE_DIR\n"
+                + "# bin/ 与 libexec/git-core/ 里的 git-* 链接都指向本文件，靠 argv[0] 分发，这里还原成子命令。\n"
+                + "name=${0##*/}\n"
+                + "case \"$name\" in\n"
+                + "  git-*) exec \"" + prefix + "/bin/git.bin\" \"${name#git-}\" \"$@\" ;;\n"
+                + "esac\n"
+                + "exec \"" + prefix + "/bin/git.bin\" \"$@\"\n";
     }
 
     /** 统计 assets 目录下的普通文件数；APK 里没有空目录，list 为空即按文件计。 */

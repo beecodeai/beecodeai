@@ -1286,8 +1286,10 @@ static bool beeRunProotUserPrefix(BeeKind kind, const char *path, char *const ar
 	 * 从调用方环境复制，再覆盖 proot 里必须变的键（PREFIX/TERMUX__PREFIX/HOME/TMPDIR/PROOT_*）。
 	 * PATH 原样继承：这条跑法不切根（proot 里的 / 就是宿主 /），调用方 PATH 在里面仍然成立；
 	 * 重建会丢掉会话 wrappers 等目录（守卫失效），还会注入调用方没有的目录。
-	 * 不能从零拼白名单：App 注入的 GIT_EXEC_PATH/GIT_SSL_CAINFO/SSL_CERT_FILE/TZDIR/OPENSSL_CONF/
-	 * 镜像变量会在 proot 里整体丢失，git 只是第一个撞上的程序。beeGuestEnv 会去掉 LD_PRELOAD/LD_LIBRARY_PATH。
+	 * 不能从零拼白名单：App 注入的 GIT_SSL_CAINFO/SSL_CERT_FILE/TZDIR/OPENSSL_CONF/镜像变量会在
+	 * proot 里整体丢失。git 的 exec-path 不在这个名单里：核心 `bin/git` 是安装期生成的包装脚本，
+	 * 自己按核心前缀给（见 RuntimeInstaller.ensureGitShim），不依赖调用方继承。
+	 * beeGuestEnv 会去掉 LD_PRELOAD/LD_LIBRARY_PATH。
 	 */
 	size_t envCount = 0;
 	char **nextEnv = beeGuestEnv(envp, 96, &envCount);
@@ -1503,8 +1505,8 @@ int beeExecForeignExec(const char *path, char *const argv[], char *const envp[])
 	/*
 	 * 4. 核心前缀（脚本已在前两步处理，这里只剩 ELF）。
 	 * 必须显式走 beeExecNative(core)：用户 bash 里 exec 核心 git/node 时，调用方环境是
-	 * 用户前缀（LD_LIBRARY_PATH 指向用户 lib、GIT_EXEC_PATH 等已丢），直接放行会让核心
-	 * 程序带着用户库和缺项运行；beeExecNative 会把 PREFIX/TERMUX__PREFIX/LD_LIBRARY_PATH
+	 * 用户前缀（LD_LIBRARY_PATH 指向用户 lib；git 的 exec-path 由 `bin/git` 包装自带），
+	 * 直接放行会让核心程序带着用户库运行；beeExecNative 会把 PREFIX/TERMUX__PREFIX/LD_LIBRARY_PATH
 	 * 与核心专属变量一起切回核心。核心进程里执行是同一套值，无行为变化。
 	 */
 	const char *corePrefix = beeCorePrefix();

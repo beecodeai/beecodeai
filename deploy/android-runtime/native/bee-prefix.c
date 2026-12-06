@@ -305,7 +305,7 @@ static int beeDroppedForTarget(const char *entry, int userTarget) {
 	/* 核心目标：这些键下面会按核心前缀重建，先删掉调用方带来的（可能是用户前缀的值）。 */
 	static const char *coreKeys[] = {
 		"PREFIX=", "LD_LIBRARY_PATH=", "TERMUX__PREFIX=",
-		"GIT_EXEC_PATH=", "GIT_SSH=", "OPENSSL_CONF=", "SSL_CERT_FILE=",
+		"GIT_SSH=", "OPENSSL_CONF=", "SSL_CERT_FILE=",
 		"CURL_CA_BUNDLE=", "GIT_SSL_CAINFO=", NULL,
 	};
 	const char **keys = userTarget ? userKeys : coreKeys;
@@ -375,14 +375,15 @@ static int beeExecNativeInternal(const char *path, char *const argv[], char *con
 	next[index++] = prefixEnv;
 	next[index++] = termuxEnv;
 	/*
-	 * 核心程序从用户进程（用户 bash 里的核心 git/node）执行时，用户目标的 exec 已经把
-	 * GIT_EXEC_PATH/GIT_SSH/OPENSSL_CONF/SSL_CERT_FILE/CURL_CA_BUNDLE/GIT_SSL_CAINFO
-	 * 去掉了；不补回来核心 git 找不到 remote-https、https 握手没有 CA。
+	 * 核心程序从用户进程（用户 bash 里的核心 node/git）执行时，用户目标的 exec 已经把
+	 * GIT_SSH/OPENSSL_CONF/SSL_CERT_FILE/CURL_CA_BUNDLE/GIT_SSL_CAINFO 去掉了；不补回来
+	 * https 握手没有 CA。GIT_EXEC_PATH 不在这里补：核心 `bin/git` 是安装期生成的包装脚本，
+	 * 自己按核心前缀给（见 RuntimeInstaller.ensureGitShim），补在这里会变成第二个来源，
+	 * 并且会盖掉包装里的值。
 	 * 路径模板与 App 的 ServerRuntimeService.runtimeEnvironment 同一套（核心前缀 + 固定子路径）。
 	 */
 	if (!userTarget) {
 		static const char *coreEnvEntries[] = {
-			"GIT_EXEC_PATH=libexec/git-core",
 			"GIT_SSH=bin/ssh-git",
 			"OPENSSL_CONF=etc/tls/openssl.cnf",
 			"SSL_CERT_FILE=etc/tls/cert.pem",
