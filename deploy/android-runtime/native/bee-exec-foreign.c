@@ -8,8 +8,9 @@
  *   用户装的 Termux 包      → 用户前缀跑法（带假前缀 RUNPATH 的动态程序）；apt/dpkg、静态 ELF 走 Termux 根
  *   用户自带的 Linux 程序    → 外部程序跑法（proot + 最小运行库）
  *   Android 系统程序         → 原样
- * 判断一个进程在哪：readlink /proc/self/exe；BEE_EXEC_DEBUG=1 的预载日志（user-class=、
- * exec proot(user-prefix|termux-root|external)）；grep -E 'TracerPid|com.termux' /proc/self/mountinfo。
+ * 判断一个进程在哪：readlink /proc/$$/exe；BEE_EXEC_DEBUG=1 的预载日志（user-class=、
+ * exec proot(user-prefix|termux-root|external)）；grep TracerPid /proc/$$/status（非 0 再看
+ * /proc/<TracerPid>/cmdline 是不是 proot）；grep com.termux /proc/$$/mountinfo 看挂载。
  *
  * 背景：Android 没有 /etc/resolv.conf，静态 Go 只读这个文件，于是回退到
  * 127.0.0.1:53 / [::1]:53 连接被拒；glibc 程序在 App 域还会撞 seccomp

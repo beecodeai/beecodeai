@@ -60,9 +60,9 @@ pkg install python git clang
 
 排障三条：
 
-1. `readlink /proc/self/exe`：程序在核心前缀、用户前缀还是别处。
+1. `readlink /proc/$$/exe`：程序在核心前缀、用户前缀还是别处（它查的是当前 shell；查别的进程把 `$$` 换成它的 PID）。
 2. `BEE_EXEC_DEBUG=1 <命令>`：预载日志里的 `user-class=`、`exec proot(user-prefix|termux-root|external)`；进了 proot 之后没有这类日志。
-3. `grep -E 'TracerPid|com.termux' /proc/self/mountinfo`：`TracerPid` 指向 proot 说明在 proot 里；`/data/data/com.termux` 绑到哪一目了然。
+3. `grep TracerPid /proc/$$/status`：非 0 只说明被某个进程跟踪（调试器也会），再看 `/proc/<TracerPid>/cmdline` 是不是 proot；`/data/data/com.termux` 绑到哪用 `grep com.termux /proc/$$/mountinfo` 看，`mountinfo` 里没有 `TracerPid`。
 
 `/data/data/com.termux`（假前缀根）在原生面映射到持久 Termux 根，`cache/apt`、`files/home`、`var/lib/dpkg` 都持久；`files/usr` 仍按进程前缀解析（核心或用户）。
 
