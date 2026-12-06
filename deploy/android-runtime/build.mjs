@@ -1481,7 +1481,7 @@ export function verifyRuntime({ runtimeRoot, lock }) {
 		'skills/android-device-control/references/device-control.md',
 		'skills/android-device-control/scripts/adb-device.sh',
 		'skills/android-device-control/scripts/type-text.sh',
-		'skills/android-device-control/scripts/adb-install.sh',
+		'skills/android-device-control/references/install.md',
 		'skills/android-dev/SKILL.md',
 		'skills/android-dev/scripts/env.sh',
 		'skills/android-dev/scripts/build-native-apk.sh',
