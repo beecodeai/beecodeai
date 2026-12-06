@@ -25,7 +25,7 @@ extern "C" {
 #define BEE_TERMUX_FAKE_PREFIX "/data/data/com.termux/files/usr"
 
 /*
- * 假前缀根：guest 里 /data/data/com.termux 这一层（cache/apt、files/home 等）。
+ * 假前缀根：guest 里的 /data/data/com.termux（cache/apt、files/home 等都在它下面）。
  * 映射到用户 Termux 根（BEE_TERMUX_ROOTFS）；files/usr 仍走进程前缀。
  */
 #define BEE_TERMUX_FAKE_ROOT "/data/data/com.termux"
