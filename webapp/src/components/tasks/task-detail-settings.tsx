@@ -1044,7 +1044,7 @@ export function TaskDetailSettings({
               />
             </div>
             <div
-              className="shrink-0 border-t border-border bg-white px-4 py-2"
+              className="relative z-50 shrink-0 border-t border-border bg-white px-4 py-2"
               style={{ paddingBottom: 'max(var(--safe-area-bottom), 0px)' }}
             >
               <ImageAnnotationActions
