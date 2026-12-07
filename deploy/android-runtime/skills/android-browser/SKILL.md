@@ -25,9 +25,21 @@ browser close                     # 关闭实例（幂等）
 
 ## 页面环境
 
-- 视口固定 `390×844 CSS @2x`（DPR=2，截图/全页截图都是 `780×1688` 起）；UA 是移动端，站点给移动版单列。
-- 不要用 `Emulation.setDeviceMetricsOverride` 硬切视口：表面尺寸固定，切了会出横向重复伪影。需要桌面版页面时，本能力不提供。
+- 截图表面当前是 `390×844 CSS @2x`（虚拟显示 780×1688 px，DPR=2）；一次截图的有效内容就是一个表面。UA 是移动端，站点给移动版单列。
+- 不要用 `Emulation.setDeviceMetricsOverride` 想让一张截图拍全：超出的部分会平铺重复。宽卡片、长页面按下面的切片法出图。
 - 要更清晰的截图用 `Page.captureScreenshot` 的 `clip.scale`（例如 2），不要改视口。
+
+## 整页出图（切片）
+
+一次 `Page.captureScreenshot` 只能拿到**一个截图表面**大小的有效内容；`clip` 的宽或高超出表面时，图片尺寸会跟着变大，但超出部分是同一块画面平铺重复（实测：390×1688 的一列截图里，顶部方块在 y=0 和 y=1688 各出现一次；390×5000 重复到 10000 px）。所以宽卡片、长页面都要切片再拼：
+
+- **表面尺寸不要写死**：先量一张不传 `clip` 的截图（普通页面上量即可，实测 1200 宽卡片页返回 780×1688），像素 ÷ DPR 就是当前表面（现在 780×1688 ÷ 2 = 390×844），再按它切片；平台以后改表面尺寸会自动跟上。量之前不要做 override——override 之后不传 `clip` 的图会变成平铺的大图（实测 1600×3376），量出来是错的。
+- 不要拿 `visualViewport`/`screen` 当表面：`setDeviceMetricsOverride` 之后它们会变（实测 vh 822.9、548.6，screen 800×1688），截图表面没变。
+- 布局视口跟内容走：普通移动页 `innerWidth=390`（带不带 `<meta name="viewport">` 都一样），内容更宽时撑到内容宽度（实测 600 宽内容 → 608、1200 宽卡片 → 1200）；以 `document.documentElement.scrollWidth/scrollHeight` 为准。
+- 按表面切片：`clip = {x: 列×表面宽, y: 行×表面高, width: 表面宽, height: 表面高}`；`clip.scale` 默认 1（DPR 2 已经是 2 倍像素）。
+- 每片 `表面宽×DPR` × `表面高×DPR`，按 `(列×表面宽×DPR, 行×表面高×DPR)` 拼回整页；末列末行按 `scrollWidth/scrollHeight` 剩下的裁。当前表面下即每片 780×1688、按 (列×780, 行×1688) 拼。
+- 实测：1200×1688 卡片 4 列 × 2 行 = 8 片，拼出 2400×3376，四角各一次、无重复；800 宽布局（override 设宽度）6 片拼出 1600×3376，末列 20 CSS 按 40 px 裁。
+- 换排版宽度才用 `setDeviceMetricsOverride`；它只改排版宽度，不改截图表面。
 
 ## 连 CDP
 
@@ -42,7 +54,7 @@ const url = (await $\`browser start\`).text().trim()
 - Playwright：`chromium.connectOverCDP(url)`。
 - 不要用 http 入口（`browserURL`）：那里拿到的是不带 token 的地址，连不上。
 - 客户端库的兼容性跟 WebView 版本走：WebView 114 上 Puppeteer 拿不到页面、Playwright 报 `Browser context management is not supported`，这时用 raw CDP（`Target.getTargets` → `attachToTarget` → `Runtime.evaluate`）直接驱动。
-- 只有一个页面，不支持 `Target.createTarget`（新开标签）。page 级 `/devtools/page/<id>` 不要用：WebView 不接受带 `?token=` 的 page 路径，而且 `Target.*` 在 page 端点上返回 `Not allowed`；统一用浏览器级地址。
+- 只有一个页面，不支持 `Target.createTarget`（新开标签）；需要新开独立渲染会话的工具不能把它当渲染后端（会报「不支持创建独立渲染会话」）。page 级 `/devtools/page/<id>` 不要用：WebView 不接受带 `?token=` 的 page 路径，而且 `Target.*` 在 page 端点上返回 `Not allowed`；统一用浏览器级地址。
 
 ## 限制
 
