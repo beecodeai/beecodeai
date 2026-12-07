@@ -2,30 +2,23 @@ import { describe, expect, it } from 'vitest'
 import { validateContainerHealth } from '../../src/container-healthcheck.js'
 
 const buildId = '20260816190230-0123456789ab'
-const search = { state: 'unavailable', pendingDocuments: 0, oldestPendingAt: null }
 
-describe('container health response', () => {
-  it('accepts the exact ready Server identity built into the image', () => {
-    for (const initialized of [false, true]) {
-      expect(
-        validateContainerHealth(
-          { service: 'beecodeai-server', ready: true, initialized, buildId, search },
-          buildId,
-        ),
-      ).toBe(true)
-    }
-  })
-
-  it('accepts additive fields in the body and the search object', () => {
+/**
+ * 容器健康只看「Server 进程还在不在、是不是这个构建」，不查数据库：
+ * 数据库慢/挂时把容器判成 unhealthy 会被编排器重启，那是数据库的问题，不是容器的问题。
+ */
+describe('container health response (liveness)', () => {
+  it('accepts the build identity and ignores runtime state', () => {
+    expect(validateContainerHealth({ service: 'beecodeai-server', buildId }, buildId)).toBe(true)
     expect(
       validateContainerHealth(
         {
           service: 'beecodeai-server',
-          ready: true,
-          initialized: true,
           buildId,
-          search: { ...search, futureField: 1 },
-          deployment: 'v7',
+          state: 'database_unavailable',
+          ready: false,
+          initialized: null,
+          database: { connected: false, latencyMs: null },
           extra: true,
         },
         buildId,
@@ -34,23 +27,15 @@ describe('container health response', () => {
   })
 
   it.each([
-    [{ service: 'beecodeai-server', ready: false, initialized: false, buildId, search }, buildId],
-    [{ service: 'beecodeai-server', ready: true, initialized: false, search }, buildId],
-    [
-      { service: 'beecodeai-server', ready: true, initialized: false, buildId: 'invalid', search },
-      buildId,
-    ],
-    [{ service: 'wrong', ready: true, initialized: false, buildId, search }, buildId],
-    [{ service: 'beecodeai-server', ready: true, initialized: false, buildId }, buildId],
-    [{ service: 'beecodeai-server', ready: true, buildId, search }, buildId],
-    [{ service: 'beecodeai-server', ready: true, initialized: null, buildId, search }, buildId],
-    [{ service: 'beecodeai-server', ready: true, initialized: 'false', buildId, search }, buildId],
-    [{ service: 'beecodeai-server', ready: true, initialized: 0, buildId, search }, buildId],
-    [
-      { service: 'beecodeai-server', ready: true, initialized: false, buildId, search },
-      '20260816190231-bbbbbbbbbbbb',
-    ],
-  ])('rejects an unhealthy or mismatched response', (response, expectedBuildId) => {
+    [{ service: 'wrong', buildId }, buildId],
+    [{ service: 'beecodeai-server' }, buildId],
+    [{ service: 'beecodeai-server', buildId: 'invalid' }, buildId],
+    [{ service: 'beecodeai-server', buildId }, '20260816190231-bbbbbbbbbbbb'],
+    [{ service: 'beecodeai-server', buildId }, 'not-a-build-id'],
+    [null, buildId],
+    ['beecodeai-server', buildId],
+    [{ service: 'beecodeai-server', buildId: 123 }, buildId],
+  ])('rejects a mismatched identity', (response, expectedBuildId) => {
     expect(validateContainerHealth(response, expectedBuildId)).toBe(false)
   })
 })

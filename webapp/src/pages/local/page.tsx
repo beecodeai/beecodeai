@@ -22,6 +22,7 @@ import { useLocalBackupStatus } from '@/hooks/use-local-backup'
 import { useLocalRuntimeStatus } from '@/hooks/use-local-runtime'
 import { useLocalViewerStatus } from '@/hooks/use-local-viewer'
 import { errorText } from '@/lib/sdk'
+import { databaseRowView } from '@/lib/server-health-copy'
 import { ensureLocalComputerAccess } from '@/services/local-computer'
 import {
   hasLocalRuntime,
@@ -31,6 +32,7 @@ import {
   localRuntime,
   resolveLocalServerUrl,
 } from '@/services/local-runtime'
+import { useServerHealthStore } from '@/services/server-health-store'
 import { getServerUrl } from '@/services/server-url'
 import { DaemonModePage } from './daemon-mode'
 import {
@@ -135,6 +137,18 @@ export function LocalPage({ standalone = false }: { standalone?: boolean }) {
   const adb = status?.adb
   const state = server?.state ?? 'idle'
   const detail = server?.detail ?? ''
+  // 数据库行读真实状态：进程级事实（原生 watcher）优先，其次 health 的结论。
+  const health = useServerHealthStore((store) => store.health)
+  const healthFailing = useServerHealthStore((store) => store.failing)
+  const databaseView = databaseRowView({
+    health,
+    processState: server?.database,
+    exitCode: server?.databaseExitCode ?? null,
+  })
+  // 「服务在运行，但这台手机打不开它」只用于真的连不上；数据库挂着时服务仍然是通的，
+  // 要给五星卡（数据库那行会说清楚），不能把人挡在「连不上」的失败屏里。
+  const unreachableNow =
+    state === 'running' && (healthFailing || (runtime.status === 'error' && !health))
 
   /**
    * 启停是异步的：startServer 返回只代表意图递到了原生，状态还没变。
@@ -417,7 +431,7 @@ export function LocalPage({ standalone = false }: { standalone?: boolean }) {
     )
   }
 
-  if (state === 'failed' || (state === 'running' && runtime.status === 'error')) {
+  if (state === 'failed' || unreachableNow) {
     const unreachable = state === 'running'
     const message = unreachable ? '服务在运行，但这台手机打不开它。' : detail || '启动时出现异常'
     return (
@@ -517,8 +531,10 @@ export function LocalPage({ standalone = false }: { standalone?: boolean }) {
                   <span className="text-[14px] leading-5 text-muted-foreground">运行中</span>
                 </ServiceRow>
                 <ServiceRow label="数据库">
-                  <Dot tone="ok" />
-                  <span className="text-[14px] leading-5 text-muted-foreground">正常</span>
+                  <Dot tone={databaseView.tone} />
+                  <span className="text-[14px] leading-5 text-muted-foreground">
+                    {databaseView.label}
+                  </span>
                 </ServiceRow>
                 <ServiceRow label="搜索">
                   <Dot tone={server?.search === 'ok' ? 'ok' : 'warn'} />

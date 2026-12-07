@@ -116,6 +116,9 @@ public class LocalRuntimePlugin extends Plugin {
         server.put("addresses", addresses());
         server.put("bootstrapCode", ServerRuntimeService.bootstrapCode);
         server.put("search", ServerRuntimeService.searchDown() ? "degraded" : "ok");
+        // 数据库的进程级事实：服务端自己可能还没察觉数据库已经退出，界面需要这个不依赖 Server 的信号。
+        server.put("database", ServerRuntimeService.databaseState());
+        server.put("databaseExitCode", ServerRuntimeService.databaseExitCode());
         result.put("server", server);
 
         // 服务进程重启后静态状态会回到「未配置」；已有 daemon 配置时按「已停止」返回，

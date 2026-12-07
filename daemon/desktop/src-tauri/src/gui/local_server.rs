@@ -460,8 +460,10 @@ struct Health {
 
 fn health(url: &str) -> Option<Health> {
     let endpoint = format!("{}/api/server/health", url.trim_end_matches('/'));
+    // 10 秒：这个请求读 ready/initialized/search，服务端数据库探测预算是 5 秒，
+    // 读状态的客户端超时必须大于它，否则慢库会被误判成「服务不可用」。
     let request = ureq::post(&endpoint)
-        .timeout(Duration::from_secs(3))
+        .timeout(Duration::from_secs(10))
         .set("content-type", "application/json");
     let response = request.send_string("{}").ok()?;
     let body = response.into_string().ok()?;

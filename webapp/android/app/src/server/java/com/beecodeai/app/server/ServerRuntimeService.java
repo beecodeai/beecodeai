@@ -125,6 +125,10 @@ public class ServerRuntimeService extends Service {
     public static void markStopped() {
         state = STATE_IDLE;
         detail = "";
+        // 进程都杀掉了：数据库状态回到「未知」，不要把上一轮的退出码一直挂在界面上。
+        databaseStarted = false;
+        databaseDown = false;
+        databaseExitCode = -1;
     }
 
     /** 安装成功：先摘下 Attempt，再发结束，避免随后 watcher 的失败把成功覆盖成失败。 */
@@ -500,6 +504,23 @@ public class ServerRuntimeService extends Service {
     public static boolean searchDown() {
         return searchDown;
     }
+
+    /** 数据库进程是否已退出；本机页的「数据库」行读它，不依赖 Server 是否还活着。 */
+    private static volatile boolean databaseDown = false;
+    /** 数据库进程的退出码；-1 = 没读到（还没启动，或不是本进程拉起的）。 */
+    private static volatile int databaseExitCode = -1;
+    /** 本轮是否拉过数据库进程：没拉过时「数据库」是未知，不是正常。 */
+    private static volatile boolean databaseStarted = false;
+
+    /** up / down / unknown：本机页的数据库行只认这个进程级事实。 */
+    public static String databaseState() {
+        if (!databaseStarted) return "unknown";
+        return databaseDown ? "down" : "up";
+    }
+
+    public static int databaseExitCode() {
+        return databaseExitCode;
+    }
     /** 用户停止后，正在跑的自检/初始化不再把状态改回就绪。 */
     private static volatile boolean cancelled;
     /** 导出收尾阶段：通知保持「正在导出备份 · 恢复服务」，不被启动过程覆盖。 */
@@ -858,8 +879,15 @@ public class ServerRuntimeService extends Service {
             if (cancelled) return;
             // App 进程被系统回收后，上一轮的运行环境进程不会跟着退出：不清掉的话，遗留 server
             // 会替我们应答 health，新进程明明死于 EADDRINUSE，界面却报「服务已启动 · 运行中」。
-            reclaimRuntime(dataRoot, log);
-            // 清理最多等 3 秒，期间用户可能点停止：同样不要把「未启动」改写成失败。
+            if (!reclaimRuntime(dataRoot, log)) {
+                // 上一轮的进程不肯退出时，新的 postgres 会在同一份 pgdata 上起不来，
+                // 只会在 60 秒后变成一句「数据库启动超时」。这里立刻说清楚。
+                if (cancelled) return;
+                fail(log, "runtime.stale_processes", "上一轮服务没有退出",
+                        "上一轮服务没有退出，请稍后重试");
+                return;
+            }
+            // 清理期间用户可能点停止：不要把「未启动」改写成失败。
             if (cancelled) return;
 
             try {
@@ -1012,14 +1040,23 @@ public class ServerRuntimeService extends Service {
                 return;
             }
             if (cancelled || failIfServerExited(server)) return;
+            // HTTP 已经能答：先让本机页看到「运行中」和五星卡，再去等数据库/初始化就绪。
+            // 数据库挂着时服务端仍然是活的，这里不能等 ready 才显示运行中。
+            state = STATE_RUNNING;
+            detail = "服务启动中";
+            updateNotification("服务启动中");
             // 端口段可能从首选段切到后备段（或旧版 9630 升级）：host=server 模式下
             // daemon 配置的 serverUrl 要跟着当前 PUBLIC_URL 走，否则接入器连的是旧端口。
             syncDaemonServerUrl(dataRoot, log);
+            // 原生等机器侧就绪：不依赖 WebView 轮询，开机自启（没打开 App）也能把接入器拉起来。
+            boolean ready = waitForReady(server, ports.server);
+            if (cancelled || failIfServerExited(server)) return;
             startDaemon(root, dataRoot, log, true);
-            state = STATE_RUNNING;
             BackupJob.onServerRunning(this);
-            detail = "服务已启动" + (searchReady && !searchDown ? "" : " · 搜索不可用");
-            writeLog(log, "server ready on 127.0.0.1:" + ports.server + ", bootstrap code " + bootstrapCode);
+            detail = (ready ? "服务已启动" : "服务已启动，数据库不可用")
+                    + (searchReady && !searchDown ? "" : " · 搜索不可用");
+            writeLog(log, "server ready on 127.0.0.1:" + ports.server
+                    + " (ready=" + ready + "), bootstrap code " + bootstrapCode);
             updateNotification("服务已启动");
             // 放在最后：server 若在此前退出，watcher 已把状态和 detail 改成失败，
             // 这里再判一次，避免出现「启动失败」+「服务已启动 · 首次登录码 X」的自相矛盾。
@@ -1067,6 +1104,24 @@ public class ServerRuntimeService extends Service {
         builder.environment().putAll(runtimeEnvironment(root, dataRoot));
         Process process = builder.start();
         CHILDREN.add(process);
+        databaseStarted = true;
+        databaseDown = false;
+        databaseExitCode = -1;
+        // 数据库是本机服务的硬依赖：进程退出后要让界面直接看到退出码，
+        // 而不是等服务端报「数据库连不上」——那时已经分不清谁先死的。
+        Thread watcher = new Thread(() -> {
+            try {
+                process.waitFor();
+            } catch (InterruptedException ignored) {
+                return;
+            }
+            if (cancelled) return;
+            databaseDown = true;
+            databaseExitCode = process.exitValue();
+            writeLog(log, "postgres exited code=" + databaseExitCode);
+        }, "postgres-watch");
+        watcher.setDaemon(true);
+        watcher.start();
         writeLog(log, "postgres started");
     }
 
@@ -1512,30 +1567,20 @@ public class ServerRuntimeService extends Service {
 
     /** 读已有服务的 serverId；拿不到返回 null，不能把「有响应」当成「自己的服务」。 */
     private String probeServerId(int port) {
+        // 只读身份：先走 liveness（不查库、短超时）。旧 Server 不认这个参数时它会走完整 health，
+        // 那里可能因为库慢超过 1.5 秒——所以再给一次完整 health、10 秒读超时，
+        // 不能把「旧 Server + 慢库」误判成「没有已有服务」而另起一个 Server。
+        String id = readServerId(port, "{\"probe\":\"liveness\"}", 1500, 1500);
+        if (id != null) return id;
+        return readServerId(port, "{}", 1500, 10_000);
+    }
+
+    private String readServerId(int port, String payload, int connectTimeoutMs, int readTimeoutMs) {
         HttpURLConnection connection = null;
         try {
-            connection = (HttpURLConnection) new URL(
-                    "http://127.0.0.1:" + port + "/api/server/health").openConnection();
-            connection.setRequestMethod("POST");
-            connection.setConnectTimeout(1500);
-            connection.setReadTimeout(1500);
-            connection.setDoOutput(true);
-            // health 会解析 JSON body：空 body 返回 ParseError，会被误判成「其它应用」，要发 {}。
-            connection.setRequestProperty("content-type", "application/json");
-            try (OutputStream out = connection.getOutputStream()) {
-                out.write("{}".getBytes(StandardCharsets.UTF_8));
-            }
+            connection = openHealth(port, payload, connectTimeoutMs, readTimeoutMs);
             if (connection.getResponseCode() != 200) return null;
-            StringBuilder body = new StringBuilder();
-            try (BufferedReader reader = new BufferedReader(
-                    new InputStreamReader(connection.getInputStream(), StandardCharsets.UTF_8))) {
-                String line;
-                while ((line = reader.readLine()) != null) {
-                    body.append(line);
-                    if (body.length() > 64 * 1024) break;
-                }
-            }
-            JSONObject json = new JSONObject(body.toString());
+            JSONObject json = new JSONObject(readBody(connection));
             String id = json.optString("serverId", "");
             return id.isEmpty() ? null : id;
         } catch (Exception error) {
@@ -1546,28 +1591,89 @@ public class ServerRuntimeService extends Service {
         }
     }
 
-    private boolean waitForHealth(Process server, int port, long timeoutMs) throws InterruptedException {
+    /** health 的 POST 请求；body 必须是 JSON（空 body 会返回 ParseError，被误判成「其它应用」）。 */
+    private HttpURLConnection openHealth(int port, String payload, int connectTimeoutMs, int readTimeoutMs)
+            throws Exception {
+        HttpURLConnection connection = (HttpURLConnection) new URL(
+                "http://127.0.0.1:" + port + "/api/server/health").openConnection();
+        connection.setRequestMethod("POST");
+        connection.setConnectTimeout(connectTimeoutMs);
+        connection.setReadTimeout(readTimeoutMs);
+        connection.setDoOutput(true);
+        connection.setRequestProperty("content-type", "application/json");
+        try (OutputStream out = connection.getOutputStream()) {
+            out.write(payload.getBytes(StandardCharsets.UTF_8));
+        }
+        return connection;
+    }
 
+    private static String readBody(HttpURLConnection connection) throws Exception {
+        StringBuilder body = new StringBuilder();
+        try (BufferedReader reader = new BufferedReader(
+                new InputStreamReader(connection.getInputStream(), StandardCharsets.UTF_8))) {
+            String line;
+            while ((line = reader.readLine()) != null) {
+                body.append(line);
+                if (body.length() > 64 * 1024) break;
+            }
+        }
+        return body.toString();
+    }
+
+    /**
+     * 等「HTTP 起来了」。只判 200，不判 ready：
+     * 新 Server 支持 liveness（不查库），旧 Server 会忽略参数走完整 health，
+     * 所以先短超时试 liveness，再用一次 10 秒的完整 health 兜住旧 Server + 慢库。
+     */
+    private boolean waitForHealth(Process server, int port, long timeoutMs) throws InterruptedException {
         long deadline = System.currentTimeMillis() + timeoutMs;
         while (System.currentTimeMillis() < deadline) {
             if (cancelled || !server.isAlive()) return false;
-            try {
-                HttpURLConnection connection = (HttpURLConnection) new URL(
-                        "http://127.0.0.1:" + port + "/api/server/health").openConnection();
-                connection.setRequestMethod("POST");
-                connection.setDoOutput(true);
-                connection.setConnectTimeout(2000);
-                connection.setReadTimeout(3000);
-                connection.setRequestProperty("content-type", "application/json");
-                try (OutputStream body = connection.getOutputStream()) {
-                    body.write("{}".getBytes(StandardCharsets.UTF_8));
-                }
-                if (connection.getResponseCode() == 200) return true;
-            } catch (Exception ignored) {
-            }
+            if (healthStatusCode(port, "{\"probe\":\"liveness\"}", 2000, 3000) == 200) return true;
+            if (healthStatusCode(port, "{}", 2000, 10_000) == 200) return true;
             Thread.sleep(1000);
         }
         return false;
+    }
+
+    private int healthStatusCode(int port, String payload, int connectTimeoutMs, int readTimeoutMs) {
+        HttpURLConnection connection = null;
+        try {
+            connection = openHealth(port, payload, connectTimeoutMs, readTimeoutMs);
+            return connection.getResponseCode();
+        } catch (Exception error) {
+            return -1;
+        } finally {
+            if (connection != null) connection.disconnect();
+        }
+    }
+
+    /**
+     * 原生等「机器侧就绪」：500ms 一次、单次读超时 10 秒（服务端数据库预算 5 秒 + 余量）、上限 30 秒。
+     * 超时不是失败——接入器照样要起来，界面显示「服务已启动，数据库不可用」。
+     */
+    private boolean waitForReady(Process server, int port) throws InterruptedException {
+        long deadline = System.currentTimeMillis() + 30_000;
+        while (System.currentTimeMillis() < deadline) {
+            if (cancelled || !server.isAlive()) return false;
+            String body = readHealthBody(port, "{}", 2000, 10_000);
+            if (body != null && body.contains("\"ready\":true")) return true;
+            Thread.sleep(500);
+        }
+        return false;
+    }
+
+    private String readHealthBody(int port, String payload, int connectTimeoutMs, int readTimeoutMs) {
+        HttpURLConnection connection = null;
+        try {
+            connection = openHealth(port, payload, connectTimeoutMs, readTimeoutMs);
+            if (connection.getResponseCode() != 200) return null;
+            return readBody(connection);
+        } catch (Exception error) {
+            return null;
+        } finally {
+            if (connection != null) connection.disconnect();
+        }
     }
 
     /** server 进程已退出时落失败态，返回是否已判失败。 */
@@ -1583,14 +1689,14 @@ public class ServerRuntimeService extends Service {
      * 只能杀到「上一次运行自己记下的 pid」：进程已退出时 kill 是空操作，pid 被别的 App 复用时
      * 内核会拒绝（不同 UID），同 UID 内被复用（例如 WebView 渲染进程）是这套记录的已知代价。
      */
-    private void reclaimRuntime(File dataRoot, FileOutputStream log) {
+    private boolean reclaimRuntime(File dataRoot, FileOutputStream log) {
         File file = pidFile(dataRoot);
-        if (!file.isFile()) return;
+        if (!file.isFile()) return true;
         String content;
         try {
             content = new String(java.nio.file.Files.readAllBytes(file.toPath()), StandardCharsets.UTF_8);
         } catch (Exception error) {
-            return;
+            return true;
         }
         // 先删记录再杀：本次启动若也失败，不要重复对同一批 pid 动手。
         //noinspection ResultOfMethodCallIgnored
@@ -1603,7 +1709,7 @@ public class ServerRuntimeService extends Service {
             } catch (NumberFormatException ignored) {
             }
         }
-        if (stale.isEmpty()) return;
+        if (stale.isEmpty()) return true;
         writeLog(log, "stale runtime processes: " + stale);
         // 记录文件长期保留上一轮 pid：pid 回绕后可能正好等于本进程，别把自己 SIGKILL 掉。
         int self = android.os.Process.myPid();
@@ -1611,22 +1717,38 @@ public class ServerRuntimeService extends Service {
             if (pid == self) continue;
             android.os.Process.killProcess(pid);
         }
-        // 上一轮可能跑在首选段，也可能跑在后备段；等它实际占用的 Server 端口释放。
+        // 只等 Server 端口不够：旧 postmaster 还活着时会握着 pgdata 的目录锁，新的 postgres
+        // 在同一份数据目录上起不来，表现是 60 秒后的「数据库启动超时」（2026-12-06 那次）。
+        // 所以先等被杀的进程真的退出（pid 记录的就是 PG / Meili / Server 本体），再看端口。
         int previous = RuntimePorts.savedServerPort(dataRoot);
         if (previous <= 0) previous = RuntimePorts.preferred(BuildConfig.DEPLOYMENT).server;
-        long deadline = System.currentTimeMillis() + 1000;
-        while (System.currentTimeMillis() < deadline && isPortOpen(previous)) {
+        long deadline = System.currentTimeMillis() + 10_000;
+        while (System.currentTimeMillis() < deadline
+                && (anyProcessAlive(stale) || isPortOpen(previous))) {
             try {
-                Thread.sleep(50);
+                Thread.sleep(100);
             } catch (InterruptedException ignored) {
-                return;
+                return false;
             }
         }
-        // kill 是静默的（native 不看返回值）：日志放到等端口之后、并带上实际端口的状态，才不会骗人。
+        boolean alive = anyProcessAlive(stale);
+        boolean released = !alive && !isPortOpen(previous);
+        // kill 是静默的（native 不看返回值）：日志放到等进程/端口之后，才不会骗人。
         writeLog(log, "stale runtime processes killed: " + stale
-                + (isPortOpen(previous)
-                ? ", port " + previous + " still busy"
-                : ", port " + previous + " released"));
+                + (released ? ", previous ports released"
+                : ", previous runtime still busy:"
+                + (alive ? " processes=" + stale : "")
+                + (isPortOpen(previous) ? " server=" + previous : "")));
+        return released;
+    }
+
+    /** 进程是否还活着：同 UID 的子进程 /proc 可见；pid 回绕只会让我们多等一会儿。 */
+    private static boolean anyProcessAlive(List<Integer> pids) {
+        for (int pid : pids) {
+            if (pid <= 0) continue;
+            if (new File("/proc/" + pid).exists()) return true;
+        }
+        return false;
     }
 
     /** 运行环境子进程的 pid 记录，供下一次启动清理遗留进程。 */

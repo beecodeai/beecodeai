@@ -179,7 +179,14 @@ export async function startLocalAcceptanceEnvironment(
           password: process.env.BEECODEAI_ACCEPTANCE_HUMAN_PASSWORD ?? 'acceptance-password',
         }
         const { account, password } = humanCredentials
-        const health = await postRpc(network.daemonServerUrl, 'server/health', {})
+        // 新 Server 先监听、再异步就绪：health 可能先返回 ready=false / initialized=null。
+        // 等机器侧就绪再判断要不要认领，否则会把「正在初始化」当成「未认领」。
+        let health = await postRpc(network.daemonServerUrl, 'server/health', {})
+        for (let waited = 0; health.ready !== true && waited < 30_000; waited += 250) {
+          await new Promise((resolve) => setTimeout(resolve, 250))
+          health = await postRpc(network.daemonServerUrl, 'server/health', {})
+        }
+        if (health.ready !== true) throw new Error('Server did not become ready within 30s')
         if (!health.initialized) {
           await postRpc(network.daemonServerUrl, 'auth/bootstrap', {
             bootstrapCode: serverRuntime.env.BEECODEAI_SERVER_BOOTSTRAP_CODE,

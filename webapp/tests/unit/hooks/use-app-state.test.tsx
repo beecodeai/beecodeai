@@ -432,7 +432,8 @@ describe('useAppState Server bootstrap', () => {
 
     await waitFor(() => expect(result.current.status).toBe('ready'))
 
-    expect(mocks.health).toHaveBeenCalledOnce()
+    // 启动探测 1 次 + 健康轮询首次 1 次；轮询是 15 秒一次的单飞，不会在启动阶段堆请求。
+    expect(mocks.health.mock.calls.length).toBeLessThanOrEqual(2)
     expect(mocks.fetchComputers).toHaveBeenCalledOnce()
     expect(mocks.fetchAgents).toHaveBeenCalledOnce()
     expect(mocks.fetchRepos).toHaveBeenCalledOnce()

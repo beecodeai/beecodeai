@@ -3,6 +3,8 @@ import { errorText } from '@/lib/sdk'
 import { createClient } from '@/lib/sdk/client'
 import { isHumanSessionInvalidationCode, SdkError } from '@/lib/sdk/errors'
 import type { HumanSessionResult, HumanUser } from '@/lib/sdk/modules/auth'
+import { type ServerHealth, serverHealthState } from '@/lib/sdk/modules/server'
+import { serverHealthMessage } from '@/lib/server-health-copy'
 import {
   disconnectRealtime,
   ensureConnected,
@@ -24,6 +26,7 @@ import {
   resolveLocalServerUrl,
 } from '@/services/local-runtime'
 import { applyServerHealth } from '@/services/server-features-store'
+import { startServerHealthPolling, stopServerHealthPolling } from '@/services/server-health-store'
 import { rememberServerId } from '@/services/server-identity'
 import {
   clearServerUrl,
@@ -39,13 +42,6 @@ export type ServerBuildState =
   | { state: 'loading' }
   | { state: 'unavailable' }
   | { state: 'ready'; buildId?: string; deployment?: string | null }
-
-interface ServerHealth {
-  initialized: boolean
-  buildId?: string
-  serverId?: string | null
-  deployment?: string | null
-}
 
 export interface AppState {
   status: AppStatus
@@ -237,10 +233,29 @@ export function useAppState(): AppState {
       // client/start 复用这次 health：缓存命中不等，缓存为空最多等 2 秒；不新增请求。
       const healthPromise = probeServerInfo(generation)
       startCloudConfig({ serverHealth: healthPromise })
-      const health = await healthPromise
+      let health = await healthPromise
       if (generationRef.current !== generation || !health) return
       const client = getClient()
       if (!client) throw new Error('服务器客户端初始化失败')
+      // 「初始化中」不是错误：服务端起来后要跑迁移与初始化，正常只要几百毫秒。
+      // 这里原地等它，不要把人推到错误页（§5：初始化中＝等待、不显示错误）。
+      const waitDeadline = Date.now() + 10_000
+      while (
+        (serverHealthState(health) === 'database_initializing' ||
+          serverHealthState(health) === 'initializing') &&
+        Date.now() < waitDeadline
+      ) {
+        await new Promise((resolve) => setTimeout(resolve, 300))
+        if (generationRef.current !== generation) return
+        health = await client.server.health()
+      }
+      // 机器侧没就绪就停在这里：数据库连不上 / 迁移中 / 初始化失败都要在进入产品前说清，
+      // 否则用户会先看到一串 503 才明白服务不能用。
+      if (serverHealthState(health) !== 'ready' || health.initialized === null) {
+        setStatus('error')
+        setError(serverHealthMessage(health))
+        return
+      }
       if (!health.initialized) {
         // 冷启动：登录码只在 handleSetupComplete 时进内存。设置管理员密码前杀掉 App 再打开，
         // 要从控制面带回（管理员被认领后原生给 null，不会泄漏）。
@@ -288,6 +303,16 @@ export function useAppState(): AppState {
       generationRef.current++
     }
   }, [init])
+
+  // 全局唯一的健康轮询：本机页、首屏告警、登录后的状态判断共用这一份结论。
+  // 15 秒 > 10 秒请求超时，单飞天然不重叠；失败连续两次才判故障（弱网抖动不算）。
+  useEffect(() => {
+    if (status === 'init' || status === 'loading' || status === 'setup') return
+    const client = getClient()
+    if (!client) return
+    startServerHealthPolling(() => client.server.health())
+    return () => stopServerHealthPolling()
+  }, [status])
 
   const expireSession = useCallback((code: string): void => {
     const url = getServerUrl()

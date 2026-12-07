@@ -89,6 +89,13 @@ export interface LocalRuntimeStatus {
     /** 服务端未初始化时的部署引导码。 */
     bootstrapCode: string | null
     search: 'ok' | 'degraded'
+    /**
+     * 数据库进程的存活状态，由 App 侧 watcher 给出，不经过 Server。
+     * 旧原生没有这个字段：undefined 表示没读到，按 unknown 处理。
+     */
+    database?: 'up' | 'down' | 'unknown'
+    /** 数据库进程的退出码；只能从进程表读到，用于「进程已退出（137）」。 */
+    databaseExitCode?: number | null
   }
   daemon: {
     state: LocalDaemonState
