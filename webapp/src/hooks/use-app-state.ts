@@ -251,7 +251,15 @@ export function useAppState(): AppState {
       }
       // 机器侧没就绪就停在这里：数据库连不上 / 迁移中 / 初始化失败都要在进入产品前说清，
       // 否则用户会先看到一串 503 才明白服务不能用。
-      if (serverHealthState(health) !== 'ready' || health.initialized === null) {
+      // 例外：已经有可登录管理员时，「服务初始化失败」只说明机器侧第二阶段（登录凭据 /
+      // 预创建管理员）没做完，库和业务接口仍然可用；把人挡在错误页会连登录都做不到。
+      const state = serverHealthState(health)
+      const loginableAfterInitializationFailure =
+        state === 'initialization_failed' && health.initialized === true
+      if (
+        (state !== 'ready' && !loginableAfterInitializationFailure) ||
+        health.initialized === null
+      ) {
         setStatus('error')
         setError(serverHealthMessage(health))
         return
@@ -272,6 +280,8 @@ export function useAppState(): AppState {
       if (generationRef.current !== generation) return
       if (!token) {
         tokenRef.current = null
+        // 同上：初始化失败但已有管理员，登录页要说明「服务可用、初始化待重试」。
+        if (loginableAfterInitializationFailure) setAuthMessage(serverHealthMessage(health))
         setStatus('login')
         return
       }
