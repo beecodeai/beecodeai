@@ -114,6 +114,20 @@ describe('DeviceControlSheet', () => {
     await closeSheet(view)
   })
 
+  it('pair 模式用「重新配对」标题和配对步骤', async () => {
+    mocks.status.mockResolvedValue({ adb })
+    const view = render(<DeviceControlSheet open mode="pair" adb={adb} onClose={() => undefined} />)
+    await advance(0)
+    expect(screen.getByText('重新配对')).toBeInTheDocument()
+    expect(
+      screen.getByText('按系统弹窗输入 6 位配对码；配对成功后会自动连接。'),
+    ).toBeInTheDocument()
+    expect(
+      screen.getByText('点「无线调试 → 使用配对码配对设备」，系统弹出 6 位配对码'),
+    ).toBeInTheDocument()
+    await closeSheet(view)
+  })
+
   it('点 X 关闭，返回键同样关闭', async () => {
     mocks.status.mockResolvedValue({ adb: { state: 'waiting_pair', detail: '' } })
     const onClose = vi.fn()

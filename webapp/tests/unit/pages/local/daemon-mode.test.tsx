@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { useCallback, useRef, useState } from 'react'
 import { MemoryRouter } from 'react-router'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -109,6 +109,28 @@ describe('接入模式的本机页', () => {
     mocks.setAutoStart.mockResolvedValue(undefined)
     mocks.openAppSettings.mockResolvedValue(undefined)
     mocks.openAutoStartSettings.mockResolvedValue(undefined)
+    mocks.refreshAdb.mockResolvedValue(undefined)
+    mocks.status.mockResolvedValue({ adb: { state: 'disconnected', detail: '' } })
+  })
+
+  it('接入器页的设备控制与主入口共用动作/文案', async () => {
+    const disconnected = status({})
+    disconnected.adb = { ...disconnected.adb, state: 'disconnected' }
+    const view = renderPage(disconnected)
+    const section = (await screen.findByText('设备控制')).closest('section') as HTMLElement
+    const button = await within(section).findByRole('button', { name: '重新配对' })
+    fireEvent.click(button)
+    expect(
+      await screen.findByText('按系统弹窗输入 6 位配对码；配对成功后会自动连接。'),
+    ).toBeInTheDocument()
+    view.unmount()
+
+    const searching = status({})
+    searching.adb = { ...searching.adb, state: 'searching' }
+    renderPage(searching)
+    const searchingSection = (await screen.findByText('设备控制')).closest('section') as HTMLElement
+    expect(within(searchingSection).queryByRole('button', { name: '重新配对' })).toBeNull()
+    expect(within(searchingSection).getByText('正在连接这台手机…')).toBeInTheDocument()
   })
 
   it('已接入时给出结论，并把电脑名称和编号放在一行', async () => {

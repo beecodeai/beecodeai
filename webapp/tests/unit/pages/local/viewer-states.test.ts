@@ -23,10 +23,12 @@ describe('虚拟屏幕入口', () => {
     })
   })
 
-  it('设备控制没连上时四种状态各给各的下一步', () => {
+  it('设备控制没连上时各状态各给各的下一步', () => {
     expect(needsDeviceControl('off')).toBe('先在上一行开启设备控制。')
     expect(needsDeviceControl('disabled')).toBe('先在上一行开启设备控制。')
-    expect(needsDeviceControl('disconnected')).toBe('先在上一行点「检测」。')
+    expect(needsDeviceControl('disconnected')).toBe('先等设备控制自动重试；一直连不上可重新配对。')
+    expect(needsDeviceControl('searching')).toBe('先等设备控制连上。')
+    expect(needsDeviceControl('needs_pair')).toBe('先在上一行重新配对。')
     expect(needsDeviceControl('waiting_pair')).toBe('先在上一行完成配对。')
     expect(needsDeviceControl('not_ready')).toBe('先按上一行的提示启动本机服务。')
 
@@ -34,6 +36,8 @@ describe('虚拟屏幕入口', () => {
       'off',
       'disabled',
       'disconnected',
+      'searching',
+      'needs_pair',
       'waiting_pair',
       'not_ready',
     ] as const) {

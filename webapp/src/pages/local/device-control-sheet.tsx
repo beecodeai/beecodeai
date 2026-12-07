@@ -4,13 +4,20 @@ import { FullscreenSheet } from '@/components/ui/fullscreen-sheet'
 import { errorText } from '@/lib/sdk'
 import { onForeground } from '@/services/app-lifecycle'
 import { type LocalAdbState, localRuntime } from '@/services/local-runtime'
+import type { AdbSheetMode } from './shared'
 
 /** 等配对服务出现的上限：超时不代表失败，给用户「重新查找」而不是一直转。 */
 const SEARCH_TIMEOUT_MS = 30_000
 
-const STEPS = [
+const ENABLE_STEPS = [
   '在「设置 → 开发者选项」里打开「USB 调试」',
   '打开「无线调试」，点「使用配对码配对设备」',
+  '把配对弹窗和这个页面分屏（或开小窗）',
+]
+
+const PAIR_STEPS = [
+  '在「设置 → 开发者选项」里确认「USB 调试」「无线调试」已打开',
+  '点「无线调试 → 使用配对码配对设备」，系统弹出 6 位配对码',
   '把配对弹窗和这个页面分屏（或开小窗）',
 ]
 
@@ -18,6 +25,7 @@ type Phase = 'searching' | 'waiting' | 'pairing' | 'timeout'
 
 interface DeviceControlSheetProps {
   open: boolean
+  mode?: AdbSheetMode
   adb: { state: LocalAdbState; detail: string } | null
   onClose: () => void
 }
@@ -31,7 +39,13 @@ interface DeviceControlSheetProps {
  * 发现是异步的：打开时 refreshAdb 一次，然后在对话框内每秒读一次状态，
  * 直到 waiting_pair（pairHost/pairPort 就绪）或 30 秒超时；不整页轮询。
  */
-export function DeviceControlSheet({ open, adb, onClose }: DeviceControlSheetProps) {
+export function DeviceControlSheet({
+  open,
+  mode = 'enable',
+  adb,
+  onClose,
+}: DeviceControlSheetProps) {
+  const steps = mode === 'enable' ? ENABLE_STEPS : PAIR_STEPS
   const [phase, setPhase] = useState<Phase>('searching')
   const [searchKey, setSearchKey] = useState(0)
   const [code, setCode] = useState('')
@@ -124,14 +138,18 @@ export function DeviceControlSheet({ open, adb, onClose }: DeviceControlSheetPro
     <FullscreenSheet
       open={open}
       onClose={onClose}
-      title="开启无线调试"
+      title={mode === 'enable' ? '开启无线调试' : mode === 'continue' ? '继续配对' : '重新配对'}
       bodyClassName="overflow-auto px-5 pb-4"
     >
       <p className="mt-4 text-[15px] leading-[25px] text-muted-foreground">
-        开启后，智能体可以操作这台手机：截图、点按、安装应用。
+        {mode === 'enable'
+          ? '开启后，智能体可以操作这台手机：截图、点按、安装应用。'
+          : mode === 'continue'
+            ? '配对弹窗已打开，填 6 位配对码。'
+            : '按系统弹窗输入 6 位配对码；配对成功后会自动连接。'}
       </p>
       <ol className="mt-3">
-        {STEPS.map((step, index) => (
+        {steps.map((step, index) => (
           <li key={step} className="mt-3 flex gap-3 text-[15px] leading-[25px]">
             <span className="w-4 shrink-0 font-semibold text-muted-foreground/60">{index + 1}</span>
             <span className="min-w-0 text-foreground">{step}</span>

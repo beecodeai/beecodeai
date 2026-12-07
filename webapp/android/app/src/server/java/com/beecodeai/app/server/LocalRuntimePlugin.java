@@ -144,17 +144,14 @@ public class LocalRuntimePlugin extends Plugin {
         result.put("daemon", daemon);
 
         AdbController adb = AdbController.get(getContext());
-        // 设备控制跟运行环境走：本机服务或接入器有一个在跑就可用。
-        if ((ServerRuntimeService.STATE_RUNNING.equals(ServerRuntimeService.state)
-                || ServerRuntimeService.DAEMON_RUNNING.equals(ServerRuntimeService.daemonState))
-                && adb.available()) {
-            adb.startDiscovery();
-            adb.refresh(false);
-        }
+        // getStatus 只读：连接由 AdbController 的看护/事件驱动，页面轮询不能顺带 startDiscovery/checkState。
+        boolean runtimeRunning = ServerRuntimeService.STATE_RUNNING.equals(ServerRuntimeService.state)
+                || ServerRuntimeService.DAEMON_RUNNING.equals(ServerRuntimeService.daemonState);
+        if (!runtimeRunning) adb.onRuntimeStopped();
         JSObject adbStatus = new JSObject();
         adbStatus.put("available", adb.available());
-        adbStatus.put("state", AdbController.state);
-        adbStatus.put("detail", adb.detail() == null ? "" : adb.detail());
+        adbStatus.put("state", runtimeRunning ? AdbController.state : AdbController.STATE_NOT_READY);
+        adbStatus.put("detail", runtimeRunning && adb.detail() != null ? adb.detail() : "");
         adbStatus.put("paired", adb.paired());
         result.put("adb", adbStatus);
 
@@ -494,7 +491,10 @@ public class LocalRuntimePlugin extends Plugin {
 
     @PluginMethod
     public void refreshAdb(PluginCall call) {
-        AdbController.get(getContext()).refresh(true);
+        AdbController adb = AdbController.get(getContext());
+        // 显式用户动作：发现器可能被系统停掉/置空，先确保发现启动，再发起一次有明确触发的尝试。
+        adb.startDiscovery();
+        adb.refresh(true);
         call.resolve();
     }
 
@@ -805,6 +805,7 @@ public class LocalRuntimePlugin extends Plugin {
         segments.add(new LogSegment("meili", "搜索日志", new File(dataRoot, "meilisearch.log")));
         segments.add(new LogSegment("termux", "运行环境日志", new File(dataRoot, "termux.log")));
         segments.add(new LogSegment("adb", "adb 日志", newestAdbLog(new File(dataRoot, "tmp"))));
+        segments.add(new LogSegment("adb-control", "设备控制日志", new File(dataRoot, "adb-control.log")));
         segments.add(new LogSegment("backup", "备份日志", new File(dataRoot, "backup.log")));
         return segments;
     }
@@ -849,7 +850,7 @@ public class LocalRuntimePlugin extends Plugin {
     }
 
     /**
-     * 进页面只取元信息：8 段的长度、是否截断、是否读不到。不搬正文。
+     * 进页面只取元信息：9 段的长度、是否截断、是否读不到。不搬正文。
      */
     @PluginMethod
     public void readLogs(PluginCall call) {
@@ -917,7 +918,7 @@ public class LocalRuntimePlugin extends Plugin {
     }
 
     /**
-     * 预览：8 段，每段最近 50 行。读不到的段带 error，页面照常显示其余段。
+     * 预览：9 段，每段最近 50 行。读不到的段带 error，页面照常显示其余段。
      */
     @PluginMethod
     public void readLogPreview(PluginCall call) {
@@ -1108,9 +1109,9 @@ public class LocalRuntimePlugin extends Plugin {
     }
 
     /**
-     * 导出诊断日志：客户端段由 JS 传入，本机服务 8 段在这里读，打成 zip 存进系统「下载」。
+     * 导出诊断日志：客户端段由 JS 传入，本机服务 9 段在这里读，打成 zip 存进系统「下载」。
      *
-     * 为什么打 zip：一次要带 9 份文件，逐个下载不现实；zip 是唯一能一次交付的形态。
+     * 为什么打 zip：一次要带 10 份文件，逐个下载不现实；zip 是唯一能一次交付的形态。
      * 大文件不进内存：每段写 zip 时按窗口读，写完再从缓存文件流进 MediaStore。
      * 没有日志 / 单段读不到也照常导出：每段保留 entry 与 README，错误写进内容。
      */
@@ -1211,6 +1212,7 @@ public class LocalRuntimePlugin extends Plugin {
             case "meili":
                 return "UTC";
             case "adb":
+            case "adb-control":
                 return "本地时间，带月日与毫秒，无年份";
             case "runtime":
             case "server":

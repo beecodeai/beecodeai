@@ -45,8 +45,10 @@ import { ScreenViewer } from './screen-viewer'
 import {
   ADDRESS_LABEL,
   AutoStartGuide,
+  adbAction,
   adbDescription,
   adbInfo,
+  adbSheetMode,
   addressHint,
   Brand,
   browserInfo,
@@ -133,6 +135,7 @@ export function LocalPage({ standalone = false }: { standalone?: boolean }) {
   const server = status?.server
   const daemon = status?.daemon
   const adb = status?.adb
+  const adbState = adb?.state ?? 'not_ready'
   const state = server?.state ?? 'idle'
   const detail = server?.detail ?? ''
 
@@ -164,6 +167,21 @@ export function LocalPage({ standalone = false }: { standalone?: boolean }) {
       await new Promise((resolve) => setTimeout(resolve, 500))
     }
   }, [refresh])
+
+  /**
+   * 页面可见时按 adb 状态读状态（只读）：未连接 2s、已连接 30s。
+   * getStatus 只读，轮询不会驱动 checkState；后台连上后卡片自己更新。
+   */
+  useEffect(() => {
+    if (!local || status?.server.state === 'installing') return
+    const running = status?.server.state === 'running' || status?.daemon?.state === 'running'
+    if (!running || !status?.adb) return
+    const delay = status.adb.state === 'connected' ? 30_000 : 2_000
+    const timer = setInterval(() => {
+      if (!document.hidden) void refresh()
+    }, delay)
+    return () => clearInterval(timer)
+  }, [local, status?.adb?.state, status?.server.state, status?.daemon?.state, refresh])
 
   const runAction = useCallback(
     async (name: string, action: () => Promise<void>) => {
@@ -261,12 +279,26 @@ export function LocalPage({ standalone = false }: { standalone?: boolean }) {
     [runAction, waitForAdbConnected],
   )
 
-  const checkDeviceControl = useCallback(() => {
-    void runAction('adb', async () => {
-      await localRuntime.refreshAdb()
-      await waitForAdbConnected()
-    })
-  }, [runAction, waitForAdbConnected])
+  /** 卡片唯一动作：两个入口共用 adbAction 的标签；需要配对的都进同一个弹层。 */
+  const deviceControl = useCallback(() => {
+    if (busy) return
+    if (adbState === 'connected') {
+      setDeviceControl(false)
+      return
+    }
+    if (adbState === 'disabled') {
+      setDeviceControl(true)
+      return
+    }
+    if (
+      adbState === 'off' ||
+      adbState === 'waiting_pair' ||
+      adbState === 'needs_pair' ||
+      adbState === 'disconnected'
+    ) {
+      setDeviceOpen(true)
+    }
+  }, [adbState, busy, setDeviceControl])
 
   const openBatterySettings = useCallback(() => {
     // 先收起引导层，返回 App 时直接看到卡片状态刷新。
@@ -475,12 +507,11 @@ export function LocalPage({ standalone = false }: { standalone?: boolean }) {
 
   if (state === 'running') {
     const daemonInfo = DAEMON_LABEL[daemon?.state ?? 'unconfigured']
-    const adbState = adb?.state ?? 'not_ready'
     const info = adbInfo(adbState)
     const screenText = screenInfo(viewer.status?.screenState ?? 'off', adbState)
     const browserText = browserInfo(viewer.status?.browserState ?? 'idle')
     const adbBusy = busy === 'adb'
-    const canPair = adbState === 'off' || adbState === 'waiting_pair'
+    const actionLabel = adbAction(adbState)
     return (
       <>
         <PageLayout className="bg-muted">
@@ -590,49 +621,22 @@ export function LocalPage({ standalone = false }: { standalone?: boolean }) {
                       </span>
                     </span>
                     <div className="ml-auto shrink-0">
-                      {adbState === 'connected' ? (
+                      {actionLabel ? (
                         <Button
                           variant="secondary"
                           disabled={busy !== null}
-                          onClick={() => setDeviceControl(false)}
+                          onClick={deviceControl}
                         >
-                          关闭
+                          {adbBusy ? <Loader2 className="size-4 animate-spin" /> : actionLabel}
                         </Button>
-                      ) : adbState === 'disabled' ? (
-                        <Button
-                          variant="secondary"
-                          disabled={busy !== null}
-                          onClick={() => setDeviceControl(true)}
-                        >
-                          {adbBusy ? <Loader2 className="size-4 animate-spin" /> : '开启'}
-                        </Button>
-                      ) : canPair ? (
-                        <Button
-                          variant="secondary"
-                          disabled={busy !== null}
-                          onClick={() => setDeviceOpen(true)}
-                        >
-                          {adbState === 'off' ? '开启无线调试' : '继续配对'}
-                        </Button>
-                      ) : adbState === 'disconnected' ? (
-                        <Button
-                          variant="secondary"
-                          disabled={busy !== null}
-                          onClick={() => checkDeviceControl()}
-                        >
-                          {adbBusy ? <Loader2 className="size-4 animate-spin" /> : '检测'}
-                        </Button>
-                      ) : adbState === 'not_ready' ? null : (
+                      ) : adbState === 'searching' ? (
                         <Loader2 className="size-4 animate-spin text-muted-foreground" />
-                      )}
+                      ) : null}
                     </div>
                   </div>
                   <p className="mt-1 text-[15px] leading-6 text-muted-foreground">
-                    {adbDescription(adbState)}
+                    {adbDescription(adbState, 'server', adb?.paired ?? false)}
                   </p>
-                  {adbState === 'disconnected' && adb?.detail ? (
-                    <p className="mt-1 text-[14px] leading-5 text-destructive">{adb.detail}</p>
-                  ) : null}
                 </div>
 
                 <div className="px-4 py-4">
@@ -723,6 +727,7 @@ export function LocalPage({ standalone = false }: { standalone?: boolean }) {
           />
           <DeviceControlSheet
             open={deviceOpen}
+            mode={adbSheetMode(adbState)}
             adb={adb ? { state: adb.state, detail: adb.detail } : null}
             onClose={() => {
               setDeviceOpen(false)
