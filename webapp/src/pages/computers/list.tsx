@@ -8,11 +8,11 @@ import type { ConnectionStatus } from '@/lib/sdk'
 import { cn } from '@/lib/utils'
 import { onStatus } from '@/services/agent-client'
 import { type ComputerStatusEntry, useComputerStore } from '@/services/computer-store'
+import { formatBytes } from '@/utils/format-bytes'
 import { computerPresence } from './computer-presence'
 import { canUpgradeOnPlatform } from './daemon-version'
 import {
   formatAgo,
-  formatBytes,
   MEMORY_USED_CRITICAL_PERCENT,
   MEMORY_USED_WARNING_PERCENT,
   usageTextColor,

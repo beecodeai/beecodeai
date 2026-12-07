@@ -123,9 +123,9 @@ const mediaByCall = new Map()
 const parentMedia = new Map()
 
 function formatBytes(bytes) {
-  if (bytes >= 1024 * 1024) return (bytes / (1024 * 1024)).toFixed(1) + ' MB'
-  if (bytes >= 1024) return Math.round(bytes / 1024) + ' KB'
-  return bytes + ' B'
+  if (bytes >= 1024 * 1024) return (bytes / (1024 * 1024)).toFixed(1) + ' MiB'
+  if (bytes >= 1024) return (bytes / 1024).toFixed(1) + ' KiB'
+  return Math.round(bytes) + ' B'
 }
 
 // ─── Path resolution ─────────────────────────────────────────────────

@@ -78,7 +78,7 @@ impl UreqTransport {
 
     /// 下载专用 agent：只设停滞超时，不设整体超时。
     ///
-    /// 慢速公网（256 KB/s）下 109 MiB 要 7 分钟以上，主机版首次 /dl 还要等服务端先拉
+    /// 慢速公网（256 KiB/s）下 109 MiB 要 7 分钟以上，主机版首次 /dl 还要等服务端先拉
     /// CDN（最长 218 秒）才有第一个字节；整体超时会把「慢但活着」误判成失败。
     /// 只有连续 idle 时长的没有数据才算失败。
     fn download_agent(idle: Duration) -> ureq::Agent {

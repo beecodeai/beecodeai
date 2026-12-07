@@ -4,8 +4,8 @@
 
 ## 为什么自建
 
-官方 `linux-aarch64` 包 334.6MiB，其中约 282MB 是日文 UniDic / 韩文 ko-dic 分词词典——
-默认 feature `all-tokenizations` 把它们打进 `.rodata`。我们的内容只有中文，裁掉后是 48MB 左右。
+官方 `linux-aarch64` 包 334.6 MiB，其中约 269 MiB 是日文 UniDic / 韩文 ko-dic 分词词典——
+默认 feature `all-tokenizations` 把它们打进 `.rodata`。我们的内容只有中文，裁掉后约 46 MiB。
 
 **不改上游源码**：只用官方支持的 `--no-default-features --features chinese` 和标准 cargo 参数。
 唯一的构建侧处理是 NDK 没有 libgcc 时的链接垫片（`android-link.sh`）。

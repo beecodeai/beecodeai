@@ -33,6 +33,7 @@ import { getClient } from '@/services/agent-client'
 import { useCredentialStore } from '@/services/credential-store'
 import { useTeamStore } from '@/services/team-store'
 import { buildFilesPayload } from '@/utils/credential-files'
+import { formatBytes } from '@/utils/format-bytes'
 import { parsePositiveIdParam } from '@/utils/task-id'
 import { useCredentialFiles } from './use-credential-files'
 
@@ -550,7 +551,9 @@ export function CredentialForm() {
                   {(detail?.files ?? []).map((file) => (
                     <div key={file.id} className="flex items-center justify-between gap-2 text-sm">
                       <span className="text-scroll font-mono">{file.name}</span>
-                      <span className="shrink-0 text-muted-foreground">{file.sizeBytes} B</span>
+                      <span className="shrink-0 text-muted-foreground">
+                        {formatBytes(file.sizeBytes)}
+                      </span>
                     </div>
                   ))}
                 </div>

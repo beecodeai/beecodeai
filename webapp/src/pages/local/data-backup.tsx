@@ -13,6 +13,7 @@ import {
   type LocalBackupStatus,
   localRuntime,
 } from '@/services/local-runtime'
+import { formatBytes } from '@/utils/format-bytes'
 
 /**
  * 本机页的「数据备份」：卸载 App 会连本机数据一起删掉，所以给一个一键导出。
@@ -30,13 +31,6 @@ const STEPS: { phase: LocalBackupPhase; label: string }[] = [
   { phase: 'writing', label: '写入文件' },
   { phase: 'restoring', label: '恢复服务' },
 ]
-
-function formatSize(bytes: number): string {
-  if (!Number.isFinite(bytes) || bytes <= 0) return '0 MB'
-  if (bytes >= 1024 * 1024 * 1024) return (bytes / (1024 * 1024 * 1024)).toFixed(1) + ' GB'
-  if (bytes >= 1024 * 1024) return Math.round(bytes / (1024 * 1024)) + ' MB'
-  return Math.max(1, Math.round(bytes / 1024)) + ' KB'
-}
 
 function errorCode(cause: unknown): string | undefined {
   if (typeof cause === 'object' && cause !== null && 'code' in cause) {
@@ -396,7 +390,7 @@ export function DataBackupDialog({
               />
             </div>
             <p className="mt-2 text-[13px] leading-[19px] text-muted-foreground">
-              已处理 {formatSize(Math.min(processed, total))} / {formatSize(total)}
+              已处理 {formatBytes(Math.min(processed, total))} / {formatBytes(total)}
             </p>
             <div className="mt-4 rounded-[10px] bg-muted px-3 py-2.5 text-[13px] leading-[19px] text-muted-foreground">
               导出期间其他设备暂时连不上。请保持 App 在前台。

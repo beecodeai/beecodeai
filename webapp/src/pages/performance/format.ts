@@ -1,6 +1,6 @@
 import type { PerformanceOutcome, ProxyMode } from '@/lib/sdk/modules/model-performance'
-import { formatBytes as formatBytesShared } from '@/pages/computers/resource-format'
 import { formatTokens as formatTokensShared } from '@/pages/usage/usage-format'
+import { formatBytes as formatBytesShared } from '@/utils/format-bytes'
 
 export function formatMs(value: number | null | undefined): string {
   if (value === null || value === undefined) return '—'

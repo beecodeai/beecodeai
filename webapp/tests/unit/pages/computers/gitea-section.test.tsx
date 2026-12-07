@@ -175,7 +175,7 @@ describe('GiteaSection 配置中', () => {
     await act(async () => {
       await vi.advanceTimersByTimeAsync(3_000)
     })
-    expect(screen.getByText('正在安装 tea（约 27MiB）…')).toBeInTheDocument()
+    expect(screen.getByText('正在安装 tea（约 27 MiB）…')).toBeInTheDocument()
 
     // 离开 configuring 即停
     mocks.giteaStatus.mockResolvedValue(readyValue())

@@ -12,6 +12,7 @@ import {
 
 import { Button } from '@/components/ui/button'
 import { Modal } from '@/components/ui/modal'
+import { formatBytes } from '@/utils/format-bytes'
 
 /** 导出 PDF 对话框三态。 */
 export type ExportPdfState =
@@ -28,12 +29,6 @@ export type ExportPdfState =
       webPrinted: boolean
     }
   | { status: 'error'; message: string; detail?: string }
-
-export function formatBytes(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`
-  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
-}
 
 interface ExportPdfDialogProps {
   state: ExportPdfState | null

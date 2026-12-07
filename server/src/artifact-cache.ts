@@ -24,7 +24,7 @@ export class ArtifactsUnavailableError extends Error {
 
 /**
  * 远端拉取的停滞超时：连续这么久收不到数据才失败，不设整体超时。
- * 慢速 CDN（如 256 KB/s）拉 109 MiB 要 7 分钟以上；按整体预算会在半途失败，
+ * 慢速 CDN（如 256 KiB/s）拉 109 MiB 要 7 分钟以上；按整体预算会在半途失败，
  * 而「慢但活着」不该判失败——和接入器侧的下载语义保持一致。
  */
 export const ARTIFACT_STALL_TIMEOUT_MS = 60_000

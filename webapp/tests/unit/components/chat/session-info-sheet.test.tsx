@@ -154,7 +154,7 @@ describe('SessionInfoSheet', () => {
     )
 
     expect(screen.getByText('当前对话内存')).toBeInTheDocument()
-    expect(screen.getByText('1.0 MB')).toBeInTheDocument()
+    expect(screen.getByText('1.0 MiB')).toBeInTheDocument()
     expect(screen.getByText('当前对话进程')).toBeInTheDocument()
     expect(screen.getByText('2 个')).toBeInTheDocument()
     const workdir = screen.getByText('/tmp/精确 path', { exact: true })

@@ -1,6 +1,6 @@
 //! 桌面诊断日志：桌面端 / 接入器 / 安装日志、Docker 本机服务日志、Linux journald。
 //!
-//! 所有来源按同一字节窗口切：每段最多 2 MB（头 512 KB + 尾 1.5 MB），按行对齐；
+//! 所有来源按同一字节窗口切：每段最多 2 MiB（头 512 KiB + 尾 1.5 MiB），按行对齐；
 //! 单段读取失败只影响该段，不阻断整份导出。页面只取元信息，正文只在预览 / 导出时读。
 
 use std::collections::VecDeque;
@@ -22,11 +22,11 @@ use crate::desktop::paths::deployment;
 #[cfg(windows)]
 use crate::desktop::paths::windows_daemon_dir;
 
-/// 每段导出上限（与 45531 一致）：头 512 KB + 尾 1.5 MB。
+/// 每段导出上限（与 45531 一致）：头 512 KiB + 尾 1.5 MiB。
 const CAP_BYTES: u64 = 2 * 1024 * 1024;
 const HEAD_BYTES: u64 = 512 * 1024;
 const TAIL_BYTES: u64 = CAP_BYTES - HEAD_BYTES;
-/// 行边界最多再找 64 KB；单行超过窗口时宁可在行内截断，不能把整行读进内存。
+/// 行边界最多再找 64 KiB；单行超过窗口时宁可在行内截断，不能把整行读进内存。
 const LINE_SCAN_BYTES: u64 = 64 * 1024;
 const PREVIEW_LINES: usize = 50;
 const DOCKER_TIMEOUT: Duration = Duration::from_secs(6);
@@ -95,7 +95,7 @@ pub struct ExportedLog {
     pub path: String,
 }
 
-/// 原始段：正文是按 2 MB 窗口切好的文本。
+/// 原始段：正文是按 2 MiB 窗口切好的文本。
 #[derive(Debug, Clone)]
 struct RawSegment {
     key: String,
@@ -182,7 +182,7 @@ impl Window {
     }
 }
 
-/// 头部窗口按行边界结束：最多再多读 64 KB 找换行。
+/// 头部窗口按行边界结束：最多再多读 64 KiB 找换行。
 fn head_end(bytes: &[u8], head: usize) -> usize {
     let mut end = head.min(bytes.len());
     let limit = bytes.len().min(end + LINE_SCAN_BYTES as usize);
@@ -218,13 +218,13 @@ fn truncation_marker(dropped: u64) -> String {
         return format!("\n…（中间已截断 {dropped} B）…\n");
     }
     format!(
-        "\n…（中间已截断 {} KB）…\n",
+        "\n…（中间已截断 {} KiB）…\n",
         (dropped as f64 / 1024.0).round() as u64
     )
 }
 
-/// 整份读的上限：头 + 尾缓冲能覆盖的全部范围（2 MB + 两次行扫描余量）。
-/// 只比 2 MB 多一点的文件整份给出，不因为按行对齐在中间凭空丢几十 KB。
+/// 整份读的上限：头 + 尾缓冲能覆盖的全部范围（2 MiB + 两次行扫描余量）。
+/// 只比 2 MiB 多一点的文件整份给出，不因为按行对齐在中间凭空丢几十 KiB。
 fn whole_file_limit() -> u64 {
     CAP_BYTES + LINE_SCAN_BYTES * 2
 }
@@ -422,7 +422,7 @@ impl StreamState {
         let tail: Vec<u8> = self.tail.into_iter().collect();
         let tail_index = tail.len().saturating_sub(TAIL_BYTES as usize);
         let tail_begin = tail_start(&tail, tail_index);
-        // tail 是流里最近的 TAIL_BYTES + 64 KB；它之前的字节在 head 里，或者已被环形队列丢掉。
+        // tail 是流里最近的 TAIL_BYTES + 64 KiB；它之前的字节在 head 里，或者已被环形队列丢掉。
         let tail_offset = self.total.saturating_sub(tail.len() as u64);
         let dropped = (tail_offset as usize + tail_begin).saturating_sub(head_stop);
         let text = format!(
@@ -894,10 +894,10 @@ fn format_bytes(bytes: u64) -> String {
     }
     if bytes < 1024 * 1024 {
         let value = (bytes as f64 / 1024.0 * 10.0).round() / 10.0;
-        return format!("{} KB", trim_zero(value));
+        return format!("{} KiB", trim_zero(value));
     }
     let value = (bytes as f64 / 1024.0 / 1024.0 * 10.0).round() / 10.0;
-    format!("{} MB", trim_zero(value))
+    format!("{} MiB", trim_zero(value))
 }
 
 fn build_export(
@@ -910,7 +910,7 @@ fn build_export(
     out.push_str(client_text.trim_end());
     out.push_str("\n\n===== 本机日志 =====\n");
     out.push_str(&format!(
-        "系统 {} · 部署 {} · 每段最多 2 MB（头 512 KB + 尾 1.5 MB）\n",
+        "系统 {} · 部署 {} · 每段最多 2 MiB（头 512 KiB + 尾 1.5 MiB）\n",
         os_name(),
         code
     ));
@@ -1066,7 +1066,7 @@ mod tests {
         assert!(window.text.starts_with("0123456789"));
         assert!(window.text.ends_with(line));
         assert!(window.text.contains("中间已截断"));
-        // 2 MB 窗口 + 截断行，远小于原始 4.5 MB。
+        // 2 MiB 窗口 + 截断行，远小于原始 4.5 MiB。
         assert!(window.text.len() < (CAP_BYTES + 4096) as usize);
         let _ = fs::remove_dir_all(&dir);
     }
@@ -1174,9 +1174,9 @@ mod tests {
     fn formats_bytes_like_the_page() {
         assert_eq!(format_bytes(0), "0 B");
         assert_eq!(format_bytes(1023), "1023 B");
-        assert_eq!(format_bytes(1024), "1 KB");
-        assert_eq!(format_bytes(1536), "1.5 KB");
-        assert_eq!(format_bytes(2 * 1024 * 1024), "2 MB");
+        assert_eq!(format_bytes(1024), "1 KiB");
+        assert_eq!(format_bytes(1536), "1.5 KiB");
+        assert_eq!(format_bytes(2 * 1024 * 1024), "2 MiB");
     }
 
     #[test]
@@ -1196,7 +1196,7 @@ mod tests {
         let text = build_export("prod", "===== header =====\n", &segments, &notes);
         assert!(text.starts_with("===== header =====\n\n===== 本机日志 ====="));
         assert!(text.contains("未包含\n- 本机服务端 · 未安装"));
-        assert!(text.contains("===== 接入器日志 · daemon.log · 1 KB · 完整 =====\nline-1\nline-2"));
+        assert!(text.contains("===== 接入器日志 · daemon.log · 1 KiB · 完整 =====\nline-1\nline-2"));
     }
 
     #[test]
@@ -1383,7 +1383,7 @@ mod tests {
         assert!(content.len() as u64 > CAP_BYTES);
         let window = read_file_window(&path).unwrap();
         assert_eq!(window.bytes, content.len() as u64);
-        assert!(!window.truncated, "只比 2 MB 多一点的文件不该标截断");
+        assert!(!window.truncated, "只比 2 MiB 多一点的文件不该标截断");
         assert!(!window.text.contains("中间已截断"));
         assert_eq!(window.text, content);
         let _ = fs::remove_dir_all(&dir);
@@ -1407,7 +1407,7 @@ mod tests {
         let window = read_file_window(&path).unwrap();
         assert!(window.truncated);
         assert!(window.text.contains("中间已截断"));
-        assert!(!window.text.contains("截断 0 KB"), "不能写「截断 0 KB」");
+        assert!(!window.text.contains("截断 0 KiB"), "不能写「截断 0 KiB」");
         assert!(window.text.len() < (whole_file_limit() + 4096) as usize);
         let _ = fs::remove_dir_all(&dir);
     }
@@ -1436,6 +1436,6 @@ mod tests {
         let window = state.into_window();
         assert!(window.truncated);
         assert!(window.text.contains("中间已截断"));
-        assert!(!window.text.contains("截断 0 KB"), "不能写「截断 0 KB」");
+        assert!(!window.text.contains("截断 0 KiB"), "不能写「截断 0 KiB」");
     }
 }

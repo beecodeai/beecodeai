@@ -15,25 +15,7 @@ import type {
   ThermalCategory,
   ThermalSensor,
 } from '@/lib/schemas/computer-capabilities'
-
-const GB = 1024 * 1024 * 1024
-const MB = 1024 * 1024
-const KB = 1024
-
-/** 字节 → 人类可读 */
-export function formatBytes(bytes: number): string {
-  if (bytes >= GB) return `${(bytes / GB).toFixed(1)} GB`
-  if (bytes >= MB) return `${Math.round(bytes / MB)} MB`
-  if (bytes >= KB) return `${Math.round(bytes / KB)} KB`
-  return `${Math.round(bytes)} B`
-}
-
-/** 字节/秒 → 人类可读速率 */
-export function formatBps(bps: number): string {
-  if (bps >= MB) return `${(bps / MB).toFixed(1)} MB/s`
-  if (bps >= KB) return `${Math.round(bps / KB)} KB/s`
-  return `${Math.round(bps)} B/s`
-}
+import { formatBytes } from '@/utils/format-bytes'
 
 /** 核数 → 一位小数 */
 export function formatCores(cores: number): string {

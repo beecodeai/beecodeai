@@ -2,9 +2,9 @@
  * 诊断日志存储 sink（任务 #43782 可观测性 PR2）
  *
  * - console hook（app-diagnostics）通过 recordLine() 写入一条已格式化的行；
- * - native（Capacitor）：写 Directory.Data 下 diagnostics/app.log，单文件 2MB，
- *   满则轮转为 app.<timestamp>.log，保留最近 5 个文件（总上限 10MB）；
- * - Web：只维护内存数组，按字节淘汰最旧，上限 2MB，不落盘；
+ * - native（Capacitor）：写 Directory.Data 下 diagnostics/app.log，单文件 2 MiB，
+ *   满则轮转为 app.<timestamp>.log，保留最近 5 个文件（总上限 10 MiB）；
+ * - Web：只维护内存数组，按字节淘汰最旧，上限 2 MiB，不落盘；
  * - 写盘走最小串行写队列（Promise 链）+ 500ms/50 行缓冲，recordLine 不阻塞调用方。
  *
  * 本模块自身的错误一律使用模块加载时捕获的原始 console 方法输出，
@@ -14,17 +14,18 @@
 import { buildId } from '@/lib/build-id'
 import { localRuntime } from '@/services/local-runtime'
 import { getServerUrl } from '@/services/server-url'
+import { formatBytes } from '@/utils/format-bytes'
 import { isCapacitor, isTauri } from '@/utils/platform'
 
 // ─── 常量 ────────────────────────────────────────────────────────────────
 
-/** native 单文件上限：2MB。 */
+/** native 单文件上限：2 MiB。 */
 export const NATIVE_FILE_CAP_BYTES = 2 * 1024 * 1024
 /** native 保留文件数（含当前 app.log）。 */
 export const MAX_RETAINED_FILES = 5
-/** native 总上限：5 × 2MB = 10MB。 */
+/** native 总上限：5 × 2 MiB = 10 MiB。 */
 export const NATIVE_TOTAL_CAP_BYTES = NATIVE_FILE_CAP_BYTES * MAX_RETAINED_FILES
-/** Web 内存上限：2MB。 */
+/** Web 内存上限：2 MiB。 */
 export const WEB_CAP_BYTES = 2 * 1024 * 1024
 
 const LOG_DIR = 'diagnostics'
@@ -69,7 +70,7 @@ export interface DiagnosticSummary {
 export interface DiagnosticLogOptions {
   native: boolean
   storage?: DiagnosticStorage
-  /** native：由 JS 选出最旧 / 最新文件，原生只读首尾行；避免整份读两个 2MB 文件。 */
+  /** native：由 JS 选出最旧 / 最新文件，原生只读首尾行；避免整份读两个 2 MiB 文件。 */
   readEdges?: (files: string[]) => Promise<{ oldest: string | null; newest: string | null }>
 }
 
@@ -424,7 +425,7 @@ export class DiagnosticLog {
     return { oldest, newest, bytes, capBytes: this.capBytes, available: this.available }
   }
 
-  /** 客户端段：全部轮转日志拼起来，按 UTF-8 字节切「头 512KB + 尾 1.5MB」。 */
+  /** 客户端段：全部轮转日志拼起来，按 UTF-8 字节切「头 512 KiB + 尾 1.5 MiB」。 */
   async exportClientSegment(): Promise<DiagnosticSegment> {
     const { text, errors } = await this.collectClientText()
     const bytes = this.native ? await this.totalFileBytes() : this.memoryBytes
@@ -632,10 +633,10 @@ export function getSummary(): Promise<DiagnosticSummary> {
 
 /** 预览每段展示的行数：人读日志的单位是行，不是字节。 */
 export const PREVIEW_LINES_PER_SEGMENT = 50
-/** 导出时每段取多少：头 512KB + 尾 1.5MB。 */
+/** 导出时每段取多少：头 512 KiB + 尾 1.5 MiB。 */
 export const SEGMENT_CAP_BYTES = 2 * 1024 * 1024
 const SEGMENT_HEAD_BYTES = 512 * 1024
-/** 行边界最多再找 64KB：单行超过窗口时宁可在行内截断，也不能把整行/整文件读进内存。 */
+/** 行边界最多再找 64 KiB：单行超过窗口时宁可在行内截断，也不能把整行/整文件读进内存。 */
 const LINE_SCAN_BYTES = 64 * 1024
 
 /** 一段诊断日志：本机服务侧由 native 读，客户端段由这里切。 */
@@ -656,17 +657,6 @@ export interface DiagnosticSegment {
 export interface DiagnosticExcerpt {
   text: string
   bytes: number
-}
-
-/** 去掉整数后的 .0：166.0 KB → 166 KB，2.0 MB → 2 MB。 */
-function trimZero(value: string): string {
-  return value.endsWith('.0') ? value.slice(0, -2) : value
-}
-
-export function formatDiagnosticBytes(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`
-  if (bytes < 1024 * 1024) return `${trimZero((bytes / 1024).toFixed(1))} KB`
-  return `${trimZero((bytes / 1024 / 1024).toFixed(1))} MB`
 }
 
 /** 头部窗口按行边界结束：最多再多读一行。 */
@@ -708,7 +698,7 @@ export function byteWindow(
   const head = decoder.decode(bytes.slice(0, headStop))
   const tail = decoder.decode(bytes.slice(tailBegin))
   return {
-    text: `${head}\n…（中间已截断 ${Math.round(dropped / 1024)} KB）…\n${tail}`,
+    text: `${head}\n…（中间已截断 ${formatBytes(dropped)}）…\n${tail}`,
     truncated: true,
   }
 }
@@ -717,8 +707,8 @@ function segmentHeader(segment: DiagnosticSegment, omitted: boolean): string {
   if (segment.error) return `===== ${segment.title} · 读取失败 =====`
   if (segment.missing) return `===== ${segment.title} · 没有这个文件 =====`
   if (segment.bytes === 0) return `===== ${segment.title} · 空 =====`
-  const size = formatDiagnosticBytes(segment.bytes)
-  // 预览只取最近 50 行：段头说明的是「预览少显示了」，不是 2MB 窗口截断。
+  const size = formatBytes(segment.bytes)
+  // 预览只取最近 50 行：段头说明的是「预览少显示了」，不是 2 MiB 窗口截断。
   return omitted
     ? `===== ${segment.title} · ${size} · 最近 ${PREVIEW_LINES_PER_SEGMENT} 行 =====`
     : `===== ${segment.title} · ${size} =====`
@@ -727,7 +717,7 @@ function segmentHeader(segment: DiagnosticSegment, omitted: boolean): string {
 /**
  * 预览：每段只取最近 50 行，段头写清原始大小与是否截断。
  *
- * 不按字节设上限：字节会切在行中间，而且不同日志行长差三倍，同样 16KB 看到的行数完全不同。
+ * 不按字节设上限：字节会切在行中间，而且不同日志行长差三倍，同样 16 KiB 看到的行数完全不同。
  * 总量随段数自然有界（9 段 × 50 行），不随文件增长。
  */
 export function buildExcerpt(segments: DiagnosticSegment[]): DiagnosticExcerpt {

@@ -155,7 +155,7 @@ test('renders nine icon-only Session states and keeps long names inside narrow l
   await expect(page.getByText('电脑状态')).toBeVisible()
   await expect(page.getByText('实际模型')).toBeVisible()
   await expect(page.getByText('实际推理强度')).toBeVisible()
-  await expect(sessionInfoDialog.getByText('128.0 MB')).toBeVisible()
+  await expect(sessionInfoDialog.getByText('128.0 MiB')).toBeVisible()
   await expect(sessionInfoDialog.getByRole('button', { name: '复制工作目录' })).toBeVisible()
   await expect(sessionInfoDialog.getByText('改动文件')).toBeVisible()
   await expect(

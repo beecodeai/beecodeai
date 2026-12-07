@@ -65,11 +65,11 @@ describe('上传层关闭时保留最后的内容', () => {
         onUpload={vi.fn()}
       />,
     )
-    expect(screen.getByText('已选 2 张 · 共 2 KB')).toBeInTheDocument()
+    expect(screen.getByText('已选 2 张 · 共 2.0 KiB')).toBeInTheDocument()
 
     rerender(<ImageUploadSheet open={false} files={[]} onCancel={vi.fn()} onUpload={vi.fn()} />)
     expect(screen.getByTestId('upload-sheet')).toHaveAttribute('data-open', 'false')
-    expect(screen.getByText('已选 2 张 · 共 2 KB')).toBeInTheDocument()
+    expect(screen.getByText('已选 2 张 · 共 2.0 KiB')).toBeInTheDocument()
   })
 
   it('大文件上传确认层', () => {
@@ -77,7 +77,7 @@ describe('上传层关闭时保留最后的内容', () => {
     const { rerender } = render(
       <LargeFileUploadConfirmSheet open files={files} onCancel={vi.fn()} onConfirm={vi.fn()} />,
     )
-    expect(screen.getByText('已选 2 个 · 共 1 KB')).toBeInTheDocument()
+    expect(screen.getByText('已选 2 个 · 共 2 B')).toBeInTheDocument()
 
     rerender(
       <LargeFileUploadConfirmSheet
@@ -88,7 +88,7 @@ describe('上传层关闭时保留最后的内容', () => {
       />,
     )
     expect(screen.getByTestId('upload-sheet')).toHaveAttribute('data-open', 'false')
-    expect(screen.getByText('已选 2 个 · 共 1 KB')).toBeInTheDocument()
+    expect(screen.getByText('已选 2 个 · 共 2 B')).toBeInTheDocument()
     expect(screen.getByText('db-backup.tar.gz')).toBeInTheDocument()
   })
 
@@ -124,6 +124,6 @@ describe('上传层关闭时保留最后的内容', () => {
     rerender(<LargeFileUploadSheet open={false} job={null} {...props} />)
     expect(screen.getByTestId('upload-sheet')).toHaveAttribute('data-open', 'false')
     expect(screen.getByText('db-backup.tar.gz')).toBeInTheDocument()
-    expect(screen.getByText('已传 1 KB / 1 KB（50%）')).toBeInTheDocument()
+    expect(screen.getByText('已传 512 B / 1.0 KiB（50%）')).toBeInTheDocument()
   })
 })

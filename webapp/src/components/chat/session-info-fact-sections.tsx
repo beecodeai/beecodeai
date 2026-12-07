@@ -2,6 +2,7 @@ import { Check, Copy, GitBranch } from 'lucide-react'
 import { Button } from '@/components/ui'
 import { useClipboard } from '@/hooks/use-clipboard'
 import { type GitStatusResult, getGitBranchLabel } from '@/lib/schemas/agents-api'
+import { formatBytes } from '@/utils/format-bytes'
 
 export type WorkdirFact =
   | { status: 'loading' }
@@ -239,12 +240,6 @@ function resourceValues(fact: ResourceFact): {
   if (fact.status === 'loading') return { memory: '加载中…', processes: '加载中…' }
   if (fact.status === 'empty') return { memory: '暂无', processes: '暂无' }
   return { memory: '暂无', processes: '暂无', message: fact.message }
-}
-
-function formatBytes(bytes: number): string {
-  if (bytes === 0) return '0 B'
-  if (bytes >= 1024 * 1024 * 1024) return `${(bytes / (1024 * 1024 * 1024)).toFixed(1)} GB`
-  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
 }
 
 function formatTokens(tokens: number): string {

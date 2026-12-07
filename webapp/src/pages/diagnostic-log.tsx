@@ -15,7 +15,6 @@ import {
   type DiagnosticExcerpt,
   type DiagnosticSegment,
   type DiagnosticSummary,
-  formatDiagnosticBytes,
   getSummary,
 } from '@/services/diagnostic-log'
 import {
@@ -24,6 +23,7 @@ import {
   type LocalLogSegment,
   localRuntime,
 } from '@/services/local-runtime'
+import { formatBytes } from '@/utils/format-bytes'
 import { DiagnosticLogView } from './diagnostic-log-view'
 
 const WEB_NOTE = '日志只在本次运行期间保留，导出后可发给开发者排查问题。'
@@ -184,7 +184,7 @@ export function DiagnosticLogPage() {
 
   useEffect(() => {
     if (!copied || copiedBytesRef.current === null) return
-    toast.success(`已复制 ${formatDiagnosticBytes(copiedBytesRef.current)}`)
+    toast.success(`已复制 ${formatBytes(copiedBytesRef.current)}`)
     copiedBytesRef.current = null
   }, [copied])
 
@@ -199,7 +199,7 @@ export function DiagnosticLogPage() {
     earliest([summary?.oldest ?? null, ...serverSegments.map((item) => item.oldest ?? null)]),
     latest([summary?.newest ?? null, ...serverSegments.map((item) => item.newest ?? null)]),
   )
-  const sizeText = formatDiagnosticBytes(totalBytes)
+  const sizeText = formatBytes(totalBytes)
 
   const readHostPreview = useCallback(async (): Promise<{
     segments: DiagnosticSegment[]

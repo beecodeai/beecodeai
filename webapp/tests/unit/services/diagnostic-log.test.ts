@@ -174,7 +174,7 @@ describe('formatLogLine', () => {
 })
 
 describe('Web 内存 sink', () => {
-  it('记录条数 / 时间范围 / 字节数，capBytes 为 2MB', async () => {
+  it('记录条数 / 时间范围 / 字节数，capBytes 为 2 MiB', async () => {
     const log = new DiagnosticLog({ native: false })
     const older = `[2026-10-04T08:00:00.000Z] [app:info] first`
     const newer = `[2026-10-04T08:05:00.000Z] [app:info] second`
@@ -246,7 +246,7 @@ describe('native 文件 sink', () => {
     expect(summary.bytes).toBeGreaterThan(0)
   })
 
-  it('单文件超过 2MB 时轮转，保留最多 5 个文件', async () => {
+  it('单文件超过 2 MiB 时轮转，保留最多 5 个文件', async () => {
     const storage = new InMemoryStorage()
     const log = new DiagnosticLog({ native: true, storage })
     for (let i = 0; i < MAX_RETAINED_FILES + 2; i++) {
@@ -301,7 +301,7 @@ function makeSegment(overrides: Partial<DiagnosticSegment> = {}): DiagnosticSegm
 }
 
 describe('byteWindow', () => {
-  it('超过 2MB 时保留头 512KB + 尾，标注截断', () => {
+  it('超过 2 MiB 时保留头 512 KiB + 尾，标注截断', () => {
     const head = 'H'.repeat(600 * 1024)
     const middle = 'M'.repeat(3 * 1024 * 1024)
     const tail = 'T'.repeat(2 * 1024 * 1024)

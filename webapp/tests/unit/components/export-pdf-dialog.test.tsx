@@ -1,7 +1,8 @@
 import { render, screen } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 
-import { ExportPdfDialog, formatBytes } from '@/components/attachment-preview/export-pdf-dialog'
+import { ExportPdfDialog } from '@/components/attachment-preview/export-pdf-dialog'
+import { formatBytes } from '@/utils/format-bytes'
 
 const noop = { onClose: vi.fn(), onOpen: vi.fn(), onShare: vi.fn(), onRetry: vi.fn() }
 
@@ -30,7 +31,7 @@ describe('ExportPdfDialog', () => {
       />,
     )
     expect(screen.getByText('a.pdf')).toBeInTheDocument()
-    expect(screen.getByText('2.0 KB · 3 页 · 已保存到「下载」')).toBeInTheDocument()
+    expect(screen.getByText('2.0 KiB · 3 页 · 已保存到「下载」')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '打开' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '分享' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '关闭' })).toBeInTheDocument()
@@ -76,7 +77,7 @@ describe('ExportPdfDialog', () => {
 
   it('formatBytes', () => {
     expect(formatBytes(512)).toBe('512 B')
-    expect(formatBytes(2048)).toBe('2.0 KB')
-    expect(formatBytes(3 * 1024 * 1024)).toBe('3.0 MB')
+    expect(formatBytes(2048)).toBe('2.0 KiB')
+    expect(formatBytes(3 * 1024 * 1024)).toBe('3.0 MiB')
   })
 })

@@ -2,8 +2,8 @@
 /**
  * 构建手机服务端内置的 Meilisearch（aarch64-linux-android，bionic）。
  *
- * 为什么自建：官方 linux-aarch64 包 334.6MiB，其中约 282MB 是日文 UniDic / 韩文 ko-dic
- * 词典（默认 feature `all-tokenizations`）。我们只用中文，裁掉后 48MB 左右。
+ * 为什么自建：官方 linux-aarch64 包 334.6 MiB，其中约 269 MiB 是日文 UniDic / 韩文 ko-dic
+ * 词典（默认 feature `all-tokenizations`）。我们只用中文，裁掉后约 46 MiB。
  * 详见同目录 README.md。
  *
  * 不改上游源码：只用官方支持的 `--no-default-features --features chinese` 和标准 cargo
