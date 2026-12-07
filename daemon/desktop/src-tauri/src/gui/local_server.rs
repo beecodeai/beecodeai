@@ -1250,6 +1250,41 @@ mod tests {
     }
 
     #[test]
+    fn health_waits_for_a_slow_server_beyond_three_seconds() {
+        // 真实路径回归：服务端数据库探测预算 5 秒，读状态的客户端超时必须大于它。
+        // 这里起一个 5 秒后才回响应的服务：旧的 3 秒超时会返回 None（界面判「服务不可用」），
+        // 10 秒超时必须读到 ready。
+        use std::io::{Read, Write};
+        use std::net::TcpListener;
+        use std::time::{Duration, Instant};
+
+        let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
+        let addr = listener.local_addr().expect("addr");
+        std::thread::spawn(move || {
+            if let Ok((mut stream, _)) = listener.accept() {
+                let mut buf = [0u8; 1024];
+                let _ = stream.read(&mut buf);
+                std::thread::sleep(Duration::from_secs(5));
+                let body = r#"{"ready":true,"initialized":false,"search":{"state":"normal"}}"#;
+                let response = format!(
+                    "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{}",
+                    body.len(),
+                    body
+                );
+                let _ = stream.write_all(response.as_bytes());
+            }
+        });
+
+        let started = Instant::now();
+        let health = health(&format!("http://{addr}")).expect("10 秒超时内必须读到 health");
+        assert!(health.ready);
+        assert!(
+            started.elapsed() >= Duration::from_secs(4),
+            "必须真的等到慢服务端（否则测的不是超时放宽）"
+        );
+    }
+
+    #[test]
     fn install_script_accepts_current_and_legacy_shebang() {
         // 站点脚本现在是 env bash；旧版是 /bin/sh；两种都要能装。
         assert!(is_install_script("#!/bin/sh\n# BeeCodeAI\n"));
