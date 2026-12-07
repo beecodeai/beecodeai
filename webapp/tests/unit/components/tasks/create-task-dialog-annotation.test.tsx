@@ -17,6 +17,7 @@ const editorSpies = vi.hoisted(() => ({
   removeAttachment: vi.fn(),
   ensureReadyImage: vi.fn(() => ({ key: 'ensured-key', created: true })),
   uploadPendingImage: vi.fn(async () => true),
+  focus: vi.fn(),
 }))
 
 vi.mock('@/components/tasks/task-message-editor', async () => {
@@ -44,7 +45,7 @@ vi.mock('@/components/tasks/task-message-editor', async () => {
         insertUserMention: () => undefined,
         consumeMentionTrigger: () => undefined,
         getMentionedAgentIds: () => [],
-        focus: () => undefined,
+        focus: editorSpies.focus,
       }))
       return (
         <div>
@@ -166,6 +167,7 @@ describe('创建任务层：图片标注接线', () => {
     useCreateTaskStore.setState({ open: false })
     createTask.mockClear()
     editorSpies.replaceInlineImage.mockClear()
+    editorSpies.focus.mockClear()
   })
 
   it('点描述里的图片打开整页标注页，完成后回到创建层', async () => {
@@ -179,6 +181,8 @@ describe('创建任务层：图片标注接线', () => {
     fireEvent.click(screen.getByRole('button', { name: '完成' }))
     await waitFor(() => expect(screen.queryByText('标注画布')).toBeNull())
     expect(useCreateTaskStore.getState().open).toBe(true)
+    // 标注页收起后焦点回到正文：手机端键盘随焦点弹回，用户接着写。
+    await waitFor(() => expect(editorSpies.focus).toHaveBeenCalled())
   })
 
   it('标注页开着按 Esc 只关标注，创建层不关', async () => {

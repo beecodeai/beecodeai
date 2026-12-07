@@ -355,6 +355,18 @@ export function CreateTaskDialog() {
     window.setTimeout(() => editorRef.current?.focus(), delay)
   }
 
+  // 标注页是整屏层：打开时焦点被移出正文，手机键盘随之收起；
+  // 收起后要把焦点还给正文、恢复输入状态，和代码库 / 重复 / 成员选择器关闭后一致。
+  const annotationOpen = annotation.target !== null
+  const annotationOpenRef = useRef(false)
+  useEffect(() => {
+    const wasOpen = annotationOpenRef.current
+    annotationOpenRef.current = annotationOpen
+    if (!open || !wasOpen || annotationOpen) return
+    const timer = window.setTimeout(() => editorRef.current?.focus(), 150)
+    return () => window.clearTimeout(timer)
+  }, [open, annotationOpen])
+
   const insertAgent = (agentId: number) => {
     const agent = agents.find((item) => item.id === agentId)
     editorRef.current?.insertMention(agentId, agent?.name ?? '智能体')
