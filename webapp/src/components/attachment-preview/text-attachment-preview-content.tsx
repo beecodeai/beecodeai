@@ -44,9 +44,23 @@ const PdfPreviewContent = lazy(() => import('./pdf-preview-content'))
 // Office（表格 / Word / PPT）运行时单独懒加载，不进主包。
 const OfficePreviewContent = lazy(() => import('./office-preview-content'))
 
+/**
+ * 整屏预览的正文列宽度上限（CSS px）。
+ *
+ * 依据：prose-lg 18px、扣掉正文列 32px 内边距后，1080 一行约 58 个中文字——
+ * 已超过常见 30–40 字/行的舒适上沿，靠 32px 行高兜住，不再往上放宽。
+ * 面板内预览用 `full`（用满面板），不读这个值。
+ */
+export const DOCUMENT_COLUMN_MAX_WIDTH = 1080
+
 interface TextAttachmentPreviewContentProps {
   target: Extract<AttachmentPreviewTarget, { kind: 'text' }>
   onClose: () => void
+  /**
+   * 正文列宽度：document = 整屏预览，正文列 1080 居中、滚动层仍通栏；
+   * full = 面板内预览，正文用满可用宽度。必填，避免漏传后静默走错分支。
+   */
+  contentWidth: 'full' | 'document'
   nested?: boolean
   onPreviewRequest?: AttachmentPreviewRequestHandler
   onMentionClick?: (mention: MentionInfo) => void
@@ -258,6 +272,7 @@ function HtmlPreviewFrame({ url, title }: { url: string; title: string }) {
 export function TextAttachmentPreviewContent({
   target,
   onClose,
+  contentWidth,
   nested,
   onPreviewRequest,
   onMentionClick,
@@ -514,34 +529,48 @@ export function TextAttachmentPreviewContent({
     if (isMarkdown) {
       // 阅读态容器常挂：raw 模式下用 hidden 隐藏，保证「导出 PDF」在任意模式都可用。
       // 导出只克隆 DOM、在离屏 iframe 内测量，不读源容器布局，故隐藏不影响导出。
+      // 滚动层永远通栏（滚动条贴视口/面板的右缘），限宽只落在里面的正文列。
+      const columnClassName = contentWidth === 'document' ? 'mx-auto w-full' : 'w-full'
+      const columnStyle =
+        contentWidth === 'document' ? { maxWidth: DOCUMENT_COLUMN_MAX_WIDTH } : undefined
       const reading = (
         <div
           ref={exportContainerRef}
-          className={mode === 'raw' ? 'hidden' : 'mx-auto w-full max-w-3xl flex-1 overflow-auto'}
+          // raw 模式下这层只是给导出保留的隐藏容器，滚动条在下面那个通栏层上。
+          data-testid={mode === 'raw' ? undefined : 'text-preview-scroller'}
+          className={mode === 'raw' ? 'hidden' : 'min-h-0 flex-1 overflow-auto'}
         >
-          <MarkdownRenderer
-            content={content}
-            className="p-4"
-            variant="document"
-            enableImagePreview
-            onPreviewRequest={handlePreviewRequest}
-            imagePreviewKeyPrefix={target.attachmentSrc}
-            onMentionClick={onMentionClick}
-            pullRequestLinks={pullRequestLinks ?? resolvedPullRequestLinks}
-            pullRequestStates={pullRequestStates}
-            onPullRequestClick={onPullRequestClick}
-          />
+          <div className={columnClassName} style={columnStyle}>
+            <MarkdownRenderer
+              content={content}
+              className="p-4"
+              variant="document"
+              enableImagePreview
+              onPreviewRequest={handlePreviewRequest}
+              imagePreviewKeyPrefix={target.attachmentSrc}
+              onMentionClick={onMentionClick}
+              pullRequestLinks={pullRequestLinks ?? resolvedPullRequestLinks}
+              pullRequestStates={pullRequestStates}
+              onPullRequestClick={onPullRequestClick}
+            />
+          </div>
         </div>
       )
       body =
         mode === 'raw' ? (
           <>
-            <pre
-              data-testid="raw-source"
-              className="mx-auto w-full max-w-3xl flex-1 overflow-auto whitespace-pre-wrap break-words p-4 font-mono text-sm"
-            >
-              {content}
-            </pre>
+            <div data-testid="text-preview-scroller" className="min-h-0 flex-1 overflow-auto">
+              <pre
+                data-testid="raw-source"
+                className={cn(
+                  columnClassName,
+                  'whitespace-pre-wrap break-words p-4 font-mono text-sm',
+                )}
+                style={columnStyle}
+              >
+                {content}
+              </pre>
+            </div>
             {reading}
           </>
         ) : (
