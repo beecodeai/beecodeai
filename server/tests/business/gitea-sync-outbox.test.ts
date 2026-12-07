@@ -1,6 +1,7 @@
 import { eq } from 'drizzle-orm'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { giteaSyncOutbox, repos, teams, users } from '../../src/db/schema.js'
+import { isGiteaConfigured } from '../../src/gitea-config.js'
 import {
   claimNextGiteaSync,
   enqueueGiteaSync,
@@ -128,6 +129,50 @@ describe('gitea sync outbox', () => {
     ])
 
     expect(await enqueueTeamRepoRows(target.database.orm, teamId)).toEqual([Number(usable?.id)])
+  })
+
+  it('treats a missing token or an invalid URL as not configured', () => {
+    const base = {
+      orgName: 'beecodeai',
+      giteaUrl: 'http://gitea.test:3000',
+      serviceToken: 'token',
+      missing: [] as string[],
+    }
+    expect(isGiteaConfigured(base)).toBe(true)
+    expect(isGiteaConfigured({ ...base, missing: ['服务令牌'] })).toBe(false)
+    expect(isGiteaConfigured({ ...base, giteaUrl: 'ftp://gitea.test' })).toBe(false)
+    expect(isGiteaConfigured({ ...base, giteaUrl: '' })).toBe(false)
+  })
+
+  it('does not process outbox rows while Gitea is not configured', async () => {
+    const now = Date.now()
+    const [user] = await target.database.orm
+      .insert(users)
+      .values({
+        account: 'idle@example.com',
+        displayName: 'Idle',
+        status: 'active',
+        createdAt: now,
+        updatedAt: now,
+      })
+      .returning({ id: users.id })
+    await enqueueGiteaSync(target.database.orm, 'user', Number(user?.id))
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    const worker = new GiteaSyncWorker(target.database.orm, {
+      encrypt: (value: string) => value,
+      decrypt: (value: string) => value,
+    } as never)
+    worker.start()
+    await new Promise((resolve) => setTimeout(resolve, 150))
+    await worker.stop()
+
+    const [row] = await target.database.orm
+      .select()
+      .from(giteaSyncOutbox)
+      .where(eq(giteaSyncOutbox.targetKind, 'user'))
+    expect(row?.attempts).toBe(0)
+    expect(row?.lastError).toBeNull()
+    expect(warn).not.toHaveBeenCalledWith('[gitea] 收敛失败', expect.anything())
   })
 
   it('worker records a failure instead of throwing out of the loop', async () => {

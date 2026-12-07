@@ -34,10 +34,8 @@ All duration values are integer milliseconds, except `BEECODEAI_SERVER_TASK_TTL`
 | `BEECODEAI_SERVER_MEILISEARCH_URL` | none | internal Meilisearch URL; search is unavailable when omitted |
 | `BEECODEAI_SERVER_MEILISEARCH_API_KEY` | none | Meilisearch key used only by Server |
 | `BEECODEAI_SERVER_MEILISEARCH_INDEX` | `tasks` | Meilisearch index name; also changeable at runtime from the App |
-| `BEECODEAI_SERVER_SEARCH_SYNC_INTERVAL_MS` | `500` | outbox worker polling interval |
 | `BEECODEAI_SERVER_ATTACHMENT_DIR` | `data/attachments` | center attachment bytes |
 | `BEECODEAI_SERVER_DAEMON_TIMEOUT_MS` | `30000` | single direct Daemon request deadline |
-| `BEECODEAI_SERVER_SCHEDULER_INTERVAL_MS` | `30000` | recurring/follow-up scan |
 | `BEECODEAI_SERVER_AUTO_FOLLOW_UP_MS` | `900000` | inactivity window |
 | `BEECODEAI_SERVER_TASK_TTL` | `600` | closed Task work-directory cleanup delay in seconds (default 10 minutes); zero disables cleanup. Session messages (Daemon `session-stores`) are kept for 365 days after the task closes (fixed policy) |
 | `BEECODEAI_SERVER_CLIENT_IP_MODE` | `direct` | 来源 IP 解析模式：`direct`=只信 TCP 对端；`internal-proxy`=信前置代理**覆盖**的 `X-Forwarded-For` 最左有效 IP（保留内网/Tailscale）。非法/缺省值 fail-closed 为 `direct` |

@@ -115,7 +115,11 @@ const updateConfig: RpcHandler = async (ctx, raw) => {
   // 提交成功后立刻让搜索服务重读配置：APP 改完立即生效，无需重启。
   await ctx.deps.search.reloadConfig()
   // Git 配置变更后作废缓存的 OIDC provider：保存 client 凭据后不重启即生效。
-  if (entries.some((entry) => isGiteaConfigKey(entry.key))) ctx.deps.oidc.reloadConfig()
+  if (entries.some((entry) => isGiteaConfigKey(entry.key))) {
+    ctx.deps.oidc.reloadConfig()
+    // 同步 worker 未配置时按 5 分钟档轮询；配置保存后立即切回 10 秒档并开始消费。
+    ctx.deps.giteaSyncWorker.wake()
+  }
   // 清空操作的 console 日志；auditEvents 留痕已在上面的同事务里完成。
   logServerConfigClear(
     plan.entries

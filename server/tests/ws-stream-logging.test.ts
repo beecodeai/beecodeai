@@ -20,6 +20,48 @@ function makeDeps(): ServerDependencies {
 }
 
 describe('ws stream logging integration', () => {
+  it('does not leak rejections when session responses fail to send', async () => {
+    const rejections: unknown[] = []
+    const onRejection = (reason: unknown) => {
+      rejections.push(reason)
+    }
+    process.on('unhandledRejection', onRejection)
+    const handler = createStreamUpgradeHandler(makeDeps(), {
+      // 模拟 socket 已断：所有会话响应发送都 reject。
+      send: async () => {
+        throw new Error('socket gone')
+      },
+    })
+    const server = createServer()
+    attachUpgradeDispatcher(server, { '/api/ws/stream': handler.handleUpgrade })
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+    const address = server.address()
+    const port = typeof address === 'object' && address ? address.port : 0
+    const client = new WebSocket(`ws://127.0.0.1:${port}/api/ws/stream`, [
+      'beecodeai.session',
+      'beecodeai.token.test-token',
+    ])
+    try {
+      await new Promise<void>((resolve, reject) => {
+        client.once('open', () => resolve())
+        client.once('error', reject)
+      })
+      client.send(JSON.stringify({ type: 'ping' }))
+      client.send(JSON.stringify({ type: 'unsubscribe', requestId: 'rpc-1', sessionId: 1 }))
+      client.send(JSON.stringify({ type: 'unsubscribe-task', requestId: 'rpc-2', taskId: 1 }))
+      await new Promise((resolve) => setTimeout(resolve, 150))
+      // ping / unsubscribe / unsubscribe-task 三处发送都失败，但都被就地收口，连接不因 rejection 断开。
+      expect(rejections).toEqual([])
+      expect(client.readyState).toBe(WebSocket.OPEN)
+    } finally {
+      process.off('unhandledRejection', onRejection)
+      client.close()
+      await new Promise<void>((resolve) => client.once('close', () => resolve()))
+      await handler.close()
+      await new Promise<void>((resolve) => server.close(() => resolve()))
+    }
+  })
+
   afterEach(() => vi.restoreAllMocks())
 
   it('logs upgrade/auth/handshake/rpc/close with requestId and never logs the token', async () => {

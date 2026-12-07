@@ -18,7 +18,11 @@ import { HumanSessionRevocations } from './human-session-revocations.js'
 import { OidcService } from './oidc/oidc-service.js'
 import { Scheduler } from './scheduler.js'
 import { resolveRebuildBatchLimits } from './search/search-rebuild.js'
-import { SearchService, type SearchSystem } from './search/search-service.js'
+import {
+  SEARCH_ACTIVE_INTERVAL_MS,
+  SearchService,
+  type SearchSystem,
+} from './search/search-service.js'
 import { createSecretBox, type SecretBox } from './secret-box.js'
 import { readServerConfigRows, resolveServerConfigValue } from './server-config.js'
 import { SessionCoordinator } from './session-coordinator.js'
@@ -191,7 +195,7 @@ export function createServerDependencies(
           indexName: options.meilisearchIndex ?? read('BEECODEAI_SERVER_MEILISEARCH_INDEX'),
         }
       },
-      syncIntervalMs: options.searchSyncIntervalMs ?? 500,
+      syncIntervalMs: options.searchSyncIntervalMs ?? SEARCH_ACTIVE_INTERVAL_MS,
       // 部署级配置：Meilisearch 容器的内存上限（MiB），只用于决定重建批次大小。
       rebuildBatchLimits: resolveRebuildBatchLimits(
         Number(process.env.BEECODEAI_SERVER_MEILISEARCH_MEMORY_MB ?? ''),

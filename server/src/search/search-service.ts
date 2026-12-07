@@ -17,6 +17,11 @@ export type SearchState = 'normal' | 'degraded' | 'rebuilding' | 'unavailable'
 /** 单次 tick 的默认超时（不含重建）：超过就让出 tick，避免一次挂住的请求永久阻塞消费。 */
 const DEFAULT_TICK_TIMEOUT_MS = 60_000
 
+/** 有工作时的消费间隔：用户刚写的内容 ≤0.5s 进索引。 */
+export const SEARCH_ACTIVE_INTERVAL_MS = 500
+/** 连续空闲时的最大间隔：空闲后第一条新内容最坏 10s 进索引（产品自身的延迟口径是 30s）。 */
+export const SEARCH_IDLE_MAX_INTERVAL_MS = 10_000
+
 /** 超时哨兵：区分"真的没有排队重建"（空数组）与"顶部查询超时"。 */
 const TICK_TIMEOUT = Symbol('search-tick-timeout')
 
@@ -133,6 +138,10 @@ export class SearchService implements SearchSystem {
   private timer: NodeJS.Timeout | null = null
   private started = false
   private running: Promise<void> | null = null
+  /** 连续空闲轮数：0 = 有工作，>0 时按指数退避，直到 idleMaxIntervalMs。 */
+  private idleTicks = 0
+  /** 跑动中被外部 kick：本轮结束后立刻续排，保证不丢调度。 */
+  private kicked = false
   private activeIndex = false
   /** 当前 tick 阶段、进入时间、进入该阶段的调用栈：只用于超时日志定位。 */
   private tickPhase: string | null = null
@@ -163,7 +172,10 @@ export class SearchService implements SearchSystem {
       indexName?: string
       /** 附件正文读取根目录：worker 与 rebuild 读取 Markdown 附件用。 */
       attachmentDir: string
+      /** 有工作时的消费间隔（测试注入小值）。 */
       syncIntervalMs: number
+      /** 连续空闲时的间隔上限；省略时取 max(syncIntervalMs, 10s)。 */
+      idleMaxIntervalMs?: number
       /** 重建批次上限；省略时用默认 16 MiB / 1000 篇。 */
       rebuildBatchLimits?: RebuildBatchLimits
       requestTimeoutMs: number
@@ -250,12 +262,11 @@ export class SearchService implements SearchSystem {
         // 直到有人读取 status 或重启。消费用非阻塞 tick：不把一次长重建/慢写入
         // 变成配置接口的等待时间。
         await this.probeActiveIndex()
-        this.tick()
+        this.kick()
       }
-      this.beginTimer()
     } else if (!this.client && this.timer) {
       // 已配置 → 未配置：停 timer、状态回 unavailable。
-      clearInterval(this.timer)
+      clearTimeout(this.timer)
       this.timer = null
       this.activeIndex = false
     }
@@ -274,10 +285,41 @@ export class SearchService implements SearchSystem {
     return this.applySettings(settings)
   }
 
-  private beginTimer(): void {
-    if (!this.client || this.timer) return
-    this.timer = setInterval(() => this.tick(), this.options.syncIntervalMs)
-    this.timer.unref()
+  /**
+   * 外部触发（启动、重建请求、配置变更）：清掉已排的 timer 并尽快跑一轮。
+   * 正在跑时不另起一条链，交给本轮的 finally 立即续排。
+   */
+  private kick(): void {
+    if (!this.started || !this.client) return
+    this.idleTicks = 0
+    if (this.timer) {
+      clearTimeout(this.timer)
+      this.timer = null
+    }
+    if (this.running) {
+      this.kicked = true
+      return
+    }
+    // 直接跑一轮（与旧 setInterval 路径的首轮一致），下一轮由 finally 续排。
+    this.tick()
+  }
+
+  /** 自调度下一轮；stop() 或未配置时不排。 */
+  private schedule(delayMs: number): void {
+    if (!this.started || !this.client) return
+    if (this.timer) clearTimeout(this.timer)
+    this.timer = setTimeout(() => {
+      this.timer = null
+      this.tick()
+    }, delayMs)
+    this.timer.unref?.()
+  }
+
+  private idleIntervalMs(): number {
+    const active = this.options.syncIntervalMs
+    const max = this.options.idleMaxIntervalMs ?? Math.max(active, SEARCH_IDLE_MAX_INTERVAL_MS)
+    if (this.idleTicks === 0) return active
+    return Math.min(max, active * 2 ** this.idleTicks)
   }
 
   private async probeActiveIndex(): Promise<void> {
@@ -328,14 +370,13 @@ export class SearchService implements SearchSystem {
     this.schemaRecoveryRebuildId = null
     await this.ensureIndexSchema()
     await this.refreshHealth()
-    this.beginTimer()
     // 非阻塞消费：搜索是可降级能力，start() 不能被一次重建/慢写入拖住 Server 启动。
-    this.tick()
+    this.kick()
   }
 
   async stop(): Promise<void> {
     this.started = false
-    if (this.timer) clearInterval(this.timer)
+    if (this.timer) clearTimeout(this.timer)
     this.timer = null
     await this.running
   }
@@ -471,7 +512,7 @@ export class SearchService implements SearchSystem {
         .values({ status: 'queued', indexName: this.indexName, createdAt: at, updatedAt: at })
         .returning()
       if (!created) throw new Error('Search rebuild insert returned no row')
-      if (this.timer) this.tick()
+      this.kick()
       return created
     } catch (error) {
       if (!isUniqueViolation(error)) throw error
@@ -486,8 +527,9 @@ export class SearchService implements SearchSystem {
     }
   }
 
-  async processOnce(): Promise<void> {
-    if (!this.client) return
+  /** 返回本轮是否有工作（重建或 outbox 行）；调度器据此决定回到快档还是继续退避。 */
+  async processOnce(): Promise<boolean> {
+    if (!this.client) return false
     // 顶部查询也受超时保护：它挂住同样会让 this.running 永不释放、outbox 不再消费。
     const queued = await this.withTickTimeout('queuedRebuild', () =>
       this.db
@@ -497,7 +539,7 @@ export class SearchService implements SearchSystem {
         .orderBy(asc(searchRebuilds.id))
         .limit(1),
     )
-    if (queued === TICK_TIMEOUT) return
+    if (queued === TICK_TIMEOUT) return false
     const [rebuild] = queued
     if (rebuild) {
       // 重建可能跑十几分钟：整段放行，不套 tick 超时。
@@ -522,22 +564,24 @@ export class SearchService implements SearchSystem {
       // 重建本体不受超时约束，但收尾的健康检查是快查询，仍套超时保护，
       // 避免它挂住时 this.running 不释放。
       await this.withTickTimeout('refreshHealth', () => this.refreshHealth())
-      return
+      return true
     }
     // 非重建阶段整段受同一个超时保护：ensureIndexSchema / worker / refreshHealth
     // 任一处挂住，都只放弃本次 tick，下一轮继续（文档写入幂等，未完成的工作项留在 outbox）。
+    let worked = false
     const outcome = await this.withTickTimeout('tick', async () => {
       if (this.activeIndex) {
         await this.runPhase('ensureIndexSchema', () => this.ensureIndexSchema())
         if (this.worker)
           await this.runPhase('worker', async () => {
-            await this.worker?.processOnce()
+            worked = (await this.worker?.processOnce()) ? true : false
           })
       }
       await this.runPhase('refreshHealth', () => this.refreshHealth())
       return true
     })
-    if (outcome === TICK_TIMEOUT) return
+    if (outcome === TICK_TIMEOUT) return false
+    return worked
   }
 
   /** 记录当前阶段名与进入该阶段的调用栈，超时日志里能看出挂在哪一步。 */
@@ -590,12 +634,15 @@ export class SearchService implements SearchSystem {
   }
 
   private tick(): void {
-    if (this.running || !this.client) return
+    if (this.running || !this.client || !this.started) return
     this.running = this.processOnce()
+      .then((worked) => {
+        this.idleTicks = worked ? 0 : this.idleTicks + 1
+      })
       .catch((error: unknown) => {
         // 先落日志，再做降级刷新：refreshHealth 自己也要查库，数据库挂掉时它同样会失败。
-        // 这层失败必须就地兜住——「错误处理里再抛一次」就是未处理的 rejection，
-        // 会把整个 Server 进程带走（线上 2026-12-07 的退出路径）。
+        // 这层失败必须就地兜住——「错误处理里再抛一次」就是未处理的 rejection。
+        this.idleTicks += 1
         logCatch('search.tick', error)
         return this.refreshHealth('unavailable').catch((healthError: unknown) => {
           logCatch('search.health', healthError)
@@ -603,6 +650,10 @@ export class SearchService implements SearchSystem {
       })
       .finally(() => {
         this.running = null
+        // I1：无论成功/异常/超时，都在 finally 里续排；只有 stop()/未配置时不排。
+        const kicked = this.kicked
+        this.kicked = false
+        this.schedule(kicked ? 0 : this.idleIntervalMs())
       })
   }
 

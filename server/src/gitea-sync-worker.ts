@@ -1,14 +1,17 @@
 import type { ServerOrm } from './db/database.js'
+import { isGiteaConfigured, readGiteaOrgConfig } from './gitea-config.js'
 import { convergeComputer, convergeRepoRow, convergeTeam, convergeUser } from './gitea-converge.js'
 import { GITEA_SYNC_BUDGET_MS } from './gitea-repo.js'
 import {
   claimNextGiteaSync,
   failGiteaSync,
   GITEA_SYNC_POLL_MS,
+  GITEA_SYNC_UNCONFIGURED_POLL_MS,
   type GiteaSyncOutboxRow,
   giteaSyncBackoffMs,
   settleGiteaSync,
 } from './gitea-sync-outbox.js'
+import { logCatch } from './log-catch.js'
 import type { SecretBox } from './secret-box.js'
 
 const GLOBAL_ERRORS = new Set([
@@ -45,6 +48,8 @@ export class GiteaSyncWorker {
   private timer: ReturnType<typeof setTimeout> | null = null
   private stopped = true
   private current: Promise<void> | null = null
+  /** 跑动中被 wake：本轮结束后立刻续排，保证配置变更不被这一轮的 5 分钟档吞掉。 */
+  private kicked = false
 
   constructor(
     private readonly orm: ServerOrm,
@@ -66,6 +71,16 @@ export class GiteaSyncWorker {
     await this.current
   }
 
+  /** 配置变更后立即按新配置调度：未配置的 5 分钟档可以马上切回 10 秒档。 */
+  wake(): void {
+    if (this.stopped) return
+    if (this.current) {
+      this.kicked = true
+      return
+    }
+    this.schedule(0)
+  }
+
   /** 测试/运维可单步执行一条；返回是否处理了任务。 */
   async runOnce(): Promise<boolean> {
     const row = await claimNextGiteaSync(this.orm)
@@ -76,17 +91,35 @@ export class GiteaSyncWorker {
 
   private schedule(delayMs: number): void {
     if (this.stopped) return
+    const delay = this.kicked ? 0 : delayMs
+    this.kicked = false
+    if (this.timer !== null) clearTimeout(this.timer)
     this.timer = setTimeout(() => {
       this.timer = null
       this.current = this.tick().finally(() => {
         this.current = null
       })
-    }, delayMs)
+    }, delay)
     this.timer.unref?.()
   }
 
   private async tick(): Promise<void> {
     if (this.stopped) return
+    let configured: boolean
+    try {
+      configured = isGiteaConfigured(await readGiteaOrgConfig(this.orm, this.box))
+    } catch (error) {
+      // 读不到配置（库不可用/解密失败）不等于未配置：不 claim、不写、不告警，稍后重试。
+      logCatch('gitea.worker.config', error, 'debug')
+      this.schedule(GITEA_SYNC_POLL_MS)
+      return
+    }
+    if (!configured) {
+      // 未配置时不处理登记行：不 claim 就不会写 attempts/lastError，也不打收敛失败告警。
+      // 行按 (kind, id) 唯一、上限是实体数；配置好之后由 wake() 立即切回 10 秒档消费。
+      this.schedule(GITEA_SYNC_UNCONFIGURED_POLL_MS)
+      return
+    }
     try {
       const row = await claimNextGiteaSync(this.orm)
       if (!row) {

@@ -6,6 +6,9 @@ import { triggerRecurringOccurrence } from './recurring-task.js'
 import { recordTaskEvent } from './task-events.js'
 import { workflowStageLabel } from './workflow-labels.js'
 
+/** 重复任务与自动跟进的扫描间隔。固定值：没有按部署调整的场景，写常量。 */
+export const SCHEDULER_INTERVAL_MS = 30_000
+
 const AUTO_FOLLOW_UP_INTRO =
   '请执行者按系统提示词的要求和标准向用户完整呈报进展或阻塞，并继续推进任务。'
 
@@ -63,7 +66,7 @@ export class Scheduler {
     void this.tick().catch((error) => this.logTickError(error))
     this.timer = setInterval(
       () => void this.tick().catch((error) => this.logTickError(error)),
-      this.options.intervalMs ?? 30_000,
+      this.options.intervalMs ?? SCHEDULER_INTERVAL_MS,
     )
   }
 

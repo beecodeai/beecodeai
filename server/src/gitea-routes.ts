@@ -6,6 +6,7 @@ import { assertComputer, IdSchema, parse, type Register, sql } from './business-
 import { DaemonClientError } from './daemon-client.js'
 import { computers, giteaSyncOutbox, repos, teams, users } from './db/schema.js'
 import {
+  isGiteaConfigured,
   normalizeGiteaBaseUrl,
   readGiteaConfig,
   readGiteaDeviceConnectionConfig,
@@ -524,7 +525,7 @@ const syncSelf: RpcHandler = async (ctx, raw) => {
 const syncStatus: RpcHandler = async (ctx) => {
   const orm = sql(ctx)
   const config = await readGiteaOrgConfig(orm, ctx.deps.secretBox)
-  const configured = config.missing.length === 0 && validateGiteaBaseUrl(config.giteaUrl) === null
+  const configured = isGiteaConfigured(config)
   const [pending] = await orm.select({ n: count() }).from(giteaSyncOutbox)
   const [retrying] = await orm
     .select({ n: count() })
