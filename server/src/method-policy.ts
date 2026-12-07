@@ -150,7 +150,6 @@ export const METHOD_POLICY = {
   'repo/update': { audience: 'human-or-agent', gate: 'none' },
   'search/rebuild': { audience: 'superadmin', gate: 'superadmin' },
   'search/status': { audience: 'superadmin', gate: 'superadmin' },
-  'server/health': { audience: 'public', gate: 'none' },
   'serverConfig/list': { audience: 'superadmin', gate: 'superadmin' },
   'serverConfig/update': { audience: 'superadmin', gate: 'superadmin' },
   'session/abandon': { audience: 'human-or-agent', gate: 'none' },

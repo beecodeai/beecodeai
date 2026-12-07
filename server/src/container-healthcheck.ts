@@ -1,24 +1,19 @@
 import { pathToFileURL } from 'node:url'
 import { isCanonicalBuildId } from './build-id-format.js'
 
+/**
+ * 容器健康检查的判据是「Server 进程还在不在、是不是这个构建」，不是「数据库连没连上」。
+ * 数据库慢/挂时把容器判成 unhealthy 会被编排器重启，比慢本身更糟——那是数据库的问题，
+ * 不是容器的问题。所以走 liveness：不查库，只校验身份字段。
+ */
 export function validateContainerHealth(value: unknown, expectedBuildId: string): boolean {
   if (!isCanonicalBuildId(expectedBuildId) || typeof value !== 'object' || value === null)
     return false
   const body = value as Record<string, unknown>
-  // 只校验已知字段的取值，允许响应新增字段（health 升级不再让容器 healthcheck 失败）。
-  const search = body.search
-  if (!search || typeof search !== 'object') return false
-  const searchBody = search as Record<string, unknown>
   return (
     body.service === 'beecodeai-server' &&
-    body.ready === true &&
-    typeof body.initialized === 'boolean' &&
     body.buildId === expectedBuildId &&
-    isCanonicalBuildId(body.buildId) &&
-    ['normal', 'degraded', 'rebuilding', 'unavailable'].includes(String(searchBody.state)) &&
-    Number.isInteger(searchBody.pendingDocuments) &&
-    Number(searchBody.pendingDocuments) >= 0 &&
-    (searchBody.oldestPendingAt === null || Number.isInteger(searchBody.oldestPendingAt))
+    isCanonicalBuildId(body.buildId)
   )
 }
 
@@ -28,7 +23,7 @@ async function main(): Promise<void> {
   const response = await fetch(`http://127.0.0.1:${port}/api/server/health`, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
-    body: '{}',
+    body: JSON.stringify({ probe: 'liveness' }),
     signal: AbortSignal.timeout(3000),
   })
   if (!response.ok || !validateContainerHealth(await response.json(), buildId)) process.exit(1)

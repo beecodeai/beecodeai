@@ -21,7 +21,6 @@ type ServerMethod = (typeof SERVER_METHODS)[number]
 const READ_ONLY_ALLOWED_METHODS = [
   'auth/me',
   'auth/logout',
-  'server/health',
   'user/list',
   'user/listAccountActions',
   'agent/list',

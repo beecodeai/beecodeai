@@ -7,18 +7,18 @@ import { CheckupService } from './checkup.js'
 import { parseClientIpMode } from './client-ip.js'
 import { DEFAULT_DAEMON_TIMEOUT_MS } from './daemon-client.js'
 import { DAEMON_TUNNEL_PATH } from './daemon-tunnel.js'
-import { openDatabase, type ServerDatabase } from './db/database.js'
+import { createDatabase, type ServerDatabase } from './db/database.js'
 import {
   createServerDependencies,
   SEARCH_TASK_TIMEOUT_MS,
   type ServerDependencies,
 } from './dependencies.js'
 import { toNodeHandler } from './http-bridge.js'
+import { ServerLifecycle } from './lifecycle.js'
+import { logCatch } from './log-catch.js'
 import { createHttpDispatcher } from './oidc/oidc-dispatch.js'
-import { provisionInitialOwner } from './owner-provisioning.js'
 import { createRouter } from './router-setup.js'
 import { createSecretBox } from './secret-box.js'
-import { assertSecretCanaries } from './secret-canary.js'
 import { readUsageStatsEnabled } from './server-config.js'
 import { readServerDeployment } from './server-deployment.js'
 import { readServerId } from './server-id.js'
@@ -55,6 +55,7 @@ export class BeeCodeAIServer {
   private dependencies: ServerDependencies | null = null
   private closeWebSocket: (() => Promise<void>) | null = null
   private checkup: CheckupService | null = null
+  private featuresStarted = false
   private stopPromise: Promise<void> | null = null
   constructor(private readonly config: ServerConfig = {}) {}
   async start(): Promise<{ host: string; port: number }> {
@@ -72,17 +73,11 @@ export class BeeCodeAIServer {
       this.config.artifactsDir ??
       (process.env.BEECODEAI_SERVER_ARTIFACTS_DIR || DEFAULT_ARTIFACTS_DIR)
     const secretBox = createSecretBox()
-    this.database = await openDatabase(this.config.databaseUrl)
-    try {
-      // 密文健康检查：每张涉及表取一个密文深解，错钥/坏密文即启动失败、容器 unhealthy。
-      // 明文迁移不在启动路径。
-      await assertSecretCanaries(this.database.orm, secretBox)
-    } catch (error) {
-      await this.database.close()
-      this.database = null
-      throw error
-    }
-    const dependencies = createServerDependencies(this.database, {
+    // 只建池、不连库：数据库不在时也要能监听并回答 health。
+    // 连接 / 版本 / 迁移 / canary 属于「就绪」，在 ServerLifecycle 第一段异步做（server/src/lifecycle.ts）。
+    const database = createDatabase(this.config.databaseUrl)
+    this.database = database
+    const dependencies = createServerDependencies(database, {
       publicUrl:
         process.env.BEECODEAI_SERVER_PUBLIC_URL ??
         `http://${this.config.host ?? process.env.BEECODEAI_SERVER_HOST ?? '127.0.0.1'}:${this.config.port ?? integerEnv('BEECODEAI_SERVER_PORT', 9630, false)}`,
@@ -128,20 +123,7 @@ export class BeeCodeAIServer {
       secretBox,
     })
     this.dependencies = dependencies
-    try {
-      await dependencies.humanAuth.initializeBootstrap()
-      // 新装预创建：管理员（无密码）+ 默认团队 + 临时目录 + 管理员电脑。
-      // 放在开始服务之前：失败即启动失败，重启可重试。
-      await provisionInitialOwner(this.database.orm, Date.now())
-      await dependencies.computerReachability.start()
-    } catch (error) {
-      this.dependencies = null
-      await this.database.close()
-      this.database = null
-      throw error
-    }
     // 云端同步是可选能力：未配置时静默（不发请求、不打日志）；失败只记 info。
-    const database = this.database
     if (SITE_API_ORIGIN !== '' && serverId !== null) {
       this.checkup = new CheckupService({
         db: database,
@@ -155,9 +137,18 @@ export class BeeCodeAIServer {
     } else {
       this.checkup = null
     }
+    const lifecycle = new ServerLifecycle({
+      db: database,
+      secretBox,
+      initializeBootstrap: async () => {
+        await dependencies.humanAuth.initializeBootstrap()
+      },
+      onReady: () => this.startBackgroundFeatures(),
+    })
     const app = buildApp({
       deps: dependencies,
       router: createRouter(),
+      health: lifecycle,
       ...(buildId ? { buildId } : {}),
       ...(webRoot ? { webRoot } : {}),
       ...(artifactsRoot ? { artifactsRoot } : {}),
@@ -205,15 +196,35 @@ export class BeeCodeAIServer {
     }
     const address = httpServer.address()
     if (!address || typeof address === 'string') throw new Error('ServerAddressUnavailable')
-    await dependencies.coordinator.startup()
-    await dependencies.search.start()
-    dependencies.scheduler.start()
-    dependencies.auditRetention.start()
-    dependencies.giteaSyncWorker.start()
-    this.checkup?.start()
+    // 启动时试一次就绪；之后每次 health 都会重试（没有定时器，见 lifecycle.ts）。
+    // 不 await：迁移可能比监听慢，先让 HTTP 能答 health。
+    lifecycle.ensureReady()
     console.log(`BeeCodeAI Server listening on http://${host}:${address.port}`)
     return { host, port: address.port }
   }
+  /**
+   * ready 之前不启动这些循环：它们各自都会查库 / 走网络，库没就绪时启动只会堆积失败。
+   * 每个都独立启动、独立记日志——一项失败不影响其它项，也不影响 ready 本身。
+   */
+  private startBackgroundFeatures(): void {
+    if (this.featuresStarted) return
+    this.featuresStarted = true
+    const dependencies = this.dependencies
+    if (!dependencies) return
+    const start = (name: string, run: () => unknown): void => {
+      void Promise.resolve()
+        .then(run)
+        .catch((error: unknown) => logCatch(`startup.${name}`, error))
+    }
+    start('computerReachability', () => dependencies.computerReachability.start())
+    start('coordinator', () => dependencies.coordinator.startup())
+    start('search', () => dependencies.search.start())
+    start('scheduler', () => dependencies.scheduler.start())
+    start('auditRetention', () => dependencies.auditRetention.start())
+    start('giteaSyncWorker', () => dependencies.giteaSyncWorker.start())
+    start('checkup', () => this.checkup?.start())
+  }
+
   async stop(): Promise<void> {
     if (this.stopPromise) return this.stopPromise
     this.stopPromise = this.stopInternal()
@@ -240,6 +251,7 @@ export class BeeCodeAIServer {
       )
     await this.dependencies?.coordinator.stop()
     this.dependencies = null
+    this.featuresStarted = false
     await this.database?.close()
     this.database = null
   }

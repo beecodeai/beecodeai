@@ -50,6 +50,8 @@ import { useTeamsWithUnreadMentions } from '@/hooks/use-teams-with-unread-mentio
 import { isRepoSelectable } from '@/lib/repo-source.js'
 import type { Computer } from '@/lib/schemas/computers-api'
 import type { ConnectionStatus } from '@/lib/sdk'
+import { serverHealthState } from '@/lib/sdk/modules/server'
+import { serverHealthMessage } from '@/lib/server-health-copy'
 import { sortTeamsByOpenTaskCount } from '@/lib/team-order.js'
 import { cn } from '@/lib/utils'
 import { onStatus } from '@/services/agent-client'
@@ -57,8 +59,11 @@ import { useAgentStore } from '@/services/agent-store'
 import { refreshAppData } from '@/services/app-data'
 import { useComputerStore } from '@/services/computer-store'
 import { useCreateTaskStore } from '@/services/create-task-store'
+import { hasLocalRuntime, isLocalServerUrl } from '@/services/local-runtime'
 import { useRepoStore } from '@/services/repo-store'
 import { useSearchStore } from '@/services/search-store'
+import { useServerHealthStore } from '@/services/server-health-store'
+import { getServerUrl } from '@/services/server-url'
 import { useTaskStore } from '@/services/task-store'
 import { DEFAULT_TEAM_ID, MINE_TEAM_ID, MINE_TEAM_NAME, useTeamStore } from '@/services/team-store'
 import { UNREAD_COLOR } from '@/utils/task-status-colors'
@@ -237,6 +242,9 @@ export function TaskList() {
   }, [activeTeamId, teamsWithUnreadMentions])
   const runtime = useAppRuntime()
   const currentUserId = runtime.user?.id
+  const serverHealth = useServerHealthStore((state) => state.health)
+  const serverUnready = serverHealth !== null && serverHealthState(serverHealth) !== 'ready'
+  const canOpenLocal = hasLocalRuntime() && isLocalServerUrl(getServerUrl())
   const { copy, copied } = useClipboard()
 
   useEffect(() => {
@@ -475,6 +483,18 @@ ${errorDetail || '无详细信息'}`
               </Drawer>
             )}
             <ConnectionStatusText status={connectionStatus} />
+            {serverUnready && canOpenLocal && (
+              // 本机服务自己没就绪（数据库连不上 / 初始化失败）时，给一个直接进本机页的入口：
+              // 那里能看到具体是哪一项、以及重试。远程服务器不给这个入口（点进去是别人的本机页）。
+              <button
+                type="button"
+                onClick={() => navigate('/local')}
+                className="text-destructive"
+                aria-label={serverHealth ? serverHealthMessage(serverHealth) : '本机服务异常'}
+              >
+                <AlertTriangle size={14} />
+              </button>
+            )}
             {systemHealth && (
               <button
                 type="button"

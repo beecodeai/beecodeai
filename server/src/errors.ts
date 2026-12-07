@@ -59,6 +59,8 @@ export const ErrorCode = {
   PermissionDenied: 'PermissionDenied',
   InvalidWorkflowTransition: 'InvalidWorkflowTransition',
   SearchUnavailable: 'SearchUnavailable',
+  /** 数据库不可用（连接断开 / 进程不在 / 连接池满）：可重试，不是 500。 */
+  DatabaseUnavailable: 'DatabaseUnavailable',
   ToolBusy: 'ToolBusy',
   DaemonBusy: 'DaemonBusy',
   ToolUnsupported: 'ToolUnsupported',
@@ -215,6 +217,7 @@ export function errorCodeToHttpStatus(code: string): number {
     SystemTeamUnavailable: 409,
     InvalidWorkflowTransition: 409,
     SearchUnavailable: 503,
+    DatabaseUnavailable: 503,
     ToolBusy: 409,
     DaemonBusy: 503,
     ToolUnsupported: 400,

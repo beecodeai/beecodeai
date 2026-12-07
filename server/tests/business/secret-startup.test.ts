@@ -11,14 +11,14 @@ afterEach(async () => {
 })
 
 /**
- * SEC-01 启动接线回归：Server 在 listen 前做密文 canary 深解，错钥必须 fail loud。
+ * SEC-01 启动接线回归：密文 canary 深解在「数据库段」里做，错钥不能被当成可用。
  *
- * 启动路径不做明文迁移；明文读取由读侧 SecretDecryptFailed 兜底。
- * 变异：去掉 server.ts 的 assertSecretCanaries
- * → 「错钥 start() reject」断言转红。
+ * 现在的契约：Server 先监听、再异步就绪，所以错钥不再让 start() reject；
+ * 但必须在 health 上说清「数据库段失败 + canary_failed」，让安装器/本机页拒绝放行。
+ * 变异：去掉 lifecycle.ts 的 assertSecretCanaries → 下面的 state 会变成 ready，断言转红。
  */
 describe('SEC-01 startup wiring', () => {
-  it('passes the canary with the right key and fails loud on a wrong key', async () => {
+  it('passes the canary with the right key and reports a failed database segment on a wrong key', async () => {
     const target = await openTestDatabase('sec01_startup')
     databases.push(target)
     await target.query(
@@ -27,16 +27,49 @@ describe('SEC-01 startup wiring', () => {
     )
     await encryptSeededSecrets(target.database.orm)
 
-    // 非 prod + 空主密钥 → 内置开发默认钥；start() 成功即 canary 通过。
+    // 非 prod + 空主密钥 → 内置开发默认钥；两段都走完后 health 必须是 ready。
     vi.stubEnv('BEECODEAI_SERVER_SECRET_KEY', '')
     const first = new BeeCodeAIServer({ databaseUrl: target.appUrl, host: '127.0.0.1', port: 0 })
     const { port } = await first.start()
     expect(port).toBeGreaterThan(0)
+    expect(await waitForState(port, (state) => state === 'ready')).toBe('ready')
     await first.stop()
 
-    // 错误主密钥：canary 深解失败，start() 必须 reject（不静默降级、不 healthy）。
+    // 错误主密钥：canary 深解失败。进程照常活着（不再 exit 1），但 health 如实报失败。
     vi.stubEnv('BEECODEAI_SERVER_SECRET_KEY', 'wrong-key-for-startup-test')
     const second = new BeeCodeAIServer({ databaseUrl: target.appUrl, host: '127.0.0.1', port: 0 })
-    await expect(second.start()).rejects.toThrow(/数据读取失败，请联系管理员/)
+    const started = await second.start()
+    const body = await waitForBody(started.port)
+    expect(body.state).toBe('database_failed')
+    expect(body.error).toBe('canary_failed')
+    expect(body.ready).toBe(false)
+    await second.stop()
   })
 })
+
+async function health(port: number): Promise<Record<string, unknown>> {
+  const response = await fetch(`http://127.0.0.1:${port}/api/server/health`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: '{}',
+  })
+  return (await response.json()) as Record<string, unknown>
+}
+
+async function waitForState(port: number, done: (state: unknown) => boolean): Promise<unknown> {
+  return (await waitForBody(port, done)).state
+}
+
+async function waitForBody(
+  port: number,
+  done: (body: Record<string, unknown>) => boolean = (body) =>
+    body.state !== 'database_initializing',
+): Promise<Record<string, unknown>> {
+  const deadline = Date.now() + 10_000
+  let body = await health(port)
+  while (!done(body) && Date.now() < deadline) {
+    await new Promise((resolve) => setTimeout(resolve, 100))
+    body = await health(port)
+  }
+  return body
+}

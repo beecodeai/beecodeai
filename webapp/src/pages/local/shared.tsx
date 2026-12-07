@@ -1,4 +1,4 @@
-import { Plug, ShieldCheck } from 'lucide-react'
+import { Plug, Power, ShieldCheck } from 'lucide-react'
 import { BrandMark } from '@/components/brand-mark'
 import { Button, Switch } from '@/components/ui'
 import { Modal } from '@/components/ui/modal'
@@ -311,6 +311,11 @@ export function KeepAliveGuide({
           title="关闭省电限制"
           description="在系统设置里允许本应用「无限制」运行。"
         />
+        <KeepAliveStep
+          icon={<Power size={18} />}
+          title="允许自启动和后台活动"
+          description="在系统设置或手机管家里，把本应用设为允许自启动、允许后台活动。"
+        />
       </div>
     </Modal>
   )
@@ -390,7 +395,8 @@ export function KeepAliveCard({
             {autoStart ? (
               <>
                 手机重启后会自动启动，系统里要允许
-                <span className="whitespace-nowrap">「自启动」</span>
+                <span className="whitespace-nowrap">「自启动」</span>和
+                <span className="whitespace-nowrap">「后台活动」</span>
               </>
             ) : (
               autoStartOffText

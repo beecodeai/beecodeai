@@ -40,19 +40,49 @@ export function assertDaemonStatus(value) {
   return value
 }
 
+// health 的字段集合：新增的 state / error / database 是诊断用的，验收只要求它们取值合法。
+// 旧 Server 没有 state / database，仍按 ready + initialized 判，所以这些字段都是可选的。
+const HEALTH_FIELDS = new Set([
+  'buildId',
+  'database',
+  'deployment',
+  'error',
+  'giteaEnabled',
+  'initialized',
+  'ready',
+  'search',
+  'serverId',
+  'service',
+  'state',
+])
+const HEALTH_STATES = [
+  'database_unavailable',
+  'database_initializing',
+  'database_failed',
+  'initializing',
+  'initialization_failed',
+  'ready',
+]
+
 export function assertServerHealth(value) {
   if (
     !value ||
     typeof value !== 'object' ||
     Array.isArray(value) ||
-    ![
-      'deployment,giteaEnabled,initialized,ready,search,serverId,service',
-      'buildId,deployment,giteaEnabled,initialized,ready,search,serverId,service',
-    ].includes(Object.keys(value).sort().join(',')) ||
+    Object.keys(value).some((key) => !HEALTH_FIELDS.has(key)) ||
     value.service !== 'beecodeai-server' ||
     value.ready !== true ||
     typeof value.initialized !== 'boolean' ||
-    typeof value.giteaEnabled !== 'boolean' ||
+    (value.giteaEnabled !== undefined && typeof value.giteaEnabled !== 'boolean') ||
+    (value.state !== undefined &&
+      (!HEALTH_STATES.includes(value.state) || value.state !== 'ready')) ||
+    (value.error !== undefined && value.error !== null) ||
+    (value.database !== undefined &&
+      (typeof value.database !== 'object' ||
+        value.database === null ||
+        typeof value.database.connected !== 'boolean' ||
+        (value.database.latencyMs !== null &&
+          (!Number.isSafeInteger(value.database.latencyMs) || value.database.latencyMs < 0)))) ||
     (value.serverId !== null &&
       (typeof value.serverId !== 'string' ||
         value.serverId.length === 0 ||

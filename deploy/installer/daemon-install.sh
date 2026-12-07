@@ -20,10 +20,15 @@ daemon_service_active() {
 }
 
 # 0=已认领，1=未认领，2=读不到
+# ready=false 时 initialized 不可信（数据库没连上 / 初始化没做完）：按「读不到」处理，
+# 不能拿一个 false 去取登录码——那时候登录凭据根本还没建好。
 server_initialized() {
   local body
   body=$(curl_local -fsS --max-time 10 -X POST -H 'content-type: application/json' \
     --data '{}' "http://127.0.0.1:$PORT/api/server/health" 2>/dev/null) || return 2
+  case "$body" in
+    *'"ready":false'*) return 2 ;;
+  esac
   case "$body" in
     *'"initialized":true'*) return 0 ;;
     *'"initialized":false'*) return 1 ;;
