@@ -74,7 +74,7 @@ export function SvgPreviewModal({ svgContent, onClose }: SvgPreviewModalProps) {
       onClose={closePreview}
       title="图表预览"
       header={null}
-      contentWidth="full"
+      variant="viewer"
       className="bg-white"
       bodyClassName="overflow-hidden"
     >

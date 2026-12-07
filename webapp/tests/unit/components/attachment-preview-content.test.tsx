@@ -296,6 +296,7 @@ describe('TextAttachmentPreviewContent central actions', () => {
   async function renderAndLoad(filename = 'test.txt') {
     render(
       <TextAttachmentPreviewContent
+        contentWidth="full"
         target={{
           kind: 'text',
           filename,
@@ -357,6 +358,7 @@ describe('TextAttachmentPreviewContent central actions', () => {
     mockFetch.mockResolvedValue(response(content))
     render(
       <TextAttachmentPreviewContent
+        contentWidth="full"
         target={{
           kind: 'text',
           filename: 'test.txt',
@@ -390,6 +392,7 @@ describe('TextAttachmentPreviewContent central actions', () => {
     )
     render(
       <TextAttachmentPreviewContent
+        contentWidth="full"
         target={{
           kind: 'text',
           filename: 'diagram.md',
@@ -435,6 +438,7 @@ describe('TextAttachmentPreviewContent central actions', () => {
     )
     render(
       <TextAttachmentPreviewContent
+        contentWidth="full"
         target={{
           kind: 'text',
           filename: 'report.md',
@@ -475,6 +479,7 @@ describe('TextAttachmentPreviewContent central actions', () => {
     )
     render(
       <TextAttachmentPreviewContent
+        contentWidth="full"
         target={{
           kind: 'text',
           filename: 'index.md',
@@ -538,6 +543,7 @@ describe('TextAttachmentPreviewContent central actions', () => {
     )
     render(
       <TextAttachmentPreviewContent
+        contentWidth="full"
         target={{
           kind: 'text',
           filename: 'diagram.md',
@@ -568,6 +574,7 @@ describe('TextAttachmentPreviewContent central actions', () => {
     })
     const { container } = render(
       <TextAttachmentPreviewContent
+        contentWidth="full"
         target={{
           kind: 'text',
           filename: 'prototype.html',
@@ -597,6 +604,7 @@ describe('TextAttachmentPreviewContent central actions', () => {
     })
     render(
       <TextAttachmentPreviewContent
+        contentWidth="full"
         target={{
           kind: 'text',
           filename: 'report.pdf',
@@ -617,6 +625,7 @@ describe('TextAttachmentPreviewContent central actions', () => {
   it('代码文件菜单提供自动换行，开启后原文模式跟随折行', async () => {
     render(
       <TextAttachmentPreviewContent
+        contentWidth="full"
         target={{
           kind: 'text',
           filename: 'test.ts',
@@ -649,6 +658,7 @@ describe('TextAttachmentPreviewContent central actions', () => {
   it('纯文本原文模式保持默认换行，且没有自动换行菜单项', async () => {
     render(
       <TextAttachmentPreviewContent
+        contentWidth="full"
         target={{
           kind: 'text',
           filename: 'notes.log',
@@ -687,6 +697,7 @@ describe('TextAttachmentPreviewContent central actions', () => {
     )
     render(
       <TextAttachmentPreviewContent
+        contentWidth="full"
         target={{
           kind: 'text',
           filename: 'live.md',

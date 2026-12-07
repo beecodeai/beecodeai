@@ -52,6 +52,7 @@ function renderJson(content: string) {
   mockReadAccess.mockResolvedValue(new Response(content))
   return render(
     <TextAttachmentPreviewContent
+      contentWidth="full"
       target={{
         kind: 'text',
         filename: 'data.json',

@@ -9,6 +9,13 @@ import { UrlPreviewContent } from './url-preview-content'
 interface AttachmentPreviewContentProps {
   target: AttachmentPreviewTarget
   onClose: () => void
+  /**
+   * 文本类预览的正文列宽度（由外层决定，必填以免漏传后静默走错分支）：
+   * - document：整屏预览，正文列 1080 居中、滚动层通栏；
+   * - full：面板内预览，正文用满面板宽度。
+   * 图片 / 图表 / URL 分支不消费它。
+   */
+  contentWidth: 'full' | 'document'
   nested?: boolean
   onPreviewRequest?: AttachmentPreviewRequestHandler
   onMentionClick?: (mention: MentionInfo) => void
@@ -26,6 +33,7 @@ interface AttachmentPreviewContentProps {
 export function AttachmentPreviewContent({
   target,
   onClose,
+  contentWidth,
   nested,
   onPreviewRequest,
   onMentionClick,
@@ -67,6 +75,7 @@ export function AttachmentPreviewContent({
       key={target.attachmentSrc}
       target={target}
       onClose={onClose}
+      contentWidth={contentWidth}
       nested={nested}
       onPreviewRequest={onPreviewRequest}
       onMentionClick={onMentionClick}
