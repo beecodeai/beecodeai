@@ -39,7 +39,7 @@ export const ErrorCode = {
   AttachmentReferenceMismatch: 'AttachmentReferenceMismatch',
   WorkfileReferenceMismatch: 'WorkfileReferenceMismatch',
   WorkfileUnavailable: 'WorkfileUnavailable',
-  /** 大文件上传（任务 45208） */
+  /** 任务已关闭（只读操作被拒绝） */
   TaskClosed: 'TaskClosed',
   WorkfileTargetMissing: 'WorkfileTargetMissing',
   UploadOffsetMismatch: 'UploadOffsetMismatch',
@@ -59,6 +59,8 @@ export const ErrorCode = {
   PermissionDenied: 'PermissionDenied',
   InvalidWorkflowTransition: 'InvalidWorkflowTransition',
   SearchUnavailable: 'SearchUnavailable',
+  /** 数据库不可用（连接断开 / 进程不在 / 连接池满）：可重试，不是 500。 */
+  DatabaseUnavailable: 'DatabaseUnavailable',
   ToolBusy: 'ToolBusy',
   DaemonBusy: 'DaemonBusy',
   ToolUnsupported: 'ToolUnsupported',
@@ -215,6 +217,7 @@ export function errorCodeToHttpStatus(code: string): number {
     SystemTeamUnavailable: 409,
     InvalidWorkflowTransition: 409,
     SearchUnavailable: 503,
+    DatabaseUnavailable: 503,
     ToolBusy: 409,
     DaemonBusy: 503,
     ToolUnsupported: 400,

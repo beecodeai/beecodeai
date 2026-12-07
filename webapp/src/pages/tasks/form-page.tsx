@@ -4,8 +4,9 @@
  * 创建任务不再走页面：由应用壳层的 CreateTaskDialog 覆盖当前界面。
  */
 import { Loader2 } from 'lucide-react'
-import { useEffect, useMemo } from 'react'
+import { useEffect, useMemo, useRef } from 'react'
 import { useNavigate, useParams } from 'react-router'
+import { toast } from 'sonner'
 import { PageHeader } from '@/components/page-header.js'
 import { PageLayout } from '@/components/page-layout.js'
 import { TaskDetailSettings } from '@/components/tasks/task-detail-settings.js'
@@ -13,6 +14,7 @@ import { Button } from '@/components/ui/index.js'
 import {
   countTaskActivity,
   isTaskRunning,
+  type TaskLifecycle,
   taskLifecycle,
   taskRepoLockReason,
 } from '@/lib/task-state.js'
@@ -27,6 +29,8 @@ export function TaskFormPage() {
   const { id: idParam } = useParams<{ id: string }>()
   const taskId = parseTaskIdParam(idParam)
   const navigate = useNavigate()
+  const previousLifecycleRef = useRef<{ taskId: number; lifecycle: TaskLifecycle } | null>(null)
+  const localPermanentCloseRef = useRef(false)
 
   const { repos, fetchRepos } = useRepoStore()
   const { teams, fetchTeams } = useTeamStore()
@@ -60,6 +64,24 @@ export function TaskFormPage() {
     if (detailReady) return
     void loadTask(taskId)
   }, [taskId, detailReady, loadTask])
+
+  // 待办表单一旦切走就无法保存；只在「待办 → 运行中/已关闭」这个方向提示一次。
+  useEffect(() => {
+    if (!task) return
+    const lifecycle = taskLifecycle(task)
+    const previous = previousLifecycleRef.current
+    previousLifecycleRef.current = { taskId: task.id, lifecycle }
+    if (!previous || previous.taskId !== task.id) {
+      localPermanentCloseRef.current = false
+      return
+    }
+    if (previous.lifecycle === lifecycle) return
+    if (localPermanentCloseRef.current) {
+      localPermanentCloseRef.current = false
+      return
+    }
+    if (previous.lifecycle === 'pending') toast('任务状态已更新，编辑表单已关闭')
+  }, [task])
 
   useEffect(() => {
     if (taskId === undefined) return
@@ -124,6 +146,9 @@ export function TaskFormPage() {
         repoLoading={repoLoading}
         {...(repoLockReason ? { repoLockReason } : {})}
         activity={activity}
+        onPermanentCloseChange={(active) => {
+          localPermanentCloseRef.current = active
+        }}
       />
     </PageLayout>
   )

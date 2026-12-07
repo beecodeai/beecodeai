@@ -160,7 +160,6 @@ export const REPO_READ_SCOPE = {
   'repo/update': { kind: 'none' },
   'search/rebuild': { kind: 'none' },
   'search/status': { kind: 'none' },
-  'server/health': { kind: 'none' },
   'serverConfig/list': { kind: 'none' },
   'serverConfig/update': { kind: 'none' },
   'session/abandon': { kind: 'session', param: 'sessionId' },

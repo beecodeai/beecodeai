@@ -17,8 +17,6 @@ import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
 import java.nio.file.StandardCopyOption;
 import java.nio.file.StandardOpenOption;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 
 /**
  * 每个构建自己的四个端口。
@@ -58,9 +56,6 @@ final class RuntimePorts {
     private static final int NONPROD_MEILISEARCH_END = 7899;
     private static final int NONPROD_ADB = 5137;
     private static final int NONPROD_ADB_END = 5236;
-
-    private static final Pattern PG_LOG_PORT = Pattern.compile("port (\\d{2,5})");
-    private static final Pattern MEILI_LOG_PORT = Pattern.compile("127\\.0\\.0\\.1:(\\d{2,5})");
 
     private static volatile RuntimePorts resolved;
 
@@ -188,45 +183,10 @@ final class RuntimePorts {
         return value;
     }
 
-    /**
-     * 上次选定的 Server；没有/不合法返回 null。内部端口不在这里持久化。
-     * 接管上一轮自己的 Server 时，PG / Meili 的实际端口从上一轮日志恢复，供备份等使用。
-     */
-    static RuntimePorts saved(File dataRoot) {
+    /** 上次选定的 Server 端口；没有/不合法返回 0。内部端口不在这里持久化。 */
+    static int savedServerPort(File dataRoot) {
         int server = readServer(dataRoot);
-        if (server <= 0) return null;
-        String deployment = BuildConfig.DEPLOYMENT;
-        RuntimePorts preferred = preferred(deployment);
-        int postgres = readLogPort(new File(dataRoot, "pg.log"), PG_LOG_PORT,
-                postgresRange(deployment), preferred.postgres);
-        int meilisearch = readLogPort(new File(dataRoot, "meilisearch.log"), MEILI_LOG_PORT,
-                meilisearchRange(deployment), preferred.meilisearch);
-        return new RuntimePorts(server, postgres, meilisearch, preferred.adb);
-    }
-
-    /**
-     * 接管上一轮自己的 Server 时重新确认内部端口：PG / Meili 还活着就沿用，
-     * adb 必须重新扫（旧接入器可能还占着上一轮的端口）；新 adb 与旧记录不同时由服务重启接入器。
-     */
-    static RuntimePorts adopt(RuntimePorts saved) {
-        String deployment = BuildConfig.DEPLOYMENT;
-        RuntimePorts preferred = preferred(deployment);
-        int postgres = portOpen(saved.postgres)
-                ? saved.postgres
-                : selectPort(preferred.postgres, postgresRange(deployment), true);
-        int meilisearch = portOpen(saved.meilisearch)
-                ? saved.meilisearch
-                : selectPort(preferred.meilisearch, meilisearchRange(deployment), true);
-        int adb = selectPort(preferred.adb, adbRange(deployment), true);
-        return new RuntimePorts(saved.server, postgres, meilisearch, adb);
-    }
-
-    static void use(RuntimePorts ports) {
-        resolved = ports;
-    }
-
-    static void discardSaved(File dataRoot) {
-        delete(dataRoot);
+        return server > 0 ? server : 0;
     }
 
     private static int selectServer(String deployment, int preferred) {
@@ -339,28 +299,6 @@ final class RuntimePorts {
             Files.deleteIfExists(file.toPath());
         } catch (Exception error) {
             Log.w(TAG, "delete " + FILE_NAME + " failed", error);
-        }
-    }
-
-    /** 接管自己的 Server 时，从上一轮日志恢复内部端口，避免备份/状态用错。 */
-    private static int readLogPort(File file, Pattern pattern, int[] range, int fallback) {
-        if (!file.isFile()) return fallback;
-        try {
-            byte[] all = Files.readAllBytes(file.toPath());
-            int from = Math.max(0, all.length - 64 * 1024);
-            String text = new String(all, from, all.length - from, StandardCharsets.UTF_8);
-            Matcher matcher = pattern.matcher(text);
-            int found = -1;
-            while (matcher.find()) {
-                try {
-                    int port = Integer.parseInt(matcher.group(1));
-                    if (port >= range[0] && port <= range[1] && portOpen(port)) found = port;
-                } catch (NumberFormatException ignored) {
-                }
-            }
-            return found > 0 ? found : fallback;
-        } catch (Exception error) {
-            return fallback;
         }
     }
 }

@@ -213,6 +213,7 @@ export function ShareToTaskPanel({
       open
       onClose={onClose}
       title="分享到任务"
+      variant="form"
       className="bg-[#f2f3f5]"
       bodyClassName="flex flex-col overflow-hidden pb-[var(--safe-area-bottom)]"
     >

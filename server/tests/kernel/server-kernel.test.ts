@@ -110,12 +110,15 @@ describe('minimal HTTP kernel', () => {
     expect(health.headers.get('x-request-id')).toBe('rid')
     expect(await health.json()).toEqual({
       service: 'beecodeai-server',
-      ready: true,
       buildId: '20260816051456-6a335a4155d9',
       deployment: null,
       serverId: null,
-      search: { state: 'unavailable', pendingDocuments: 0, oldestPendingAt: null },
+      state: 'ready',
+      error: null,
+      database: { connected: true, latencyMs: null },
+      ready: true,
       initialized: false,
+      search: { state: 'unavailable', pendingDocuments: 0, oldestPendingAt: null },
       giteaEnabled: false,
     })
     for (const method of ['daemon/ping', 'daemon/info', 'runtimeWorker/attach']) {
@@ -142,11 +145,14 @@ describe('minimal HTTP kernel', () => {
     })
     expect(await response.json()).toEqual({
       service: 'beecodeai-server',
-      ready: true,
       deployment: null,
       serverId: null,
-      search: { state: 'unavailable', pendingDocuments: 0, oldestPendingAt: null },
+      state: 'ready',
+      error: null,
+      database: { connected: true, latencyMs: null },
+      ready: true,
       initialized: false,
+      search: { state: 'unavailable', pendingDocuments: 0, oldestPendingAt: null },
       giteaEnabled: false,
     })
   })
@@ -269,8 +275,8 @@ it('registers exactly the canonical Methods list and rejects duplicate registrat
   const { SERVER_METHODS } = await import('../../src/methods.js')
   const router = createRouter()
   expect(router.methods()).toEqual([...SERVER_METHODS].sort())
-  expect(() => router.register('server/health', async () => ({}))).toThrow(
-    'DuplicateMethod:server/health',
+  expect(() => router.register(SERVER_METHODS[0]!, async () => ({}))).toThrow(
+    `DuplicateMethod:${SERVER_METHODS[0]}`,
   )
   for (const method of router.methods()) {
     expect(method).toMatch(/^[a-z][A-Za-z]*(?:\/[a-z][A-Za-z]*)+$/)

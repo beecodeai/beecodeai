@@ -281,6 +281,7 @@ export function DataBackupDialog({
         open={open}
         onClose={close}
         title="导出备份"
+        variant="form"
         closeDisabled={!canCancel}
         bodyClassName="px-4 py-4"
         footer={footer}

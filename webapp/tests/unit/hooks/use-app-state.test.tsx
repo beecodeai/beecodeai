@@ -432,7 +432,8 @@ describe('useAppState Server bootstrap', () => {
 
     await waitFor(() => expect(result.current.status).toBe('ready'))
 
-    expect(mocks.health).toHaveBeenCalledOnce()
+    // 启动探测 1 次 + 健康轮询首次 1 次；轮询是 15 秒一次的单飞，不会在启动阶段堆请求。
+    expect(mocks.health.mock.calls.length).toBeLessThanOrEqual(2)
     expect(mocks.fetchComputers).toHaveBeenCalledOnce()
     expect(mocks.fetchAgents).toHaveBeenCalledOnce()
     expect(mocks.fetchRepos).toHaveBeenCalledOnce()
@@ -477,6 +478,40 @@ describe('useAppState Server bootstrap', () => {
 
     await waitFor(() => expect(result.current.status).toBe('ready'))
     expect(useServerFeaturesStore.getState().giteaEnabled).toBe(false)
+  })
+
+  it('keeps login reachable when machine initialization failed but an admin already exists', async () => {
+    mocks.health.mockResolvedValue({
+      service: 'beecodeai-server',
+      state: 'initialization_failed',
+      error: 'bootstrap_failed',
+      ready: false,
+      initialized: true,
+      buildId: 'server-build-1',
+    })
+    mocks.getSession.mockResolvedValue(null)
+
+    const { result } = renderHook(() => useAppState())
+
+    await waitFor(() => expect(result.current.status).toBe('login'))
+    expect(result.current.authMessage).toBe('服务初始化失败，可先登录')
+    expect(result.current.error).toBeNull()
+  })
+
+  it('still blocks the product when initialization failed and there is no admin yet', async () => {
+    mocks.health.mockResolvedValue({
+      service: 'beecodeai-server',
+      state: 'initialization_failed',
+      error: 'bootstrap_failed',
+      ready: false,
+      initialized: false,
+      buildId: 'server-build-1',
+    })
+
+    const { result } = renderHook(() => useAppState())
+
+    await waitFor(() => expect(result.current.status).toBe('error'))
+    expect(result.current.error).toBe('服务初始化失败')
   })
 
   it('does not leave initialization loading or clear the saved session on a non-session 401', async () => {

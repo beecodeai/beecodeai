@@ -26,6 +26,7 @@ vi.mock('@/components/attachment-preview/media-preview-content', () => ({
 function renderMedia() {
   return render(
     <TextAttachmentPreviewContent
+      contentWidth="full"
       target={{
         kind: 'text',
         filename: 'clip.mp4',

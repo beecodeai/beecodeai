@@ -925,8 +925,14 @@ PUBLIC_URL=${PUBLIC_URL%/}
 # 本次运行开始时服务端在跑的版本；读不到就看上次完整成功的版本。
 health_build_id() {
   local body
-  body=$(curl_local -fsS --max-time 2 -X POST -H 'content-type: application/json' --data '{}' \
-    "http://127.0.0.1:$PORT/api/server/health" 2>/dev/null) || return 1
+  # 只读身份：先走 liveness（不查库、2 秒够）。旧 Server 不认这个参数、会走完整 health
+  # （可能查库，最坏 5 秒），所以失败后用 12 秒再读一次，别把慢库读成「读不到版本」。
+  body=$(curl_local -fsS --max-time 2 -X POST -H 'content-type: application/json' \
+    --data '{"probe":"liveness"}' "http://127.0.0.1:$PORT/api/server/health" 2>/dev/null) || body=""
+  if [ -z "$body" ]; then
+    body=$(curl_local -fsS --max-time 12 -X POST -H 'content-type: application/json' --data '{}' \
+      "http://127.0.0.1:$PORT/api/server/health" 2>/dev/null) || return 1
+  fi
   json_get "$body" /buildId || return 1
   [ "${JSON_TYPE:-}" = "string" ] || return 1
   printf '%s' "${JSON_VALUE:-}"

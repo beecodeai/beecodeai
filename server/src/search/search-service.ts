@@ -1,6 +1,7 @@
 import { asc, count, desc, eq, gt, min, sql } from 'drizzle-orm'
 import type { ServerOrm } from '../db/database.js'
 import { searchOutbox, searchRebuilds } from '../db/schema.js'
+import { logCatch } from '../log-catch.js'
 import { buildIndexName, resolveIndexName } from './index-name.js'
 import {
   type MeilisearchBulkProgress,
@@ -591,7 +592,15 @@ export class SearchService implements SearchSystem {
   private tick(): void {
     if (this.running || !this.client) return
     this.running = this.processOnce()
-      .catch(() => this.refreshHealth('unavailable'))
+      .catch((error: unknown) => {
+        // 先落日志，再做降级刷新：refreshHealth 自己也要查库，数据库挂掉时它同样会失败。
+        // 这层失败必须就地兜住——「错误处理里再抛一次」就是未处理的 rejection，
+        // 会把整个 Server 进程带走（线上 2026-12-07 的退出路径）。
+        logCatch('search.tick', error)
+        return this.refreshHealth('unavailable').catch((healthError: unknown) => {
+          logCatch('search.health', healthError)
+        })
+      })
       .finally(() => {
         this.running = null
       })

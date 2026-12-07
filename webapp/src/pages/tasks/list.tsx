@@ -50,6 +50,8 @@ import { useTeamsWithUnreadMentions } from '@/hooks/use-teams-with-unread-mentio
 import { isRepoSelectable } from '@/lib/repo-source.js'
 import type { Computer } from '@/lib/schemas/computers-api'
 import type { ConnectionStatus } from '@/lib/sdk'
+import { serverHealthState } from '@/lib/sdk/modules/server'
+import { serverHealthMessage } from '@/lib/server-health-copy'
 import { sortTeamsByOpenTaskCount } from '@/lib/team-order.js'
 import { cn } from '@/lib/utils'
 import { onStatus } from '@/services/agent-client'
@@ -57,8 +59,11 @@ import { useAgentStore } from '@/services/agent-store'
 import { refreshAppData } from '@/services/app-data'
 import { useComputerStore } from '@/services/computer-store'
 import { useCreateTaskStore } from '@/services/create-task-store'
+import { hasLocalRuntime, isLocalServerUrl } from '@/services/local-runtime'
 import { useRepoStore } from '@/services/repo-store'
 import { useSearchStore } from '@/services/search-store'
+import { useServerHealthStore } from '@/services/server-health-store'
+import { getServerUrl } from '@/services/server-url'
 import { useTaskStore } from '@/services/task-store'
 import { DEFAULT_TEAM_ID, MINE_TEAM_ID, MINE_TEAM_NAME, useTeamStore } from '@/services/team-store'
 import { UNREAD_COLOR } from '@/utils/task-status-colors'
@@ -237,6 +242,9 @@ export function TaskList() {
   }, [activeTeamId, teamsWithUnreadMentions])
   const runtime = useAppRuntime()
   const currentUserId = runtime.user?.id
+  const serverHealth = useServerHealthStore((state) => state.health)
+  const serverUnready = serverHealth !== null && serverHealthState(serverHealth) !== 'ready'
+  const canOpenLocal = hasLocalRuntime() && isLocalServerUrl(getServerUrl())
   const { copy, copied } = useClipboard()
 
   useEffect(() => {
@@ -418,9 +426,12 @@ ${errorDetail || '无详细信息'}`
     })
 
   return (
-    <div className="flex-1 overflow-auto bg-[#f2f3f5]">
+    <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-[#f2f3f5]">
       {/* 标题栏 */}
-      <div className="sticky top-0 z-10 bg-background px-4 py-3 border-b border-border">
+      <div
+        data-testid="task-list-header"
+        className="shrink-0 bg-background px-4 py-3 border-b border-border"
+      >
         <div className="flex items-center justify-between">
           <div className="flex min-w-0 items-center gap-2">
             {desktop ? (
@@ -472,6 +483,18 @@ ${errorDetail || '无详细信息'}`
               </Drawer>
             )}
             <ConnectionStatusText status={connectionStatus} />
+            {serverUnready && canOpenLocal && (
+              // 本机服务自己没就绪（数据库连不上 / 初始化失败）时，给一个直接进本机页的入口：
+              // 那里能看到具体是哪一项、以及重试。远程服务器不给这个入口（点进去是别人的本机页）。
+              <button
+                type="button"
+                onClick={() => navigate('/local')}
+                className="text-destructive"
+                aria-label={serverHealth ? serverHealthMessage(serverHealth) : '本机服务异常'}
+              >
+                <AlertTriangle size={14} />
+              </button>
+            )}
             {systemHealth && (
               <button
                 type="button"
@@ -525,185 +548,187 @@ ${errorDetail || '无详细信息'}`
         </div>
       </div>
 
-      {/* 内容区 */}
-      {error && !hasLoadedTasks ? (
-        // 错误状态
-        <div className="flex flex-col items-center justify-center py-16 px-6 gap-4">
-          <div className="w-16 h-16 rounded-full bg-destructive/10 flex items-center justify-center">
-            <AlertCircle size={32} className="text-destructive" />
-          </div>
-          <div className="text-center">
-            <p className="text-foreground font-medium mb-1">无法连接到服务器</p>
-            <p className="text-muted-foreground text-sm">请检查服务器是否正在运行</p>
-          </div>
+      {/* 内容区：只有卡片区滚动，标题栏不参与滚动 */}
+      <div data-testid="task-list-scroller" className="min-h-0 flex-1 overflow-auto">
+        {error && !hasLoadedTasks ? (
+          // 错误状态
+          <div className="flex flex-col items-center justify-center py-16 px-6 gap-4">
+            <div className="w-16 h-16 rounded-full bg-destructive/10 flex items-center justify-center">
+              <AlertCircle size={32} className="text-destructive" />
+            </div>
+            <div className="text-center">
+              <p className="text-foreground font-medium mb-1">无法连接到服务器</p>
+              <p className="text-muted-foreground text-sm">请检查服务器是否正在运行</p>
+            </div>
 
-          {/* 详细错误信息 */}
-          {errorDetail && (
-            <div className="w-full max-w-sm">
-              <button
-                type="button"
-                className="flex items-center gap-2 text-sm text-muted-foreground hover:text-foreground transition-colors"
-                onClick={() => setShowErrorDetail(!showErrorDetail)}
-              >
-                <ChevronRight
-                  size={14}
-                  className={`transition-transform ${showErrorDetail ? 'rotate-90' : ''}`}
+            {/* 详细错误信息 */}
+            {errorDetail && (
+              <div className="w-full max-w-sm">
+                <button
+                  type="button"
+                  className="flex items-center gap-2 text-sm text-muted-foreground hover:text-foreground transition-colors"
+                  onClick={() => setShowErrorDetail(!showErrorDetail)}
+                >
+                  <ChevronRight
+                    size={14}
+                    className={`transition-transform ${showErrorDetail ? 'rotate-90' : ''}`}
+                  />
+                  <span>查看详细错误信息</span>
+                </button>
+                {showErrorDetail && (
+                  <div className="mt-2 p-3 bg-muted rounded-lg text-xs text-muted-foreground font-mono whitespace-pre-wrap break-all max-h-48 overflow-auto">
+                    {errorDetail}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* 操作按钮 */}
+            <div className="flex flex-col gap-2 w-full max-w-sm mt-2">
+              <Button variant="primary" size="lg" className="w-full" onClick={handleRetry}>
+                <RefreshCw size={16} className="mr-2" />
+                重试连接
+              </Button>
+              <div className="flex gap-2">
+                <Button variant="outline" size="lg" className="flex-1" onClick={handleCopyError}>
+                  <Clipboard size={16} className="mr-2" />
+                  {copied ? '已复制' : '复制错误信息'}
+                </Button>
+                <Button
+                  variant="outline"
+                  size="lg"
+                  className="flex-1"
+                  onClick={() => navigate('/computers')}
+                >
+                  <Wifi size={16} className="mr-2" />
+                  重新配置
+                </Button>
+              </div>
+            </div>
+          </div>
+        ) : (
+          // 正常状态
+          <>
+            {showInitialLoading && (
+              <div className="flex items-center justify-center gap-2 py-16 text-sm text-muted-foreground">
+                <RefreshCw size={16} className="animate-spin" />
+                正在加载任务…
+              </div>
+            )}
+
+            {!showInitialLoading && (
+              <>
+                {/* 新用户引导 */}
+                <SetupGuide
+                  myComputers={myComputers.computers}
+                  ready={myComputers.loaded && agentsLoaded}
+                  hasTasks={hasTasks}
                 />
-                <span>查看详细错误信息</span>
-              </button>
-              {showErrorDetail && (
-                <div className="mt-2 p-3 bg-muted rounded-lg text-xs text-muted-foreground font-mono whitespace-pre-wrap break-all max-h-48 overflow-auto">
-                  {errorDetail}
-                </div>
-              )}
-            </div>
-          )}
 
-          {/* 操作按钮 */}
-          <div className="flex flex-col gap-2 w-full max-w-sm mt-2">
-            <Button variant="primary" size="lg" className="w-full" onClick={handleRetry}>
-              <RefreshCw size={16} className="mr-2" />
-              重试连接
-            </Button>
-            <div className="flex gap-2">
-              <Button variant="outline" size="lg" className="flex-1" onClick={handleCopyError}>
-                <Clipboard size={16} className="mr-2" />
-                {copied ? '已复制' : '复制错误信息'}
-              </Button>
-              <Button
-                variant="outline"
-                size="lg"
-                className="flex-1"
-                onClick={() => navigate('/computers')}
-              >
-                <Wifi size={16} className="mr-2" />
-                重新配置
-              </Button>
-            </div>
-          </div>
-        </div>
-      ) : (
-        // 正常状态
-        <>
-          {showInitialLoading && (
-            <div className="flex items-center justify-center gap-2 py-16 text-sm text-muted-foreground">
-              <RefreshCw size={16} className="animate-spin" />
-              正在加载任务…
-            </div>
-          )}
+                {/* Task 分组列表 */}
+                {canCreateTask && (
+                  <div className="py-2">
+                    {hasTasks && <AnnouncementBanner />}
+                    {grouped.pinned.length > 0 && (
+                      <TaskGroup
+                        title="置顶"
+                        count={grouped.pinned.length}
+                        tasks={grouped.pinned}
+                        timeBasis="read"
+                        defaultOpen
+                        isUnread={(task) => isUnread(task.id)}
+                        isMentioned={(task) => isMentioned(task.id)}
+                        onTrigger={handleTrigger}
+                        onClickTask={(task) => navigate(`/home/tasks/${task.id}`)}
+                        triggeringTaskId={triggeringTaskId}
+                        activeTaskId={activeTaskId}
+                      />
+                    )}
 
-          {!showInitialLoading && (
-            <>
-              {/* 新用户引导 */}
-              <SetupGuide
-                myComputers={myComputers.computers}
-                ready={myComputers.loaded && agentsLoaded}
-                hasTasks={hasTasks}
-              />
-
-              {/* Task 分组列表 */}
-              {canCreateTask && (
-                <div className="py-2">
-                  {hasTasks && <AnnouncementBanner />}
-                  {grouped.pinned.length > 0 && (
                     <TaskGroup
-                      title="置顶"
-                      count={grouped.pinned.length}
-                      tasks={grouped.pinned}
+                      title="进行中"
+                      count={grouped.inProgress.length}
+                      tasks={grouped.inProgress}
                       timeBasis="read"
                       defaultOpen
                       isUnread={(task) => isUnread(task.id)}
                       isMentioned={(task) => isMentioned(task.id)}
-                      onTrigger={handleTrigger}
                       onClickTask={(task) => navigate(`/home/tasks/${task.id}`)}
+                      onTrigger={handleTrigger}
                       triggeringTaskId={triggeringTaskId}
                       activeTaskId={activeTaskId}
                     />
-                  )}
+                    <TaskGroup
+                      title="待办"
+                      count={grouped.backlog.length}
+                      tasks={grouped.backlog}
+                      timeBasis="activity"
+                      defaultOpen
+                      isUnread={(task) => isUnread(task.id)}
+                      isMentioned={(task) => isMentioned(task.id)}
+                      onClickTask={(task) => navigate(`/home/tasks/${task.id}`)}
+                      onTrigger={handleTrigger}
+                      triggeringTaskId={triggeringTaskId}
+                      activeTaskId={activeTaskId}
+                    />
+                    {/* closed 未加载前不显示数字（0 会误导）；展开后为服务端 total。 */}
+                    <TaskGroup
+                      key={activeTeamId}
+                      title="已关闭"
+                      count={closedLoaded ? closedTotal : undefined}
+                      tasks={grouped.closed}
+                      timeBasis="activity"
+                      defaultOpen={false}
+                      isUnread={(task) => isUnread(task.id)}
+                      isMentioned={(task) => isMentioned(task.id)}
+                      onClickTask={(task) => navigate(`/home/tasks/${task.id}`)}
+                      onTrigger={handleTrigger}
+                      triggeringTaskId={triggeringTaskId}
+                      activeTaskId={activeTaskId}
+                      hasMore={closedHasMore}
+                      onLoadMore={() => void loadMoreClosedTasks()}
+                      onOpen={handleLoadClosed}
+                      loading={closedLoading}
+                      error={closedError}
+                      onRetry={handleRetryClosed}
+                    />
 
-                  <TaskGroup
-                    title="进行中"
-                    count={grouped.inProgress.length}
-                    tasks={grouped.inProgress}
-                    timeBasis="read"
-                    defaultOpen
-                    isUnread={(task) => isUnread(task.id)}
-                    isMentioned={(task) => isMentioned(task.id)}
-                    onClickTask={(task) => navigate(`/home/tasks/${task.id}`)}
-                    onTrigger={handleTrigger}
-                    triggeringTaskId={triggeringTaskId}
-                    activeTaskId={activeTaskId}
-                  />
-                  <TaskGroup
-                    title="待办"
-                    count={grouped.backlog.length}
-                    tasks={grouped.backlog}
-                    timeBasis="activity"
-                    defaultOpen
-                    isUnread={(task) => isUnread(task.id)}
-                    isMentioned={(task) => isMentioned(task.id)}
-                    onClickTask={(task) => navigate(`/home/tasks/${task.id}`)}
-                    onTrigger={handleTrigger}
-                    triggeringTaskId={triggeringTaskId}
-                    activeTaskId={activeTaskId}
-                  />
-                  {/* closed 未加载前不显示数字（0 会误导）；展开后为服务端 total。 */}
-                  <TaskGroup
-                    key={activeTeamId}
-                    title="已关闭"
-                    count={closedLoaded ? closedTotal : undefined}
-                    tasks={grouped.closed}
-                    timeBasis="activity"
-                    defaultOpen={false}
-                    isUnread={(task) => isUnread(task.id)}
-                    isMentioned={(task) => isMentioned(task.id)}
-                    onClickTask={(task) => navigate(`/home/tasks/${task.id}`)}
-                    onTrigger={handleTrigger}
-                    triggeringTaskId={triggeringTaskId}
-                    activeTaskId={activeTaskId}
-                    hasMore={closedHasMore}
-                    onLoadMore={() => void loadMoreClosedTasks()}
-                    onOpen={handleLoadClosed}
-                    loading={closedLoading}
-                    error={closedError}
-                    onRetry={handleRetryClosed}
-                  />
-
-                  {/* 空状态（有项目和 Agent 但没有任务时显示） */}
-                  {grouped.pinned.length === 0 &&
-                    grouped.inProgress.length === 0 &&
-                    grouped.backlog.length === 0 &&
-                    grouped.closed.length === 0 && (
-                      <div className="flex flex-col items-center justify-center py-16 px-6 gap-3">
-                        <ListTodo size={40} className="text-muted-foreground/50" />
-                        <p className="text-muted-foreground text-sm">
-                          {!closedLoaded
-                            ? '暂无进行中的任务，可展开「已关闭」查看历史'
-                            : activeTeamId === MINE_TEAM_ID
-                              ? '我的任务为空'
-                              : '暂无任务'}
-                        </p>
-                        {activeTeamId === MINE_TEAM_ID ? (
-                          <Button
-                            variant="outline"
-                            size="sm"
-                            onClick={() => handleSelectTeam(DEFAULT_TEAM_ID)}
-                          >
-                            查看全部任务
-                          </Button>
-                        ) : (
-                          <Button variant="outline" size="sm" onClick={openCreateTask}>
-                            创建任务
-                          </Button>
-                        )}
-                      </div>
-                    )}
-                </div>
-              )}
-            </>
-          )}
-        </>
-      )}
+                    {/* 空状态（有项目和 Agent 但没有任务时显示） */}
+                    {grouped.pinned.length === 0 &&
+                      grouped.inProgress.length === 0 &&
+                      grouped.backlog.length === 0 &&
+                      grouped.closed.length === 0 && (
+                        <div className="flex flex-col items-center justify-center py-16 px-6 gap-3">
+                          <ListTodo size={40} className="text-muted-foreground/50" />
+                          <p className="text-muted-foreground text-sm">
+                            {!closedLoaded
+                              ? '暂无进行中的任务，可展开「已关闭」查看历史'
+                              : activeTeamId === MINE_TEAM_ID
+                                ? '我的任务为空'
+                                : '暂无任务'}
+                          </p>
+                          {activeTeamId === MINE_TEAM_ID ? (
+                            <Button
+                              variant="outline"
+                              size="sm"
+                              onClick={() => handleSelectTeam(DEFAULT_TEAM_ID)}
+                            >
+                              查看全部任务
+                            </Button>
+                          ) : (
+                            <Button variant="outline" size="sm" onClick={openCreateTask}>
+                              创建任务
+                            </Button>
+                          )}
+                        </div>
+                      )}
+                  </div>
+                )}
+              </>
+            )}
+          </>
+        )}
+      </div>
     </div>
   )
 }

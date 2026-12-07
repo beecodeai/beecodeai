@@ -234,19 +234,18 @@ compose_up() {
   fi
 }
 
-# 服务端就绪探测：与镜像自带的 HEALTHCHECK 同一个接口。旧版 podman-compose 不继承镜像的
-# HEALTHCHECK（容器没有 Health 字段），这时只能靠这个 HTTP 探测判断就绪。
+# 服务端就绪探测：只看 ready（= HTTP 起来 + 数据库连上 + 机器初始化完成），不看 search。
+# 搜索是可选能力：它降级不该把安装判成失败。
+#
+# 超时 12 秒：服务端数据库探测预算是 5 秒，再留网络与慢设备余量。
+SERVER_HEALTH_LAST=""
 server_http_ready() {
   local body
-  body=$(curl_local -fsS --max-time 5 -X POST -H 'content-type: application/json' --data '{}' \
-    "http://127.0.0.1:$PORT/api/server/health" 2>/dev/null) || return 1
+  body=$(curl_local -fsS --max-time 12 -X POST -H 'content-type: application/json' --data '{}' \
+    "http://127.0.0.1:$PORT/api/server/health" 2>/dev/null) || { SERVER_HEALTH_LAST=""; return 1; }
+  SERVER_HEALTH_LAST=$body
   case "$body" in
-    *'"ready":true'*)
-      case "$body" in
-        *'"state":"unavailable"'*) return 1 ;; # 搜索连不上：还没就绪
-        *) return 0 ;;
-      esac
-      ;;
+    *'"ready":true'*) return 0 ;;
   esac
   return 1
 }
@@ -283,6 +282,15 @@ wait_ready() {
   done
   waited=$((SECONDS - start_elapsed))
   docker_ logs --tail 60 "$name" >&2 || true
+  case "$name" in
+    beecodeai-server-*)
+      # 只在最终失败时打一次：ready=false 可能是数据库不可用，也可能是初始化失败。
+      # 只说「没有就绪」等于把排查成本丢给用户。
+      if [ -n "${SERVER_HEALTH_LAST:-}" ]; then
+        printf '服务端健康状态：%s\n' "$SERVER_HEALTH_LAST" >&2
+      fi
+      ;;
+  esac
   fail "$stage.ready_timeout" "$name 在 ${timeout} 秒内没有就绪（实际等待 ${waited} 秒）"
 }
 

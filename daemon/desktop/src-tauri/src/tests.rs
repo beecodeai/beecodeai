@@ -231,11 +231,15 @@ fn connection_prefers_valid_root_copy() {
     let data_root = root_dir.join(".beecodeai-shadowtest");
     std::fs::create_dir_all(&data_root).unwrap();
     let paths = resolve_desktop_paths(&data_root).unwrap();
-    let root_config = format!(
-        r#"{{"serverUrl":"http://127.0.0.1:1234","computerId":1,"computerToken":"{}","deployment":"shadowtest","dataRoot":"{}"}}"#,
-        valid_token(1),
-        paths.data_root.display()
-    );
+    // 用 serde_json 构造，避免 Windows 路径反斜杠变成非法 JSON 转义。
+    let root_config = serde_json::json!({
+        "serverUrl": "http://127.0.0.1:1234",
+        "computerId": 1,
+        "computerToken": valid_token(1),
+        "deployment": "shadowtest",
+        "dataRoot": paths.data_root.display().to_string(),
+    })
+    .to_string();
     std::fs::write(
         root_dir.join("beecodeai-desktop-shadowtest.json"),
         root_config,

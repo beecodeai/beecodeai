@@ -17,9 +17,15 @@ export const useServerFeaturesStore = create<ServerFeaturesState>()((set) => ({
   setGiteaEnabled: (giteaEnabled) => set({ giteaEnabled }),
 }))
 
-/** 旧 Server 缺字段时按已启用处理，避免升级顺序造成入口消失。 */
+/**
+ * 只写读得到的值。
+ *
+ * 字段缺失 = 这次没读到（数据库不可用 / 查询超时），不是「已关闭」，也不是「已启用」：
+ * 保持上一次的结论，避免数据库一抖就把 Gitea 入口改掉。
+ */
 export function applyServerHealth(health: { giteaEnabled?: boolean }): void {
-  useServerFeaturesStore.getState().setGiteaEnabled(health.giteaEnabled !== false)
+  if (typeof health.giteaEnabled !== 'boolean') return
+  useServerFeaturesStore.getState().setGiteaEnabled(health.giteaEnabled)
 }
 
 /** 重新读一次部署能力；失败由调用方决定是否保留旧值。 */

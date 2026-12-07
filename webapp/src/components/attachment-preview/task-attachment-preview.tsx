@@ -45,6 +45,7 @@ export function TaskAttachmentPreview({
       <AttachmentPreviewContent
         target={target}
         onClose={onClose}
+        contentWidth="full"
         nested={nested}
         onPreviewRequest={onPreviewRequest}
         onMentionClick={onMentionClick}

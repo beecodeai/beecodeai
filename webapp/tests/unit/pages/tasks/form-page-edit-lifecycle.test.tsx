@@ -112,14 +112,13 @@ describe('任务编辑页生命周期变化', () => {
     expect(mocks.toast).not.toHaveBeenCalled()
   })
 
-  it('待办被关闭时切只读，不提示', () => {
+  it('待办被关闭时切只读并提示一次', () => {
     renderPage()
     updateTask({ status: 'closed' })
 
     expect(screen.getByText('已关闭')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '编辑' })).toBeNull()
-    // 页面没有未保存草稿，切态无需提示（大保存与页面级草稿已移除）
-    expect(mocks.toast).not.toHaveBeenCalled()
+    expect(mocks.toast).toHaveBeenCalledWith('任务状态已更新，编辑表单已关闭')
   })
 
   it('待办被分配 Agent 后回到待办，展示远端最新标题', () => {
@@ -128,9 +127,9 @@ describe('任务编辑页生命周期变化', () => {
     expect(screen.getAllByRole('button', { name: '编辑' })).toHaveLength(2)
 
     updateTask({ agentIds: [1] })
-    // 进行中：描述只读，只剩标题「编辑」
+    // 进行中：描述只读，只剩标题「编辑」；切走时有一次状态提示
     expect(screen.getAllByRole('button', { name: '编辑' })).toHaveLength(1)
-    expect(mocks.toast).not.toHaveBeenCalled()
+    expect(mocks.toast).toHaveBeenCalledWith('任务状态已更新，编辑表单已关闭')
 
     updateTask({ agentIds: [], title: '远端标题', workflowStage: 'developing' })
     expect(screen.getByText('远端标题')).toBeInTheDocument()

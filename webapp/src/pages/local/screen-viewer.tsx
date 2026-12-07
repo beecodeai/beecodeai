@@ -5,6 +5,7 @@ import { Button } from '@/components/ui'
 import { FullscreenSheet } from '@/components/ui/fullscreen-sheet'
 import { openLocalStream } from '@/lib/sdk/local-stream'
 import {
+  type LocalAdbState,
   type LocalViewerSource,
   type LocalViewerStatus,
   localRuntime,
@@ -130,9 +131,12 @@ function attachFmp4(
  */
 export function ScreenViewer({
   source,
+  deviceControl,
   onClose,
 }: {
   source: LocalViewerSource
+  /** 页面正在显示的设备控制状态：viewer 的服务端快照可能滞后，空态以页面状态为准。 */
+  deviceControl?: LocalAdbState
   onClose: () => void
 }) {
   const title = source === 'screen' ? '虚拟屏幕' : '浏览器'
@@ -170,7 +174,7 @@ export function ScreenViewer({
     if (runId !== runIdRef.current) return
 
     // 状态读不到时不冒充「设备没连上」：按已连接给通用空态，由 startViewer 定论。
-    const deviceState = status?.deviceState ?? 'connected'
+    const deviceState = deviceControl ?? status?.deviceState ?? 'connected'
     const text =
       source === 'screen'
         ? screenInfo(status?.screenState ?? 'off', deviceState)
@@ -205,7 +209,7 @@ export function ScreenViewer({
     startedRef.current = true
     setStreamUrl(url)
     setPhase('live')
-  }, [source, stop])
+  }, [source, stop, deviceControl])
 
   /** 流断了先看源还在不在：源关了回空态（不是错误），源还在才给错误和重试。 */
   const recheck = useCallback(async () => {
@@ -234,7 +238,7 @@ export function ScreenViewer({
     setStreamUrl(null)
     setPlaying(false)
     if (!available || status === null) {
-      const deviceState = status?.deviceState ?? 'connected'
+      const deviceState = deviceControl ?? status?.deviceState ?? 'connected'
       const text =
         source === 'screen'
           ? screenInfo(status?.screenState ?? 'off', deviceState)
@@ -244,7 +248,7 @@ export function ScreenViewer({
       return
     }
     setPhase('error')
-  }, [source, stop])
+  }, [source, stop, deviceControl])
 
   useEffect(() => {
     void load()
@@ -299,7 +303,7 @@ export function ScreenViewer({
       onClose={close}
       title={title}
       header={<AttachmentPreviewToolbar title={title} tone="dark" onClose={close} />}
-      contentWidth="full"
+      variant="viewer"
       className="bg-black text-white"
       bodyClassName="flex flex-col overflow-hidden"
     >

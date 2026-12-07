@@ -55,6 +55,8 @@ sudo systemctl daemon-reload && sudo systemctl enable --now beecodeai-ci-runner
 
 **私有身份项不进仓库**：通过 `--denylist=<path>` 指定仓库外清单（工作流使用 runner 上的 `/etc/beecodeai-ci/identity-denylist.txt`；格式是一行一个名字，空行与 `#` 开头忽略）。命中方式与内置规则一致：整串或切词命中都算。**显式指定了清单却读不到或为空时退出码 2**——配置错误不能当成"检查通过"；不传该参数时只跑内置的主流 Agent 名称规则；本地可用环境变量 `IDENTITY_DENYLIST_FILE` 指定清单，文件不存在或为空时跳过（开源贡献者没有这份清单）。
 
+**合并门禁**：`main` 分支保护要求 `pr-gate / pr-gate (pull_request)` 成功；`block_admin_merge_override` 已开启，admin / 程序令牌也不能绕过。直推保留（`enable_push=true`），这道门禁只拦 PR 合并。改工作流/作业名时要同步更新 required context，否则所有 PR 会被卡住。
+
 ## 密钥扫描（gitleaks + Kingfisher）
 
 规则唯一来源是仓库根的 `.gitleaks.toml`（`[extend] useDefault = true` 不能删，否则内置规则会被整体替换）。白名单挂在具体规则上、只匹配具体值，不按路径开白。

@@ -36,6 +36,8 @@ export type LocalAdbState =
   | 'connected'
   | 'disconnected'
   | 'disabled'
+  | 'searching'
+  | 'needs_pair'
 /** 虚拟屏幕的三态：off = 没建屏；on = 屏幕已打开；unsupported = Android < 13。 */
 export type LocalScreenState = 'off' | 'on' | 'unsupported'
 /** 浏览器状态；starting 覆盖建 WebView 和 :browser 进程被回收后的重启窗口。 */
@@ -89,6 +91,13 @@ export interface LocalRuntimeStatus {
     /** 服务端未初始化时的部署引导码。 */
     bootstrapCode: string | null
     search: 'ok' | 'degraded'
+    /**
+     * 数据库进程的存活状态，由 App 侧 watcher 给出，不经过 Server。
+     * 旧原生没有这个字段：undefined 表示没读到，按 unknown 处理。
+     */
+    database?: 'up' | 'down' | 'unknown'
+    /** 数据库进程的退出码；只能从进程表读到，用于「进程已退出（137）」。 */
+    databaseExitCode?: number | null
   }
   daemon: {
     state: LocalDaemonState
@@ -202,9 +211,9 @@ export interface LocalRuntimePlugin {
   pairAdb(options: { code: string }): Promise<void>
   enableAdb(): Promise<void>
   disableAdb(): Promise<void>
-  /** 本机服务侧诊断日志的元信息：8 段，不含正文。 */
+  /** 本机服务侧诊断日志的元信息：9 段，不含正文。 */
   readLogs(): Promise<{ segments: LocalLogSegment[] }>
-  /** 预览：8 段，每段最近 50 行；读不到的段带 error。 */
+  /** 预览：9 段，每段最近 50 行；读不到的段带 error。 */
   readLogPreview(): Promise<{ segments: LocalLogPreviewSegment[] }>
   /** 由 JS 指定文件，原生只读首行 / 尾行，返回客户端日志的时间范围。 */
   readLogEdgeLines(options: { files: string[] }): Promise<{

@@ -112,7 +112,6 @@ export const SERVER_METHODS = [
   'repo/update',
   'search/rebuild',
   'search/status',
-  'server/health',
   'serverConfig/list',
   'serverConfig/update',
   'session/abandon',

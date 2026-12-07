@@ -30,7 +30,12 @@ import {
   contentSecurityPolicyForMediaType,
   fileResponseSecurityHeaders,
 } from './file-response-security.js'
-import { readGiteaConfig } from './gitea-config.js'
+import {
+  type HealthSource,
+  livenessHealth,
+  readinessHealth,
+  STATIC_READY_HEALTH,
+} from './health-response.js'
 import {
   JsonRequestParseError,
   jsonResult,
@@ -71,6 +76,11 @@ export interface AppDeps {
   artifactsRoot?: string
   deployment?: string | null
   serverId?: string | null
+  /**
+   * health 的生命周期来源。生产由 server.ts 传 ServerLifecycle（每次请求现查数据库）；
+   * 不传时用 STATIC_READY_HEALTH 替身，只为测试与嵌入式构造保持兼容。
+   */
+  health?: HealthSource
   projectHumanResult?: typeof projectHumanRpcResult
 }
 
@@ -105,6 +115,7 @@ export function buildApp({
   artifactsRoot,
   deployment = readServerDeployment(),
   serverId = null,
+  health = STATIC_READY_HEALTH,
   projectHumanResult = projectHumanRpcResult,
 }: AppDeps): Hono {
   const app = new Hono()
@@ -459,6 +470,29 @@ export function buildApp({
       return result.response
     }
     logHttpIn(requestId, ctx.req.method, ctx.req.path, reqBytes)
+    // health 不走 RPC：liveness 必须在 dispatch 之前短路，否则 handler / 鉴权 / 读范围里
+    // 任何一次查库都会把「数据库挂了」变成 health 也答不出来。
+    if (method === 'server/health') {
+      const identity = {
+        ...(buildId ? { buildId } : {}),
+        deployment: deployment ?? null,
+        serverId: serverId ?? null,
+      }
+      const body =
+        params.probe === 'liveness'
+          ? livenessHealth(identity)
+          : await readinessHealth({ deps, source: health, identity })
+      const healthResponse = jsonResult(body, 200, requestId)
+      logHttpOut(
+        requestId,
+        ctx.req.method,
+        ctx.req.path,
+        200,
+        Date.now() - start,
+        healthResponse.bytes,
+      )
+      return healthResponse.response
+    }
     const handlerCtx = makeHandlerCtx(
       deps,
       requestId,
@@ -476,19 +510,6 @@ export function buildApp({
         await recordAuditFailure(handlerCtx, method, params, error)
         throw error
       }
-      if (method === 'server/health')
-        result = {
-          service: 'beecodeai-server',
-          ready: true,
-          ...(buildId ? { buildId } : {}),
-          deployment: deployment ?? null,
-          serverId: serverId ?? null,
-          search: deps.search.health(),
-          initialized: await deps.humanAuth.isInitialized(),
-          // 部署是否启用 Gitea：只认生效的 Gitea 地址（数据库 > 环境变量）。
-          // 与 gitea-config 的唯一读取点共用判据，避免第二套「是否配置」。
-          giteaEnabled: (await readGiteaConfig(deps.db.orm, deps.secretBox)).values.giteaUrl !== '',
-        }
       if (isBinaryResult(result)) {
         logHttpOut(
           requestId,

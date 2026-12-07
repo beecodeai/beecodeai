@@ -1,4 +1,4 @@
-import { Plug, ShieldCheck } from 'lucide-react'
+import { Plug, Power, ShieldCheck } from 'lucide-react'
 import { BrandMark } from '@/components/brand-mark'
 import { Button, Switch } from '@/components/ui'
 import { Modal } from '@/components/ui/modal'
@@ -95,28 +95,73 @@ export function adbInfo(state: LocalAdbState): { label: string; tone: Tone } {
       return { label: '已关闭', tone: 'idle' }
     case 'not_ready':
       return { label: '不可用', tone: 'warn' }
+    case 'searching':
+      return { label: '连接中', tone: 'warn' }
+    case 'needs_pair':
+      return { label: '需要配对', tone: 'warn' }
     default:
       return { label: '未连接', tone: 'warn' }
   }
 }
 
 /** 设备控制状态对应的说明；状态多，不用嵌套三元。 */
-export function adbDescription(state: LocalAdbState, host: 'server' | 'daemon' = 'server'): string {
+export function adbDescription(
+  state: LocalAdbState,
+  host: 'server' | 'daemon' = 'server',
+  paired = false,
+): string {
   switch (state) {
     case 'not_ready':
       return host === 'daemon'
         ? '先启动接入器，运行环境就绪后才能用设备控制。'
         : '先启动本机服务，运行环境就绪后才能用设备控制。'
-    case 'off':
-      return '开启后，智能体可以操作这台手机：截图、点按、安装应用。'
+    case 'off': {
+      const base = '开启后，智能体可以操作这台手机：截图、点按、安装应用。'
+      return paired ? base + ' 手机重启后系统会关闭无线调试，需要在设置里重新打开。' : base
+    }
     case 'connected':
       return '智能体可以操作这台手机：截图、点按、安装应用。'
     case 'disabled':
       return '智能体不能操作这台手机。'
     case 'waiting_pair':
       return '无线调试的配对弹窗已经打开，接着填 6 位配对码。'
+    case 'searching':
+      return '正在连接这台手机…'
+    case 'needs_pair':
+      return '配对已失效，重新配对后才能操作这台手机。'
     default:
-      return '无线调试已开启，但还没连上；关闭再重新开启无线调试后点检测。'
+      return '没找到无线调试端口。正在自动重试；一直连不上可以重新配对。'
+  }
+}
+
+export type AdbSheetMode = 'enable' | 'pair' | 'continue'
+
+/** 配对弹层的模式：首次开启 / 已开配对弹窗的继续配对 / 失败后的重新配对。 */
+export function adbSheetMode(state: LocalAdbState): AdbSheetMode {
+  if (state === 'off') return 'enable'
+  if (state === 'waiting_pair') return 'continue'
+  return 'pair'
+}
+
+/**
+ * 设备控制卡片右侧的动作；两个入口（本机页/接入器页）共用，避免同一个状态两种按钮。
+ * null = 这个状态没有可点的动作（连接中/不可用）。
+ */
+export function adbAction(state: LocalAdbState): string | null {
+  switch (state) {
+    case 'connected':
+      return '关闭'
+    case 'disabled':
+      return '开启'
+    case 'off':
+      return '开启无线调试'
+    case 'waiting_pair':
+      return '继续配对'
+    case 'needs_pair':
+    case 'disconnected':
+      return '重新配对'
+    default:
+      return null
   }
 }
 
@@ -141,8 +186,12 @@ export function needsDeviceControl(device: LocalAdbState): string {
       return '先在上一行完成配对。'
     case 'not_ready':
       return '先按上一行的提示启动本机服务。'
+    case 'searching':
+      return '先等设备控制连上。'
+    case 'needs_pair':
+      return '先在上一行重新配对。'
     case 'disconnected':
-      return '先在上一行点「检测」。'
+      return '先等设备控制自动重试；一直连不上可重新配对。'
     default:
       return '先在上一行开启设备控制。'
   }
@@ -311,6 +360,11 @@ export function KeepAliveGuide({
           title="关闭省电限制"
           description="在系统设置里允许本应用「无限制」运行。"
         />
+        <KeepAliveStep
+          icon={<Power size={18} />}
+          title="允许自启动和后台活动"
+          description="在系统设置或手机管家里，把本应用设为允许自启动、允许后台活动。"
+        />
       </div>
     </Modal>
   )
@@ -390,7 +444,8 @@ export function KeepAliveCard({
             {autoStart ? (
               <>
                 手机重启后会自动启动，系统里要允许
-                <span className="whitespace-nowrap">「自启动」</span>
+                <span className="whitespace-nowrap">「自启动」</span>和
+                <span className="whitespace-nowrap">「后台活动」</span>
               </>
             ) : (
               autoStartOffText

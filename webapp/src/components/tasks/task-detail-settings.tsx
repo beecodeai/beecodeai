@@ -7,7 +7,7 @@
  * - 已关闭：全部只读（重新打开在任务对话输入栏）。
  * 操作区（负责人 / 关注 / 置顶 / 父任务）与危险区在定义卡之外；任务记录在页脚。
  */
-import { Check, ChevronRight, Copy, Info, Pencil, Undo2 } from 'lucide-react'
+import { Check, ChevronRight, Copy, Info, Pencil } from 'lucide-react'
 import { type ReactNode, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { useOptionalAppRuntime } from '@/app/app-controller'
@@ -16,6 +16,7 @@ import type { AttachmentPreviewTarget } from '@/components/attachment-preview/ty
 import { MarkdownRenderer } from '@/components/markdown/markdown-renderer.js'
 import { RepoPicker } from '@/components/repo-picker.js'
 import { ImageAnnotation } from '@/components/tasks/image-annotation.js'
+import { ImageAnnotationActions } from '@/components/tasks/image-annotation-actions.js'
 import {
   type RecurringFormState,
   recurringStateFromData,
@@ -30,7 +31,7 @@ import {
   type TaskMessageEditorRef,
 } from '@/components/tasks/task-message-editor.js'
 import { selectOwnerCandidates, TaskOwnerSheet } from '@/components/tasks/task-owner-sheet.js'
-import { useInlineImageAnnotation } from '@/components/tasks/use-inline-image-annotation.js'
+import { useImageAnnotation } from '@/components/tasks/use-image-annotation.js'
 import { TextEditDialog } from '@/components/text-edit-dialog.js'
 import { Button, FormCard } from '@/components/ui'
 import { FullscreenSheet } from '@/components/ui/fullscreen-sheet'
@@ -73,6 +74,8 @@ interface TaskDetailSettingsProps {
   repoLockReason?: string
   /** 评论 / 事件计数；事件未加载完成时为 null。 */
   activity: TaskActivityCounts | null
+  /** 本页发起「永久关闭」时置为 true，关闭失败置回 false；用于抑制通用状态提示。 */
+  onPermanentCloseChange?: (active: boolean) => void
 }
 
 export function TaskDetailSettings({
@@ -85,6 +88,7 @@ export function TaskDetailSettings({
   repoLoading,
   repoLockReason,
   activity,
+  onPermanentCloseChange,
 }: TaskDetailSettingsProps) {
   const lifecycle = taskLifecycle(task)
   const isClosed = lifecycle === 'closed'
@@ -146,16 +150,7 @@ export function TaskDetailSettings({
   const [descriptionDiscardOpen, setDescriptionDiscardOpen] = useState(false)
   const [previewTarget, setPreviewTarget] = useState<AttachmentPreviewTarget | null>(null)
   const descriptionEditorRef = useRef<TaskMessageEditorRef>(null)
-  const {
-    annotation,
-    strokes: annotationStrokes,
-    setStrokes: setAnnotationStrokes,
-    saving: annotationSaving,
-    annotationRef,
-    open: openAnnotation,
-    cancel: cancelAnnotation,
-    done: handleAnnotationDone,
-  } = useInlineImageAnnotation(descriptionEditorRef)
+  const annotation = useImageAnnotation(descriptionEditorRef)
   const [repoPickerOpen, setRepoPickerOpen] = useState(false)
   const [repoPickerMode, setRepoPickerMode] = useState<'placement' | 'team'>('team')
   const [changingPlacement, setChangingPlacement] = useState(false)
@@ -316,11 +311,13 @@ export function TaskDetailSettings({
 
   const handlePermanentClose = async () => {
     setPendingClose(true)
+    onPermanentCloseChange?.(true)
     try {
       await closeTask(task.id, true)
       setPermanentCloseConfirmOpen(false)
       toast.success('已永久关闭')
     } catch (error) {
+      onPermanentCloseChange?.(false)
       toast.error(errorText(error))
     } finally {
       setPendingClose(false)
@@ -999,8 +996,8 @@ export function TaskDetailSettings({
       <FullscreenSheet
         open={descriptionOpen}
         onClose={requestDescriptionClose}
+        variant="form"
         title="编辑描述"
-        contentWidth="readable"
         closeDisabled={descriptionSaving}
         bodyClassName="flex min-h-0 flex-1 flex-col px-4 pb-2 pt-2"
         footer={
@@ -1027,55 +1024,36 @@ export function TaskDetailSettings({
           teamId={teamId}
           onUploadingChange={setIsUploading}
           uploadCacheKey={`edit:${task.id}`}
-          onInlineImageAnnotate={(item) =>
-            openAnnotation({ ...item, pending: false, created: false })
-          }
+          onInlineImageAnnotate={annotation.openFromNode}
           fillHeight
         />
       </FullscreenSheet>
 
       <AttachmentPreviewDialog target={previewTarget} onClose={() => setPreviewTarget(null)} />
 
-      {annotation && (
+      {annotation.target && (
         <div className="fixed inset-0 z-[70] bg-white">
-          <div className="absolute inset-x-0 top-0 bottom-[64px]">
-            <ImageAnnotation
-              ref={annotationRef}
-              src={annotation.src}
-              title={annotation.name || '图片'}
-              onClose={cancelAnnotation}
-              onStrokeCountChange={setAnnotationStrokes}
-            />
-          </div>
-          <div
-            className="absolute inset-x-0 bottom-0 flex h-16 items-center justify-between gap-3 border-t border-border bg-white px-4"
-            style={{ paddingBottom: 'max(var(--safe-area-bottom), 0px)' }}
-          >
-            {annotationStrokes === 0 ? (
-              <span className="min-w-0 flex-1 truncate text-[14px] text-muted-foreground">
-                拖动标注，双指缩放移动
-              </span>
-            ) : (
-              <button
-                type="button"
-                onMouseDown={(event) => event.preventDefault()}
-                onClick={() => setAnnotationStrokes(annotationRef.current?.undo() ?? 0)}
-                disabled={annotationSaving}
-                className="flex min-h-8 shrink-0 items-center gap-1.5 text-[15px] text-[#333] disabled:opacity-40"
-              >
-                <Undo2 size={18} />
-                撤销
-              </button>
-            )}
-            <button
-              type="button"
-              onMouseDown={(event) => event.preventDefault()}
-              onClick={() => void handleAnnotationDone()}
-              disabled={annotationSaving}
-              className="shrink-0 rounded-full bg-[#1976d2] px-4 py-2 text-[15px] font-medium text-white disabled:opacity-60"
+          <div className="absolute inset-x-0 bottom-0 top-0 flex flex-col">
+            <div className="relative min-h-0 flex-1">
+              <ImageAnnotation
+                ref={annotation.annotationRef}
+                src={annotation.target.src}
+                title={annotation.target.name || '图片'}
+                onClose={annotation.cancel}
+                onStrokeCountChange={annotation.setStrokes}
+              />
+            </div>
+            <div
+              className="shrink-0 border-t border-border bg-white px-4 py-2"
+              style={{ paddingBottom: 'max(var(--safe-area-bottom), 0px)' }}
             >
-              {annotationSaving ? '保存中…' : '完成'}
-            </button>
+              <ImageAnnotationActions
+                strokes={annotation.strokes}
+                saving={annotation.saving}
+                onUndo={() => annotation.setStrokes(annotation.annotationRef.current?.undo() ?? 0)}
+                onDone={() => void annotation.done()}
+              />
+            </div>
           </div>
         </div>
       )}
