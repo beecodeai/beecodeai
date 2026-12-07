@@ -596,6 +596,8 @@ export function TaskDetailSettings({
                       content={description}
                       className="text-[15px] leading-relaxed"
                       readonly
+                      enableImagePreview
+                      onPreviewRequest={setPreviewTarget}
                     />
                   ) : (
                     <span className="text-[15px] text-[#101828]">—</span>
