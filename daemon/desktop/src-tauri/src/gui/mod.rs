@@ -1,6 +1,5 @@
 use std::ffi::OsStr;
 use std::fs;
-use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -22,6 +21,7 @@ use crate::platform::download::{download_to_path, sanitize_filename};
 use crate::platform::hidden_command;
 
 mod capture;
+mod diagnostic_logs;
 mod local_server;
 // cli 的 sharing 子命令与 GUI 命令共用这一份实现。
 pub(crate) mod sharing;
@@ -1067,7 +1067,7 @@ fn print_pdf_dir() -> Option<std::path::PathBuf> {
 }
 
 /// 选择保存路径：harness 缝隙写固定目录；生产弹原生保存对话框。None=用户取消。
-fn pick_save_path(filename: &str) -> Option<std::path::PathBuf> {
+pub(crate) fn pick_save_path(filename: &str) -> Option<std::path::PathBuf> {
     let safe_name = sanitize_filename(filename);
     if let Some(dir) = harness_save_dir() {
         let _ = fs::create_dir_all(&dir);
@@ -1109,105 +1109,6 @@ fn additional_browser_args() -> Option<String> {
         .ok()
         .map(|value| value.trim().to_owned())
         .filter(|value| !value.is_empty())
-}
-
-/// 单个日志文件最多导出尾部 2MB；已知文件按固定顺序，其余 .log 按文件名追加。
-const LOG_TAIL_CAP_BYTES: u64 = 2 * 1024 * 1024;
-const LOG_FILE_ORDER: [&str; 3] = ["daemon.log", "desktop.log", "install-hook.log"];
-
-#[derive(Debug, PartialEq, serde::Serialize)]
-#[serde(rename_all = "camelCase")]
-struct LogFileView {
-    name: String,
-    size: u64,
-    truncated: bool,
-    text: String,
-}
-
-#[derive(Debug, PartialEq, serde::Serialize)]
-#[serde(rename_all = "camelCase")]
-struct LogExportView {
-    dir: String,
-    files: Vec<LogFileView>,
-}
-
-fn read_log_export(logs_dir: &Path) -> LogExportView {
-    let mut names: Vec<String> = LOG_FILE_ORDER
-        .iter()
-        .filter(|name| logs_dir.join(name).is_file())
-        .map(|name| (*name).to_owned())
-        .collect();
-    if let Ok(entries) = fs::read_dir(logs_dir) {
-        let mut extra: Vec<String> = entries
-            .filter_map(|entry| entry.ok())
-            .filter_map(|entry| {
-                let path = entry.path();
-                if !path.is_file()
-                    || path.extension().and_then(|value| value.to_str()) != Some("log")
-                {
-                    return None;
-                }
-                entry.file_name().to_str().map(str::to_owned)
-            })
-            .filter(|name| !LOG_FILE_ORDER.contains(&name.as_str()))
-            .collect();
-        extra.sort();
-        names.extend(extra);
-    }
-    let mut files = Vec::new();
-    for name in names {
-        let path = logs_dir.join(&name);
-        let Ok(metadata) = fs::metadata(&path) else {
-            continue;
-        };
-        let size = metadata.len();
-        let Ok(text) = read_log_tail(&path, size) else {
-            continue;
-        };
-        files.push(LogFileView {
-            name,
-            size,
-            truncated: size > LOG_TAIL_CAP_BYTES,
-            text,
-        });
-    }
-    LogExportView {
-        dir: logs_dir.to_string_lossy().into_owned(),
-        files,
-    }
-}
-
-fn read_log_tail(path: &Path, size: u64) -> std::io::Result<String> {
-    let mut file = fs::File::open(path)?;
-    let truncated = size > LOG_TAIL_CAP_BYTES;
-    if truncated {
-        file.seek(SeekFrom::Start(size - LOG_TAIL_CAP_BYTES))?;
-    }
-    let mut buffer = Vec::new();
-    file.read_to_end(&mut buffer)?;
-    let text = String::from_utf8_lossy(&buffer).into_owned();
-    if !truncated {
-        return Ok(text);
-    }
-    // 从字节中间切开时丢掉第一行残余，保证导出内容按行完整。
-    Ok(match text.find('\n') {
-        Some(index) => text[index + 1..].to_owned(),
-        None => text,
-    })
-}
-
-#[tauri::command(async)]
-fn read_logs() -> Result<LogExportView, String> {
-    let code = deployment()?;
-    // Windows 下 daemon.log / install-hook.log 落在「二进制目录/logs」（与 hook_log 同源），
-    // 不在数据根；Linux/macOS 的接入器日志走 journald/launchd，这里通常为空。
-    #[cfg(windows)]
-    let logs_dir = windows_daemon_dir(&code).join("logs");
-    #[cfg(not(windows))]
-    let logs_dir = data_root_for(&code)
-        .ok_or_else(|| format!("找不到部署 {code} 的数据目录"))?
-        .join("logs");
-    Ok(read_log_export(&logs_dir))
 }
 
 #[tauri::command(async)]
@@ -1663,7 +1564,9 @@ pub fn run(start_hidden: bool) {
             update::update_check,
             update::update_download,
             update::update_apply,
-            read_logs,
+            diagnostic_logs::read_diagnostic_logs,
+            diagnostic_logs::read_diagnostic_log_preview,
+            diagnostic_logs::export_diagnostic_log,
             save_file,
             download_file,
             open_webview,
@@ -1694,7 +1597,6 @@ pub fn run(start_hidden: bool) {
 #[cfg(test)]
 mod tests {
     use std::fs;
-    use std::path::PathBuf;
 
     #[test]
     fn daemon_cli_working_directory_exists() {
@@ -1703,58 +1605,17 @@ mod tests {
 
     #[test]
     fn device_name_normalizes_hostname() {
-        assert_eq!(super::normalize_device_name(" MacBook-Pro.local "), "MacBook-Pro");
-        assert_eq!(super::normalize_device_name("DESKTOP-8F3K2L"), "DESKTOP-8F3K2L");
+        assert_eq!(
+            super::normalize_device_name(" MacBook-Pro.local "),
+            "MacBook-Pro"
+        );
+        assert_eq!(
+            super::normalize_device_name("DESKTOP-8F3K2L"),
+            "DESKTOP-8F3K2L"
+        );
         assert_eq!(super::normalize_device_name(""), "本机");
         assert_eq!(super::normalize_device_name("  "), "本机");
         assert_eq!(super::normalize_device_name("本机"), "本机");
-    }
-
-    fn temp_log_dir(tag: &str) -> PathBuf {
-        let dir =
-            std::env::temp_dir().join(format!("beecodeai-log-export-{}-{tag}", std::process::id()));
-        let _ = fs::remove_dir_all(&dir);
-        fs::create_dir_all(&dir).expect("create temp log dir");
-        dir
-    }
-
-    #[test]
-    fn log_export_keeps_known_order_and_appends_extra() {
-        let dir = temp_log_dir("order");
-        fs::write(dir.join("install-hook.log"), "hook").unwrap();
-        fs::write(dir.join("daemon.log"), "daemon").unwrap();
-        fs::write(dir.join("extra.log"), "extra").unwrap();
-        let view = super::read_log_export(&dir);
-        let names: Vec<&str> = view.files.iter().map(|file| file.name.as_str()).collect();
-        assert_eq!(names, vec!["daemon.log", "install-hook.log", "extra.log"]);
-        assert_eq!(view.files[0].text, "daemon");
-        assert!(!view.files[0].truncated);
-        assert!(!view.dir.is_empty());
-        let _ = fs::remove_dir_all(&dir);
-    }
-
-    #[test]
-    fn log_export_truncates_to_last_two_megabytes_on_line_boundary() {
-        let dir = temp_log_dir("truncate");
-        let line = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcde\n";
-        let lines = (super::LOG_TAIL_CAP_BYTES as usize / line.len()) + 100;
-        fs::write(dir.join("daemon.log"), line.repeat(lines)).unwrap();
-        let view = super::read_log_export(&dir);
-        let file = &view.files[0];
-        assert!(file.truncated);
-        assert!(file.size > super::LOG_TAIL_CAP_BYTES);
-        assert!(file.text.len() <= super::LOG_TAIL_CAP_BYTES as usize);
-        assert!(file.text.starts_with(line));
-        assert!(file.text.ends_with('\n'));
-        let _ = fs::remove_dir_all(&dir);
-    }
-
-    #[test]
-    fn log_export_skips_missing_files() {
-        let dir = temp_log_dir("missing");
-        let view = super::read_log_export(&dir);
-        assert!(view.files.is_empty());
-        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]

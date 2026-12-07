@@ -178,7 +178,7 @@ fn wsl_default() -> Option<(String, String, Option<u8>)> {
 }
 
 #[cfg(windows)]
-fn wsl_stopped() -> bool {
+pub(crate) fn wsl_stopped() -> bool {
     wsl_default().is_some_and(|(_, state, _)| state.eq_ignore_ascii_case("Stopped"))
 }
 
