@@ -107,11 +107,21 @@ public class ServerRuntimeService extends Service {
      * updateNotification 是实例方法，所以它也是实例方法；watcher 没有日志句柄时传 null。
      */
     private void fail(FileOutputStream log, String code, String message, String notification) {
+        fail(log, code, message, notification, null);
+    }
+
+    /**
+     * 失败：界面文案（message / notification）和 install/end 的 detail 分开。
+     * detail 只放「固定码说不了的原因」：internal.* 的原始错误、server.ready_timeout 的 health 摘要；
+     * 其余传 null，站点靠 code 就能判断。
+     */
+    private void fail(FileOutputStream log, String code, String message, String notification,
+                      String reportDetail) {
         setFailure(message);
         updateNotification(notification);
         if (log != null) writeLog(log, "FATAL " + message);
         InstallReporter.Attempt attempt = installAttempt;
-        if (attempt != null) attempt.fail(code, message);
+        if (attempt != null) attempt.fail(code, reportDetail);
     }
 
     /** 没有日志句柄的调用点（catch 块里资源已出作用域、watcher 线程）单独开一次追加写。 */
@@ -136,6 +146,16 @@ public class ServerRuntimeService extends Service {
         InstallReporter.Attempt attempt = installAttempt;
         installAttempt = null;
         if (attempt != null) attempt.success();
+    }
+
+    /**
+     * 服务起来了但 30 秒内没就绪：界面保持「服务已启动，数据库不可用」，安装上报按失败处理。
+     * message 用 health 的 state/error——固定码 server.ready_timeout 说不清是库连不上、初始化失败还是没响应。
+     */
+    private void reportInstallNotReady(String health) {
+        InstallReporter.Attempt attempt = installAttempt;
+        installAttempt = null;
+        if (attempt != null) attempt.fail("server.ready_timeout", healthSummary(health));
     }
 
     /** 未归类异常按当前阶段给码，保留 stage；都归到 internal.crashed 会丢掉阶段信息。 */
@@ -1034,9 +1054,11 @@ public class ServerRuntimeService extends Service {
             if (!waitForHealth(server, ports.server, 90_000)) {
                 if (cancelled) return;
                 boolean alive = server.isAlive();
+                // 进程活着但 liveness 90 秒没响应：health 端点不可达，配置里写 state=unreachable。
                 fail(log, alive ? "server.ready_timeout" : "server.start_failed",
                         alive ? "服务启动超时" : "服务启动后退出",
-                        alive ? "服务启动超时" : "服务进程已退出");
+                        alive ? "服务启动超时" : "服务进程已退出",
+                        alive ? HEALTH_UNREACHABLE : null);
                 return;
             }
             if (cancelled || failIfServerExited(server)) return;
@@ -1049,8 +1071,9 @@ public class ServerRuntimeService extends Service {
             // daemon 配置的 serverUrl 要跟着当前 PUBLIC_URL 走，否则接入器连的是旧端口。
             syncDaemonServerUrl(dataRoot, log);
             // 原生等机器侧就绪：不依赖 WebView 轮询，开机自启（没打开 App）也能把接入器拉起来。
-            boolean ready = waitForReady(server, ports.server);
+            String health = waitForReady(server, ports.server);
             if (cancelled || failIfServerExited(server)) return;
+            boolean ready = isReady(health);
             startDaemon(root, dataRoot, log, true);
             BackupJob.onServerRunning(this);
             detail = (ready ? "服务已启动" : "服务已启动，数据库不可用")
@@ -1061,7 +1084,12 @@ public class ServerRuntimeService extends Service {
             // 放在最后：server 若在此前退出，watcher 已把状态和 detail 改成失败，
             // 这里再判一次，避免出现「启动失败」+「服务已启动 · 首次登录码 X」的自相矛盾。
             if (cancelled || failIfServerExited(server)) return;
-            reportInstallSuccess();
+            // 安装上报按「服务是否真就绪」判定：HTTP 200 只说明进程起来了，库没就绪时不能报 success。
+            if (ready) {
+                reportInstallSuccess();
+            } else {
+                reportInstallNotReady(health);
+            }
             // adb 随运行时一起解压，运行环境就绪后才可能可用。
             AdbController adb = AdbController.get(this);
             adb.startDiscovery();
@@ -1652,19 +1680,51 @@ public class ServerRuntimeService extends Service {
         }
     }
 
+    /** health 没响应时的上报值：不在 health 的 6 个状态里，是客户端观测值（与安装器同一口径）。 */
+    static final String HEALTH_UNREACHABLE = "state=unreachable";
+
     /**
      * 原生等「机器侧就绪」：500ms 一次、单次读超时 10 秒（服务端数据库预算 5 秒 + 余量）、上限 30 秒。
-     * 超时不是失败——接入器照样要起来，界面显示「服务已启动，数据库不可用」。
+     * 超时不阻断接入器——接入器照样要起来，界面显示「服务已启动，数据库不可用」；
+     * 但安装上报要按失败处理，所以把最后一次 health 响应带回去说明「为什么没就绪」。
      */
-    private boolean waitForReady(Process server, int port) throws InterruptedException {
+    private String waitForReady(Process server, int port) throws InterruptedException {
         long deadline = System.currentTimeMillis() + 30_000;
+        String last = null;
         while (System.currentTimeMillis() < deadline) {
-            if (cancelled || !server.isAlive()) return false;
+            if (cancelled || !server.isAlive()) return last;
             String body = readHealthBody(port, "{}", 2000, 10_000);
-            if (body != null && body.contains("\"ready\":true")) return true;
+            if (body != null) last = body;
+            if (isReady(body)) return body;
             Thread.sleep(500);
         }
-        return false;
+        return last;
+    }
+
+    /** ready 是 health 的派生值；只认真正的 true，缺字段/旧 Server 的恒 true 不在这里判。 */
+    private static boolean isReady(String body) {
+        return body != null && body.contains("\"ready\":true");
+    }
+
+    /**
+     * health 的「为什么没就绪」：只取 state/error，整份 body 里的延迟、search、gitea 对站点是噪声，
+     * 也不上传 serverId / buildId。拿不到有效响应（null / 空 / 非法 JSON）写 state=unreachable——
+     * 它和 database_unavailable（服务端活着、库探不通）回答的是不同问题。
+     * 旧 Server 没有 state 字段：返回 null，固定码 server.ready_timeout 本身仍然成立。
+     */
+    static String healthSummary(String body) {
+        if (body == null || body.isEmpty()) return HEALTH_UNREACHABLE;
+        try {
+            JSONObject health = new JSONObject(body);
+            Object state = health.opt("state");
+            if (!(state instanceof String) || ((String) state).isEmpty()) return null;
+            Object error = health.opt("error");
+            return error instanceof String && !((String) error).isEmpty()
+                    ? "state=" + state + " error=" + error
+                    : "state=" + state;
+        } catch (Exception ignored) {
+            return HEALTH_UNREACHABLE;
+        }
     }
 
     private String readHealthBody(int port, String payload, int connectTimeoutMs, int readTimeoutMs) {

@@ -184,10 +184,12 @@ final class InstallReporter {
             end("success", null);
         }
 
+        /**
+         * 失败上报。message 是 install/end 的 detail：internal.* 放原始错误，server.ready_timeout
+         * 放 health 摘要（state=... / state=unreachable）；固定码没有可解释的原因时由调用方传 null。
+         */
         void fail(String code, String message) {
-            // 固定失败码不带 message；只有 internal.*（原始未知错误/取消）才需要人话。
-            boolean internal = code != null && code.startsWith("internal.");
-            end(code, internal ? message : null);
+            end(code, message);
         }
 
         private void end(String code, String message) {
