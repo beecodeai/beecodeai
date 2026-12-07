@@ -270,6 +270,8 @@ function validateWebRoot(webRoot: string): void {
   const indexPath = join(webRoot, 'index.html')
   try {
     if (statSync(indexPath).isFile()) return
-  } catch {}
+  } catch {
+    // 任何 stat 失败（ENOENT / EACCES）都按缺失处理，下面同一函数 throw 已带路径，不重复记。
+  }
   throw new Error(`Server Web index.html is missing: ${indexPath}`)
 }

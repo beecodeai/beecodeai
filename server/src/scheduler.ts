@@ -74,6 +74,7 @@ export class Scheduler {
     this.stopped = true
     if (this.timer) clearInterval(this.timer)
     delete this.timer
+    // tick 的错误已在 start() / setInterval 处由 logTickError 记录，这里只是等它结束。
     await this.running?.catch(() => undefined)
   }
 

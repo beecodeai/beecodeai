@@ -113,6 +113,7 @@ export async function readAttachmentBinary(
       acceptRanges: true,
     }
   } catch (error) {
+    // 错误路径上关句柄：只会是 fs 关闭错误（EBADF / EIO），句柄之后不再使用；对外结果是下面抛出的读错误。
     await handle?.close().catch(() => undefined)
     throw attachmentReadError(error)
   }

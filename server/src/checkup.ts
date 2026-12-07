@@ -262,7 +262,7 @@ export class CheckupService {
         signal: AbortSignal.timeout(this.options.timeoutMs ?? CHECKUP_TIMEOUT_MS),
       })
       if (!response.ok) {
-        // 非 2xx 视为本次没有配置；读掉 body 释放连接。
+        // 非 2xx 视为本次没有配置；读掉 body 释放连接。中断（ECONNRESET / terminated / 超时 abort）不影响本次跳过，也没有诊断价值。
         await response.text().catch(() => undefined)
         console.info(`[checkup] 检查配置更新（HTTP ${response.status}），本次跳过`)
         return

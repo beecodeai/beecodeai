@@ -690,6 +690,8 @@ function runSyncLoop(repoId: number, state: SyncState, orm: ServerOrm, box: Secr
     }
   })()
   syncRuns.set(repoId, run)
+  // runSyncOnce 内部已 catch 并 warn，finally 只操作 Map：run 实际不会 reject，
+  // 这里只让 void 掉的 promise 不产生 unhandledRejection。
   void run.catch(() => undefined)
 }
 

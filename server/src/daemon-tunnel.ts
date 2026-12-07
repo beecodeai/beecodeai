@@ -612,6 +612,7 @@ export class DaemonTunnelRegistry {
       this.reject(ws, session, 'ProbeFailed', 'Daemon readiness probe failed')
       return
     }
+    // 解析失败（非 JSON / 截断）不改变判定：下面按 probe.ok 与 success !== true 拒绝并记 ProbeFailed。
     const probeBody = await probe.json().catch(() => undefined)
     if (!probe.ok || (probeBody as { success?: unknown } | undefined)?.success !== true) {
       await revertRegistration()

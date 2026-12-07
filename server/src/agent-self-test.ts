@@ -2,6 +2,7 @@ import { and, eq, isNull } from 'drizzle-orm'
 import { DaemonClientError } from './daemon-client.js'
 import type { ServerOrm } from './db/database.js'
 import { agents, computers, sessions, taskEvents, tasks } from './db/schema.js'
+import { logCatch } from './log-catch.js'
 import type { HandlerCtx } from './rpc.js'
 import { RpcError } from './rpc.js'
 import { ensureSystemTestRepo } from './system-test-repo.js'
@@ -300,8 +301,9 @@ export async function runAgentSelfTest(
         if (!catchUpAttempted) {
           try {
             await readPersistedTerminal()
-          } catch {
-            // Fall through: the live relay classification stays authoritative.
+          } catch (error) {
+            // 读不到持久化终态时，下面只能报 OutcomeUnknown，这里留下原因。
+            logCatch('selfTest.terminalRead', error)
           }
           continue
         }
@@ -337,8 +339,9 @@ export async function runAgentSelfTest(
     if (state.terminal.kind !== 'closed') {
       try {
         await readPersistedTerminal()
-      } catch {
-        // Fall through: the terminal remains unknown.
+      } catch (error) {
+        // 读不到持久化终态时，终态只能报未知，这里留下原因。
+        logCatch('selfTest.terminalRead', error)
       }
       throwIfRuntimeFailure()
     }
@@ -377,9 +380,12 @@ export async function runAgentSelfTest(
   } catch (error) {
     terminalSealed = true
     relayController.abort()
+    // relayDone 创建处已 .catch 收进 relayError，永不 reject，这里只是等中继收尾。
     await relayDone?.catch(() => undefined)
     // 失败也置 closed，避免 self-test 任务永久 open 让其 daemon root 无法回收。
-    await closeSelfTestTask(db, taskId).catch(() => undefined)
+    await closeSelfTestTask(db, taskId).catch((error: unknown) =>
+      logCatch('selfTest.closeTask', error),
+    )
     if (error instanceof RpcError) throw error
     if (error instanceof DaemonClientError)
       throw new RpcError('OutcomeUnknown', '智能体自检结果未知')

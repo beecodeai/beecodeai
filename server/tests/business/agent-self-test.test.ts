@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { afterEach, expect, it, vi } from 'vitest'
 import { runAgentSelfTest } from '../../src/agent-self-test.js'
 import { computerTokenHash } from '../../src/computer-token.js'
-import { DaemonClientError } from '../../src/daemon-client.js'
+import { DaemonClient, DaemonClientError, type DaemonTransport } from '../../src/daemon-client.js'
 import { tasks } from '../../src/db/schema.js'
 import type { HandlerCtx } from '../../src/rpc.js'
 import { createSecretBox } from '../../src/secret-box.js'
@@ -586,6 +586,67 @@ it('preserves relay ended early when no terminal arrived', async () => {
       message: '智能体自检中继提前结束',
     },
   )
+})
+
+it('logs the persisted-terminal read failure and still reports relay ended early', async () => {
+  // 真实 DaemonClient + 注入 transport（替身）：只有 session/messages 失败。
+  // 真实 daemon 上“中继结束但 messages 失败”无法稳定构造，所以这里用替身 transport，
+  // 但 handler、DaemonClient、错误映射与日志出口都是产品代码。
+  const { target } = await setupTestDatabase('agent_self_test_terminal_read_failure')
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+  const reply = (body: unknown, status = 200) =>
+    new Response(JSON.stringify(body), {
+      status,
+      headers: { 'content-type': 'application/json' },
+    })
+  const transport: DaemonTransport = {
+    isReachable: () => true,
+    recordSuccess: () => {},
+    fetcherFor: () => async (input, init) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
+      const action = new URL(url).pathname.replace('/api/daemon/', '')
+      if (action === 'session/messages')
+        return reply({ code: 'InternalError', message: 'terminal store unreadable' }, 500)
+      const rawBody =
+        init?.body !== undefined && init.body !== null
+          ? String(init.body)
+          : input instanceof Request
+            ? await input.clone().text()
+            : ''
+      const body = rawBody ? (JSON.parse(rawBody) as Record<string, unknown>) : {}
+      if (action === 'session/ensure')
+        return reply({ status: 'accepted', lastStatus: 'preparing', disposition: 'started' })
+      if (action === 'session/status') {
+        const ids = body.sessionIds as number[]
+        // runtimePresent=false + ended：跳过 eventsAvailable，直接走到中继结束的补读分支。
+        return reply({
+          sessions: [
+            { sessionId: ids[0], runtimePresent: false, lastStatus: 'ended', checkpoint: null },
+          ],
+        })
+      }
+      if (action === 'session/stop') return reply({ status: 'stopped' })
+      return reply({ status: 'accepted' })
+    },
+  }
+  const client = new DaemonClient({ transport })
+  const relay = vi.fn<RelayFn>(
+    async (_deps, _sessionId, _lastSeq, requestId, _controller, sendFrame) => {
+      await sendSubscribe(sendFrame, requestId)
+    },
+  )
+
+  await expect(
+    runAgentSelfTest(contextFor(target, client as unknown as DaemonClientMock), 1, 2_000, relay),
+  ).rejects.toMatchObject({ code: 'OutcomeUnknown', message: '智能体自检中继提前结束' })
+  expect(warn).toHaveBeenCalledWith(
+    '[catch]',
+    expect.objectContaining({
+      scope: 'selfTest.terminalRead',
+      message: 'terminal store unreadable',
+    }),
+  )
+  warn.mockRestore()
 })
 
 it('recovers the persisted closed terminal when the live relay ends without one', async () => {

@@ -86,6 +86,7 @@ class SendLane {
   ) {}
   private run(job: () => Promise<void>) {
     const next = this.tail.then(job)
+    // tail 只负责串行：失败由 run 返回给调用方，这里只需要链条不断。
     this.tail = next.catch(() => {})
     return next
   }
@@ -382,6 +383,7 @@ export function createStreamUpgradeHandler(
           previous?.controller.abort()
           const controller = new AbortController()
           const start = async () => {
+            // 上一路中继的失败已在 done 的 catch 里用 logRelayError 记过（未中止时），这里只等它结束。
             await previous?.done.catch(() => {})
             let lastSeq = msg.lastSeq
             let announce = true

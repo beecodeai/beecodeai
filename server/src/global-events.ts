@@ -1,3 +1,5 @@
+import { logCatch } from './log-catch.js'
+
 export type GlobalEvent =
   | { type: 'task.created' | 'task.updated'; taskId: number; teamId: number; repoId: number }
   | {
@@ -27,8 +29,9 @@ export class GlobalEventPublisher {
     for (const listener of this.listeners) {
       try {
         listener(event)
-      } catch {
-        /* committed projection remains durable */
+      } catch (error) {
+        // 已提交的投影不受影响；监听器自己的异常只影响该订阅方，不能中断其它订阅方。
+        logCatch('events.globalListener', error)
       }
     }
   }

@@ -4,6 +4,7 @@ import { computers, programTokens, sessions, users } from './db/schema.js'
 import type { ServerDependencies } from './dependencies.js'
 import { sha256 } from './hash.js'
 import { humanFileSigner } from './human-file-access.js'
+import { logCatch } from './log-catch.js'
 import { isProgramTokenMethod, type RouteAudience } from './method-policy.js'
 import {
   type AgentSessionPrincipal,
@@ -207,7 +208,7 @@ async function programTokenAuth(
     .update(programTokens)
     .set({ lastUsedAt: Date.now() })
     .where(eq(programTokens.id, programTokenId))
-    .catch(() => undefined)
+    .catch((error: unknown) => logCatch('auth.programToken.lastUsed', error, 'debug'))
   return {
     audience: 'human',
     userId: row.userId,

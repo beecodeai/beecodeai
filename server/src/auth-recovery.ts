@@ -79,6 +79,7 @@ export async function runAuthRecovery(
     dependencies.io.writeError('Account recovery failed because the database operation failed')
     return 1
   } finally {
+    // CLI 结束即释放：关闭失败（连接已断 / EBADF 一类）不影响已决定的退出码。
     await database?.close().catch(() => undefined)
   }
 }
