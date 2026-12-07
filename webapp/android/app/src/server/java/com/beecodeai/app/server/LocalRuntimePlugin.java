@@ -102,9 +102,6 @@ public class LocalRuntimePlugin extends Plugin {
 
     @PluginMethod
     public void getStatus(PluginCall call) {
-        // 先把上一轮遗留的接入器接上：App 被强停后子进程还在，不接管会报「已停止」，
-        // 退出/重配也杀不掉它，手机会继续替旧服务器干活。
-        ServerRuntimeService.adoptExisting(getContext());
         // 服务没在跑时也要按上次使用的端口段显示回环地址，不能回落到首选段。
         RuntimePorts.load(new File(getContext().getFilesDir(), "data"));
         JSObject result = new JSObject();

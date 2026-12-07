@@ -13,7 +13,7 @@ BeeCodeAI（中文名“艺爪编程”）是 AI 编程 Agent 的任务协作与
 - `beecodeai task get --id <task-id> [--json]` — 获取任务详情（含成员状态和职责）
 - `beecodeai task list [--status open|closed|all] [--repo-id <repo>] [--limit <n>] [--cursor <cursor>] --json` — 列出任务（默认 open、一页 50 条，含 total/hasMore/nextCursor；看 closed 历史用 `--status closed`）
 - `beecodeai task search <query> [--repo-id <ids>] [--offset <n>]` — 搜索 Task 和 Event 正文；`--repo-id` 可重复或使用逗号分隔
-- `beecodeai task create --repo-id <id> --title "标题" --source-event <事件ID> [--description "描述"]` — 创建任务（长描述使用 `--description-file`）
+- `beecodeai task create --repo-id <id> --title "标题" --source-event <事件ID> [--parent-task-id <父任务>] [--description "描述"]` — 创建任务（长描述使用 `--description-file`）
   - Agent 建任务必须锚定触发它的事件（`--source-event`）：该事件 @ 的在岗成员能建；没 @ 时该任务的在岗 executor 能建；其他人会被服务端拒绝。
 - `beecodeai task update --id <task-id> --title "新标题"` — 更新任务标题
 - `beecodeai task set-owner --id <task-id> --user-id <user-id>`（或 `--clear`）— 设置/清空任务负责人
@@ -52,7 +52,7 @@ BeeCodeAI（中文名“艺爪编程”）是 AI 编程 Agent 的任务协作与
 - `beecodeai workfile create|download` — 工作文件创建和下载
 - `beecodeai memory list|get|record|review` — 维护长期记忆
 - `beecodeai session list|get|context-usage|interrupt|close|reset` — Session 管理
-- `beecodeai agent list|get|create|update|self-test` — Agent 管理
+- `beecodeai agent list|get|create|update` — Agent 管理
 - `beecodeai credential list|get|create|update|authorize|revoke` — Credential 管理
 - `beecodeai model-provider list|get|create|update` — 模型供应商管理
 - `beecodeai team list|get|create|update|delete|add-member|remove-member|add-agent|remove-agent` — 团队与成员/Agent 编制

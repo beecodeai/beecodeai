@@ -47,8 +47,6 @@ import java.util.concurrent.TimeUnit;
 /** Foreground supervisor for the bundled phone server runtime. */
 public class ServerRuntimeService extends Service {
     private static final String TAG = "BeeServerRuntime";
-    /** 接入器启动时使用的 adb 端口：接管时要确认 env 没落后，否则 Agent 会连到空端口。 */
-    private static final String DAEMON_ADB_PORT_FILE = "adb-port";
     private static final String CHANNEL_ID = "beecodeai-server";
     private static final int NOTIFICATION_ID = 44509;
     private static final String ACTION_START = "com.beecodeai.app.server.START";
@@ -276,6 +274,8 @@ public class ServerRuntimeService extends Service {
             } catch (Throwable skillsError) {
                 writeLog(log, "skills copy failed: " + skillsError);
             }
+            // 和本机服务启动一样先清掉上一轮的运行环境进程：不再有接管，统一「先清干净，再拉起」。
+            reclaimRuntime(dataRoot, log);
             if (daemonCancelled) {
                 // 用户在安装期间点了停止/退出：不要再拉起一个没人管的接入器。
                 stopDaemonStart();
@@ -309,18 +309,14 @@ public class ServerRuntimeService extends Service {
     public static volatile long daemonStartedAt;
     /** 接入器取消标记：安装运行环境时用户点了停止/退出，installer 在下一个文件前退出。 */
     private static volatile boolean daemonCancelled;
-    /** 接管已有接入器进程时的 pid；自己拉起的进程用 daemonProcess。 */
-    private static volatile int daemonAdoptedPid = -1;
     /** 接入器正在启动：避免连点两次起两个进程。 */
     private static volatile boolean daemonStarting;
     private static volatile ServerRuntimeService instance;
-    /** 当前自己拉起的 Server 进程；接管来的进程没有句柄。 */
+    /** 当前自己拉起的 Server 进程。 */
     private static volatile Process serverProcess;
     /** 主动停止的原因；进程自己退出时保持 null，按 unexpected 记。 */
     private static volatile String serverStopReason;
     private static volatile String daemonStopReason;
-    /** 接管来的 Server 端口；>0 时由探测线程负责发现它消失。-1 表示没有接管。 */
-    private static volatile int adoptedServerPort = -1;
 
     /** 停止本机服务器：只停 PG / Server，接入器的生命周期独立，不在这里动。 */
     public static void stopRuntime() {
@@ -410,7 +406,7 @@ public class ServerRuntimeService extends Service {
 
     /** 是否有接入器在跑（或正在启动）：服务是它的宿主，不能随便销毁。 */
     public static boolean hasDaemon() {
-        return daemonProcess != null || daemonStarting || daemonAdoptedPid > 0;
+        return daemonProcess != null || daemonStarting;
     }
 
     /** 停掉接入器；服务器继续跑。服务器本来就没跑时把只有接入器的服务一并收掉。 */
@@ -452,35 +448,20 @@ public class ServerRuntimeService extends Service {
     }
 
     /**
-     * 停掉接入器进程：自己拉起的用 Process，接管来的按 pid 发信号。
-     * 两种都清运行期发布文件，避免下次启动读到一个已经死掉的端口。
+     * 停掉自己拉起的接入器进程，并清掉它发布的运行期文件，避免下次启动读到一个已经死掉的端口。
      */
     private static void stopDaemonProcess(Context context) {
         Process process = daemonProcess;
         daemonProcess = null;
-        int adopted = daemonAdoptedPid;
-        daemonAdoptedPid = -1;
         if (process != null) {
             CHILDREN.remove(process);
             process.destroyForcibly();
-        }
-        if (adopted > 0) {
-            try {
-                android.os.Process.sendSignal(adopted, android.os.Process.SIGNAL_KILL);
-            } catch (Exception error) {
-                Log.w(TAG, "daemon: kill adopted process failed", error);
-            }
         }
         daemonStartedAt = 0;
         if (context != null) {
             File runtime = new File(new File(context.getFilesDir(), "data/daemon"), "daemon.runtime.json");
             try {
                 java.nio.file.Files.deleteIfExists(runtime.toPath());
-            } catch (Exception ignored) {
-            }
-            try {
-                java.nio.file.Files.deleteIfExists(
-                        new File(new File(context.getFilesDir(), "data/daemon"), DAEMON_ADB_PORT_FILE).toPath());
             } catch (Exception ignored) {
             }
         }
@@ -881,36 +862,6 @@ public class ServerRuntimeService extends Service {
             // 清理最多等 3 秒，期间用户可能点停止：同样不要把「未启动」改写成失败。
             if (cancelled) return;
 
-            // 先接管上一轮自己的 Server：它可能跑在首选段，也可能跑在后备段；
-            // 只有 serverId 一致才算自己的，不能把「别人在应答」当成「我们的服务已就绪」。
-            RuntimePorts preferred = RuntimePorts.preferred(BuildConfig.DEPLOYMENT);
-            RuntimePorts saved = RuntimePorts.saved(dataRoot);
-            RuntimePorts adopted = null;
-            if (saved != null && isPortOpen(saved.server)) {
-                adopted = adoptOwnServer(saved, serverId, log);
-            }
-            if (adopted == null && (saved == null || saved.server != preferred.server)
-                    && isPortOpen(preferred.server)) {
-                adopted = adoptOwnServer(preferred, serverId, log);
-            }
-            if (adopted != null) {
-                if (saved != null && adopted.server != saved.server) RuntimePorts.discardSaved(dataRoot);
-                adopted = RuntimePorts.adopt(adopted);
-                ports = adopted;
-                RuntimePorts.use(adopted);
-                state = STATE_RUNNING;
-                detail = "服务已启动";
-                updateNotification("服务已启动");
-                // 接管来的 Server 没有 Process 句柄：靠 health 探测发现它消失。
-                serverStopReason = null;
-                adoptedServerPort = ports.server;
-                watchAdoptedServer(ports.server);
-                AdbController adb = AdbController.get(this);
-                adb.startDiscovery();
-                adb.startWatchdog();
-                return;
-            }
-
             try {
                 ports = RuntimePorts.resolve(dataRoot);
             } catch (Throwable error) {
@@ -1273,9 +1224,6 @@ public class ServerRuntimeService extends Service {
                         java.nio.file.StandardCopyOption.REPLACE_EXISTING);
             }
             writeLog(log, "daemon: serverUrl " + current + " -> " + expected);
-            // 旧接入器可能是上一轮 App 留下的、还没被本进程接管；先按 runtime 文件认领再杀，
-            // 否则 startDaemon() 的 launchDaemon() 会把它当成可接管实例，继续连旧地址。
-            adoptRunningDaemon(this, new File(dataRoot, "daemon"), log);
             stopDaemonProcess(this);
         } catch (Throwable error) {
             writeLog(log, "daemon: sync serverUrl failed " + error);
@@ -1445,203 +1393,7 @@ public class ServerRuntimeService extends Service {
                 new File(new File(context.getFilesDir(), "data"), "daemon/daemon-config.json"));
     }
 
-    /**
-     * 读状态前先把上一轮遗留的接入器接上：App 被强停后子进程还在，
-     * 不接管的话界面会报「已停止」，退出/重配也杀不掉它，手机会继续替旧服务器干活。
-     */
-    public static void adoptExisting(Context context) {
-        if (daemonProcess != null || daemonStarting || daemonAdoptedPid > 0) return;
-        File daemonDir = new File(new File(context.getFilesDir(), "data"), "daemon");
-        if (!isDaemonConfigUsable(new File(daemonDir, "daemon-config.json"))) return;
-        try (FileOutputStream log = new FileOutputStream(
-                new File(context.getFilesDir(), "runtime-spike.log"), true)) {
-            adoptRunningDaemon(context, daemonDir, log);
-        } catch (Throwable error) {
-            Log.w(TAG, "daemon: adopt existing failed", error);
-        }
-    }
-
-    /**
-     * 接管上一轮还活着的接入器：App 被强制停止时子进程不会跟着退出，再点启动就会拉起第二个；
-     * 服务端在旧连接超时前会以 4409 拒绝新实例，用户看到「连不上服务器」且不会自愈。
-     * 启动前先看运行期发布文件：进程还在、本地状态接口应答且 instanceId 一致就接管；
-     * 旧实例已经是 superseded / 被拒状态时直接换新进程。
-     */
-    private static boolean adoptRunningDaemon(Context context, File daemonDir, FileOutputStream log) {
-        File runtime = new File(daemonDir, "daemon.runtime.json");
-        if (!runtime.isFile()) return false;
-        int port;
-        int pid;
-        String instanceId;
-        String buildId;
-        long startedAt;
-        try {
-            JSONObject state = new JSONObject(new String(
-                    java.nio.file.Files.readAllBytes(runtime.toPath()), StandardCharsets.UTF_8));
-            port = state.optInt("port", -1);
-            pid = state.optInt("pid", -1);
-            instanceId = state.optString("instanceId", null);
-            buildId = state.optString("buildId", null);
-            startedAt = state.optLong("startedAt", 0);
-        } catch (Exception ignored) {
-            return false;
-        }
-        // APK 升级后旧进程跑的还是上一版运行环境：杀掉换新，不能把旧运行环境一直接管下来。
-        if (buildId != null && !buildId.equals(com.beecodeai.app.BuildConfig.RUNTIME_BUILD_ID)) {
-            writeLog(log, "daemon: adopted instance has stale runtime " + buildId + ", replace it");
-            try {
-                android.os.Process.sendSignal(pid, android.os.Process.SIGNAL_KILL);
-            } catch (Exception ignored) {
-            }
-            try {
-                java.nio.file.Files.deleteIfExists(runtime.toPath());
-            } catch (Exception ignored) {
-            }
-            return false;
-        }
-        if (port <= 0 || pid <= 0 || instanceId == null) return false;
-        if (!new File("/proc/" + pid).exists()) return false;
-        // 内部端口每次重扫，adb 可能与旧进程启动时不同；接管的旧 env 会指向空端口。
-        int recordedAdb = readIntFile(new File(daemonDir, DAEMON_ADB_PORT_FILE), -1);
-        if (recordedAdb != RuntimePorts.current().adb) {
-            writeLog(log, "daemon: adopted instance adb " + recordedAdb
-                    + " != current " + RuntimePorts.current().adb + ", replace it");
-            try {
-                android.os.Process.sendSignal(pid, android.os.Process.SIGNAL_KILL);
-            } catch (Exception ignored) {
-            }
-            try {
-                java.nio.file.Files.deleteIfExists(runtime.toPath());
-            } catch (Exception ignored) {
-            }
-            try {
-                java.nio.file.Files.deleteIfExists(
-                        new File(daemonDir, DAEMON_ADB_PORT_FILE).toPath());
-            } catch (Exception ignored) {
-            }
-            return false;
-        }
-        JSONObject live = localDaemonStatus(port);
-        if (live == null || !instanceId.equals(live.optString("instanceId", null))) return false;
-        JSONObject control = live.optJSONObject("computerControl");
-        JSONObject register = control == null ? null : control.optJSONObject("register");
-        String registerState = register == null ? null : register.optString("state", null);
-        if ("superseded".equals(registerState)
-                || "stopped".equals(registerState)
-                || "deleted".equals(registerState)
-                || "blocked".equals(registerState)) {
-            // 旧实例已经被服务端拒绝或不再可用：留着只会挡住新实例，直接换新进程。
-            writeLog(log, "daemon: stale instance " + registerState + ", replace it");
-            try {
-                android.os.Process.sendSignal(pid, android.os.Process.SIGNAL_KILL);
-            } catch (Exception ignored) {
-            }
-            try {
-                java.nio.file.Files.deleteIfExists(runtime.toPath());
-            } catch (Exception ignored) {
-            }
-            return false;
-        }
-        daemonAdoptedPid = pid;
-        daemonProcess = null;
-        daemonStartedAt = startedAt > 0 ? startedAt : System.currentTimeMillis();
-        daemonState = DAEMON_RUNNING;
-        daemonDetail = "";
-        writeLog(log, "daemon: adopted running instance pid=" + pid + " port=" + port);
-        watchAdopted(pid);
-        AdbController adb = AdbController.get(context);
-        adb.startDiscovery();
-        adb.startWatchdog();
-        return true;
-    }
-
-    private static JSONObject localDaemonStatus(int port) {
-        HttpURLConnection connection = null;
-        try {
-            connection = (HttpURLConnection) new URL(
-                    "http://127.0.0.1:" + port + "/api/daemon/status").openConnection();
-            connection.setConnectTimeout(800);
-            connection.setReadTimeout(800);
-            if (connection.getResponseCode() != 200) return null;
-            StringBuilder body = new StringBuilder();
-            try (BufferedReader reader = new BufferedReader(
-                    new InputStreamReader(connection.getInputStream(), StandardCharsets.UTF_8))) {
-                String line;
-                while ((line = reader.readLine()) != null) body.append(line);
-            }
-            return new JSONObject(body.toString());
-        } catch (Exception ignored) {
-            return null;
-        } finally {
-            if (connection != null) connection.disconnect();
-        }
-    }
-
-    /** 接管的进程没有 Process 句柄，用 /proc 判断它还在不在。 */
-    private static void watchAdopted(int pid) {
-        Thread watcher = new Thread(() -> {
-            while (daemonAdoptedPid == pid) {
-                try {
-                    Thread.sleep(5_000);
-                } catch (InterruptedException ignored) {
-                    return;
-                }
-                if (daemonAdoptedPid != pid) return;
-                if (!new File("/proc/" + pid).exists()) {
-                    String reason = takeStopReason(false);
-                    ServerRuntimeService service = instance;
-                    if (service != null) {
-                        service.appendRuntimeLog("daemon adopted lost pid=" + pid
-                                + " code=unknown reason=" + reason);
-                    }
-                    daemonAdoptedPid = -1;
-                    daemonStartedAt = 0;
-                    daemonState = DAEMON_STOPPED;
-                    daemonDetail = "接入器已停止";
-                    refreshNotification();
-                    return;
-                }
-            }
-        }, "bee-daemon-adopted-watch");
-        watcher.setDaemon(true);
-        watcher.start();
-    }
-
-    /**
-     * 接管的 Server 没有 Process 句柄，退出码也拿不到：用 health 探测。
-     * 连续 3 次失败才算丢失（端口探测会受瞬时负载影响，单次失败不足以判定）。
-     */
-    private void watchAdoptedServer(int port) {
-        Thread watcher = new Thread(() -> {
-            int misses = 0;
-            while (adoptedServerPort == port) {
-                try {
-                    Thread.sleep(10_000);
-                } catch (InterruptedException ignored) {
-                    return;
-                }
-                if (adoptedServerPort != port) return;
-                if (probeServerId(port) != null) {
-                    misses = 0;
-                    continue;
-                }
-                misses += 1;
-                if (misses < 3) continue;
-                adoptedServerPort = -1;
-                appendRuntimeLog("server adopted lost port=" + port
-                        + " code=unknown reason=" + takeStopReason(true));
-                state = STATE_IDLE;
-                detail = "";
-                refreshNotification();
-                return;
-            }
-        }, "bee-server-adopted-watch");
-        watcher.setDaemon(true);
-        watcher.start();
-    }
-
     private void launchDaemon(File root, File dataRoot, File daemonDir, FileOutputStream log) throws Exception {
-        if (adoptRunningDaemon(this, daemonDir, log)) return;
         ProcessBuilder builder = new ProcessBuilder(recorded(dataRoot, root,
                 new File(root, "usr/bin/bun").getAbsolutePath(),
                 new File(root, "daemon/index.js").getAbsolutePath(),
@@ -1657,7 +1409,6 @@ public class ServerRuntimeService extends Service {
         daemonProcess = process;
         daemonStopReason = null;
         daemonStartedAt = System.currentTimeMillis();
-        writeIntFile(new File(daemonDir, DAEMON_ADB_PORT_FILE), RuntimePorts.current().adb);
         CHILDREN.add(process);
         daemonState = DAEMON_RUNNING;
         refreshNotification();
@@ -1763,18 +1514,6 @@ public class ServerRuntimeService extends Service {
         return false;
     }
 
-    /** 端口上是我们自己的 Server（serverId 一致）就返回 candidate，否则 null。 */
-    private RuntimePorts adoptOwnServer(RuntimePorts candidate, String serverId, FileOutputStream log) {
-        String existing = probeServerId(candidate.server);
-        if (existing == null || !existing.equals(serverId)) {
-            writeLog(log, "server port " + candidate.server + " already in use by "
-                    + (existing == null ? "unknown" : existing));
-            return null;
-        }
-        writeLog(log, "server port " + candidate.server + " already in use by this app, adopt");
-        return candidate;
-    }
-
     /** 读已有服务的 serverId；拿不到返回 null，不能把「有响应」当成「自己的服务」。 */
     private String probeServerId(int port) {
         HttpURLConnection connection = null;
@@ -1877,10 +1616,10 @@ public class ServerRuntimeService extends Service {
             android.os.Process.killProcess(pid);
         }
         // 上一轮可能跑在首选段，也可能跑在后备段；等它实际占用的 Server 端口释放。
-        RuntimePorts previous = RuntimePorts.saved(dataRoot);
-        if (previous == null) previous = RuntimePorts.preferred(BuildConfig.DEPLOYMENT);
+        int previous = RuntimePorts.savedServerPort(dataRoot);
+        if (previous <= 0) previous = RuntimePorts.preferred(BuildConfig.DEPLOYMENT).server;
         long deadline = System.currentTimeMillis() + 1000;
-        while (System.currentTimeMillis() < deadline && isPortOpen(previous.server)) {
+        while (System.currentTimeMillis() < deadline && isPortOpen(previous)) {
             try {
                 Thread.sleep(50);
             } catch (InterruptedException ignored) {
@@ -1889,9 +1628,9 @@ public class ServerRuntimeService extends Service {
         }
         // kill 是静默的（native 不看返回值）：日志放到等端口之后、并带上实际端口的状态，才不会骗人。
         writeLog(log, "stale runtime processes killed: " + stale
-                + (isPortOpen(previous.server)
-                ? ", port " + previous.server + " still busy"
-                : ", port " + previous.server + " released"));
+                + (isPortOpen(previous)
+                ? ", port " + previous + " still busy"
+                : ", port " + previous + " released"));
     }
 
     /** 运行环境子进程的 pid 记录，供下一次启动清理遗留进程。 */
@@ -2193,24 +1932,6 @@ public class ServerRuntimeService extends Service {
         return LogTimestamp.now();
     }
 
-    private static int readIntFile(File file, int fallback) {
-        try {
-            return Integer.parseInt(new String(
-                    java.nio.file.Files.readAllBytes(file.toPath()), StandardCharsets.UTF_8).trim());
-        } catch (Exception ignored) {
-            return fallback;
-        }
-    }
-
-    private static void writeIntFile(File file, int value) {
-        try {
-            java.nio.file.Files.write(file.toPath(),
-                    String.valueOf(value).getBytes(StandardCharsets.UTF_8));
-        } catch (Exception error) {
-            Log.w(TAG, "write " + file.getName() + " failed", error);
-        }
-    }
-
     /** 取出并清空主动停止原因；没有就是意外退出。 */
     private static String takeStopReason(boolean server) {
         String reason = StopReason.take(server ? serverStopReason : daemonStopReason);
@@ -2225,12 +1946,12 @@ public class ServerRuntimeService extends Service {
     /** 只有进程真的存在时才记主动停止：否则标记会留到下一次意外退出，写成错误原因。 */
     private static void markServerStopping(String reason) {
         serverStopReason = StopReason.mark(
-                serverStopReason, serverProcess != null || adoptedServerPort > 0, reason);
+                serverStopReason, serverProcess != null, reason);
     }
 
     private static void markDaemonStopping(String reason) {
         daemonStopReason = StopReason.mark(
-                daemonStopReason, daemonProcess != null || daemonAdoptedPid > 0, reason);
+                daemonStopReason, daemonProcess != null, reason);
     }
 
     private static void writeLog(FileOutputStream log, String line) {
