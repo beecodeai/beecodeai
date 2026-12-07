@@ -2164,6 +2164,90 @@ test("daemon.bootstrap_failed：引导脚本原始输出进 message，且不发 
 	}
 });
 
+test("server.ready_timeout：health 的 state/error 进 install/end.message", async () => {
+	const dir = makeDir();
+	try {
+		const env = makeEnv(dir);
+		const script = [
+			INCLUDES["# __INCLUDE_JSON_LIB__"],
+			INCLUDES["# __INCLUDE_REPORT__"],
+			"export BEECODEAI_SERVER_ID=srv-health",
+			"export STARTED=1",
+			"export INSTALL_API_ORIGIN=http://site.test",
+			"export SITE_URL=http://site.test",
+			"export FAIL_EXIT_CODE=1",
+			extractFunction("server_http_ready"),
+			extractFunction("wait_ready"),
+			'docker_() { command docker "$@"; }',
+			'curl_local() { curl --noproxy "*" "$@"; }',
+			"wait_ready beecodeai-server-prod 4 server",
+		].join("\n");
+		const result = await runBash(
+			dir,
+			'export PATH="' + env.bin + ':$PATH"\n' +
+				'export STUB_LOG="' + env.env.STUB_LOG + '"\n' +
+				"export STUB_CONTAINER_STATUS=running\n" +
+				'export STUB_HEALTH_BODY=\'{"ready":false,"state":"initialization_failed","error":"bootstrap_failed"}\'\n' +
+				script,
+		);
+		assert.equal(result.code, 1);
+		assert.match(result.stderr, /服务端健康状态：/, "本机仍要打出完整 health body");
+		const ends = endBodies(env);
+		assert.equal(ends.length, 1);
+		assert.equal(ends[0].code, "server.ready_timeout");
+		assert.equal(ends[0].message, "state=initialization_failed error=bootstrap_failed");
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+});
+
+test("health 摘要：没响应写 unreachable，没有 error 只带 state，--only-server 同样带", async () => {
+	const dir = makeDir();
+	try {
+		const env = makeEnv(dir);
+		const base = [
+			INCLUDES["# __INCLUDE_JSON_LIB__"],
+			INCLUDES["# __INCLUDE_REPORT__"],
+			"export BEECODEAI_SERVER_ID=srv-health",
+			"export STARTED=1",
+			"export INSTALL_API_ORIGIN=http://site.test",
+			"export SITE_URL=http://site.test",
+			"export FAIL_EXIT_CODE=1",
+		].join("\n");
+		const cases = [
+			{ code: "server.ready_timeout", body: "", message: "state=unreachable" },
+			{
+				code: "server.ready_timeout",
+				body: '{"ready":false,"state":"database_initializing"}',
+				message: "state=database_initializing",
+			},
+			{
+				code: "server.external_deps_timeout",
+				body: '{"ready":false,"state":"database_unavailable","error":"auth_failed"}',
+				message: "state=database_unavailable error=auth_failed",
+			},
+		];
+		for (const item of cases) {
+			rmSync(env.env.STUB_LOG, { force: true });
+			const result = await runBash(
+				dir,
+				'export PATH="' + env.bin + ':$PATH"\n' +
+					'export STUB_LOG="' + env.env.STUB_LOG + '"\n' +
+					"export SERVER_HEALTH_LAST='" + item.body + "'\n" +
+					base +
+					"\nreport_failure " + item.code + ' "test"\n',
+			);
+			assert.match(result.stderr, /联系我们/, item.code);
+			const ends = endBodies(env);
+			assert.equal(ends.length, 1, item.code);
+			assert.equal(ends[0].code, item.code);
+			assert.equal(ends[0].message, item.message, item.code);
+		}
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+});
+
 test("成功 end 的赋值在输出段之前、成功分支内", async () => {
 	const endCall = TEMPLATE.indexOf('SUCCESS_MESSAGE=$(report_end success)');
 	const output = TEMPLATE.indexOf("# ---- 输出");
