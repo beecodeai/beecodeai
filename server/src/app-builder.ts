@@ -325,27 +325,58 @@ export function buildApp({
       return result.response
     }
   })
-  app.all('/api/server/health', async (ctx, next) => {
-    if (ctx.req.method === 'POST') return next()
+  /**
+   * 探针特例：health 与 liveness 是唯一同时接受 GET 与 POST 的接口，其余第一方接口只有 POST。
+   * GET 给容器 HEALTHCHECK、shell 安装器、curl / 浏览器这类发 POST + JSON 麻烦的调用方；
+   * POST 是所有接口的统一方法。两个方法走同一份响应，探测结果不可缓存。
+   * 不保留旧版本兼容，标准见 docs/http-api.md §7。
+   */
+  const probeIdentity = {
+    ...(buildId ? { buildId } : {}),
+    deployment: deployment ?? null,
+    serverId: serverId ?? null,
+  }
+  app.on(['GET', 'POST'], '/api/server/liveness', (ctx) => {
     const start = Date.now()
     const requestId = ctx.req.header('x-request-id') ?? crypto.randomUUID()
-    const result = jsonResult(
-      { code: 'MethodNotAllowed', message: 'Method not allowed' },
-      405,
-      requestId,
-    )
     logHttpIn(requestId, ctx.req.method, ctx.req.path, requestBytes(ctx.req.raw))
-    logHttpOut(
-      requestId,
-      ctx.req.method,
-      ctx.req.path,
-      405,
-      Date.now() - start,
-      result.bytes,
-      result.text,
-    )
+    const result = jsonResult(livenessHealth(probeIdentity), 200, requestId, {
+      'cache-control': 'no-store',
+    })
+    logHttpOut(requestId, ctx.req.method, ctx.req.path, 200, Date.now() - start, result.bytes)
     return result.response
   })
+  app.on(['GET', 'POST'], '/api/server/health', async (ctx) => {
+    const start = Date.now()
+    const requestId = ctx.req.header('x-request-id') ?? crypto.randomUUID()
+    logHttpIn(requestId, ctx.req.method, ctx.req.path, requestBytes(ctx.req.raw))
+    const body = await readinessHealth({ deps, source: health, identity: probeIdentity })
+    const result = jsonResult(body, 200, requestId, { 'cache-control': 'no-store' })
+    logHttpOut(requestId, ctx.req.method, ctx.req.path, 200, Date.now() - start, result.bytes)
+    return result.response
+  })
+  for (const probePath of ['/api/server/health', '/api/server/liveness']) {
+    app.all(probePath, (ctx) => {
+      const start = Date.now()
+      const requestId = ctx.req.header('x-request-id') ?? crypto.randomUUID()
+      const result = jsonResult(
+        { code: 'MethodNotAllowed', message: 'Method not allowed' },
+        405,
+        requestId,
+      )
+      logHttpIn(requestId, ctx.req.method, ctx.req.path, requestBytes(ctx.req.raw))
+      logHttpOut(
+        requestId,
+        ctx.req.method,
+        ctx.req.path,
+        405,
+        Date.now() - start,
+        result.bytes,
+        result.text,
+      )
+      return result.response
+    })
+  }
   app.post('/api/workfile/upload/chunk', async (ctx) => {
     const start = Date.now()
     const requestId = ctx.req.header('x-request-id') ?? crypto.randomUUID()
@@ -470,29 +501,6 @@ export function buildApp({
       return result.response
     }
     logHttpIn(requestId, ctx.req.method, ctx.req.path, reqBytes)
-    // health 不走 RPC：liveness 必须在 dispatch 之前短路，否则 handler / 鉴权 / 读范围里
-    // 任何一次查库都会把「数据库挂了」变成 health 也答不出来。
-    if (method === 'server/health') {
-      const identity = {
-        ...(buildId ? { buildId } : {}),
-        deployment: deployment ?? null,
-        serverId: serverId ?? null,
-      }
-      const body =
-        params.probe === 'liveness'
-          ? livenessHealth(identity)
-          : await readinessHealth({ deps, source: health, identity })
-      const healthResponse = jsonResult(body, 200, requestId)
-      logHttpOut(
-        requestId,
-        ctx.req.method,
-        ctx.req.path,
-        200,
-        Date.now() - start,
-        healthResponse.bytes,
-      )
-      return healthResponse.response
-    }
     const handlerCtx = makeHandlerCtx(
       deps,
       requestId,

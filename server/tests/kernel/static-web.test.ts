@@ -100,6 +100,11 @@ describe('Server Web static listener', () => {
     expect(health.status).toBe(200)
     expect(await health.json()).toMatchObject({ service: 'beecodeai-server', ready: true })
 
+    // 探针支持 GET，且不能落到 SPA 兜底。
+    const healthGet = await fetch(`${base}/api/server/health`, { headers: { accept: 'text/html' } })
+    expect(healthGet.status).toBe(200)
+    expect(healthGet.headers.get('content-type')).toContain('application/json')
+
     const unknownApi = await fetch(`${base}/api/does-not-exist`, {
       headers: { accept: 'text/html' },
     })
@@ -111,6 +116,7 @@ describe('Server Web static listener', () => {
     expect(apiRoot.headers.get('content-type')).toContain('application/json')
 
     const wrongHealthMethod = await fetch(`${base}/api/server/health`, {
+      method: 'PUT',
       headers: { accept: 'text/html' },
     })
     expect(wrongHealthMethod.status).toBe(405)

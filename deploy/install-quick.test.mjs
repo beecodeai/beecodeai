@@ -209,6 +209,15 @@ case "$url" in
     fi
     exit 0
     ;;
+  *api/server/liveness)
+    [ "\${STUB_LIVENESS_FAIL:-0}" = "1" ] && exit 22
+    if [ -n "\${STUB_LIVENESS_BODY:-}" ]; then
+      emit "$STUB_LIVENESS_BODY"
+    else
+      emit '{"service":"beecodeai-server","buildId":"test-build"}'
+    fi
+    exit 0
+    ;;
   *api/bootstrap/daemonInstallConfig)
     emit '{"daemonInstallConfig":"cfg123"}'
     exit 0
@@ -549,7 +558,8 @@ function makeEnv(dir) {
 			TMPDIR: tmp,
 			PATH: bin + ":" + process.env.PATH,
 			STUB_LOG: join(dir, "calls.log"),
-			STUB_HEALTH_BODY: '{"ready":true,"initialized":false,"buildId":"test-build"}',
+			STUB_HEALTH_BODY: '{"ready":true,"initialized":false}',
+			STUB_LIVENESS_BODY: '{"service":"beecodeai-server","buildId":"test-build"}',
 			// 默认模拟机器级代理：本机请求没带 --noproxy 就会被代理接走并失败。
 			STUB_LOOPBACK_PROXY: "1",
 		},
@@ -692,10 +702,10 @@ test("成功安装：13 个开始字段、127.0.0.1 自检、写入 INSTALLED_BU
 	const dir = makeDir();
 	try {
 		const env = makeEnv(dir);
-		// 首装时服务端还没起来（health 里没有版本）：previousBuildId 必须是 null。
+		// 首装时服务端还没起来（liveness 里没有版本）：previousBuildId 必须是 null。
 		const result = await runInstaller(env, [], {
 			STUB_METADATA_IP: "203.0.113.10",
-			STUB_HEALTH_BODY: '{"ready":true,"initialized":false,"buildId":""}',
+			STUB_LIVENESS_BODY: '{"service":"beecodeai-server","buildId":""}',
 		});
 		assert.equal(result.code, 0, result.stderr);
 		assert.match(result.stdout, /安装完成/);
@@ -740,8 +750,13 @@ test("成功安装：13 个开始字段、127.0.0.1 自检、写入 INSTALLED_BU
 
 		const log = readLog(env);
 		assert.ok(
-			log.some((line) => line.includes("http://127.0.0.1:9630/api/server/health")),
+			log.some((line) => line.includes("http://127.0.0.1:9630/api/server/liveness")),
 			"服务端状态检查必须走 127.0.0.1",
+		);
+		assert.equal(
+			log.filter((line) => line.includes("/api/server/liveness")).length,
+			1,
+			"读上一版 buildId 只发一次 liveness，不回落 health",
 		);
 		assert.ok(
 			log.some((line) => line.includes("http://127.0.0.1:9630/install.sh")),
@@ -852,7 +867,7 @@ test("容器启动失败时，失败详情必须带出容器 stderr 日志", asy
 	}
 });
 
-test("previousBuildId：升级取 health 版本，失败重试为 null，服务端停着取上次成功版本", async () => {
+test("previousBuildId：升级取 liveness 版本，读不到取上次成功版本，首装为 null", async () => {
 	const dir = makeDir();
 	try {
 		const serverId = "0123456789abcdef0123456789abcdef";
@@ -867,9 +882,9 @@ test("previousBuildId：升级取 health 版本，失败重试为 null，服务�
 			"INSTALLED_BUILD_ID=build-installed",
 		]);
 
-		// 升级：服务端在跑，读 health 的版本。
+		// 升级：服务端在跑，读 liveness 的版本。
 		await runInstaller(env, ["--no-daemon"], {
-			STUB_HEALTH_BODY: '{"ready":true,"initialized":true,"buildId":"build-live"}',
+			STUB_LIVENESS_BODY: '{"service":"beecodeai-server","buildId":"build-live"}',
 		});
 		assert.equal(startBodies(env).at(-1).previousBuildId, "build-live");
 		assert.equal(startBodies(env).at(-1).serverId, serverId);
@@ -885,13 +900,13 @@ test("previousBuildId：升级取 health 版本，失败重试为 null，服务�
 			"BEECODEAI_SERVER_ID=" + serverId,
 			"INSTALLED_BUILD_ID=build-installed",
 		]);
-		await runInstaller(env, ["--no-daemon"], { STUB_HEALTH_FAIL: "1" });
+		await runInstaller(env, ["--no-daemon"], { STUB_LIVENESS_FAIL: "1" });
 		assert.equal(startBodies(env).at(-1).previousBuildId, "build-installed");
 
 		// 首装/失败重试（没有 INSTALLED_BUILD_ID）：null，不能凭空猜。
 		rmSync(env.configDir, { recursive: true, force: true });
 		seedEnv(env, ["DEPLOYMENT=prod", "PORT=9630", "PUBLIC_URL=http://203.0.113.10:9630", "PUBLIC_URL_AUTO=0"]);
-		await runInstaller(env, ["--no-daemon"], { STUB_HEALTH_FAIL: "1" });
+		await runInstaller(env, ["--no-daemon"], { STUB_LIVENESS_FAIL: "1" });
 		assert.equal(startBodies(env).at(-1).previousBuildId, null);
 	} finally {
 		rmSync(dir, { recursive: true, force: true });

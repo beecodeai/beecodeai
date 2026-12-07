@@ -294,7 +294,7 @@ wait_ready() {
   fail "$stage.ready_timeout" "$name 在 ${timeout} 秒内没有就绪（实际等待 ${waited} 秒）"
 }
 
-# --only-server 的外部依赖是唯一的失败源。镜像自带的 HEALTHCHECK 只保证 ready / buildId，
+# --only-server 的外部依赖是唯一的失败源。镜像自带的 HEALTHCHECK 只校验进程身份（service / buildId），
 # 它明确接受 search.state=unavailable，所以 Meili 连不上时容器照样 healthy——这里补一次显式检查。
 wait_external_deps() {
   local timeout=120 elapsed=0

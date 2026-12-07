@@ -118,7 +118,7 @@ Gitea 由客户自己部署，完整步骤按 [Gitea 官方文档](https://docs.
 
 ### 5.1 升级后自查
 
-1. health：`curl -fsS -X POST -H 'content-type: application/json' -d '{}' <访问地址>/api/server/health` 返回 `ready=true`、`buildId` 是本次版本、`search.state` 不是 `unavailable`。
+1. health：`curl -fsS <访问地址>/api/server/health` 返回 `ready=true`、`buildId` 是本次版本、`search.state` 不是 `unavailable`；只看进程在不在可以 `curl -fsS <访问地址>/api/server/liveness`（不查数据库）。
 2. 容器：`docker compose ps` 里 server 是 healthy，`docker inspect -f '{{.RestartCount}}' beecodeai-server-<deployment>` 为 0。
 3. 迁移：`docker exec -i <PG 容器> psql -U <用户> -d <库> -c 'select count(*) from "__drizzle_migrations"'` 条数只增不减；有迁移的升级要核对新增条数。
 4. 日志：`docker compose logs server --since 10m` 无 error/fatal。
