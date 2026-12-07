@@ -366,8 +366,13 @@ final class AdbController {
     }
 
     private void connectCycle(boolean explicit, int followUps) {
-        if (!available() || disabled || busy) return;
+        if (!available() || disabled) return;
         if (!runtimeActive()) return;
+        if (busy) {
+            // 用户刷新/事件在连接轮询进行中到达：排队补一轮，不能直接丢掉后把状态留在 searching。
+            requestConnect();
+            return;
+        }
         if (!wirelessDebuggingEnabled()) {
             markOff("connectCycle: wireless off");
             return;
@@ -491,6 +496,7 @@ final class AdbController {
                 busy = false;
                 syncTarget();
                 if (succeeded) {
+                    connectCandidates.resetFailures();
                     startDiscovery();
                     connectCycle(true);
                 }

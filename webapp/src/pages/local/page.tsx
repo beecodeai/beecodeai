@@ -736,7 +736,11 @@ export function LocalPage({ standalone = false }: { standalone?: boolean }) {
           />
         </PageLayout>
         {viewerSource ? (
-          <ScreenViewer source={viewerSource} onClose={() => setViewerSource(null)} />
+          <ScreenViewer
+            source={viewerSource}
+            deviceControl={adbState}
+            onClose={() => setViewerSource(null)}
+          />
         ) : null}
         <DataBackupDialog
           open={backupOpen}

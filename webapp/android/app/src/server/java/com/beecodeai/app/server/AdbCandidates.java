@@ -57,6 +57,11 @@ final class AdbCandidates {
         if (candidate != null) candidate.failedAt = now;
     }
 
+    /** 配对成功后清掉旧的认证失败时间，立刻重试当前端口，不要等下一轮 30/60 秒。 */
+    synchronized void resetFailures() {
+        for (Candidate candidate : byPort.values()) candidate.failedAt = 0;
+    }
+
     /** 新解析到的排前面；同一端口按最近一次解析时间。 */
     synchronized List<Candidate> ordered(long now) {
         prune(now);

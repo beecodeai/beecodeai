@@ -638,7 +638,11 @@ export function DaemonModePage({ status, refresh }: DaemonModePageProps) {
         }}
       />
       {viewerSource ? (
-        <ScreenViewer source={viewerSource} onClose={() => setViewerSource(null)} />
+        <ScreenViewer
+          source={viewerSource}
+          deviceControl={adb.state}
+          onClose={() => setViewerSource(null)}
+        />
       ) : null}
     </PageLayout>
   )
