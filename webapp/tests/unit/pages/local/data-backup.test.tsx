@@ -74,6 +74,17 @@ describe('数据备份对话框', () => {
     renderDialog(status({ state: 'running', phase: 'writing' }))
     expect(screen.getByRole('button', { name: '取消导出' })).toBeEnabled()
   })
+
+  it('导出进度按 MiB / GiB 显示已处理量', () => {
+    renderDialog(
+      status({
+        state: 'running',
+        phase: 'writing',
+        progress: { processed: 512 * 1024 * 1024, total: 1024 * 1024 * 1024 },
+      }),
+    )
+    expect(screen.getByText(/已处理 512\.0 MiB \/ 1\.0 GiB/)).toBeInTheDocument()
+  })
 })
 describe('数据备份关闭路径', () => {
   beforeEach(() => {
