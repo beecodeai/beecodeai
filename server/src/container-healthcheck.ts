@@ -20,10 +20,9 @@ export function validateContainerHealth(value: unknown, expectedBuildId: string)
 async function main(): Promise<void> {
   const buildId = process.env.BEECODEAI_BUILD_ID ?? ''
   const port = process.env.BEECODEAI_SERVER_PORT ?? '9630'
-  const response = await fetch(`http://127.0.0.1:${port}/api/server/health`, {
-    method: 'POST',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ probe: 'liveness' }),
+  // liveness 只读进程身份、不查库；GET 不需要构造 JSON body。
+  const response = await fetch(`http://127.0.0.1:${port}/api/server/liveness`, {
+    method: 'GET',
     signal: AbortSignal.timeout(3000),
   })
   if (!response.ok || !validateContainerHealth(await response.json(), buildId)) process.exit(1)

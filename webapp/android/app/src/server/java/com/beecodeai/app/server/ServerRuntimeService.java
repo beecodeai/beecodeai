@@ -1567,18 +1567,10 @@ public class ServerRuntimeService extends Service {
 
     /** 读已有服务的 serverId；拿不到返回 null，不能把「有响应」当成「自己的服务」。 */
     private String probeServerId(int port) {
-        // 只读身份：先走 liveness（不查库、短超时）。旧 Server 不认这个参数时它会走完整 health，
-        // 那里可能因为库慢超过 1.5 秒——所以再给一次完整 health、10 秒读超时，
-        // 不能把「旧 Server + 慢库」误判成「没有已有服务」而另起一个 Server。
-        String id = readServerId(port, "{\"probe\":\"liveness\"}", 1500, 1500);
-        if (id != null) return id;
-        return readServerId(port, "{}", 1500, 10_000);
-    }
-
-    private String readServerId(int port, String payload, int connectTimeoutMs, int readTimeoutMs) {
+        // 只读身份：liveness 不查库，1.5 秒足够；读得到 serverId 才说明是本产品的服务。
         HttpURLConnection connection = null;
         try {
-            connection = openHealth(port, payload, connectTimeoutMs, readTimeoutMs);
+            connection = openLiveness(port, 1500, 1500);
             if (connection.getResponseCode() != 200) return null;
             JSONObject json = new JSONObject(readBody(connection));
             String id = json.optString("serverId", "");
@@ -1591,7 +1583,18 @@ public class ServerRuntimeService extends Service {
         }
     }
 
-    /** health 的 POST 请求；body 必须是 JSON（空 body 会返回 ParseError，被误判成「其它应用」）。 */
+    /** liveness 的 GET 请求：只读进程身份，不带 body。 */
+    private HttpURLConnection openLiveness(int port, int connectTimeoutMs, int readTimeoutMs)
+            throws Exception {
+        HttpURLConnection connection = (HttpURLConnection) new URL(
+                "http://127.0.0.1:" + port + "/api/server/liveness").openConnection();
+        connection.setRequestMethod("GET");
+        connection.setConnectTimeout(connectTimeoutMs);
+        connection.setReadTimeout(readTimeoutMs);
+        return connection;
+    }
+
+    /** 完整 health 的 POST 请求（读 ready / initialized 用），body 发空对象即可。 */
     private HttpURLConnection openHealth(int port, String payload, int connectTimeoutMs, int readTimeoutMs)
             throws Exception {
         HttpURLConnection connection = (HttpURLConnection) new URL(
@@ -1621,25 +1624,22 @@ public class ServerRuntimeService extends Service {
     }
 
     /**
-     * 等「HTTP 起来了」。只判 200，不判 ready：
-     * 新 Server 支持 liveness（不查库），旧 Server 会忽略参数走完整 health，
-     * 所以先短超时试 liveness，再用一次 10 秒的完整 health 兜住旧 Server + 慢库。
+     * 等「HTTP 起来了」。只判 200，不判 ready：liveness 不查库，数据库慢或没起来也能回答。
      */
     private boolean waitForHealth(Process server, int port, long timeoutMs) throws InterruptedException {
         long deadline = System.currentTimeMillis() + timeoutMs;
         while (System.currentTimeMillis() < deadline) {
             if (cancelled || !server.isAlive()) return false;
-            if (healthStatusCode(port, "{\"probe\":\"liveness\"}", 2000, 3000) == 200) return true;
-            if (healthStatusCode(port, "{}", 2000, 10_000) == 200) return true;
+            if (livenessStatusCode(port, 2000, 3000) == 200) return true;
             Thread.sleep(1000);
         }
         return false;
     }
 
-    private int healthStatusCode(int port, String payload, int connectTimeoutMs, int readTimeoutMs) {
+    private int livenessStatusCode(int port, int connectTimeoutMs, int readTimeoutMs) {
         HttpURLConnection connection = null;
         try {
-            connection = openHealth(port, payload, connectTimeoutMs, readTimeoutMs);
+            connection = openLiveness(port, connectTimeoutMs, readTimeoutMs);
             return connection.getResponseCode();
         } catch (Exception error) {
             return -1;

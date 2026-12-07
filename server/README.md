@@ -17,7 +17,7 @@ bun run build
 bun run start
 ```
 
-Health RPC: `POST /api/server/health`. The default development listener is `0.0.0.0:9630`. Server startup requires an external PostgreSQL database URL (17 or 18).
+Health probes: `GET|POST /api/server/health` (full readiness) and `GET|POST /api/server/liveness` (process identity, no database). The default development listener is `0.0.0.0:9630`. Server startup requires an external PostgreSQL database URL (17 or 18).
 
 ## Configuration
 

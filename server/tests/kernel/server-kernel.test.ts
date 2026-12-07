@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { buildApp, contentDisposition } from '../../src/app-builder.js'
 import { openDatabase } from '../../src/db/database.js'
 import { createServerDependencies } from '../../src/dependencies.js'
+import type { HealthSource } from '../../src/health-response.js'
 import { toNodeHandler } from '../../src/http-bridge.js'
 import { logHttpIn, logHttpOut } from '../../src/request-logger.js'
 import { createRouter } from '../../src/router-setup.js'
@@ -68,6 +69,7 @@ it('does not write request bodies to structured logs', () => {
 async function startHttp(
   buildId: string | undefined = '20260816051456-6a335a4155d9',
   serverId: string | null = null,
+  health?: HealthSource,
 ): Promise<string> {
   const target = await createTestDatabase('server_kernel_http')
   const db = await openDatabase(target.appUrl)
@@ -75,7 +77,13 @@ async function startHttp(
     daemonTransport: createTestDaemonTransport(db),
     publicUrl: 'http://127.0.0.1',
   })
-  const app = buildApp({ deps, router: createRouter(), buildId, serverId })
+  const app = buildApp({
+    deps,
+    router: createRouter(),
+    buildId,
+    serverId,
+    ...(health ? { health } : {}),
+  })
   const server = createServer(toNodeHandler(app, deps))
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
   cleanup.push(async () => {
@@ -99,16 +107,15 @@ describe('minimal HTTP kernel', () => {
     else process.env.BEECODEAI_SERVER_GITEA_URL = previousGiteaUrl
   })
 
-  it('only exposes flat POST server/health', async () => {
+  it('answers liveness and health by GET and POST, and rejects other methods', async () => {
     const base = await startHttp()
-    const health = await fetch(`${base}/api/server/health`, {
-      method: 'POST',
-      headers: { 'x-request-id': 'rid' },
-      body: '{}',
-    })
-    expect(health.status).toBe(200)
-    expect(health.headers.get('x-request-id')).toBe('rid')
-    expect(await health.json()).toEqual({
+    const send = (path: string, method: string, headers: Record<string, string> = {}) =>
+      fetch(`${base}${path}`, {
+        method,
+        headers,
+        ...(method === 'POST' ? { body: '{}' } : {}),
+      })
+    const healthBody = {
       service: 'beecodeai-server',
       buildId: '20260816051456-6a335a4155d9',
       deployment: null,
@@ -120,7 +127,34 @@ describe('minimal HTTP kernel', () => {
       initialized: false,
       search: { state: 'unavailable', pendingDocuments: 0, oldestPendingAt: null },
       giteaEnabled: false,
-    })
+    }
+    for (const method of ['GET', 'POST']) {
+      const health = await send('/api/server/health', method, { 'x-request-id': 'rid' })
+      expect(health.status, method).toBe(200)
+      expect(health.headers.get('x-request-id')).toBe('rid')
+      expect(health.headers.get('cache-control')).toBe('no-store')
+      expect(await health.json()).toEqual(healthBody)
+
+      const liveness = await send('/api/server/liveness', method)
+      expect(liveness.status, method).toBe(200)
+      expect(liveness.headers.get('cache-control')).toBe('no-store')
+      expect(await liveness.json()).toEqual({
+        service: 'beecodeai-server',
+        buildId: '20260816051456-6a335a4155d9',
+        deployment: null,
+        serverId: null,
+      })
+    }
+    for (const path of ['/api/server/health', '/api/server/liveness']) {
+      for (const method of ['PUT', 'DELETE']) {
+        const response = await send(path, method)
+        expect(response.status, `${method} ${path}`).toBe(405)
+        expect(await response.json()).toEqual({
+          code: 'MethodNotAllowed',
+          message: 'Method not allowed',
+        })
+      }
+    }
     for (const method of ['daemon/ping', 'daemon/info', 'runtimeWorker/attach']) {
       const response = await fetch(`${base}/api/${method}`, { method: 'POST', body: '{}' })
       expect(response.status).toBe(404)
@@ -130,12 +164,36 @@ describe('minimal HTTP kernel', () => {
       })
     }
     expect((await fetch(`${base}/api/status`)).status).toBe(404)
-    const wrongMethod = await fetch(`${base}/api/server/health`)
-    expect(wrongMethod.status).toBe(405)
-    expect(await wrongMethod.json()).toEqual({
-      code: 'MethodNotAllowed',
-      message: 'Method not allowed',
+  })
+
+  it('answers liveness without touching the database', async () => {
+    let probes = 0
+    const base = await startHttp(undefined, null, {
+      ensureReady() {},
+      probe: async () => {
+        probes += 1
+        return { connected: false, latencyMs: null, error: 'connection_refused' }
+      },
+      snapshot: () => ({
+        databaseReady: false,
+        bootstrapReady: false,
+        databaseError: null,
+        bootstrapError: null,
+      }),
     })
+
+    const liveness = await fetch(`${base}/api/server/liveness`)
+    expect(liveness.status).toBe(200)
+    expect(probes).toBe(0)
+
+    const health = await fetch(`${base}/api/server/health`)
+    expect(health.status).toBe(200)
+    expect(await health.json()).toMatchObject({
+      state: 'database_unavailable',
+      ready: false,
+      initialized: null,
+    })
+    expect(probes).toBe(1)
   })
 
   it('omits buildId for a development build', async () => {
@@ -229,7 +287,8 @@ describe('minimal HTTP kernel', () => {
   })
 
   it('returns a flat parse error with no advisory fields', async () => {
-    const response = await fetch(`${await startHttp()}/api/server/health`, {
+    // 探针不解析 body（GET/POST 都直接回答），解析失败的错误信封用普通 RPC 验证。
+    const response = await fetch(`${await startHttp()}/api/auth/bootstrap`, {
       method: 'POST',
       body: '{',
     })

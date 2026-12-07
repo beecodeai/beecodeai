@@ -15,7 +15,8 @@ BeeCodeAI 的第一方 HTTP API 采用 **RPC 风格**，不是 RESTful API。本
 
 - attachment 下载与 multipart 上传；
 - Session 消息 SSE；
-- Server、Daemon 健康探针；
+- Server 健康探针：`/api/server/health`（完整状态）与 `/api/server/liveness`（进程身份）同时接受 `GET` 与 `POST`，方便发 POST + JSON 比较麻烦的调用方；其余第一方接口只接受 `POST`；
+- Daemon 健康探针：`GET /api/daemon/status`；
 - Runtime Worker 的 `/api/worker/{action}` 进程内私有控制面；
 - **Server→Daemon 反向 WebSocket 隧道**（见 §6）。
 
@@ -94,3 +95,13 @@ Server 不再向 Daemon 拨号。Daemon 主动出站连接 Server 的 `ws(s)://<
 - **心跳与重连**：仅用 WS 协议级 ping/pong（每 10s 一轮，连续 2 次无 pong 关闭，约 20–30s 判死）；Daemon 断线按退避重连；Server 重启后隧道重建，`computer/status` 恢复 online。
 - **预算约定**：设备端单个 RPC 默认 30s（`BEECODEAI_SERVER_DAEMON_TIMEOUT_MS`），只覆盖到响应头；流式响应（`workfile/read`、`skill/read`、`session/messagesStream`）在响应头之后不设总时限，由调用方取消收口。正常耗时超过 30s 的非流式接口必须在该路由显式声明预算（当前 3 个：`usage/generate` 60s、`codebuddy/authStart` 20s、注册就绪 probe 10s）。Daemon→Server 控制面调用 20s/次，失败重试 1 次、间隔 100ms。
 - **已知长尾**：宿主机内存/IO 抖动时单个 handler 可能远超 30s（实测 `runtime/resource` 100.6s、`session/stop` 37.1s）；Server 按预算返回 DaemonTimeout，Daemon 仍会完成，不为长尾单独放宽预算。
+
+## 7. 兼容性
+
+**部署顺序**：Server 先上线，客户端（Web / App）与接入器随后升级到最新版本。接口变更按下面的规则处理，不为版本差异加码。
+
+- **不为旧版本维护代码分支**：不保留旧版 RPC 别名、参数兼容或降级 / 回落分支；不做版本协商、能力探测、双写。接口变更直接改契约（路径、方法、字段、错误码）。
+- **同一契约内的增量属于协议演进，不算版本兼容**：新增字段、新增事件类型时，旧端忽略不认识的内容（宽进严出）。接入器按机队分批升级（见 `deployment-runbook.md` §5：第 1 轮在 Server 启动后 10 分钟，并发软上限 2 台，机队大时要几十小时），这段窗口靠这一条保证可用。
+- **旧数据**用部署时的一次性迁移转换，不在代码里长期保留旧数据兼容分支。
+
+边界：第一条管「给旧版本补一套入口」——新路径、新参数只存在于新版本，不要求旧版本认识；第二条管「同一个入口上新旧版本共存」——已有接口上的新增字段、新增事件类型必须让旧端能忽略。滚动机队窗口里旧端继续发老请求是预期行为，不因此增加校验或拒绝未知内容。
