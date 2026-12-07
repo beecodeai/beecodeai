@@ -39,12 +39,7 @@ interface DeviceControlSheetProps {
  * 发现是异步的：打开时 refreshAdb 一次，然后在对话框内每秒读一次状态，
  * 直到 waiting_pair（pairHost/pairPort 就绪）或 30 秒超时；不整页轮询。
  */
-export function DeviceControlSheet({
-  open,
-  mode = 'enable',
-  adb,
-  onClose,
-}: DeviceControlSheetProps) {
+export function DeviceControlSheet({ open, mode = 'pair', adb, onClose }: DeviceControlSheetProps) {
   const steps = mode === 'enable' ? ENABLE_STEPS : PAIR_STEPS
   const [phase, setPhase] = useState<Phase>('searching')
   const [searchKey, setSearchKey] = useState(0)
@@ -172,55 +167,57 @@ export function DeviceControlSheet({
         配对组贴底：键盘弹出时 --app-height 变小，sticky 把它固定在可见区底部，
         输入框和「配对」不会被键盘挡住；键盘收起时按自然位置排在分隔条后面。
       */}
-      <div className="-mx-5 mt-6 sticky bottom-0 bg-background">
-        <div className="h-2 bg-muted" />
-        <div className="px-5 pb-4 pt-4">
-          <label className="mb-3 block text-base font-medium text-foreground" htmlFor="pair-code">
-            6 位配对码
-          </label>
-          <Input
-            id="pair-code"
-            value={code}
-            onChange={(event) => setCode(event.target.value.replace(/\D/g, '').slice(0, 6))}
-            placeholder="从配对弹窗里读取"
-            inputMode="numeric"
-            autoComplete="off"
-            className="h-11"
-          />
-          {searching ? (
-            <p className="mt-2 text-sm text-muted-foreground">正在查找配对服务…</p>
-          ) : null}
-          {phase === 'timeout' ? (
-            <p className="mt-2 text-sm text-amber-600">
-              没发现配对服务，先点「使用配对码配对设备」
-            </p>
-          ) : null}
-          {pairError ? <p className="mt-2 text-sm text-destructive">{pairError}</p> : null}
-          {phase === 'timeout' ? (
+      {mode !== 'enable' ? (
+        <div className="-mx-5 mt-6 sticky bottom-0 bg-background">
+          <div className="h-2 bg-muted" />
+          <div className="px-5 pb-4 pt-4">
+            <label className="mb-3 block text-base font-medium text-foreground" htmlFor="pair-code">
+              6 位配对码
+            </label>
+            <Input
+              id="pair-code"
+              value={code}
+              onChange={(event) => setCode(event.target.value.replace(/\D/g, '').slice(0, 6))}
+              placeholder="从配对弹窗里读取"
+              inputMode="numeric"
+              autoComplete="off"
+              className="h-11"
+            />
+            {searching ? (
+              <p className="mt-2 text-sm text-muted-foreground">正在查找配对服务…</p>
+            ) : null}
+            {phase === 'timeout' ? (
+              <p className="mt-2 text-sm text-amber-600">
+                没发现配对服务，先点「使用配对码配对设备」
+              </p>
+            ) : null}
+            {pairError ? <p className="mt-2 text-sm text-destructive">{pairError}</p> : null}
+            {phase === 'timeout' ? (
+              <Button
+                variant="secondary"
+                className="mt-3 w-full"
+                onClick={() => setSearchKey((key) => key + 1)}
+              >
+                重新查找
+              </Button>
+            ) : null}
             <Button
-              variant="secondary"
-              className="mt-3 w-full"
-              onClick={() => setSearchKey((key) => key + 1)}
+              variant="primary"
+              size="lg"
+              className="mt-4 w-full"
+              disabled={!canPair || pairing}
+              onClick={pair}
             >
-              重新查找
+              {pairing ? '配对中…' : '配对'}
             </Button>
-          ) : null}
-          <Button
-            variant="primary"
-            size="lg"
-            className="mt-4 w-full"
-            disabled={!canPair || pairing}
-            onClick={pair}
-          >
-            {pairing ? '配对中…' : '配对'}
-          </Button>
-          {adb?.state === 'not_ready' ? (
-            <p className="mt-2 text-sm text-destructive">
-              先启动本机服务，运行环境就绪后才能配对。
-            </p>
-          ) : null}
+            {adb?.state === 'not_ready' ? (
+              <p className="mt-2 text-sm text-destructive">
+                先启动本机服务，运行环境就绪后才能配对。
+              </p>
+            ) : null}
+          </div>
         </div>
-      </div>
+      ) : null}
     </FullscreenSheet>
   )
 }

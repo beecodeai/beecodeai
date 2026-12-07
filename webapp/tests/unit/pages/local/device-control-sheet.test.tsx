@@ -26,8 +26,8 @@ vi.mock('@/services/local-runtime', () => ({
 
 const adb = { state: 'disconnected' as const, detail: '' }
 
-function renderSheet() {
-  return render(<DeviceControlSheet open adb={adb} onClose={() => undefined} />)
+function renderSheet(mode?: 'enable' | 'pair' | 'continue') {
+  return render(<DeviceControlSheet open mode={mode} adb={adb} onClose={() => undefined} />)
 }
 
 /** 关掉测试里的组件，避免展开的定时器在断言后继续跑（act 警告）。 */
@@ -73,7 +73,7 @@ describe('DeviceControlSheet', () => {
   })
 
   it('三步文案补齐 USB 调试，不出现厂商名', async () => {
-    const view = renderSheet()
+    const view = renderSheet('enable')
     await advance(0)
     expect(screen.getByText('在「设置 → 开发者选项」里打开「USB 调试」')).toBeInTheDocument()
     expect(screen.getByText('打开「无线调试」，点「使用配对码配对设备」')).toBeInTheDocument()
@@ -125,6 +125,17 @@ describe('DeviceControlSheet', () => {
     expect(
       screen.getByText('点「无线调试 → 使用配对码配对设备」，系统弹出 6 位配对码'),
     ).toBeInTheDocument()
+    await closeSheet(view)
+  })
+
+  it('开启无线调试模式只给「去设置」，不显示配对码', async () => {
+    const view = render(
+      <DeviceControlSheet open mode="enable" adb={adb} onClose={() => undefined} />,
+    )
+    await advance(0)
+    expect(screen.getByText('开启无线调试')).toBeInTheDocument()
+    expect(screen.queryByLabelText('6 位配对码')).toBeNull()
+    expect(screen.getByRole('button', { name: '去设置' })).toBeInTheDocument()
     await closeSheet(view)
   })
 
