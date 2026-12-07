@@ -1,3 +1,5 @@
+import { logCatch } from './log-catch.js'
+
 export type PublishedTaskEvent = Record<string, unknown> & { id: number; taskId: number }
 export class TaskEventPublisher {
   private readonly listeners = new Map<number, Set<(event: PublishedTaskEvent) => void>>()
@@ -17,8 +19,9 @@ export class TaskEventPublisher {
     for (const listener of this.listeners.get(event.taskId) ?? []) {
       try {
         listener(event)
-      } catch {
-        /* committed event remains durable */
+      } catch (error) {
+        // 这条事件已提交且仍会落库；监听器自己的异常只影响该订阅方，不能中断其它订阅方。
+        logCatch('events.taskListener', error)
       }
     }
   }

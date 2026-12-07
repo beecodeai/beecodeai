@@ -55,6 +55,7 @@ export async function readAttachmentText(
     })
     return null
   } finally {
+    // 只影响句柄释放：EBADF / EIO 一类关闭错误，返回值已确定（正文 / null / 上面已记的读错误）。
     await handle?.close().catch(() => undefined)
   }
 }

@@ -90,6 +90,7 @@ export function enqueueTeamSync<T>(teamId: number, task: () => Promise<T>): Prom
     .finally(() => {
       if (queues.get(teamId) === next) queues.delete(teamId)
     })
+    // 只为让 void 掉的链不产生 unhandledRejection：next 的拒绝已返回给调用方，finally 里只操作 Map。
     .catch(() => undefined)
   return next
 }

@@ -33,6 +33,11 @@ function daemonAcceptsRanges(response: Response): boolean {
   return (response.headers.get('accept-ranges') ?? '').trim().toLowerCase() === 'bytes'
 }
 
+/**
+ * 丢弃不再读取的响应体。cancel 失败只可能是这条流自身的终止原因（客户端中止的 AbortError、
+ * 上游隧道的 TunnelStreamClosed、daemon 错误）；调用方随后一律按 InvalidDaemonResponse 或
+ * 已映射的错误返回，cancel 的结果不改变任何对外结果。
+ */
 async function cancelBody(response: Response): Promise<void> {
   await response.body?.cancel().catch(() => undefined)
 }
@@ -125,7 +130,11 @@ async function probeWorkfile(
   return { total, sample: await readBoundedBody(response, sampleLength), acceptRanges }
 }
 
-/** 读满恰好 expected 字节并确认没有多余字节；任何偏差都 cancel + InvalidDaemonResponse。 */
+/** 读满恰好 expected 字节并确认没有多余字节；任何偏差都 cancel + InvalidDaemonResponse。
+ *
+ * cancel 失败只可能是这条流自身的终止原因（客户端中止的 AbortError、上游 TunnelStreamClosed），
+ * 这里要么紧接着抛 InvalidDaemonResponse，要么原样 rethrow 读错误，cancel 的结果不改变对外结果。
+ */
 async function readBoundedBody(response: Response, expected: number): Promise<Uint8Array> {
   if (!response.body) invalidDaemonResponse()
   const reader = response.body.getReader()
@@ -206,6 +215,7 @@ function prependBufferedStream(
         yield value
       }
     } finally {
+      // 交付结束时丢弃未读完的上游：失败只可能是客户端中止（AbortError）或已抛给消费方的上游错误，没有新的对外结果。
       if (!upstreamDone) await reader.cancel().catch(() => undefined)
     }
   }
@@ -243,6 +253,7 @@ async function probeStreamForMime(
       }
     }
   } catch (error) {
+    // 中继读失败：取消同一流可能再抛同一个错误，下面按它映射对外错误，不单独记。
     await reader.cancel(error instanceof Error ? error : undefined).catch(() => undefined)
     mapDaemonReadError(error)
   }

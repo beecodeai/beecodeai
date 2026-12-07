@@ -235,6 +235,7 @@ const computerSkillRead: RpcHandler = async (ctx, raw) => {
       !Number.isSafeInteger(sizeBytes) ||
       sizeBytes < 0
     ) {
+      // 丢弃非法技能响应体：cancel 失败只可能是该流自身的终止原因，对外结果固定是下面的 InvalidDaemonResponse。
       await response.body?.cancel().catch(() => undefined)
       throw new RpcError('InvalidDaemonResponse', '接入器返回了无效的技能响应头')
     }

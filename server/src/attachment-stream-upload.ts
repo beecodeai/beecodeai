@@ -12,6 +12,7 @@ import { parse } from './business-shared.js'
 import type { ServerDependencies } from './dependencies.js'
 import { errorCodeToHttpStatus, RpcError } from './errors.js'
 import { type SerializedJson, serializeJson } from './json-response.js'
+import { logCatch } from './log-catch.js'
 import type { RepoReadActor } from './repo-visibility.js'
 import { logHttpIn, logHttpOut } from './request-logger.js'
 
@@ -143,6 +144,8 @@ export async function handleAttachmentStreamUpload(
       fileSeen = true
       fileFilename = info.filename
       output = createWriteStream(tempPath, { flags: 'wx' })
+      // 写临时文件失败的唯一记录点：fail() 把同一次失败转成 500，但对外文案是通用的。
+      output.once('error', (error: unknown) => logCatch('attachment.upload.writeFinished', error))
       writeFinished = new Promise<void>((resolveWrite, rejectWrite) => {
         output?.once('finish', resolveWrite)
         output?.once('error', rejectWrite)
