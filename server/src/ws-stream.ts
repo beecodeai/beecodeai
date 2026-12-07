@@ -329,7 +329,7 @@ export function createStreamUpgradeHandler(
         const msg = parsed.data
         const rpcStart = Date.now()
         if (msg.type === 'ping') {
-          void lane.send({ type: 'pong' })
+          void lane.send({ type: 'pong' }).catch(() => {})
           return
         }
         if (msg.type === 'unsubscribe') {
@@ -344,11 +344,15 @@ export function createStreamUpgradeHandler(
           const old = subscriptions.get(msg.sessionId)
           old?.controller.abort()
           subscriptions.delete(msg.sessionId)
-          void old?.done.finally(() =>
-            lane.send({ type: 'unsubscribe-response', requestId: msg.requestId, ok: true }),
-          )
+          void old?.done
+            .finally(() =>
+              lane.send({ type: 'unsubscribe-response', requestId: msg.requestId, ok: true }),
+            )
+            .catch(() => {})
           if (!old)
-            void lane.send({ type: 'unsubscribe-response', requestId: msg.requestId, ok: true })
+            void lane
+              .send({ type: 'unsubscribe-response', requestId: msg.requestId, ok: true })
+              .catch(() => {})
           return
         }
         if (msg.type === 'subscribe') {
@@ -444,7 +448,9 @@ export function createStreamUpgradeHandler(
           )
           tasks.get(msg.taskId)?.cancel()
           tasks.delete(msg.taskId)
-          void lane.send({ type: 'unsubscribe-task-response', requestId: msg.requestId, ok: true })
+          void lane
+            .send({ type: 'unsubscribe-task-response', requestId: msg.requestId, ok: true })
+            .catch(() => {})
           return
         }
         const decision = await authorizeSubscription('task', msg.taskId)

@@ -18,6 +18,8 @@ import { ServerLifecycle } from './lifecycle.js'
 import { logCatch } from './log-catch.js'
 import { createHttpDispatcher } from './oidc/oidc-dispatch.js'
 import { createRouter } from './router-setup.js'
+import { SCHEDULER_INTERVAL_MS } from './scheduler.js'
+import { SEARCH_ACTIVE_INTERVAL_MS } from './search/search-service.js'
 import { createSecretBox } from './secret-box.js'
 import { readUsageStatsEnabled } from './server-config.js'
 import { readServerDeployment } from './server-deployment.js'
@@ -93,9 +95,7 @@ export class BeeCodeAIServer {
       daemonTimeoutMs:
         this.config.daemonTimeoutMs ??
         integerEnv('BEECODEAI_SERVER_DAEMON_TIMEOUT_MS', DEFAULT_DAEMON_TIMEOUT_MS),
-      schedulerIntervalMs:
-        this.config.schedulerIntervalMs ??
-        integerEnv('BEECODEAI_SERVER_SCHEDULER_INTERVAL_MS', 30000),
+      schedulerIntervalMs: this.config.schedulerIntervalMs ?? SCHEDULER_INTERVAL_MS,
       autoFollowUpMs:
         this.config.autoFollowUpMs ?? integerEnv('BEECODEAI_SERVER_AUTO_FOLLOW_UP_MS', 900000),
       taskTtlSeconds:
@@ -112,9 +112,7 @@ export class BeeCodeAIServer {
       ...(this.config.meilisearchIndex === undefined
         ? {}
         : { meilisearchIndex: this.config.meilisearchIndex }),
-      searchSyncIntervalMs:
-        this.config.searchSyncIntervalMs ??
-        integerEnv('BEECODEAI_SERVER_SEARCH_SYNC_INTERVAL_MS', 500),
+      searchSyncIntervalMs: this.config.searchSyncIntervalMs ?? SEARCH_ACTIVE_INTERVAL_MS,
       ...(this.config.searchRequestTimeoutMs === undefined
         ? {}
         : { searchRequestTimeoutMs: this.config.searchRequestTimeoutMs }),
@@ -216,8 +214,10 @@ export class BeeCodeAIServer {
         .then(run)
         .catch((error: unknown) => logCatch(`startup.${name}`, error))
     }
+    // 一次性初始化：只读一次库，把已有状态装进内存 / 交给后台队列。
     start('computerReachability', () => dependencies.computerReachability.start())
     start('coordinator', () => dependencies.coordinator.startup())
+    // 周期任务：各自独立自调度，错误在各自循环内收口。
     start('search', () => dependencies.search.start())
     start('scheduler', () => dependencies.scheduler.start())
     start('auditRetention', () => dependencies.auditRetention.start())

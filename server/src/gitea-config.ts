@@ -167,3 +167,14 @@ export async function readGiteaOrgConfig(
   const rows = await readServerConfigRows(orm, box)
   return readGiteaOrgConfigFromRows(rows, process.env)
 }
+
+/**
+ * Gitea 同步是否可工作：地址与服务令牌齐全、且地址合法。
+ *
+ * 全库唯一判据：worker 是否处理 outbox、health 的 `giteaEnabled`、`gitea/syncStatus`
+ * 都用它；地址只填一半（少了令牌或 URL 非法）一律按「未配置」处理，避免进入
+ * 「登记 → converge 失败 → 退避重试」的循环。
+ */
+export function isGiteaConfigured(config: GiteaOrgConfigRead): boolean {
+  return config.missing.length === 0 && validateGiteaBaseUrl(config.giteaUrl) === null
+}

@@ -7,6 +7,8 @@ export type GiteaSyncTargetKind = 'user' | 'computer' | 'team' | 'repo'
 type Db = Pick<ServerOrm, 'insert' | 'update' | 'delete' | 'select'>
 
 export const GITEA_SYNC_POLL_MS = 10_000
+/** 未配置 Gitea 时的轮询间隔：只用来重读配置，不 claim、不写库、不告警。 */
+export const GITEA_SYNC_UNCONFIGURED_POLL_MS = 5 * 60_000
 export const GITEA_SYNC_MAX_BACKOFF_MS = 300_000
 
 /** 5s → 10s → 20s → 40s → 80s → 160s → 300s；attempts 是本次失败前的次数。 */

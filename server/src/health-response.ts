@@ -1,5 +1,5 @@
 import type { ServerDependencies } from './dependencies.js'
-import { readGiteaConfig } from './gitea-config.js'
+import { isGiteaConfigured, readGiteaOrgConfig } from './gitea-config.js'
 import {
   BUDGET_TIMEOUT,
   DATABASE_PROBE_BUDGET_MS,
@@ -60,7 +60,7 @@ export async function readinessHealth(input: {
     const [init, gitea] = await Promise.all([
       runQuery(() => deps.humanAuth.isInitialized(), budget),
       runQuery(
-        async () => (await readGiteaConfig(deps.db.orm, deps.secretBox)).values.giteaUrl !== '',
+        async () => isGiteaConfigured(await readGiteaOrgConfig(deps.db.orm, deps.secretBox)),
         budget,
       ),
     ])

@@ -165,17 +165,24 @@ describe('minimal HTTP kernel', () => {
     expect(health.serverId).toBe('0123456789abcdef0123456789abcdef')
   })
 
-  it('reports giteaEnabled from the effective Gitea URL', async () => {
+  it('reports giteaEnabled only when Gitea is fully configured', async () => {
     const base = await startHttp()
     const readHealth = async () =>
       (await (await fetch(`${base}/api/server/health`, { method: 'POST', body: '{}' })).json()) as {
         giteaEnabled?: boolean
       }
 
-    expect((await readHealth()).giteaEnabled).toBe(false)
-    process.env.BEECODEAI_SERVER_GITEA_URL = 'http://gitea.test:3000'
-    expect((await readHealth()).giteaEnabled).toBe(true)
-    delete process.env.BEECODEAI_SERVER_GITEA_URL
+    try {
+      expect((await readHealth()).giteaEnabled).toBe(false)
+      // 只填地址、没填令牌：同步用不了，入口也不该出现（与 isGiteaConfigured 同一判据）。
+      process.env.BEECODEAI_SERVER_GITEA_URL = 'http://gitea.test:3000'
+      expect((await readHealth()).giteaEnabled).toBe(false)
+      process.env.BEECODEAI_SERVER_GITEA_SERVICE_TOKEN = 'service-token'
+      expect((await readHealth()).giteaEnabled).toBe(true)
+    } finally {
+      delete process.env.BEECODEAI_SERVER_GITEA_URL
+      delete process.env.BEECODEAI_SERVER_GITEA_SERVICE_TOKEN
+    }
     expect((await readHealth()).giteaEnabled).toBe(false)
   })
 

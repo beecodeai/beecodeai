@@ -3,6 +3,7 @@ import { and, eq, isNull } from 'drizzle-orm'
 import type { DaemonClient } from './daemon-client.js'
 import type { ServerOrm } from './db/database.js'
 import { computers, sessions } from './db/schema.js'
+import { logCatch } from './log-catch.js'
 
 type Job = {
   dirty: boolean
@@ -58,10 +59,19 @@ export class SessionCoordinator {
   }
 
   async endSession(sessionId: number, action: 'close' | 'abandon', requestId: string) {
-    const [row] = await this.db
-      .select({ computerId: sessions.computerId })
-      .from(sessions)
-      .where(eq(sessions.id, sessionId))
+    let row: { computerId: number } | undefined
+    try {
+      ;[row] = await this.db
+        .select({ computerId: sessions.computerId })
+        .from(sessions)
+        .where(eq(sessions.id, sessionId))
+    } catch (error) {
+      // 调用方是 fire-and-forget 的请求路径：读失败不能让 rejection 冒出去，
+      // 交还给 run() 的重试退避。
+      logCatch('session-coordinator.endSession', error)
+      this.enqueueSession(sessionId)
+      return
+    }
     if (!row) {
       this.enqueueSession(sessionId)
       return
@@ -136,7 +146,11 @@ export class SessionCoordinator {
 
   private trackQuery(work: () => Promise<void>): Promise<void> {
     if (this.stopped) return Promise.resolve()
-    const running = work().finally(() => this.queryJobs.delete(running))
+    // 调用方（daemon 注册/恢复、会话收尾）是 fire-and-forget：查询失败必须在内部收口，
+    // 不能变成 unhandledRejection。
+    const running = work()
+      .catch((error: unknown) => logCatch('session-coordinator.query', error))
+      .finally(() => this.queryJobs.delete(running))
     this.queryJobs.add(running)
     return running
   }

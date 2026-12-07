@@ -733,3 +733,78 @@ describe('search index rebuild', () => {
     ])
   })
 })
+
+describe('search scheduler invariants', () => {
+  function scheduler(target: OpenTestDatabase, client: FakeSearchClient) {
+    return new SearchService(target.database.orm, {
+      url: 'http://example.test',
+      apiKey: 'key',
+      indexName: 'tasks',
+      attachmentDir: attachmentRoot(),
+      syncIntervalMs: 10,
+      idleMaxIntervalMs: 10,
+      requestTimeoutMs: 1_000,
+      taskTimeoutMs: 1_000,
+      client,
+      now: () => Date.now(),
+    })
+  }
+
+  it('keeps scheduling after processOnce rejects (I1)', async () => {
+    const target = await database()
+    const search = scheduler(target, new FakeSearchClient())
+    const work = vi.spyOn(search as unknown as { processOnce(): Promise<boolean> }, 'processOnce')
+    work.mockRejectedValueOnce(new Error('boom'))
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+
+    await search.start()
+    await vi.waitFor(() => expect(work.mock.calls.length).toBeGreaterThanOrEqual(2), {
+      timeout: 2_000,
+      interval: 10,
+    })
+    await search.stop()
+  })
+
+  it('never runs two ticks at once and does not lose a kick during a running tick (I2)', async () => {
+    const target = await database()
+    const search = scheduler(target, new FakeSearchClient())
+    let concurrent = 0
+    let maxConcurrent = 0
+    const work = vi.spyOn(search as unknown as { processOnce(): Promise<boolean> }, 'processOnce')
+    work.mockImplementation(async () => {
+      concurrent += 1
+      maxConcurrent = Math.max(maxConcurrent, concurrent)
+      await new Promise((resolve) => setTimeout(resolve, 30))
+      concurrent -= 1
+      return false
+    })
+
+    await search.start()
+    await vi.waitFor(() => expect(work.mock.calls.length).toBe(1))
+    const kick = (search as unknown as { kick(): void }).kick.bind(search)
+    kick()
+    kick()
+    kick()
+
+    await vi.waitFor(() => expect(work.mock.calls.length).toBeGreaterThanOrEqual(2), {
+      timeout: 2_000,
+      interval: 10,
+    })
+    await new Promise((resolve) => setTimeout(resolve, 60))
+    expect(maxConcurrent).toBe(1)
+    await search.stop()
+  })
+
+  it('stops scheduling after stop() (I3)', async () => {
+    const target = await database()
+    const search = scheduler(target, new FakeSearchClient())
+    const work = vi.spyOn(search as unknown as { processOnce(): Promise<boolean> }, 'processOnce')
+
+    await search.start()
+    await vi.waitFor(() => expect(work.mock.calls.length).toBeGreaterThanOrEqual(1))
+    await search.stop()
+    const callsAfterStop = work.mock.calls.length
+    await new Promise((resolve) => setTimeout(resolve, 100))
+    expect(work.mock.calls.length).toBe(callsAfterStop)
+  })
+})

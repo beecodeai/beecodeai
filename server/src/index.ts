@@ -17,9 +17,12 @@ process.on('uncaughtException', (error) => {
   console.error('uncaughtException:', error)
   process.exit(1)
 })
+// 未知 rejection 降级：记 error 日志后继续服务。
+// 这里没有进程看护（手机主机版退出后要等用户手动重启），已知来源都是 DB/socket 这类 I/O；
+// 让一次抖动把整个服务带走，代价比「一次操作失败 + 一条日志」大得多。
+// 同步代码异常（uncaughtException）仍退出：那更可能意味着进程状态已不可信。
 process.on('unhandledRejection', (reason) => {
   console.error('unhandledRejection:', reason)
-  process.exit(1)
 })
 server.start().catch((error) => {
   console.error('Failed to start BeeCodeAI Server', error)
