@@ -125,6 +125,7 @@ export function DeviceControlSheet({ open, adb, onClose }: DeviceControlSheetPro
       open={open}
       onClose={onClose}
       title="开启无线调试"
+      variant="form"
       bodyClassName="overflow-auto px-5 pb-4"
     >
       <p className="mt-4 text-[15px] leading-[25px] text-muted-foreground">

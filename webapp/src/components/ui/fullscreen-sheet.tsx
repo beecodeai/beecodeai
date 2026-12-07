@@ -43,9 +43,9 @@ export interface FullscreenSheetProps {
   closeDisabled?: boolean
   /**
    * 场景档：form 桌面为居中对话框、手机为整页；viewer 两端整页。
-   * 默认 form——这个壳的既有用途都是「整页表单」。
+   * 必填：两种形态没有合理默认，漏传会在桌面端静默渲染错形态。
    */
-  variant?: 'form' | 'viewer'
+  variant: 'form' | 'viewer'
   footer?: React.ReactNode
   /** 壳的背景 / 文字色（黑底查看器）。 */
   className?: string
@@ -60,7 +60,7 @@ export function FullscreenSheet({
   title,
   header,
   closeDisabled = false,
-  variant = 'form',
+  variant,
   footer,
   className,
   bodyClassName,
