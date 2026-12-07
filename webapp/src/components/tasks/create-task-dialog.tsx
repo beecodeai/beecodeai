@@ -23,6 +23,8 @@ import { AttachmentPreviewDialog } from '@/components/attachment-preview/attachm
 import type { AttachmentPreviewTarget } from '@/components/attachment-preview/types'
 import { RepoPicker } from '@/components/repo-picker'
 import { RepoTypeIcon } from '@/components/repo-type-icon'
+import { ImageAnnotation } from '@/components/tasks/image-annotation'
+import { ImageAnnotationActions } from '@/components/tasks/image-annotation-actions'
 import { clearInlineGroup } from '@/components/tasks/inline-attachment-upload-store'
 import {
   DEFAULT_RECURRING_STATE,
@@ -36,7 +38,9 @@ import {
   type TaskMessageEditorRef,
 } from '@/components/tasks/task-message-editor'
 import { TeamButtonGroup } from '@/components/tasks/team-button-group'
+import { useImageAnnotation } from '@/components/tasks/use-image-annotation'
 import { Button } from '@/components/ui'
+import { FullscreenSheet } from '@/components/ui/fullscreen-sheet'
 import { Modal } from '@/components/ui/modal'
 import { useIsDesktop } from '@/hooks/use-media-query'
 import { useTeamOpenTaskCounts } from '@/hooks/use-team-open-task-counts'
@@ -123,6 +127,8 @@ export function CreateTaskDialog() {
     setPreviewTargets((prev) => [...prev, target])
   const popPreviewTarget = () => setPreviewTargets((prev) => prev.slice(0, -1))
   const editorRef = useRef<TaskMessageEditorRef>(null)
+  // 描述里的图片标注：状态机与任务评论共用，这里只负责整屏标注页外壳。
+  const annotation = useImageAnnotation(editorRef)
   // 全部预览层关掉后回到输入区继续写（与创建层其他子弹层一致）。
   useEffect(() => {
     const wasOpen = previewOpenRef.current
@@ -301,6 +307,8 @@ export function CreateTaskDialog() {
       // 上层弹层 / 预览开着时 Esc 先关它，不把创建层一起关掉。
       // 用 capture 抢在上层弹层的 document 监听之前判断：否则上层已关掉，这里再看到的就是「没有弹层」。
       if (hasVisibleDialog()) return
+      // 标注页开着时 Esc 只关标注（标注页自己消费），不把创建层一起关掉。
+      if (annotation.target) return
       requestClose()
     }
     window.addEventListener('keydown', onKeyDown, true)
@@ -347,6 +355,18 @@ export function CreateTaskDialog() {
     window.setTimeout(() => editorRef.current?.focus(), delay)
   }
 
+  // 标注页是整屏层：打开时焦点被移出正文，手机键盘随之收起；
+  // 收起后要把焦点还给正文、恢复输入状态，和代码库 / 重复 / 成员选择器关闭后一致。
+  const annotationOpen = annotation.target !== null
+  const annotationOpenRef = useRef(false)
+  useEffect(() => {
+    const wasOpen = annotationOpenRef.current
+    annotationOpenRef.current = annotationOpen
+    if (!open || !wasOpen || annotationOpen) return
+    const timer = window.setTimeout(() => editorRef.current?.focus(), 150)
+    return () => window.clearTimeout(timer)
+  }, [open, annotationOpen])
+
   const insertAgent = (agentId: number) => {
     const agent = agents.find((item) => item.id === agentId)
     editorRef.current?.insertMention(agentId, agent?.name ?? '智能体')
@@ -354,6 +374,11 @@ export function CreateTaskDialog() {
 
   const send = async () => {
     if (!canSend || repoId === null) return
+    // 标注页开着时不提交：Ctrl/⌘+Enter 走同一个入口，不能靠按钮被遮住来拦。
+    if (annotation.target) {
+      toast.error('先完成或关闭标注，再创建任务')
+      return
+    }
     const client = getClient()
     if (!client) return
     const mentioned = editorRef.current?.getMentionedAgentIds() ?? []
@@ -556,6 +581,8 @@ export function CreateTaskDialog() {
           teamId={teamId ?? undefined}
           onTriggerMention={() => setMemberOpen(true)}
           onAttachmentPreview={pushPreviewTarget}
+          onInlineImageAnnotate={annotation.openFromNode}
+          onInlineImageRemoved={annotation.handleNodeRemoved}
           onUploadingChange={setUploading}
           fillHeight={isDesktop}
           persistUploads
@@ -665,6 +692,33 @@ export function CreateTaskDialog() {
         >
           {composer}
         </Modal>
+      )}
+
+      {open && annotation.target && (
+        <FullscreenSheet
+          open
+          onClose={annotation.cancel}
+          title={annotation.target.name || '图片'}
+          header={null}
+          variant="viewer"
+          bodyClassName="relative overflow-hidden"
+          footer={
+            <ImageAnnotationActions
+              strokes={annotation.strokes}
+              saving={annotation.saving}
+              onUndo={() => annotation.setStrokes(annotation.annotationRef.current?.undo() ?? 0)}
+              onDone={() => void annotation.done()}
+            />
+          }
+        >
+          <ImageAnnotation
+            ref={annotation.annotationRef}
+            src={annotation.target.src}
+            title={annotation.target.name || '图片'}
+            onClose={annotation.cancel}
+            onStrokeCountChange={annotation.setStrokes}
+          />
+        </FullscreenSheet>
       )}
 
       {open && (

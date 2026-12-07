@@ -133,11 +133,11 @@ describe('generateDesktopServiceFile', () => {
 })
 
 describe('generateDesktopTimerFile', () => {
-  it('fires 10s after boot and every 10s afterwards', () => {
+  it('fires 10s after boot and every 60s afterwards', () => {
     const content = generateDesktopTimerFile('v6')
     expect(content).toMatch(/^Description=BeeCodeAI Desktop Timer \(v6\)$/m)
     expect(content).toMatch(/^OnBootSec=10s$/m)
-    expect(content).toMatch(/^OnUnitActiveSec=10s$/m)
+    expect(content).toMatch(/^OnUnitActiveSec=60s$/m)
     expect(content).toMatch(/^AccuracySec=1s$/m)
     expect(content).toMatch(/^Unit=beecodeai-desktop-v6.service$/m)
     expect(content).toMatch(/^WantedBy=timers.target$/m)
@@ -384,7 +384,7 @@ describe('macOS host artifact paths', () => {
 })
 
 describe('generateDesktopLaunchDaemonPlist', () => {
-  it('runs as root with RunAtLoad, StartInterval=10 and no KeepAlive', () => {
+  it('runs as root with RunAtLoad, StartInterval=60 and no KeepAlive', () => {
     const plist = generateDesktopLaunchDaemonPlist({
       executablePath: '/usr/local/libexec/beecodeai-desktop-v6/beecodeai-desktop',
       dataRoot: '/Users/alice/.beecodeai-v6',
@@ -394,7 +394,7 @@ describe('generateDesktopLaunchDaemonPlist', () => {
     })
     expect(plist).toContain('<key>Label</key>\n\t<string>com.beecodeai.desktop.v6.tick</string>')
     expect(plist).toContain('<key>RunAtLoad</key>\n\t<true/>')
-    expect(plist).toContain('<key>StartInterval</key>\n\t<integer>10</integer>')
+    expect(plist).toContain('<key>StartInterval</key>\n\t<integer>60</integer>')
     expect(plist).not.toContain('KeepAlive')
     expect(plist).not.toContain('UserName')
     expect(plist).not.toContain('GroupName')

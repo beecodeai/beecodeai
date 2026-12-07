@@ -120,3 +120,34 @@ test.describe('mobile layout stays single column', () => {
     await expect(page.getByTestId('mobile-tab-bar')).toBeHidden()
   })
 })
+test.describe('任务列表滚动区', () => {
+  test('滚动条只覆盖卡片区，标题栏在滚动容器之外', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 420 })
+    await page.goto('/')
+
+    const header = page.getByTestId('task-list-header')
+    const scroller = page.getByTestId('task-list-scroller')
+    await expect(header).toBeVisible()
+    await expect(scroller).toBeVisible()
+
+    // 标题栏不属于滚动容器：否则滑块会从页面顶端一路压过它。
+    await expect(scroller.locator('[data-testid="task-list-header"]')).toHaveCount(0)
+    await expect(scroller.locator('.sticky')).toHaveCount(0)
+
+    const headerBox = await header.boundingBox()
+    const scrollerBox = await scroller.boundingBox()
+    expect(headerBox).not.toBeNull()
+    expect(scrollerBox).not.toBeNull()
+    // 滚动容器从标题栏下沿开始。
+    expect(scrollerBox?.y).toBeGreaterThanOrEqual(
+      (headerBox?.y ?? 0) + (headerBox?.height ?? 0) - 1,
+    )
+
+    // 列表确实可滚：内容高于容器。
+    const metrics = await scroller.evaluate((el) => ({
+      scrollHeight: el.scrollHeight,
+      clientHeight: el.clientHeight,
+    }))
+    expect(metrics.scrollHeight).toBeGreaterThan(metrics.clientHeight)
+  })
+})

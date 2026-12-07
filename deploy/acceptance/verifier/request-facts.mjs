@@ -25,10 +25,20 @@ export function parseRequestFacts(logText, endpointRole) {
   return facts
 }
 
+// Server 与 daemon 自 2026-12 起给每行日志加时间戳前缀（便于崩溃时对齐时刻）：
+// Server 是 `[2026-12-07 02:00:00.000+08:00] {json}`，daemon 是
+// `2026-12-07 02:00:00.000+08:00 [INFO] ...`。解析前剥掉这个可选前缀。
+const TIMESTAMP_PREFIX =
+  /^(?:\[\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}\.\d{3}[+-]\d{2}:\d{2}\] |\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}\.\d{3}[+-]\d{2}:\d{2} )/
+
+function stripTimestampPrefix(line) {
+  return line.replace(TIMESTAMP_PREFIX, '')
+}
+
 function parseServerLine(line) {
   let value
   try {
-    value = JSON.parse(line)
+    value = JSON.parse(stripTimestampPrefix(line))
   } catch {
     return undefined
   }
@@ -47,7 +57,7 @@ const DAEMON_OUT_LINE =
   /^\[[A-Z]+\] rid=(\S+) http=out method=(\S+) path=(\S+) status=(\d+) durationMs=\d+ (?:respBytes=\d+|sentBytes=\d+ termination=\S+)(?: .*)?$/
 
 function parseDaemonLine(line) {
-  const match = DAEMON_OUT_LINE.exec(line)
+  const match = DAEMON_OUT_LINE.exec(stripTimestampPrefix(line))
   if (!match) return undefined
   return { requestId: match[1], method: match[2], path: match[3], status: Number(match[4]) }
 }

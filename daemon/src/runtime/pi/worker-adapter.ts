@@ -17,6 +17,7 @@ import {
   supportsPiCodemode,
 } from './compatibility'
 import type { PiEvent } from './converter'
+import { preparePiMediaExtension } from './media-extension'
 import { PiRuntimeSession } from './PiRuntimeSession'
 import { PiRpcClient } from './rpc-client'
 
@@ -85,6 +86,14 @@ export async function createPiWorkerSession(
     // 不传 --extension，保持 pi 内置 bash（没有默认超时，但与今天一致）。
     const bashBackgroundExtension = prepareBashBackgroundExtension(product.version)
     if (bashBackgroundExtension) args.push('--extension', bashBackgroundExtension)
+    // 音视频理解扩展只对已实测的协议/端点/模型加载；其它情况保持 read 今天的行为。
+    const mediaExtension = preparePiMediaExtension({
+      version: product.version,
+      modelApi: config.modelApi,
+      originalBaseUrl: config.originalBaseUrl,
+      modelId: config.modelId,
+    })
+    if (mediaExtension) args.push('--extension', mediaExtension)
     if (provider && modelId) {
       const material = resolveProviderMaterial(provider, config.providerEnv ?? {})
       writePiModelsJson(

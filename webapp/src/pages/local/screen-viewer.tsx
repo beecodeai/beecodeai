@@ -299,7 +299,7 @@ export function ScreenViewer({
       onClose={close}
       title={title}
       header={<AttachmentPreviewToolbar title={title} tone="dark" onClose={close} />}
-      contentWidth="full"
+      variant="viewer"
       className="bg-black text-white"
       bodyClassName="flex flex-col overflow-hidden"
     >

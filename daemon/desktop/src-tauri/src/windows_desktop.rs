@@ -22,8 +22,7 @@ use std::process::{Output, Stdio};
 use std::ptr::{null, null_mut};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use windows_sys::Win32::Foundation::{
-    CloseHandle, GetLastError, SetHandleInformation, HANDLE, HANDLE_FLAG_INHERIT, SYSTEMTIME,
-    WAIT_OBJECT_0,
+    CloseHandle, GetLastError, SetHandleInformation, HANDLE, HANDLE_FLAG_INHERIT, WAIT_OBJECT_0,
 };
 use windows_sys::Win32::Networking::WinHttp::{
     WinHttpCloseHandle, WinHttpConnect, WinHttpOpen, WinHttpOpenRequest, WinHttpQueryDataAvailable,
@@ -38,7 +37,6 @@ use windows_sys::Win32::System::JobObjects::{
     JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
 };
 use windows_sys::Win32::System::Power::SetThreadExecutionState;
-use windows_sys::Win32::System::SystemInformation::GetLocalTime;
 use windows_sys::Win32::System::Threading::{
     CreateProcessW, GetExitCodeProcess, OpenProcess, ResumeThread, TerminateProcess,
     WaitForSingleObject, CREATE_NO_WINDOW, CREATE_SUSPENDED, CREATE_UNICODE_ENVIRONMENT, INFINITE,
@@ -46,13 +44,17 @@ use windows_sys::Win32::System::Threading::{
 };
 
 const STILL_ACTIVE: u32 = 259;
-const MAX_LOG_BYTES: u64 = 10 * 1024 * 1024;
 const VERSION_PROBE_TIMEOUT: Duration = Duration::from_secs(5);
 const INSPECT_TIMEOUT: Duration = Duration::from_secs(10);
 const INSPECT_TIMEOUT_HOOK: Duration = Duration::from_secs(4);
 /// 安装/更新 hook：/End 后等旧 daemon 退出（不 /Run，由 APP/登录拉起 Host）。
 const HOOK_STOP_WAIT: Duration = Duration::from_secs(2);
-const SYNC_WAIT_MS: u32 = 10_000;
+/// host 轮询周期：等 daemon 子进程最多这么久，到点跑一轮 `desktop/sync`。
+///
+/// 与 Linux/macOS 的 host tick 周期保持一致（`daemon/src/cli/desktop.ts` 的
+/// `DESKTOP_TICK_INTERVAL_SECONDS`）。daemon 退出时 `wait_timeout` 立即返回，不拖慢重启；
+/// 但主循环每轮才读一次 `.quit` 标记与 keep_awake 设置，这个周期也是它们的最迟生效时间。
+const SYNC_WAIT_MS: u32 = 60_000;
 const SYNC_MAX_RUN_MS: u64 = 8_000;
 const SYNC_REQUEST_TIMEOUT_MS: i32 = 2_500;
 /// 下载接收超时：连续这么久收不到数据才算失败。主机版首次 /dl 时服务端要先把整包
@@ -298,18 +300,6 @@ fn log_handles(path: &Path) -> Result<(File, File), String> {
         .parent()
         .ok_or_else(|| "log path has no parent".to_owned())?;
     std::fs::create_dir_all(parent).map_err(|error| error.to_string())?;
-    if let Ok(metadata) = std::fs::metadata(path) {
-        if metadata.len() >= MAX_LOG_BYTES {
-            let first_backup = path.with_extension("log.1");
-            let second_backup = path.with_extension("log.2");
-            let _ = std::fs::remove_file(&second_backup);
-            if first_backup.exists() {
-                std::fs::rename(&first_backup, &second_backup)
-                    .map_err(|error| error.to_string())?;
-            }
-            std::fs::rename(path, &first_backup).map_err(|error| error.to_string())?;
-        }
-    }
     let stdout = OpenOptions::new()
         .create(true)
         .append(true)
@@ -1234,32 +1224,18 @@ fn probe_build_id(program: &Path) -> Result<String, String> {
     run_version(program, VERSION_PROBE_TIMEOUT)
 }
 
-/// 当前用户本地时间，用于 desktop.log 行首。
-fn local_timestamp() -> String {
-    let mut time: SYSTEMTIME = unsafe { std::mem::zeroed() };
-    unsafe { GetLocalTime(&mut time) };
-    format!(
-        "{:04}-{:02}-{:02} {:02}:{:02}:{:02}",
-        time.wYear, time.wMonth, time.wDay, time.wHour, time.wMinute, time.wSecond
-    )
-}
-
 /// Host 自己的日志：计划任务里没人收 stderr，desktop.log 是唯一落点。
 fn desktop_log(paths: &DesktopPaths, message: &str) {
     let path = paths.bin_dir.join("logs").join("desktop.log");
     if let Some(parent) = path.parent() {
         let _ = fs::create_dir_all(parent);
     }
-    if let Ok(metadata) = fs::metadata(&path) {
-        if metadata.len() >= MAX_LOG_BYTES {
-            let backup = path.with_extension("log.1");
-            // Windows 的 rename 在目标已存在时失败，先删掉上一份备份。
-            let _ = fs::remove_file(&backup);
-            let _ = fs::rename(&path, &backup);
-        }
-    }
     if let Ok(mut file) = OpenOptions::new().create(true).append(true).open(&path) {
-        let _ = writeln!(file, "{} {message}", local_timestamp());
+        let _ = writeln!(
+            file,
+            "{} {message}",
+            crate::desktop::logs::local_timestamp()
+        );
     }
     eprintln!("BeeCodeAI desktop: {message}");
 }
@@ -1889,6 +1865,9 @@ fn daemon_host_loop() -> Result<(), String> {
     let connection = match load_connection(&paths) {
         Ok(connection) => connection,
         Err(error) => {
+            // 这条早退会把下面整段都跳过：recover、包内 daemon 对齐、repair_task_definition、上报与 sync。
+            // 验收注意：只用「任务 XML 哈希不变」证明不了重注册判据——无配置时进程启动即退出，
+            // 修复逻辑压根没执行；要验它必须给一份可用连接配置，让进程活过启动阶段。
             desktop_log(&paths, &format!("connection config unavailable: {error}"));
             return Ok(());
         }
@@ -1902,6 +1881,10 @@ fn daemon_host_loop() -> Result<(), String> {
     // 电源请求必须与 daemon_host_loop 主循环同线程：只在这里 set/clear，GUI 不跨线程调 API。
     let mut power = PowerRequest::default();
     loop {
+        // 日志滚动：复用 host 守护循环的 10 秒节拍，不新增定时器。
+        for warning in crate::desktop::logs::trim_logs(&paths.bin_dir.join("logs")) {
+            desktop_log(&paths, &warning);
+        }
         if std::fs::metadata(quit_marker_path()).is_ok() {
             power.set(false);
             let _ = supervisor.stop();

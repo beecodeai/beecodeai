@@ -221,6 +221,7 @@ describe('url 预览目标的渲染边界', () => {
   it('分发到外链预览，iframe 带 sandbox 且不允许顶层跳转', () => {
     render(
       <AttachmentPreviewContent
+        contentWidth="full"
         target={{ kind: 'url', url: LINK, label: '打开原型' }}
         onClose={vi.fn()}
       />,
@@ -236,6 +237,7 @@ describe('url 预览目标的渲染边界', () => {
   it('外链预览的两个动作位用宽槽位，删掉 actionSlots 会红', () => {
     render(
       <AttachmentPreviewContent
+        contentWidth="full"
         target={{ kind: 'url', url: LINK, label: '打开原型' }}
         onClose={vi.fn()}
       />,

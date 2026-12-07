@@ -2,19 +2,51 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import { useState } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Drawer, DrawerContent, DrawerTitle } from '@/components/ui/drawer'
-import { FullscreenSheet } from '@/components/ui/fullscreen-sheet'
+import { FORM_DIALOG_MAX_WIDTH, FullscreenSheet } from '@/components/ui/fullscreen-sheet'
 import { consumeOverlayBack } from '@/navigation/overlay-back'
+
+const originalMatchMedia = window.matchMedia
+
+/** 让 useIsDesktop 在 jsdom 里按给定视口宽度判定（断点与断言都落在 JS 分支上）。 */
+function mockViewportWidth(width: number) {
+  Object.defineProperty(window, 'matchMedia', {
+    writable: true,
+    configurable: true,
+    value: (query: string) => {
+      const min = /\(min-width:\s*(\d+)px\)/.exec(query)
+      return {
+        matches: min ? width >= Number(min[1]) : false,
+        media: query,
+        onchange: null,
+        addEventListener: () => {},
+        removeEventListener: () => {},
+        addListener: () => {},
+        removeListener: () => {},
+        dispatchEvent: () => false,
+      }
+    },
+  })
+}
+
+function overlay() {
+  return screen.getByTestId('sheet-overlay')
+}
 
 /**
  * FullscreenSheet 的合同：
  * - 默认页头（X + 标题）/ 自定义 header / 无可见 header；
  * - X / 返回键都走 onClose，closeDisabled 时都不关；
  * - 焦点进内容容器；
- * - 桌面内容列 / 通栏两种宽度；
+ * - form 档：桌面居中对话框（遮罩 + 卡片宽度常量）、手机整页；viewer 档两端整页；
  * - 底部动作区的安全区。
  */
 afterEach(() => {
   cleanup()
+  Object.defineProperty(window, 'matchMedia', {
+    writable: true,
+    configurable: true,
+    value: originalMatchMedia,
+  })
   while (consumeOverlayBack()) {
     // 覆盖层注册表是模块级单例，用例之间必须清空。
   }
@@ -23,7 +55,7 @@ afterEach(() => {
 function renderSheet(props: Partial<React.ComponentProps<typeof FullscreenSheet>> = {}) {
   const onClose = vi.fn()
   const result = render(
-    <FullscreenSheet open onClose={onClose} title="整页标题" {...props}>
+    <FullscreenSheet open onClose={onClose} title="整页标题" variant="form" {...props}>
       内容
     </FullscreenSheet>,
   )
@@ -131,13 +163,41 @@ describe('FullscreenSheet 焦点与布局', () => {
     await waitFor(() => expect(trigger).toHaveFocus())
   })
 
-  it('readable 内容列在桌面居中，full 通栏', () => {
-    const { unmount } = renderSheet()
-    expect((dialog().lastElementChild as HTMLElement).className).toContain('md:max-w-3xl')
-    unmount()
+  it('form 档：桌面是居中对话框（遮罩 + 宽度常量 + 标题左）', () => {
+    mockViewportWidth(1280)
+    renderSheet()
+    expect(dialog()).toHaveAttribute('data-shell', 'dialog')
+    expect(dialog()).toHaveStyle({ maxWidth: FORM_DIALOG_MAX_WIDTH + 'px' })
+    expect(overlay().className).toContain('bg-black/25')
+    expect(screen.getByRole('heading', { name: '整页标题' })).toHaveClass('text-left')
+  })
 
-    renderSheet({ contentWidth: 'full' })
-    expect((dialog().lastElementChild as HTMLElement).className).not.toContain('md:max-w-3xl')
+  it('form 档：手机仍是整页（无遮罩、占满视口）', () => {
+    mockViewportWidth(390)
+    renderSheet()
+    expect(dialog()).toHaveAttribute('data-shell', 'page')
+    expect(overlay().className).toContain('bg-background')
+    expect(dialog().className).toContain('inset-0')
+  })
+
+  it('viewer 档：桌面也保持整页', () => {
+    mockViewportWidth(1280)
+    renderSheet({ variant: 'viewer' })
+    expect(dialog()).toHaveAttribute('data-shell', 'page')
+    expect(overlay().className).toContain('bg-background')
+  })
+
+  it('两种档点遮罩都不关闭', () => {
+    mockViewportWidth(390)
+    const first = renderSheet()
+    fireEvent.pointerDown(overlay())
+    expect(first.onClose).not.toHaveBeenCalled()
+    first.unmount()
+
+    mockViewportWidth(1280)
+    const second = renderSheet()
+    fireEvent.pointerDown(overlay())
+    expect(second.onClose).not.toHaveBeenCalled()
   })
 
   it('footer 底部留 16px + 安全区', () => {

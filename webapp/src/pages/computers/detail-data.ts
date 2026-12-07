@@ -15,7 +15,7 @@ import { getClient, onStatus } from '@/services/agent-client'
 import { useComputerStore } from '@/services/computer-store'
 import { useRuntimeInfoStore } from '@/services/runtime-info-store'
 
-/** 一次升级的推进间隔与总时限：host 每 10s sync，健康门禁约 30s。 */
+/** 一次升级的推进间隔与总时限：host 每 60s sync，健康门禁约 30s。 */
 const UPGRADE_POLL_INTERVAL_MS = 2_500
 const UPGRADE_TIMEOUT_MS = 5 * 60 * 1000
 

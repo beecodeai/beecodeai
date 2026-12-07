@@ -139,6 +139,7 @@ export function DeviceControlSheet({
       open={open}
       onClose={onClose}
       title={mode === 'enable' ? '开启无线调试' : mode === 'continue' ? '继续配对' : '重新配对'}
+      variant="form"
       bodyClassName="overflow-auto px-5 pb-4"
     >
       <p className="mt-4 text-[15px] leading-[25px] text-muted-foreground">

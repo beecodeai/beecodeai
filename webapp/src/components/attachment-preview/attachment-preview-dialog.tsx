@@ -33,13 +33,14 @@ export function AttachmentPreviewDialog({
       onClose={closePreview}
       title={title}
       header={null}
-      contentWidth="full"
+      variant="viewer"
       bodyClassName="overflow-hidden"
     >
       {target && (
         <AttachmentPreviewContent
           target={target}
           onClose={closePreview}
+          contentWidth="document"
           nested={nested}
           onPreviewRequest={onPreviewRequest}
         />

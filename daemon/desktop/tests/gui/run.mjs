@@ -1,6 +1,6 @@
 import { execFile, spawn } from 'node:child_process'
 import { existsSync, openSync, readFileSync } from 'node:fs'
-import { mkdir, readdir, readFile, rm } from 'node:fs/promises'
+import { chmod, mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { connect } from 'node:net'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
@@ -832,6 +832,10 @@ try {
       await art.screenshot(browser, '23-t5-clipboard')
 
       // 诊断导出（成功路径，真实文件；取消/失败见单测 + 人工截图）
+      // 种一份真实桌面日志：导出必须带上「本机日志」块与这段内容（task 45536）。
+      const desktopLogsDir = join(process.env.HOME ?? '', '.beecodeai-' + deployment, 'logs')
+      await mkdir(desktopLogsDir, { recursive: true })
+      await writeFile(join(desktopLogsDir, 'daemon.log'), 'T5_LOCAL_LOG_MARKER' + String.fromCharCode(10), 'utf8')
       await navigate('/diagnostics')
       await browser.execute(() => console.info('T5_DIAGNOSTIC_MARKER'))
       await sleep(1200)
@@ -841,13 +845,30 @@ try {
         harnessSaveDir,
         (file) => file.startsWith('beecodeai-diagnostics-') && file.endsWith('.txt'),
       )
-      check(
-        'T5 诊断导出真实文件且含标记',
-        (await readFile(exportPath, 'utf8')).includes('T5_DIAGNOSTIC_MARKER'),
-        exportPath,
-      )
+      const exportedText = await readFile(exportPath, 'utf8')
+      check('T5 诊断导出真实文件且含客户端标记', exportedText.includes('T5_DIAGNOSTIC_MARKER'), exportPath)
+      check('T5 诊断导出含本机日志块', exportedText.includes('===== 本机日志 ====='), exportPath)
+      check('T5 诊断导出含桌面日志原文', exportedText.includes('T5_LOCAL_LOG_MARKER'), exportPath)
       await sleep(500)
       await art.screenshot(browser, '24-t5-diagnostics')
+
+      // 写盘失败：保存目录只读 → toast「导出失败」，目录里没有新文件。
+      const beforeFailure = new Set(await readdir(harnessSaveDir))
+      await chmod(harnessSaveDir, 0o500)
+      await exportButton.click()
+      await sleep(2500)
+      check(
+        'T5 写盘失败 toast 可见',
+        await browser.execute(() => document.body.innerText.includes('导出失败')),
+        'toast 未出现',
+      )
+      const afterFailure = await readdir(harnessSaveDir)
+      check(
+        'T5 写盘失败不产生新文件',
+        afterFailure.every((file) => beforeFailure.has(file)),
+        JSON.stringify(afterFailure),
+      )
+      await chmod(harnessSaveDir, 0o755)
 
       const t5Errors = await browser.execute(() => {
         const api = window.__APP_DIAGNOSTICS__

@@ -4,9 +4,40 @@ import type { ServerOrm } from './db/database.js'
 import { sessions, tasks } from './db/schema.js'
 import { triggerRecurringOccurrence } from './recurring-task.js'
 import { recordTaskEvent } from './task-events.js'
+import { workflowStageLabel } from './workflow-labels.js'
 
-export const AUTO_FOLLOW_UP_PROMPT =
-  '请执行者按系统提示词的要求和标准向用户完整呈报进展或阻塞，并继续推进任务。实施完成就提交验收，无法实施就提案回讨论；若你判断已无任何 Agent 可执行的事项，请先自查核实一遍：确认 Agent 侧交付合格、呈报内容合格、确实没有 Agent 还能做的事，只剩负责人处理；把「只剩负责人处理：X」写进呈报。'
+const AUTO_FOLLOW_UP_INTRO =
+  '请执行者按系统提示词的要求和标准向用户完整呈报进展或阻塞，并继续推进任务。'
+
+const AUTO_FOLLOW_UP_CHECK =
+  '若你判断自己没有任何可继续推进的事，请先自查核实一遍：确认自己的交付合格、呈报内容合格、确实没有还能做的事，只剩负责人处理；'
+
+const AUTO_FOLLOW_UP_STAGE_ACTIONS = {
+  discussing: '那就提交提案。',
+  developing: '实施完成就提交验收，无法实施就提案回讨论。',
+  acceptance: '用户的评论处理完或交付有更新，就重新提交验收。',
+} as const
+
+type AutoFollowUpStage = keyof typeof AUTO_FOLLOW_UP_STAGE_ACTIONS
+
+function autoFollowUpStage(stage: string): AutoFollowUpStage {
+  switch (stage) {
+    case 'developing':
+    case 'acceptance':
+      return stage
+    default:
+      return 'discussing'
+  }
+}
+
+/**
+ * 自动跟进按当前阶段给动作：触发/暂停/恢复规则三阶段一致，只换「现在该做什么」。
+ * 阶段取自调用方事务里已锁读的 task.workflowStage；done 不触发，旧 reviewing 按讨论兜底。
+ */
+export function autoFollowUpPrompt(stage: string): string {
+  const key = autoFollowUpStage(stage)
+  return `${AUTO_FOLLOW_UP_INTRO}当前是${workflowStageLabel(key)}阶段，${AUTO_FOLLOW_UP_CHECK}${AUTO_FOLLOW_UP_STAGE_ACTIONS[key]}`
+}
 
 export interface SchedulerOptions {
   now?: () => number
@@ -155,7 +186,7 @@ export class Scheduler {
             {
               taskId: id,
               type: 'auto_follow_up',
-              content: AUTO_FOLLOW_UP_PROMPT,
+              content: autoFollowUpPrompt(task.workflowStage),
               at: now,
             },
             changes,

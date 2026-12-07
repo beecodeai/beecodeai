@@ -173,6 +173,52 @@ describe('Session state components', () => {
     expect(container.querySelector('[data-testid="task-unread-dot"]')).not.toBeInTheDocument()
   })
 
+  it('omits the Agent row on a closed Task even when a Session snapshot is cached', () => {
+    // 已关闭任务不再同步会话摘要；缓存里的快照可能是关闭前的「空闲/运行中」，卡片不能当真。
+    useSessionStore.setState({
+      sessionById: { 1: { ...session, lastStatus: 'turn_running' } },
+      latestSessionIdByTaskAgent: { '1:1': 1 },
+      latestSummaryLoadedTaskIds: { 1: true },
+    })
+
+    const { container } = render(
+      <TaskCard
+        timeBasis="read"
+        task={{ ...task, status: 'closed' }}
+        isUnread={false}
+        onClick={vi.fn()}
+      />,
+    )
+
+    expect(container.querySelector('.task-card-agent-row')).not.toBeInTheDocument()
+    expect(container.querySelector('.agent-status-row')).not.toBeInTheDocument()
+    expect(container.querySelector('.task-card-metadata-row')).toBeInTheDocument()
+    expect(screen.queryByText('Agent A')).not.toBeInTheDocument()
+  })
+
+  it('shows 已关闭 instead of Agent badges on a closed recurring Task', () => {
+    useSessionStore.setState({
+      sessionById: { 1: { ...session, lastStatus: 'turn_running' } },
+      latestSessionIdByTaskAgent: { '1:1': 1 },
+      latestSummaryLoadedTaskIds: { 1: true },
+    })
+
+    const { container } = render(
+      <RecurringTaskCard
+        timeBasis="read"
+        task={{ ...task, status: 'closed' }}
+        isUnread={false}
+        onTrigger={vi.fn()}
+        onClickTask={vi.fn()}
+      />,
+    )
+
+    expect(container.querySelector('.agent-status-row')).not.toBeInTheDocument()
+    expect(container.querySelector('.task-card-agent-row')).not.toBeInTheDocument()
+    expect(container.querySelector('.task-card-trigger-row')).toHaveTextContent('已关闭')
+    expect(screen.queryByRole('button', { name: '执行' })).not.toBeInTheDocument()
+  })
+
   it('keeps the paused target state on an offline Computer before Runtime absence is observed', () => {
     useSessionStore.setState({
       sessionById: {

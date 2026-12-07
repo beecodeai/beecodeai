@@ -83,6 +83,7 @@ export function RepoSyncAddSheet({
       open={open}
       onClose={onClose}
       title="添加同步目标"
+      variant="form"
       footer={
         <Button
           type="submit"

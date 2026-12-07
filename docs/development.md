@@ -21,6 +21,7 @@
   3. 出榜：`node deploy/test-value-report.mjs --out tmp/value-report --metrics tmp/metrics-baseline --coverage tmp/coverage [--budget 50000] [--gates-per-year 10000] [--machine-cost-per-hour 0.5]`；产物 `values.csv`（每行带 `source`：single / double / arbitrated）与 `report.md`。
   - 前两步的输入缺任何一项（`tests.jsonl` / `files.jsonl` / `phases.json` / `meta.json`）或一条覆盖率都没读到，出榜会直接失败并提示该跑哪一步——不静默出空榜，也不静默少算成本。
 - 基线是快照，报告头部会写 `meta.json` 的 sha。用例改名、删除、依赖升级都会让标签与覆盖对不上；换基线必须重跑第 2、3 步，不能拿旧覆盖配新用例清单。
+- 改名测试的 PR 要在同一提交里同步 `deploy/test-values.jsonl` 的 `fullName` 与 `failureMode` 里的旧事实，并用真实用例名核对 0 孤儿 / 0 未标注，不要留给重跑基线。
 - 口径：价值 = 风险预算 B × 份额；份额 = 该用例覆盖的每行（它自己的损失档 ÷ 覆盖该行的用例数）之和 ÷ 全部用例同一项之和。被 k 条用例覆盖的行各记 1/k；另给「唯一覆盖下界」（只被该测试文件覆盖的行），用来判断删掉是否真的少一层保护。门禁项（format/lint/typecheck 等）不参与分摊，只在报告里单列成本。
 - 缺口与孤儿：没有任何测试覆盖的源码不折算成金额，只列零覆盖文件与行数；标签 id 对不上本次基线用例清单的，列为「孤儿标签」——基线之后改名/删除的用例会落到这里，需要重跑基线再合并。
 - 已知近似：覆盖按测试文件采集，同一文件内的用例共享同一批覆盖行；覆盖 ≠ 断言，顺带执行会被计入；B、年门禁次数、机器单价是可调假设，只影响金额、不影响排序。标签本身有误差：全量双标完全一致 74.7%、独立 holdout 86.0%（±1 均 ≥98%），中间行可能差一档，头尾结论比中间行可靠。
