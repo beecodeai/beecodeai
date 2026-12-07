@@ -161,6 +161,9 @@ final class AdbController {
         watchdogRunning = true;
         registerWirelessObserver();
         registerNetworkCallback();
+        // 服务停止再启动时，发现器可能已经被停掉；看护起来时必须重新开始发现，
+        // 不能只等 tick 里碰巧补，否则新端口要等下一轮 30 秒才会被看到。
+        startDiscovery();
         controlLog.write("watchdog start");
         scheduleTick(0);
     }
