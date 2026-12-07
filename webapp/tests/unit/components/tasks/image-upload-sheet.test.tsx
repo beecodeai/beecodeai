@@ -63,7 +63,7 @@ describe('ImageUploadSheet', () => {
     )
 
     expect(screen.getByText('上传图片')).toBeInTheDocument()
-    expect(screen.getByText('已选 2 张 · 共 2 KB')).toBeInTheDocument()
+    expect(screen.getByText('已选 2 张 · 共 2.0 KiB')).toBeInTheDocument()
     expect(screen.getByText('默认压缩后上传，更快、更省空间。')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '取消' })).not.toBeInTheDocument()
 

@@ -7,7 +7,8 @@
 
 import type { DaemonResourceHeavy } from '@/lib/schemas/computer-capabilities'
 import { cn } from '@/lib/utils'
-import { barColor, formatBps, formatBytes, formatCores } from './resource-format'
+import { formatBps, formatBytes } from '@/utils/format-bytes'
+import { barColor, formatCores } from './resource-format'
 
 function MetricBar({ label, pct, valueText }: { label: string; pct: number; valueText: string }) {
   return (

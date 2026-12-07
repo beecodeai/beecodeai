@@ -11,7 +11,8 @@ import { formatTaskReference } from '@/lib/display-labels'
 import { getRuntimeLabel } from '@/lib/runtime-labels'
 import type { DaemonResourceSession } from '@/lib/schemas/computer-capabilities'
 import { cn } from '@/lib/utils'
-import { barColor, formatBps, formatBytes, formatCores } from './resource-format'
+import { formatBps, formatBytes } from '@/utils/format-bytes'
+import { barColor, formatCores } from './resource-format'
 
 const ACTIVITY_LABEL = {
   preparing: '准备中',

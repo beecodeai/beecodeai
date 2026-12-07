@@ -16,8 +16,6 @@ import {
   deriveHealth,
   filesystemView,
   formatAgo,
-  formatBps,
-  formatBytes,
   formatCores,
   formatDuration,
   formatTemperature,
@@ -29,6 +27,7 @@ import {
   taskCleanupView,
   usageTextColor,
 } from '@/pages/computers/resource-format'
+import { formatBps, formatBytes } from '@/utils/format-bytes'
 
 describe('taskCleanupView', () => {
   const base = {
@@ -192,7 +191,7 @@ describe('限额行展示', () => {
       '3.2 / 限额 12.8 核（系统 16 核）',
     )
     expect(memoryLimitText(makeResource({ systemCpu, systemMemory, guard }))).toBe(
-      '18.6 / 限额 43.7 GB（系统 54.6 GB）',
+      '18.6 / 限额 43.7 GiB（系统 54.6 GiB）',
     )
   })
 
@@ -202,12 +201,12 @@ describe('限额行展示', () => {
     )
     expect(
       memoryLimitText(makeResource({ systemCpu, systemMemory, isolation: 'noop', guard })),
-    ).toBe('18.6 GB · 系统 54.6 GB')
+    ).toBe('18.6 GiB · 系统 54.6 GiB')
   })
 
   it('字段缺失显示「—」', () => {
     expect(cpuLimitText(makeResource({ guard }))).toBe('— / 限额 12.8 核（系统 — 核）')
-    expect(memoryLimitText(makeResource({ guard }))).toBe('— / 限额 43.7 GB（系统 —）')
+    expect(memoryLimitText(makeResource({ guard }))).toBe('— / 限额 43.7 GiB（系统 —）')
   })
 })
 
@@ -751,9 +750,9 @@ describe('sortSessions', () => {
 
 describe('formatters', () => {
   it('formatBytes', () => {
-    expect(formatBytes(1024 * 1024 * 1024 * 2)).toBe('2.0 GB')
-    expect(formatBytes(1024 * 1024 * 5)).toBe('5 MB')
-    expect(formatBytes(1024 * 3)).toBe('3 KB')
+    expect(formatBytes(1024 * 1024 * 1024 * 2)).toBe('2.0 GiB')
+    expect(formatBytes(1024 * 1024 * 5)).toBe('5.0 MiB')
+    expect(formatBytes(1024 * 3)).toBe('3.0 KiB')
     expect(formatBytes(300)).toBe('300 B')
   })
 
@@ -767,7 +766,7 @@ describe('formatters', () => {
   })
 
   it('formatBps', () => {
-    expect(formatBps(1024 * 1024 * 12)).toBe('12.0 MB/s')
+    expect(formatBps(1024 * 1024 * 12)).toBe('12.0 MiB/s')
     expect(formatBps(0)).toBe('0 B/s')
   })
 

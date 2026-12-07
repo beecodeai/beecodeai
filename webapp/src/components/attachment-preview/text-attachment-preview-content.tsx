@@ -23,6 +23,7 @@ import { getClient } from '@/services/agent-client'
 import { useTaskStore } from '@/services/task-store'
 import { parseDiffDocument } from '@/utils/diff-document'
 import { fileResourceKind, getFileResourceUrl } from '@/utils/file-resource-url'
+import { formatBytes } from '@/utils/format-bytes'
 import { openLink } from '@/utils/open-link'
 import { fileActionSheetActions, useActionSheetStore } from './action-sheet-store'
 import { AttachmentPreviewToolbar } from './attachment-preview-toolbar'
@@ -69,11 +70,6 @@ interface TextAttachmentPreviewContentProps {
 }
 
 type PreviewMode = 'reading' | 'raw'
-
-function formatSize(bytes: number): string {
-  if (bytes < 1024) return `${bytes}B`
-  return `${(bytes / 1024).toFixed(1)}KB`
-}
 
 function HighlightedCode({ code, lang, wrap }: { code: string; lang: string; wrap: boolean }) {
   const [html, setHtml] = useState('')
@@ -624,7 +620,7 @@ export function TextAttachmentPreviewContent({
         highlightLang === 'json' && jsonView.truncated ? (
           <div className="flex min-h-0 flex-1 flex-col">
             <div className="shrink-0 border-b border-amber-200 bg-amber-50 px-3 py-1.5 text-xs text-amber-800">
-              内容较大，仅预览前 {Math.round(MAX_JSON_RENDER_LENGTH / 1024)}KB；完整内容请下载查看
+              内容较大，仅预览前 {formatBytes(MAX_JSON_RENDER_LENGTH)}；完整内容请下载查看
             </div>
             <HighlightedCode code={jsonView.code ?? ''} lang={highlightLang} wrap={wrap} />
           </div>
@@ -648,7 +644,7 @@ export function TextAttachmentPreviewContent({
     }
   }
 
-  const title = `${target.filename}${fileSize > 0 ? ` ${formatSize(fileSize)}` : ''}`
+  const title = `${target.filename}${fileSize > 0 ? ` ${formatBytes(fileSize)}` : ''}`
 
   return (
     <div className="flex h-full min-h-0 flex-col bg-background">

@@ -57,7 +57,7 @@ function stepText(step: GiteaStatus['step']): string {
     case 'git-identity':
       return '正在写入本机凭据…'
     case 'tea-install':
-      return '正在安装 tea（约 27MiB）…'
+      return '正在安装 tea（约 27 MiB）…'
     case 'tea-login':
       return '正在登录 tea…'
     default:

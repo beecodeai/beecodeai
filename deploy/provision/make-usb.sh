@@ -498,7 +498,7 @@ if [[ "$DRY_RUN" == "1" ]]; then
   if [[ "$STANDARD" == "1" ]]; then
     info "DRY-RUN: 标准盘 -> 换 ISO（保留 ③），ISO=$ISO"
   else
-    info "DRY-RUN: 非标准盘 -> 整盘重建（ISO 槽位 $ISO_SLOT_GB GB + $CIDATA_LABEL 64MiB + $BACKUP_LABEL），ISO=$ISO"
+    info "DRY-RUN: 非标准盘 -> 整盘重建（ISO 槽位 $ISO_SLOT_GB GB + $CIDATA_LABEL 64 MiB + $BACKUP_LABEL），ISO=$ISO"
   fi
   info "DRY-RUN: 未写盘"
   exit 0

@@ -6,9 +6,9 @@
 //! - 所以从偏移 0 覆盖写「marker + 最近一段」，把轮转期间新追加的行补到末尾，最后才 set_len。
 //!   文件全程不为空；中途被杀/断电，下一轮检查重做。
 //!
-//! 高水位 20 MB、低水位 10 MB：只在 size > 20 MB 时执行，保留最近 10 MB（含 marker 本身）。
-//! 参数按桌面端的写入量定：最吵的 desktop out 约 7.2 MB/天，10 MB 低水位约保留 1.4 天，
-//! 且始终覆盖诊断导出读取的 2 MB 窗口。
+//! 高水位 20 MiB、低水位 10 MiB：只在 size > 20 MiB 时执行，保留最近 10 MiB（含 marker 本身）。
+//! 参数按桌面端的写入量定：最吵的 desktop out 约 7.2 MiB/天，10 MiB 低水位约保留 1.4 天，
+//! 且始终覆盖诊断导出读取的 2 MiB 窗口。
 
 use std::fs::{self, OpenOptions};
 use std::io::{self, Read, Seek, SeekFrom, Write};
@@ -161,18 +161,18 @@ fn marker_line(limit: u64, original: u64) -> io::Result<Vec<u8>> {
     Ok(bytes)
 }
 
-/// 上限标签：整 MB 不带小数（与 45535 的 `limitLabel` 一致）。
+/// 上限标签：整 MiB 不带小数（与 45535 的 `limitLabel` 一致）。
 fn limit_label(limit: u64) -> String {
     if limit % MIB == 0 {
-        format!("{} MB", limit / MIB)
+        format!("{} MiB", limit / MIB)
     } else {
-        format!("{:.1} MB", limit as f64 / MIB as f64)
+        format!("{:.1} MiB", limit as f64 / MIB as f64)
     }
 }
 
 /// 原大小：固定一位小数（与 45535 的 marker 一致）。
 fn original_label(original: u64) -> String {
-    format!("{:.1} MB", original as f64 / MIB as f64)
+    format!("{:.1} MiB", original as f64 / MIB as f64)
 }
 
 /// 产品日志统一的本地时间格式 `YYYY-MM-DD HH:MM:SS`；与 line-stamp / Windows host 日志一致。
@@ -278,7 +278,7 @@ mod tests {
         assert_eq!(marker["component"], "log-rotation");
         let message = marker["message"].as_str().unwrap();
         assert!(message.contains("原 "), "{message}");
-        assert!(message.ends_with(" MB）"), "{message}");
+        assert!(message.ends_with(" MiB）"), "{message}");
         assert_eq!(marker["timestamp"].as_str().unwrap().len(), 19);
         let mut lines = text.lines();
         lines.next();

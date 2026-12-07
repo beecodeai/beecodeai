@@ -32,7 +32,7 @@ Server 镜像架构由 `--server-arch` 决定，缺省 `all`（= `amd64,arm64`�
     node deploy/build-all.mjs                            # 正式发布：默认双架构
     node deploy/build-all.mjs --server-arch amd64        # 部署构建：只出 amd64，省掉 arm64 的装配与镜像导出
 
-Server 镜像是**装配式**：`build-all` 先在宿主构建 `webapp/dist`（Windows 桌面 / APK / 镜像共用一次）与 `build/server-dist`，镜像只 `COPY`，容器内不再编译。所以两个架构耗时接近（16 核实测 arm64 58s、amd64 60s；改动前 arm64 要 453s，因为它会在 QEMU 下重跑 web 构建与 bun 打包）。`--server-arch amd64` 省的是 arm64 的装配与约 500MB 镜像导出。正式发布/离线包必须包含 arm64，只构单一架构时 `deploy/release.mjs` 会因缺归档明确失败。
+Server 镜像是**装配式**：`build-all` 先在宿主构建 `webapp/dist`（Windows 桌面 / APK / 镜像共用一次）与 `build/server-dist`，镜像只 `COPY`，容器内不再编译。所以两个架构耗时接近（16 核实测 arm64 58s、amd64 60s；改动前 arm64 要 453s，因为它会在 QEMU 下重跑 web 构建与 bun 打包）。`--server-arch amd64` 省的是 arm64 的装配与约 500 MiB 镜像导出。正式发布/离线包必须包含 arm64，只构单一架构时 `deploy/release.mjs` 会因缺归档明确失败。
 
 薄入口（与全量构建复用同一实现）：
 

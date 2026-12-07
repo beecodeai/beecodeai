@@ -69,7 +69,7 @@ import {
   diagnosticExportFilename,
   formatDiagnosticRange,
 } from '@/pages/diagnostic-log'
-import { formatDiagnosticBytes } from '@/services/diagnostic-log'
+import { formatBytes } from '@/utils/format-bytes'
 
 const SUMMARY = {
   oldest: '2026-10-04T08:00:00.000Z',
@@ -151,12 +151,12 @@ describe('formatDiagnosticRange', () => {
   })
 })
 
-describe('formatDiagnosticBytes', () => {
-  it('按量级切换单位，整数不带 .0', () => {
-    expect(formatDiagnosticBytes(512)).toBe('512 B')
-    expect(formatDiagnosticBytes(1536)).toBe('1.5 KB')
-    expect(formatDiagnosticBytes(2 * 1024 * 1024)).toBe('2 MB')
-    expect(formatDiagnosticBytes(166 * 1024)).toBe('166 KB')
+describe('formatBytes', () => {
+  it('按量级切换单位，保留一位小数', () => {
+    expect(formatBytes(512)).toBe('512 B')
+    expect(formatBytes(1536)).toBe('1.5 KiB')
+    expect(formatBytes(2 * 1024 * 1024)).toBe('2.0 MiB')
+    expect(formatBytes(166 * 1024)).toBe('166.0 KiB')
   })
 })
 
@@ -187,7 +187,7 @@ describe('DiagnosticLogPage', () => {
 
   it('主机版：客户端 + 本机服务合计，说明用本机文案', async () => {
     renderPage()
-    expect(await screen.findByText('3.5 KB')).toBeInTheDocument()
+    expect(await screen.findByText('3.5 KiB')).toBeInTheDocument()
     expect(screen.getByText('日志只保存在本机，导出后可发给开发者排查问题。')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '预览' })).toBeEnabled()
     expect(screen.getByRole('button', { name: '导出日志' })).toBeEnabled()
@@ -219,7 +219,7 @@ describe('DiagnosticLogPage', () => {
       segments: [SERVER, { ...SERVER, key: 'pg', title: '数据库日志', error: 'Permission denied' }],
     })
     renderPage()
-    expect(await screen.findByText('3.5 KB')).toBeInTheDocument()
+    expect(await screen.findByText('3.5 KiB')).toBeInTheDocument()
     expect(screen.queryByText(/读取失败/)).not.toBeInTheDocument()
   })
 
@@ -313,7 +313,7 @@ describe('DiagnosticLogPage 桌面', () => {
 
   it('汇总合计客户端 + 桌面段，说明用桌面文案', async () => {
     renderPage()
-    expect(await screen.findByText('3.5 KB')).toBeInTheDocument()
+    expect(await screen.findByText('3.5 KiB')).toBeInTheDocument()
     expect(screen.getByText('10-04 08:00 ~ 09:40')).toBeInTheDocument()
     expect(
       screen.getByText('客户端日志只在本次运行期间保留；导出会带上这台电脑上的运行日志。'),
@@ -403,7 +403,7 @@ describe('DiagnosticLogPage 桌面', () => {
     mocks.exportDesktopLogArchive.mockRejectedValue(new Error('export failed'))
     renderPage()
     // 汇总读不到：页面保持客户端数据。
-    expect(await screen.findByText('1.5 KB')).toBeInTheDocument()
+    expect(await screen.findByText('1.5 KiB')).toBeInTheDocument()
 
     fireEvent.click(await screen.findByRole('button', { name: '预览' }))
     await waitFor(() =>

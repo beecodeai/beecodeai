@@ -23,7 +23,7 @@ pub const HEALTH_TIMEOUT_MS: u64 = 60_000;
 pub const HEALTH_POLL_MS: u64 = 1_000;
 /// 下载的停滞超时：连续这么久没有数据才算失败，不设整体超时。
 /// 主机版首次 /dl 时服务端要先把整包从 CDN 拉完才回响应（artifact-cache 按停滞超时判定，
-/// 不设总时长），256 KB/s 拉 109 MiB 要 7 分钟以上。取 15 分钟覆盖这段「服务端静默」窗口；
+/// 不设总时长），256 KiB/s 拉 109 MiB 要 7 分钟以上。取 15 分钟覆盖这段「服务端静默」窗口；
 /// 真正的卡死由 60 秒停滞的 CDN 拉取先失败，不会真等满 15 分钟。
 pub const DOWNLOAD_IDLE_TIMEOUT: Duration = Duration::from_secs(900);
 const DOWNLOAD_TEMP_PREFIX: &str = ".beecodeai-upgrade-";

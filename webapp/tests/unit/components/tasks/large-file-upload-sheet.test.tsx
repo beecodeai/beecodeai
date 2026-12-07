@@ -69,7 +69,7 @@ describe('LargeFileUploadSheet', () => {
     renderSheet({})
     expect(screen.getByText('上传大文件')).toBeInTheDocument()
     expect(screen.getByText('db-backup-2026-11-26.tar.gz')).toBeInTheDocument()
-    expect(screen.getByText('已传 640.0 MB / 1.0 GB（62%）')).toBeInTheDocument()
+    expect(screen.getByText('已传 640.0 MiB / 1.0 GiB（62%）')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '取消上传' })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '继续上传' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '重试上传' })).not.toBeInTheDocument()
@@ -145,11 +145,11 @@ describe('LargeFileUploadConfirmSheet', () => {
     )
 
     expect(screen.getByText('上传大文件')).toBeInTheDocument()
-    expect(screen.getByText('已选 2 个 · 共 1.5 GB')).toBeInTheDocument()
+    expect(screen.getByText('已选 2 个 · 共 1.5 GiB')).toBeInTheDocument()
     expect(screen.getByText('db-backup.tar.gz')).toBeInTheDocument()
     expect(screen.getByText('orders.xlsx')).toBeInTheDocument()
-    expect(screen.getByText('1.0 GB')).toBeInTheDocument()
-    expect(screen.getByText('512.0 MB')).toBeInTheDocument()
+    expect(screen.getByText('1.0 GiB')).toBeInTheDocument()
+    expect(screen.getByText('512.0 MiB')).toBeInTheDocument()
     expect(
       screen.getByText('文件保存在运行任务的电脑上，任务关闭后不可用；上传完成后加入输入框。'),
     ).toBeInTheDocument()

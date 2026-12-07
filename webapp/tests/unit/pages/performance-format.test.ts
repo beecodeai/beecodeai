@@ -9,11 +9,11 @@ import {
 } from '@/pages/performance/format'
 
 describe('performance format', () => {
-  it('支持 B 级 tokens 与 GB 级字节', () => {
+  it('支持 B 级 tokens 与 GiB 级字节', () => {
     expect(formatTokens(1_050_000_000)).toBe('1.05B')
     expect(formatTokens(1_850_000)).toBe('1.85M')
     expect(formatTokens(null)).toBe('—')
-    expect(formatBytes(2.3 * 1024 * 1024 * 1024)).toBe('2.3 GB')
+    expect(formatBytes(2.3 * 1024 * 1024 * 1024)).toBe('2.3 GiB')
     expect(formatBytes(300)).toBe('300 B')
     expect(formatBytes(null)).toBe('—')
   })

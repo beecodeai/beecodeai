@@ -170,6 +170,6 @@ describe('TaskMessageEditor 10 MiB 分流', () => {
 
     await waitFor(() => expect(mocks.upload).toHaveBeenCalledOnce())
     expect(screen.getByText('上传大文件')).toBeInTheDocument()
-    expect(screen.getByText('已选 1 个 · 共 30.0 MB')).toBeInTheDocument()
+    expect(screen.getByText('已选 1 个 · 共 30.0 MiB')).toBeInTheDocument()
   })
 })

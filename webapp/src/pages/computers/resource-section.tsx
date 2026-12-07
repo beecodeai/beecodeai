@@ -11,12 +11,12 @@ import type { ComputerResource } from '@/lib/schemas/computers-api'
 import { useAgentStore } from '@/services/agent-store'
 import { useRepoStore } from '@/services/repo-store'
 import { useTaskStore } from '@/services/task-store'
+import { formatBytes } from '@/utils/format-bytes'
 import { HeavyResourceRow } from './heavy-resource-row'
 import { InfoRow, PsiPill } from './overview'
 import {
   cpuLimitText,
   filesystemView,
-  formatBytes,
   isolationLabel,
   memoryLimitText,
   sortSessions,
