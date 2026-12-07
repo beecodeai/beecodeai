@@ -24,7 +24,7 @@ interface MarkdownRendererProps {
   onPullRequestClick?: (link: PullRequestLink) => void
   fileAccessPaths?: Record<string, string>
   imagePreviewKeyPrefix?: string
-  /** 轻量只读：链接只弹复制 Sheet，mermaid/svg 按普通代码块，图片不可点。 */
+  /** 轻量只读：链接只弹复制 Sheet，mermaid/svg 按普通代码块；图片默认不可点，显式传 enableImagePreview + onPreviewRequest 时可预览。 */
   readonly?: boolean
   /**
    * 文件链接动作。'preview'（默认，任务详情）可 App 内预览；'download'（会话详情）
@@ -64,9 +64,10 @@ export const MarkdownRenderer = memo(function MarkdownRenderer({
       variant={variant}
       enableMermaid={readonly ? false : enableMermaid}
       enableSvg={!readonly}
-      enableImagePreview={readonly ? false : enableImagePreview}
+      // 图片预览不随 readonly 关闭：默认参数不变，只有显式传参的调用方才可点（任务详情只读卡片）。
+      enableImagePreview={enableImagePreview}
       onMentionClick={readonly ? undefined : onMentionClick}
-      onPreviewRequest={readonly ? undefined : onPreviewRequest}
+      onPreviewRequest={onPreviewRequest}
       pullRequestLinks={readonly ? undefined : projectedPullRequestLinks}
       onPullRequestClick={readonly ? undefined : onPullRequestClick}
       fileAccessPaths={fileAccessPaths}

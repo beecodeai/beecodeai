@@ -7,12 +7,15 @@
  * - 已关闭：全部只读（重新打开在任务对话输入栏）。
  * 操作区（负责人 / 关注 / 置顶 / 父任务）与危险区在定义卡之外；任务记录在页脚。
  */
-import { Check, ChevronRight, Copy, Info, Pencil } from 'lucide-react'
-import { type ReactNode, useState } from 'react'
+import { Check, ChevronRight, Copy, Info, Pencil, Undo2 } from 'lucide-react'
+import { type ReactNode, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { useOptionalAppRuntime } from '@/app/app-controller'
+import { AttachmentPreviewDialog } from '@/components/attachment-preview/attachment-preview-dialog'
+import type { AttachmentPreviewTarget } from '@/components/attachment-preview/types'
 import { MarkdownRenderer } from '@/components/markdown/markdown-renderer.js'
 import { RepoPicker } from '@/components/repo-picker.js'
+import { ImageAnnotation } from '@/components/tasks/image-annotation.js'
 import {
   type RecurringFormState,
   recurringStateFromData,
@@ -22,16 +25,19 @@ import { SetParentPicker } from '@/components/tasks/set-parent-picker.js'
 import { TaskAgentSheet } from '@/components/tasks/task-agent-sheet.js'
 import { TaskCredentialCard } from '@/components/tasks/task-credential-card.js'
 import { TaskIdentifierLine } from '@/components/tasks/task-identifier-line.js'
-import { TaskMessageEditor } from '@/components/tasks/task-message-editor.js'
+import {
+  TaskMessageEditor,
+  type TaskMessageEditorRef,
+} from '@/components/tasks/task-message-editor.js'
 import { selectOwnerCandidates, TaskOwnerSheet } from '@/components/tasks/task-owner-sheet.js'
-import { TitleField } from '@/components/tasks/title-field.js'
-import { TeamPicker } from '@/components/team-picker.js'
+import { useInlineImageAnnotation } from '@/components/tasks/use-inline-image-annotation.js'
 import { TextEditDialog } from '@/components/text-edit-dialog.js'
 import { Button, FormCard } from '@/components/ui'
+import { FullscreenSheet } from '@/components/ui/fullscreen-sheet'
 import { Modal } from '@/components/ui/modal'
 import { useClipboard } from '@/hooks/use-clipboard'
 import { formatTaskReferenceFor } from '@/lib/display-labels'
-import { isRepoArchived, isRepoSelectable } from '@/lib/repo-source.js'
+import { isRepoSelectable } from '@/lib/repo-source.js'
 import { draftToRrule, draftToSummary, isDraftRepresentable } from '@/lib/rrule-draft'
 import { describeRrule } from '@/lib/rrule-utils'
 import type { TaskConfig } from '@/lib/schemas/task-events'
@@ -63,14 +69,10 @@ interface TaskDetailSettingsProps {
   repoEditable: boolean
   /** 会话状态加载中，代码库行不可点。 */
   repoLoading: boolean
-  /** 代码库列表加载中；未加载完不能把 0 库当空态。 */
-  reposLoading: boolean
   /** 代码库只读原因；展示为 ⓘ，点击 toast。 */
   repoLockReason?: string
   /** 评论 / 事件计数；事件未加载完成时为 null。 */
   activity: TaskActivityCounts | null
-  /** 本页发起「永久关闭」时置为 true，关闭失败置回 false；用于抑制通用状态提示。 */
-  onPermanentCloseChange?: (active: boolean) => void
 }
 
 export function TaskDetailSettings({
@@ -81,23 +83,18 @@ export function TaskDetailSettings({
   agents,
   repoEditable,
   repoLoading,
-  reposLoading,
   repoLockReason,
   activity,
-  onPermanentCloseChange,
 }: TaskDetailSettingsProps) {
   const lifecycle = taskLifecycle(task)
   const isClosed = lifecycle === 'closed'
   const isRunning = lifecycle === 'running'
   const isPending = lifecycle === 'pending'
 
-  const [title, setTitle] = useState(task.title)
   const [description, setDescription] = useState(task.description ?? '')
   const [teamId, setTeamId] = useState<number>(task.teamId)
   const [repoId, setRepoId] = useState<number | null>(task.repoId)
-  const [recurringState, setRecurringState] = useState<RecurringFormState>(() =>
-    recurringStateFromData(task),
-  )
+  const [recurringState] = useState<RecurringFormState>(() => recurringStateFromData(task))
   // 任务时区：已有规则按任务的时区解释/显示；还没有规则的任务首次设置时用设备时区
   // （与保存口径一致，弹层的时区标注才不会说错）。
   const taskTimeZone =
@@ -143,9 +140,26 @@ export function TaskDetailSettings({
   const [isUploading, setIsUploading] = useState(false)
   const [submitting, setSubmitting] = useState(false)
   const [titleDialogOpen, setTitleDialogOpen] = useState(false)
-
+  const [descriptionOpen, setDescriptionOpen] = useState(false)
+  const [descriptionDraft, setDescriptionDraft] = useState('')
+  const [descriptionSaving, setDescriptionSaving] = useState(false)
+  const [descriptionDiscardOpen, setDescriptionDiscardOpen] = useState(false)
+  const [previewTarget, setPreviewTarget] = useState<AttachmentPreviewTarget | null>(null)
+  const descriptionEditorRef = useRef<TaskMessageEditorRef>(null)
+  const {
+    annotation,
+    strokes: annotationStrokes,
+    setStrokes: setAnnotationStrokes,
+    saving: annotationSaving,
+    annotationRef,
+    open: openAnnotation,
+    cancel: cancelAnnotation,
+    done: handleAnnotationDone,
+  } = useInlineImageAnnotation(descriptionEditorRef)
   const [repoPickerOpen, setRepoPickerOpen] = useState(false)
-  const [teamPickerOpen, setTeamPickerOpen] = useState(false)
+  const [repoPickerMode, setRepoPickerMode] = useState<'placement' | 'team'>('team')
+  const [changingPlacement, setChangingPlacement] = useState(false)
+
   const [ownerPickerOpen, setOwnerPickerOpen] = useState(false)
   const [parentPickerOpen, setParentPickerOpen] = useState(false)
   const [moveConfirmOpen, setMoveConfirmOpen] = useState(false)
@@ -185,13 +199,6 @@ export function TaskDetailSettings({
   const ownerDisplay = ownerAccessDenied ? `${ownerName} · 已失权` : ownerName
   const parentName =
     task.parentTaskId === null ? '未设置' : (task.parentTitle ?? `#${task.parentTaskId}`)
-  // 候选 = 可用来「更换目标」的库；任务当前所在的库即使已归档也要照常显示、可保存。
-  const teamRepos = repos.filter((repo) => repo.teamId === teamId && isRepoSelectable(repo))
-  const showRepoRow = repoId !== null || teamRepos.length > 0
-  const noSelectableRepoText =
-    repos.some((repo) => repo.teamId === teamId && !isRepoArchived(repo)) && teamRepos.length === 0
-      ? '代码库暂不可用：Gitea 仓库不可用或还在创建中，请先在代码库详情处理。'
-      : '该团队没有可用的代码库。请先在代码库页添加或恢复，再回来选择。'
   const selectedRepoName =
     repos.find((item) => item.id === repoId)?.name ?? (repoId === task.repoId ? repoName : null)
   const repoValue = repoId === null ? '未选择' : selectedRepoName?.trim() || '未知代码库'
@@ -205,15 +212,49 @@ export function TaskDetailSettings({
     void copy(`[${formatTaskReferenceFor(task, repoName)}](mention://task/${task.id})`)
   }
 
-  const handleTeamChange = (nextTeamId: number) => {
-    setTeamId(nextTeamId)
-    if (
-      repoId !== null &&
-      !repos.some((repo) => repo.id === repoId && repo.teamId === nextTeamId)
-    ) {
-      setRepoId(null)
+  const teamName = teams.find((item) => item.id === teamId)?.name ?? '未知团队'
+
+  // 换团队：团队做分组、组内是库；点哪个团队的库，团队就跟着变（团队由库推导）。
+  const openTeamPicker = () => {
+    setRepoPickerMode('placement')
+    setRepoPickerOpen(true)
+  }
+
+  // 换库：只在当前团队里选。
+  const openRepoPicker = () => {
+    setRepoPickerMode('team')
+    setRepoPickerOpen(true)
+  }
+
+  // 确认提交：成功返回 null 并关闭选择器；失败返回错误文案，留在选择器里可重试。
+  const applyPlacement = async (nextRepoId: number): Promise<string | null> => {
+    if (changingPlacement) return null
+    const next = repos.find((repo) => repo.id === nextRepoId)
+    if (!next) return '代码库已不可用，请刷新后重试'
+    if (next.teamId === teamId && next.id === repoId) {
+      setRepoPickerOpen(false)
+      return null
+    }
+    setChangingPlacement(true)
+    try {
+      await updateTask(task.id, { teamId: next.teamId, repoId: next.id })
+      setTeamId(next.teamId)
+      setRepoId(next.id)
+      setRepoPickerOpen(false)
+      toast.success(next.teamId === teamId ? '已更换代码库' : '已更换团队与代码库')
+      return null
+    } catch (error) {
+      return errorText(error)
+    } finally {
+      setChangingPlacement(false)
     }
   }
+
+  // 两个入口的候选：换团队列全部可选库（按团队分组），换库只列当前团队。
+  // 只列可选的库：当前库已归档时不在候选里（卡片行仍显示它），此时列表为空、保存禁用。
+  const pickerRepos = repos.filter(
+    (repo) => (repoPickerMode === 'placement' || repo.teamId === teamId) && isRepoSelectable(repo),
+  )
 
   const handleSetOwner = async (userId: number | null) => {
     setPendingOwner(true)
@@ -275,86 +316,79 @@ export function TaskDetailSettings({
 
   const handlePermanentClose = async () => {
     setPendingClose(true)
-    onPermanentCloseChange?.(true)
     try {
       await closeTask(task.id, true)
       setPermanentCloseConfirmOpen(false)
       toast.success('已永久关闭')
     } catch (error) {
-      onPermanentCloseChange?.(false)
       toast.error(errorText(error))
     } finally {
       setPendingClose(false)
     }
   }
 
-  const handleSave = async () => {
-    if (submitting || isUploading) return
-    if (repoId === null || reposLoading) {
-      toast.error('请选择代码库')
-      return
-    }
-    if (!title.trim()) {
-      toast.error('请填写任务标题')
-      return
-    }
-    if (recurringState.isRecurring && defaultAgentsDraft.executor === null) {
+  // 重复设置：弹层里确认即保存，只提交重复相关字段。
+  const saveRecurring = async (next: RecurringFormState) => {
+    if (submitting) return
+    if (next.isRecurring && defaultAgentsDraft.executor === null) {
       toast.error('请选择默认智能体')
       return
     }
     setSubmitting(true)
     try {
-      // 附件引用已经在描述正文里（编辑器序列化时写回），这里不再另外拼接
-      const fullDescription = description.trim() || undefined
-      const teamPatch = teamId !== task.teamId ? { teamId } : {}
-      const repoPatch = repoId !== task.repoId ? { repoId } : {}
-      // 任务凭证卡即时生效，不再随定义卡保存；task/update 也不再接收 credentialIds。
-      const base = { title: title.trim(), description: fullDescription }
       const recurringAgentIds = [defaultAgentsDraft.executor, defaultAgentsDraft.reviewer].filter(
         (id, index, all): id is number => id !== null && all.indexOf(id) === index,
       )
-      // 重复设置只在用户动过时提交：没动就只保存标题/描述等，规则、时区、下次触发都不动。
-      const agentPatch = recurringState.isRecurring ? { recurringAgentIds } : {}
-      if (!recurringTouched) {
-        await updateTask(task.id, { ...base, ...agentPatch, ...teamPatch, ...repoPatch })
-      } else if (!recurringState.isRecurring) {
+      if (!next.isRecurring) {
+        await updateTask(task.id, { isRecurring: false })
+      } else if (next.triggerMode === 'manual') {
         await updateTask(task.id, {
-          ...base,
-          isRecurring: false,
-          ...teamPatch,
-          ...repoPatch,
-        })
-      } else if (recurringState.triggerMode === 'manual') {
-        await updateTask(task.id, {
-          ...base,
           isRecurring: true,
           recurrenceRule: null,
           dtstart: null,
-          ...agentPatch,
-          ...teamPatch,
-          ...repoPatch,
+          recurringAgentIds,
         })
       } else {
-        // 保留任务原时区；原本没有规则的任务首次设置重复时用设备时区。
-        const timezone = taskTimeZone
-        const { recurrenceRule, dtstart } = draftToRrule(recurringState.draft, timezone)
+        const { recurrenceRule, dtstart } = draftToRrule(next.draft, taskTimeZone)
         await updateTask(task.id, {
-          ...base,
           isRecurring: true,
           recurrenceRule,
           dtstart,
-          timezone,
-          ...agentPatch,
-          ...teamPatch,
-          ...repoPatch,
+          timezone: taskTimeZone,
+          recurringAgentIds,
         })
       }
       setRecurringTouched(false)
-      toast.success('保存成功')
+      toast.success('已保存')
     } catch (error) {
       toast.error(errorText(error))
     } finally {
       setSubmitting(false)
+    }
+  }
+  // 描述在独立整页层里编辑：关闭时未保存就确认，不做草稿。
+  const requestDescriptionClose = () => {
+    if (descriptionSaving) return
+    if (descriptionDraft.trim() === description.trim()) {
+      setDescriptionOpen(false)
+      return
+    }
+    setDescriptionDiscardOpen(true)
+  }
+
+  const handleDescriptionSave = async () => {
+    if (descriptionSaving || isUploading) return
+    setDescriptionSaving(true)
+    try {
+      const next = descriptionDraft.trim()
+      await updateTask(task.id, { description: next || undefined })
+      setDescription(next)
+      setDescriptionOpen(false)
+      toast.success('保存成功')
+    } catch (error) {
+      toast.error(errorText(error))
+    } finally {
+      setDescriptionSaving(false)
     }
   }
 
@@ -518,63 +552,82 @@ export function TaskDetailSettings({
         <FormCard className="mt-4">
           {isPending ? (
             <>
-              <TitleField
-                value={title}
-                onChange={setTitle}
-                below={
-                  <TaskIdentifierLine
-                    task={task}
-                    repoName={repoName}
-                    copied={copied}
-                    onCopy={handleCopy}
-                  />
-                }
-              />
-              <Separator />
               <div className="px-4 py-3.5">
-                <div className="mb-1 text-[13px] text-muted-foreground">描述</div>
-                <TaskMessageEditor
-                  taskId={task.id}
-                  text={description}
-                  onTextChange={setDescription}
-                  placeholder="详细描述你的任务..."
-                  disabled={submitting}
-                  allowedCategories={['repo']}
-                  repoId={repoId ?? undefined}
-                  teamId={teamId}
-                  onUploadingChange={setIsUploading}
-                  uploadCacheKey={`edit:${task.id}`}
+                <div className="flex items-start justify-between gap-3">
+                  <h2 className="line-clamp-2 min-w-0 text-[17px] font-semibold leading-6 text-[#101828]">
+                    {task.title}
+                  </h2>
+                  <button
+                    type="button"
+                    onClick={() => setTitleDialogOpen(true)}
+                    className="inline-flex shrink-0 items-center gap-1 pt-0.5 text-[12px] font-semibold text-primary active:opacity-70"
+                  >
+                    <Pencil size={13} />
+                    编辑
+                  </button>
+                </div>
+                <TaskIdentifierLine
+                  task={task}
+                  repoName={repoName}
+                  copied={copied}
+                  onCopy={handleCopy}
+                  className="mt-2"
                 />
               </div>
               <Separator />
-              <TeamField
-                value={teams.find((team) => team.id === teamId)?.name ?? '未知团队'}
-                loading={repoLoading}
-                editable={repoEditable}
-                lockReason={repoLockReason}
-                onOpen={() => setTeamPickerOpen(true)}
-              />
+              <div className="px-4 py-3.5">
+                <div className="mb-1 flex items-center justify-between">
+                  <span className="text-[13px] text-muted-foreground">描述</span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setDescriptionDraft(description)
+                      setDescriptionOpen(true)
+                    }}
+                    className="inline-flex shrink-0 items-center gap-1 text-[12px] font-semibold text-primary active:opacity-70"
+                  >
+                    <Pencil size={13} />
+                    编辑
+                  </button>
+                </div>
+                <div className="max-h-[40vh] overflow-y-auto">
+                  {description ? (
+                    <MarkdownRenderer
+                      content={description}
+                      className="text-[15px] leading-relaxed"
+                      readonly
+                    />
+                  ) : (
+                    <span className="text-[15px] text-[#101828]">—</span>
+                  )}
+                </div>
+              </div>
               <Separator />
-              {reposLoading ? (
-                <div className="px-4 py-3.5">
-                  <div className="mb-1 text-[13px] text-muted-foreground">代码库</div>
-                  <div className="text-[14px] leading-6 text-muted-foreground">加载中…</div>
-                </div>
-              ) : !showRepoRow ? (
-                <div className="px-4 py-3.5">
-                  <div className="mb-1 text-[13px] text-muted-foreground">代码库</div>
-                  <div className="text-[14px] leading-6 text-muted-foreground">
-                    {noSelectableRepoText}
-                  </div>
-                </div>
+              {repoEditable ? (
+                <>
+                  <ActionRow label="团队" value={teamName} onClick={openTeamPicker} />
+                  <Separator />
+                  <ActionRow label="代码库" value={repoValue} onClick={openRepoPicker} />
+                </>
               ) : (
-                <RepoField
-                  value={repoValue}
-                  loading={repoLoading}
-                  editable={repoEditable}
-                  lockReason={repoLockReason}
-                  onOpen={() => setRepoPickerOpen(true)}
-                />
+                <>
+                  <div className="flex min-h-[52px] items-center gap-3 px-4 py-3">
+                    <span className="shrink-0 text-[15px] text-[#344054]">团队</span>
+                    <span className="ml-auto text-[15px] text-[#344054]">{teamName}</span>
+                  </div>
+                  <Separator />
+                  <div className="flex min-h-[52px] items-center gap-3 px-4 py-3">
+                    <span className="shrink-0 text-[15px] text-[#344054]">代码库</span>
+                    <span className="ml-auto flex min-w-0 items-center gap-1">
+                      <span className="text-scroll text-[15px] text-[#344054]">
+                        {repoLoading ? '加载中…' : repoValue}
+                      </span>
+                      {!repoLoading && repoLockReason && (
+                        <InfoButton text={repoLockReason} label="代码库不可更换说明" />
+                      )}
+                    </span>
+                  </div>
+                </>
               )}
               <Separator />
               {repeatRow}
@@ -595,18 +648,6 @@ export function TaskDetailSettings({
                   )}
                 </>
               )}
-              <div className="px-4 pb-3.5 pt-4">
-                <Button
-                  type="button"
-                  variant="primary"
-                  size="lg"
-                  className="w-full"
-                  onClick={() => void handleSave()}
-                  disabled={submitting || isUploading || repoId === null || reposLoading}
-                >
-                  {submitting ? '保存中...' : '保存'}
-                </Button>
-              </div>
             </>
           ) : (
             <>
@@ -642,6 +683,8 @@ export function TaskDetailSettings({
                       content={task.description}
                       className="text-[15px] leading-relaxed"
                       readonly
+                      enableImagePreview
+                      onPreviewRequest={setPreviewTarget}
                     />
                   ) : (
                     <span className="text-[15px] text-[#101828]">—</span>
@@ -820,27 +863,6 @@ export function TaskDetailSettings({
         task={task}
       />
 
-      <RepoPicker
-        visible={repoPickerOpen}
-        title="选择代码库"
-        repos={teamRepos}
-        disabledId={repoId}
-        showCurrent
-        onSelect={(id) => setRepoId(id)}
-        onClose={() => setRepoPickerOpen(false)}
-      />
-
-      <TeamPicker
-        visible={teamPickerOpen}
-        teams={teams}
-        selectedId={teamId}
-        onSelect={(id) => {
-          handleTeamChange(id)
-          setTeamPickerOpen(false)
-        }}
-        onClose={() => setTeamPickerOpen(false)}
-      />
-
       <Modal
         open={permanentCloseConfirmOpen}
         onOpenChange={(next) => {
@@ -950,10 +972,8 @@ export function TaskDetailSettings({
         notice={legacyRule ? '当前规则无法在这里编辑，确认后按上面的设置重复。' : undefined}
         onClose={() => setRepeatOpen(false)}
         onConfirm={(next) => {
-          setRecurringState(next)
-          // 草稿有变化，或旧规则点了确认（确认即替换）都算动过重复设置。
-          if (legacyRule || JSON.stringify(next) !== JSON.stringify(recurringState))
-            setRecurringTouched(true)
+          // 弹层确认即保存，页面不再有底部大保存
+          void saveRecurring(next)
         }}
       />
       <TaskAgentSheet
@@ -971,6 +991,137 @@ export function TaskDetailSettings({
         onToggleChange={applySeriesChange}
         onToggleMentionedRole={(agentId, role) =>
           applySeriesChange({ action: 'assign_role', role, toAgentId: agentId })
+        }
+      />
+
+      <FullscreenSheet
+        open={descriptionOpen}
+        onClose={requestDescriptionClose}
+        title="编辑描述"
+        contentWidth="readable"
+        closeDisabled={descriptionSaving}
+        bodyClassName="flex min-h-0 flex-1 flex-col px-4 pb-2 pt-2"
+        footer={
+          <Button
+            type="button"
+            variant="primary"
+            size="lg"
+            className="w-full"
+            disabled={descriptionSaving}
+            onClick={() => void handleDescriptionSave()}
+          >
+            {descriptionSaving ? '保存中…' : '保存'}
+          </Button>
+        }
+      >
+        <TaskMessageEditor
+          ref={descriptionEditorRef}
+          taskId={task.id}
+          text={descriptionDraft}
+          onTextChange={setDescriptionDraft}
+          placeholder="详细描述你的任务..."
+          allowedCategories={['repo']}
+          repoId={repoId ?? undefined}
+          teamId={teamId}
+          onUploadingChange={setIsUploading}
+          uploadCacheKey={`edit:${task.id}`}
+          onInlineImageAnnotate={(item) =>
+            openAnnotation({ ...item, pending: false, created: false })
+          }
+          fillHeight
+        />
+      </FullscreenSheet>
+
+      <AttachmentPreviewDialog target={previewTarget} onClose={() => setPreviewTarget(null)} />
+
+      {annotation && (
+        <div className="fixed inset-0 z-[70] bg-white">
+          <div className="absolute inset-x-0 top-0 bottom-[64px]">
+            <ImageAnnotation
+              ref={annotationRef}
+              src={annotation.src}
+              title={annotation.name || '图片'}
+              onClose={cancelAnnotation}
+              onStrokeCountChange={setAnnotationStrokes}
+            />
+          </div>
+          <div
+            className="absolute inset-x-0 bottom-0 flex h-16 items-center justify-between gap-3 border-t border-border bg-white px-4"
+            style={{ paddingBottom: 'max(var(--safe-area-bottom), 0px)' }}
+          >
+            {annotationStrokes === 0 ? (
+              <span className="min-w-0 flex-1 truncate text-[14px] text-muted-foreground">
+                拖动标注，双指缩放移动
+              </span>
+            ) : (
+              <button
+                type="button"
+                onMouseDown={(event) => event.preventDefault()}
+                onClick={() => setAnnotationStrokes(annotationRef.current?.undo() ?? 0)}
+                disabled={annotationSaving}
+                className="flex min-h-8 shrink-0 items-center gap-1.5 text-[15px] text-[#333] disabled:opacity-40"
+              >
+                <Undo2 size={18} />
+                撤销
+              </button>
+            )}
+            <button
+              type="button"
+              onMouseDown={(event) => event.preventDefault()}
+              onClick={() => void handleAnnotationDone()}
+              disabled={annotationSaving}
+              className="shrink-0 rounded-full bg-[#1976d2] px-4 py-2 text-[15px] font-medium text-white disabled:opacity-60"
+            >
+              {annotationSaving ? '保存中…' : '完成'}
+            </button>
+          </div>
+        </div>
+      )}
+
+      <RepoPicker
+        visible={repoPickerOpen}
+        title={repoPickerMode === 'placement' ? '选择团队与代码库' : '选择代码库'}
+        repos={pickerRepos}
+        teamId={teamId}
+        groupByTeam={repoPickerMode === 'placement'}
+        currentLast={repoPickerMode === 'placement'}
+        disabledId={repoId}
+        showCurrent
+        currentFirst={repoPickerMode === 'team'}
+        emptyText={
+          repoLoading
+            ? '加载中…'
+            : repoPickerMode === 'placement'
+              ? '还没有可用的代码库。先到代码库页添加或恢复，再回来更换。'
+              : '这个团队还没有可用的代码库。先到代码库页添加或恢复，再回来更换。'
+        }
+        confirmMode
+        onConfirm={applyPlacement}
+        onClose={() => setRepoPickerOpen(false)}
+      />
+
+      <Modal
+        open={descriptionDiscardOpen}
+        onOpenChange={(next) => !next && setDescriptionDiscardOpen(false)}
+        variant="confirm"
+        title="放弃修改？"
+        description="修改还没保存，放弃后无法恢复。"
+        footer={
+          <>
+            <Button
+              variant="destructive"
+              size="lg"
+              onClick={() => {
+                setDescriptionDiscardOpen(false)
+                setDescriptionOpen(false)
+              }}
+            >
+              放弃修改
+            </Button>
+            <Button variant="outline" size="lg" onClick={() => setDescriptionDiscardOpen(false)}>
+              继续编辑
+            </Button>
+          </>
         }
       />
     </div>
@@ -1079,76 +1230,6 @@ function InfoButton({ text, label }: { text: string; label: string }) {
     >
       <Info size={15} />
     </button>
-  )
-}
-
-function TeamField({
-  value,
-  loading,
-  editable,
-  lockReason,
-  onOpen,
-}: {
-  value: string
-  loading: boolean
-  editable: boolean
-  lockReason?: string
-  onOpen: () => void
-}) {
-  if (loading) {
-    return (
-      <div className="flex min-h-[52px] items-center gap-3 px-4 py-3">
-        <span className="shrink-0 text-[15px] text-[#344054]">团队</span>
-        <span className="ml-auto text-[15px] text-muted-foreground">加载中…</span>
-      </div>
-    )
-  }
-  if (editable) {
-    return <ActionRow label="团队" value={value} onClick={onOpen} />
-  }
-  return (
-    <div className="flex min-h-[52px] items-center gap-3 px-4 py-3">
-      <span className="shrink-0 text-[15px] text-[#344054]">团队</span>
-      <span className="ml-auto flex min-w-0 items-center gap-1">
-        <span className="text-scroll text-[15px] text-[#344054]">{value}</span>
-        {lockReason && <InfoButton text={lockReason} label="团队不可更换说明" />}
-      </span>
-    </div>
-  )
-}
-
-function RepoField({
-  value,
-  loading,
-  editable,
-  lockReason,
-  onOpen,
-}: {
-  value: string
-  loading: boolean
-  editable: boolean
-  lockReason?: string
-  onOpen: () => void
-}) {
-  if (loading) {
-    return (
-      <div className="flex min-h-[52px] items-center gap-3 px-4 py-3">
-        <span className="shrink-0 text-[15px] text-[#344054]">代码库</span>
-        <span className="ml-auto text-[15px] text-muted-foreground">加载中…</span>
-      </div>
-    )
-  }
-  if (editable) {
-    return <ActionRow label="代码库" value={value} onClick={onOpen} />
-  }
-  return (
-    <div className="flex min-h-[52px] items-center gap-3 px-4 py-3">
-      <span className="shrink-0 text-[15px] text-[#344054]">代码库</span>
-      <span className="ml-auto flex min-w-0 items-center gap-1">
-        <span className="text-scroll text-[15px] text-[#344054]">{value}</span>
-        {lockReason && <InfoButton text={lockReason} label="代码库不可更换说明" />}
-      </span>
-    </div>
   )
 }
 

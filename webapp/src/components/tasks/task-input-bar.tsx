@@ -33,8 +33,8 @@ import { toast } from 'sonner'
 import { useStore } from 'zustand'
 import { useOptionalAppRuntime } from '@/app/app-controller'
 import type { AttachmentPreviewRequestHandler } from '@/components/attachment-preview/types.js'
-import { annotatedFileName, getCredentialMarkdown } from '@/components/tasks/attachment-utils.js'
-import { ImageAnnotation, type ImageAnnotationHandle } from '@/components/tasks/image-annotation.js'
+import { getCredentialMarkdown } from '@/components/tasks/attachment-utils.js'
+import { ImageAnnotation } from '@/components/tasks/image-annotation.js'
 import { clearInlineGroup } from '@/components/tasks/inline-attachment-upload-store.js'
 import {
   captureContentRegion,
@@ -48,6 +48,7 @@ import {
 } from '@/components/tasks/task-message-editor.js'
 import { isTeamVisibleHuman } from '@/components/tasks/task-owner-sheet.js'
 import { PASTE_CREDENTIAL_NAME } from '@/components/tasks/temporary-credential-form.js'
+import { useInlineImageAnnotation } from '@/components/tasks/use-inline-image-annotation.js'
 import { WorkflowSheet } from '@/components/tasks/workflow-sheet.js'
 import { Button } from '@/components/ui'
 import { useDesktopZoomControls, useIsDesktop } from '@/hooks/use-media-query'
@@ -98,16 +99,6 @@ import { hasVisibleDialog } from '@/utils/visible-dialog'
 export interface TaskInputBarHandle {
   /** 用当前预览的图进入标注；图已在进入时插入评论输入框 */
   annotatePreviewImage: (item: { src: string; name: string; ref?: string }) => void
-}
-
-interface AnnotationState {
-  key: string
-  src: string
-  name: string
-  /** 截图 pending：只显示本地图，还没上传 */
-  pending: boolean
-  /** 本次标注新建的节点：取消时撤回；原来就有的节点不删 */
-  created: boolean
 }
 
 interface TaskInputBarProps {
@@ -205,12 +196,17 @@ export const TaskInputBar = forwardRef<TaskInputBarHandle, TaskInputBarProps>(fu
   // 标注页的缩放/平移能力与图片预览共用一条判据：窄屏或触摸设备只留手势。
   const desktopZoomControls = useDesktopZoomControls()
   const editorRef = useRef<TaskMessageEditorRef>(null)
-  const annotationRef = useRef<ImageAnnotationHandle>(null)
   const cardRef = useRef<HTMLDivElement>(null)
-  const [annotation, setAnnotation] = useState<AnnotationState | null>(null)
-  const [annotationStrokes, setAnnotationStrokes] = useState(0)
-  const [annotationSaving, setAnnotationSaving] = useState(false)
-  const annotationSaveControllerRef = useRef<AbortController | null>(null)
+  const {
+    annotation,
+    strokes: annotationStrokes,
+    setStrokes: setAnnotationStrokes,
+    saving: annotationSaving,
+    annotationRef,
+    open: openAnnotation,
+    cancel: cancelAnnotation,
+    done: handleAnnotationDone,
+  } = useInlineImageAnnotation(editorRef)
   const [screenshotBusy, setScreenshotBusy] = useState(false)
   const consumedShareIdRef = useRef<string | null>(null)
   const screenshotBusyRef = useRef(false)
@@ -246,29 +242,6 @@ export const TaskInputBar = forwardRef<TaskInputBarHandle, TaskInputBarProps>(fu
     }
   }, [])
 
-  const openAnnotation = useCallback((item: AnnotationState) => {
-    setAnnotationStrokes(0)
-    setAnnotation(item)
-  }, [])
-
-  /** 成功提交 / 删除后退出标注，不删节点 */
-  const finishAnnotation = useCallback(() => {
-    setAnnotation(null)
-    setAnnotationStrokes(0)
-  }, [])
-
-  /**
-   * 关闭 / 取消：用户随时可以关，不拦；在途保存一起中止。
-   * 本次新建的节点撤回；原来就有的节点保留。
-   */
-  const cancelAnnotation = useCallback(() => {
-    annotationSaveControllerRef.current?.abort()
-    if (annotation?.created && annotation.key) {
-      editorRef.current?.removeAttachment(annotation.key)
-    }
-    finishAnnotation()
-  }, [annotation, finishAnnotation])
-
   const openInlineAnnotation = useCallback(
     (item: { key: string; src: string; name: string }) => {
       openAnnotation({ ...item, pending: false, created: false })
@@ -276,33 +249,34 @@ export const TaskInputBar = forwardRef<TaskInputBarHandle, TaskInputBarProps>(fu
     [openAnnotation],
   )
 
-  const annotatePreviewImage = useCallback((item: { src: string; name: string; ref?: string }) => {
-    setAnnotationStrokes(0)
-    const ensured = item.ref
-      ? editorRef.current?.ensureReadyImage(item.ref, item.name, item.src)
-      : null
-    if (!ensured) {
-      // 菜单只对带 canonical 引用的托管图开放；这里兜底，避免打开一个没有节点的标注页
-      toast.error('这张图暂时不能标注，请重试')
-      return
-    }
-    setAnnotation({
-      key: ensured.key,
-      src: item.src,
-      name: item.name,
-      pending: false,
-      created: ensured.created,
-    })
-  }, [])
+  const annotatePreviewImage = useCallback(
+    (item: { src: string; name: string; ref?: string }) => {
+      const ensured = item.ref
+        ? editorRef.current?.ensureReadyImage(item.ref, item.name, item.src)
+        : null
+      if (!ensured) {
+        // 菜单只对带 canonical 引用的托管图开放；这里兜底，避免打开一个没有节点的标注页
+        toast.error('这张图暂时不能标注，请重试')
+        return
+      }
+      openAnnotation({
+        key: ensured.key,
+        src: item.src,
+        name: item.name,
+        pending: false,
+        created: ensured.created,
+      })
+    },
+    [openAnnotation],
+  )
 
   /** 输入框里的节点被删（X 或退格）：标注没有对象了，直接关；在途保存中止 */
   const handleInlineImageRemoved = useCallback(
     (key: string) => {
       if (annotation?.key !== key) return
-      annotationSaveControllerRef.current?.abort()
-      finishAnnotation()
+      cancelAnnotation()
     },
-    [annotation, finishAnnotation],
+    [annotation, cancelAnnotation],
   )
 
   useImperativeHandle(ref, () => ({ annotatePreviewImage }), [annotatePreviewImage])
@@ -328,9 +302,6 @@ export const TaskInputBar = forwardRef<TaskInputBarHandle, TaskInputBarProps>(fu
     window.addEventListener('keydown', handleKeyDown, true)
     return () => window.removeEventListener('keydown', handleKeyDown, true)
   }, [annotation, cancelAnnotation])
-
-  // 组件卸载时中止标注保存，避免 detached 编辑器收到结果
-  useEffect(() => () => annotationSaveControllerRef.current?.abort(), [])
 
   const handleScreenshot = useCallback(async () => {
     // 并发守卫：连点两次会插两张、第二个标注页盖掉第一个（静默丢笔画）
@@ -358,50 +329,6 @@ export const TaskInputBar = forwardRef<TaskInputBarHandle, TaskInputBarProps>(fu
       setScreenshotBusy(false)
     }
   }, [annotationSaving, openAnnotation])
-
-  const handleAnnotationDone = useCallback(async () => {
-    if (!annotation || annotationSaving) return
-    // 先进入「保存中」再干活：合成一张 2K 图在低端 WebView 上有几百毫秒，
-    // 状态放到后面会让按钮看起来没反应。
-    const controller = new AbortController()
-    annotationSaveControllerRef.current = controller
-    setAnnotationSaving(true)
-    try {
-      if (annotationStrokes === 0) {
-        if (annotation.pending) {
-          const ok = await editorRef.current?.uploadPendingImage(annotation.key, controller.signal)
-          if (controller.signal.aborted) return
-          if (ok) finishAnnotation()
-          return
-        }
-        finishAnnotation()
-        return
-      }
-      const blob = await annotationRef.current?.toBlob()
-      if (controller.signal.aborted) return
-      if (!blob) {
-        // 原因由 toBlob 内部记（图没解码 / 没 context / 编码失败各一行），这里只给用户提示，
-        // 避免同一次失败在两处各写一半、日志里对不上号
-        toast.error('标注图生成失败')
-        return
-      }
-      // 标注图是新附件：名字带 -标注，再标注递增（-标注2 / -标注3）。
-      // 沿用原名会让新旧两个附件同名，Agent 会当成同一张图。
-      const file = new File([blob], annotatedFileName(annotation.name), { type: 'image/jpeg' })
-      const ok = await editorRef.current?.replaceInlineImage(
-        annotation.key,
-        file,
-        controller.signal,
-      )
-      if (controller.signal.aborted) return
-      if (ok) finishAnnotation()
-    } finally {
-      if (annotationSaveControllerRef.current === controller) {
-        annotationSaveControllerRef.current = null
-      }
-      setAnnotationSaving(false)
-    }
-  }, [annotation, annotationSaving, annotationStrokes, finishAnnotation])
 
   /** 打开流程面板那一刻，输入框是否持有焦点（决定手机端关闭后要不要回焦、弹键盘）。 */
   const editorHadFocusRef = useRef(false)

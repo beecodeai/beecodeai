@@ -66,8 +66,12 @@ interface PickerCommonProps {
   selectedIds?: PickerId[]
   onToggle?: (item: PickerItem) => void
   onConfirm?: () => void
+  /** 单选也走「选中 + 底部确认」：点行只选中，不关闭不提交。默认 false。 */
+  confirmOnSelect?: boolean
   confirmLabel?: string
   confirmDisabled?: boolean
+  /** 底部确认按钮上方的附加行（如错误提示）。 */
+  footerExtra?: ReactNode
   selectedLabel?: string
   closeOnSelect?: boolean
   description?: string
@@ -206,8 +210,10 @@ export function PickerModal({
   selectedIds = [],
   onToggle,
   onConfirm,
+  confirmOnSelect = false,
   confirmLabel,
   confirmDisabled,
+  footerExtra,
   selectedLabel = '已选',
   closeOnSelect = true,
   description,
@@ -286,11 +292,12 @@ export function PickerModal({
   }, [groups, keyword, searchable])
 
   const sortedItems = useMemo(() => {
-    if (mode !== 'single' || !selectedId) return searchedItems
+    // 有底部确认按钮时不置顶：选中只高亮，列表不能跟着跳。
+    if (mode !== 'single' || !selectedId || confirmOnSelect) return searchedItems
     const selected = searchedItems.find((item) => item.id === selectedId)
     const others = searchedItems.filter((item) => item.id !== selectedId)
     return selected ? [selected, ...others] : searchedItems
-  }, [searchedItems, selectedId, mode])
+  }, [searchedItems, selectedId, mode, confirmOnSelect])
 
   const handleItemClick = (item: PickerItem) => {
     if (item.disabled) return
@@ -298,9 +305,18 @@ export function PickerModal({
       onToggle?.(item)
     } else {
       onSelect?.(item)
-      if (closeOnSelect) onClose()
+      // 有确认按钮时只选中，不关闭；点了「保存」才提交。
+      if (closeOnSelect && !confirmOnSelect) onClose()
     }
   }
+
+  // 底部错误行会压缩列表高度：错误出现时把选中项滚回可视区，别让它被挤掉半行。
+  useEffect(() => {
+    if (!footerExtra) return
+    const nodes = document.querySelectorAll('[data-picker-selected="true"]')
+    const el = nodes[nodes.length - 1]
+    el?.scrollIntoView({ block: 'nearest' })
+  }, [footerExtra])
 
   const isEmpty = isGrouped ? searchedGroups.length === 0 : searchedItems.length === 0
   const resolvedEmptyText = keyword !== '' && searchEmptyText ? searchEmptyText : emptyText
@@ -365,6 +381,8 @@ export function PickerModal({
       <button
         type="button"
         key={item.id}
+        data-picker-id={String(item.id)}
+        data-picker-selected={isSelected ? 'true' : undefined}
         onClick={() => handleItemClick(item)}
         className={cn(
           'w-full text-left px-4 transition-colors active:scale-[0.99]',
@@ -553,9 +571,11 @@ export function PickerModal({
     </div>
   ) : null
 
+  // 底部确认区：多选，或带确认的单选（选中只高亮，点按钮才提交）。
   const multiFooter =
-    mode === 'multi' ? (
+    mode === 'multi' || confirmOnSelect ? (
       <div className="px-4 py-3 border-t border-border shrink-0">
+        {footerExtra}
         <Button
           type="button"
           variant="primary"
@@ -564,7 +584,7 @@ export function PickerModal({
           disabled={confirmDisabled}
           onClick={onConfirm ?? onClose}
         >
-          {confirmLabel ?? `完成 (${selectedIds.length} 个已选)`}
+          {confirmLabel ?? (mode === 'multi' ? `完成 (${selectedIds.length} 个已选)` : '保存')}
         </Button>
       </div>
     ) : null
