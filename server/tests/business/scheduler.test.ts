@@ -394,16 +394,17 @@ it('emits durable auto-follow-ups and uses their activity projection for the int
     {
       type: 'auto_follow_up',
       content:
-        '请执行者按系统提示词的要求和标准向用户完整呈报进展或阻塞，并继续推进任务。实施完成就提交验收，无法实施就提案回讨论；若你判断已无任何 Agent 可执行的事项，请先自查核实一遍：确认 Agent 侧交付合格、呈报内容合格、确实没有 Agent 还能做的事，只剩负责人处理；把「只剩负责人处理：X」写进呈报。',
+        '请执行者按系统提示词的要求和标准向用户完整呈报进展或阻塞，并继续推进任务。当前是讨论阶段，若你判断自己没有任何可继续推进的事，请先自查核实一遍：确认自己的交付合格、呈报内容合格、确实没有还能做的事，只剩负责人处理；那就提交提案。',
     },
   ])
   expect(rows[0]?.content).toContain('请执行者按系统提示词的要求和标准向用户完整呈报进展或阻塞')
-  expect(rows[0]?.content).toContain('实施完成就提交验收')
+  expect(rows[0]?.content).toContain('当前是讨论阶段')
+  expect(rows[0]?.content).toContain('那就提交提案')
   expect(rows[0]?.content).toContain('呈报内容合格')
-  expect(rows[0]?.content).toContain('若你判断已无任何 Agent 可执行的事项')
-  expect(rows[0]?.content).toContain('确认 Agent 侧交付合格')
-  expect(rows[0]?.content).toContain('确实没有 Agent 还能做的事')
-  expect(rows[0]?.content).toContain('把「只剩负责人处理：X」写进呈报')
+  expect(rows[0]?.content).toContain('若你判断自己没有任何可继续推进的事')
+  expect(rows[0]?.content).toContain('确认自己的交付合格')
+  expect(rows[0]?.content).toContain('确实没有还能做的事')
+  expect(rows[0]?.content).toContain('只剩负责人处理')
   expect(rows[0]?.content).not.toContain('关闭自动跟进')
   expect(rows[0]?.content).not.toContain('mention://agent/')
   expect(rows[0]?.content).not.toContain('beecodeai task auto-follow-up')
@@ -420,6 +421,20 @@ it('emits durable auto-follow-ups and uses their activity projection for the int
   )
   expect(rows).toHaveLength(2)
   expect(wakes).toEqual([1, 1])
+
+  for (const [stage, label, action] of [
+    ['developing', '实施', '实施完成就提交验收，无法实施就提案回讨论'],
+    ['acceptance', '验收', '用户的评论处理完或交付有更新，就重新提交验收'],
+  ] as const) {
+    now += 101
+    await target.client.query('UPDATE "tasks" SET "workflowStage"=$1 WHERE "id"=1', [stage])
+    await scheduler().tick()
+    const [latest] = await target.query(
+      `SELECT "content" FROM "taskEvents" WHERE "type"='auto_follow_up' ORDER BY "id" DESC LIMIT 1`,
+    )
+    expect(latest?.content).toContain(`当前是${label}阶段`)
+    expect(latest?.content).toContain(action)
+  }
 })
 
 it('closing a recurring instance atomically creates and links an empty next instance', async () => {
