@@ -256,6 +256,87 @@ describe('Pi Worker adapter', () => {
     })
   })
 
+  describe('media extension', () => {
+    function usePiVersion(version: string) {
+      mocks.resolveExternalProduct.mockImplementation(async (command: string) => {
+        if (command === 'node') return { executable: '/usr/local/bin/node', version: '24.21.0' }
+        return { executable: '/usr/local/bin/pi', version }
+      })
+    }
+
+    function mimoConfig(overrides: Partial<ResolvedWorkerConfig> = {}): ResolvedWorkerConfig {
+      return config({
+        provider: 'openai',
+        modelId: 'mimo-v2.6-pro',
+        modelApi: 'openai.chat',
+        originalBaseUrl: 'https://token-plan-cn.xiaomimimo.com/v1',
+        providerEnv: {
+          OPENAI_API_KEY: 'secret',
+          OPENAI_BASE_URL: 'http://127.0.0.1:54321/v1',
+        },
+        ...overrides,
+      })
+    }
+
+    function extensionsOf(): string[] {
+      const args = mocks.rpcOptions?.args as string[]
+      return args.flatMap((arg, index) => (arg === '--extension' ? [args[index + 1]] : []))
+    }
+
+    it('materializes and loads the media extension for official MiMo', async () => {
+      usePiVersion('1.5.1')
+      const session = await createPiWorkerSession(mimoConfig())
+
+      expect(extensionsOf()).toEqual([
+        join(tempRoot, 'runtime', 'pi', 'bash-background', 'pi-bash-background.mjs'),
+        join(tempRoot, 'runtime', 'pi', 'media', 'pi-media.mjs'),
+      ])
+      expect(statSync(join(tempRoot, 'runtime', 'pi', 'media', 'pi-media.mjs')).isFile()).toBe(true)
+      await session.close()
+    })
+
+    it('loads the media extension for the tested Anthropic protocol', async () => {
+      usePiVersion('1.5.1')
+      const session = await createPiWorkerSession(
+        mimoConfig({
+          provider: 'anthropic',
+          modelApi: 'anthropic.messages',
+          providerEnv: {
+            ANTHROPIC_API_KEY: 'secret',
+            ANTHROPIC_BASE_URL: 'http://127.0.0.1:54321/anthropic',
+          },
+        }),
+      )
+
+      expect(extensionsOf()).toContain(join(tempRoot, 'runtime', 'pi', 'media', 'pi-media.mjs'))
+      await session.close()
+    })
+
+    it('skips media outside the tested model and endpoint', async () => {
+      usePiVersion('1.5.1')
+      for (const overrides of [
+        { modelId: 'mimo-v2.5-pro' },
+        { originalBaseUrl: 'https://api.example.com/v1' },
+        { modelApi: 'openai.responses' as const },
+      ]) {
+        const session = await createPiWorkerSession(mimoConfig(overrides))
+        expect(extensionsOf()).toEqual([
+          join(tempRoot, 'runtime', 'pi', 'bash-background', 'pi-bash-background.mjs'),
+        ])
+        await session.close()
+      }
+    })
+
+    it('skips the media extension when pi predates it', async () => {
+      usePiVersion('1.5.0')
+      const session = await createPiWorkerSession(mimoConfig())
+
+      expect(extensionsOf()).toEqual([])
+      expect(existsSync(join(tempRoot, 'runtime', 'pi', 'media'))).toBe(false)
+      await session.close()
+    })
+  })
+
   it('launches the resolved Node script entry through the engine node', async () => {
     mocks.resolveNodeScriptEntry.mockReturnValue(
       '/home/user/.local/lib/node_modules/@earendil-works/pi-coding-agent/dist/bundle/cli.js',
