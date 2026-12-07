@@ -98,6 +98,35 @@ report_end() {
   printf '%s' "$display"
 }
 
+# 服务端没就绪时带给站点的健康摘要，进 install/end.message：
+# - 最后一次探测有响应：state=<state> [error=<error>]
+# - 从头到尾没响应：state=unreachable
+# - 更早有过响应、最后一次没响应：state=unreachable last_state=<state> [last_error=<error>]
+# state/error 就是 health 的枚举与错误码，不翻译——中文映射属于报表展示，翻译在这里会多维护一套词表。
+# state 永远是「最后一次探测看到的」：最后一次没响应时不能把更早的状态写进 state，否则会被读成当前状态。
+# server.start_failed 也走这里：容器 exited/unhealthy 时没有再探测一次，最后一次探测成功报的就是最后看到的状态；
+# 从没探通过才是 state=unreachable。
+server_health_summary() {
+  local state error=""
+  if [ -z "${SERVER_HEALTH_LAST:-}" ] || ! json_get "$SERVER_HEALTH_LAST" /state 2>/dev/null ||
+    [ "${JSON_TYPE:-}" != "string" ] || [ -z "${JSON_VALUE:-}" ]; then
+    printf 'state=unreachable'
+    return 0
+  fi
+  state=$JSON_VALUE
+  if json_get "$SERVER_HEALTH_LAST" /error 2>/dev/null && [ "${JSON_TYPE:-}" = "string" ] && [ -n "${JSON_VALUE:-}" ]; then
+    error=$JSON_VALUE
+  fi
+  if [ "${SERVER_HEALTH_PROBE_FAILED:-0}" = "1" ]; then
+    printf 'state=unreachable last_state=%s' "$state"
+    if [ -n "$error" ]; then printf ' last_error=%s' "$error"; fi
+  elif [ -n "$error" ]; then
+    printf 'state=%s error=%s' "$state" "$error"
+  else
+    printf 'state=%s' "$state"
+  fi
+}
+
 # 唯一的失败处理入口：错误行由调用方先打，联系行/云端失败文案在这里打；空 ID/start 之前只本地。
 report_failure() {
   local code="$1" msg detail display
@@ -119,10 +148,15 @@ report_failure() {
   valid_error_code "$code" || code=internal.missing_code
   LAST_CODE="$code"
   REPORTED=1
-  # 只有 code 表达不了的原始错误才进 end.message；固定原因码不带。
+  # message 只放 code 表达不了的信息：原始错误，或服务端没就绪时的 health 摘要；其余固定码不带。
   case "$code" in
     internal.crashed|internal.interrupted|internal.missing_code) detail=$msg ;;
     daemon.bootstrap_failed|images.pull_failed|images.import_failed) detail=${RAW_ERROR:-} ;;
+    # 服务端没就绪：带上 health 的 state/error（最后一次没响应时是 last_state），
+    # 站点才能区分库连不上 / 迁移失败 / 初始化失败。
+    server.ready_timeout|server.external_deps_timeout) detail=$(server_health_summary) ;;
+    # 容器起来过又退出：带上退出前最后一次 health 状态；从没探通过是 state=unreachable。
+    server.start_failed) detail=$(server_health_summary) ;;
     *) detail="" ;;
   esac
   display=$(report_end "$code" "$detail") || display=""

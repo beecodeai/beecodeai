@@ -237,13 +237,20 @@ compose_up() {
 # 服务端就绪探测：只看 ready（= HTTP 起来 + 数据库连上 + 机器初始化完成），不看 search。
 # 搜索是可选能力：它降级不该把安装判成失败。
 #
+# 容器 HEALTHCHECK 只答 liveness（进程身份），不代表服务可用；所以容器 healthy 也要再问一次 health。
+#
 # 超时 12 秒：服务端数据库探测预算是 5 秒，再留网络与慢设备余量。
+#
+# 探测失败不覆盖 SERVER_HEALTH_LAST：进程挂住/退出时，超时前最后看到的状态比「没响应」有用。
+# SERVER_HEALTH_PROBE_FAILED 记「最后一次探测有没有响应」，上报摘要据此区分 state 和 last_state。
 SERVER_HEALTH_LAST=""
+SERVER_HEALTH_PROBE_FAILED=0
 server_http_ready() {
   local body
   body=$(curl_local -fsS --max-time 12 -X POST -H 'content-type: application/json' --data '{}' \
-    "http://127.0.0.1:$PORT/api/server/health" 2>/dev/null) || { SERVER_HEALTH_LAST=""; return 1; }
+    "http://127.0.0.1:$PORT/api/server/health" 2>/dev/null) || { SERVER_HEALTH_PROBE_FAILED=1; return 1; }
   SERVER_HEALTH_LAST=$body
+  SERVER_HEALTH_PROBE_FAILED=0
   case "$body" in
     *'"ready":true'*) return 0 ;;
   esac
@@ -251,19 +258,33 @@ server_http_ready() {
 }
 
 wait_ready() {
-  local name="$1" timeout="${2:-240}" stage="${3:-server}" start_elapsed=$SECONDS status waited
+  local name="$1" timeout="${2:-240}" stage="${3:-server}" label start_elapsed=$SECONDS status waited next_progress
+  case "$stage" in
+    server) label="等待服务端就绪" ;;
+    database) label="等待 PostgreSQL 就绪" ;;
+    search) label="等待 Meilisearch 就绪" ;;
+    *) label="等待依赖服务就绪" ;;
+  esac
+  next_progress=$((start_elapsed + 30))
   while :; do
     waited=$((SECONDS - start_elapsed))
     [ "$waited" -lt "$timeout" ] || break
+    # 等待可能持续几分钟，静默会让人以为卡住；每 30 秒报一次进度。
+    if [ "$SECONDS" -ge "$next_progress" ]; then
+      log "${label}…（已等 ${waited} 秒，最多 ${timeout} 秒）"
+      next_progress=$((next_progress + 30))
+    fi
     status=$(docker_ inspect --format '{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}' "$name" 2>/dev/null || printf '')
     case "$status" in
-      healthy) return 0 ;;
-      running)
-        # 没有 Health 字段的引擎（旧版 podman-compose）会返回 running：依赖容器先放行，
-        # 服务端必须再确认 HTTP 就绪，不能把“容器在跑”当成“服务可用”。
+      healthy|starting|running)
+        # 这三种都只是容器层面的状态：server 的 HEALTHCHECK 只查 liveness，healthy 不等于可用，
+        # 必须再问 health 的 ready；依赖容器的 healthcheck 查的就是服务本身，healthy / running 放行，
+        # starting 继续等（running 也覆盖没有 Health 字段的旧版 podman-compose）。
         case "$name" in
           beecodeai-server-*) server_http_ready && return 0 ;;
-          *) return 0 ;;
+          *)
+            if [ "$status" = "healthy" ] || [ "$status" = "running" ]; then return 0; fi
+            ;;
         esac
         ;;
       "")
@@ -300,8 +321,12 @@ wait_external_deps() {
   local timeout=120 elapsed=0
   while [ "$elapsed" -lt "$timeout" ]; do
     server_http_ready && return 0
-    sleep 2
     elapsed=$((elapsed + 2))
+    # --only-server 的外部依赖可能一直连不上；同样每 30 秒报一次进度。
+    if [ $((elapsed % 30)) -eq 0 ]; then
+      log "等待服务端就绪…（已等 ${elapsed} 秒，最多 ${timeout} 秒）"
+    fi
+    sleep 2
   done
   docker_ logs --tail 60 "beecodeai-server-$DEPLOYMENT" >&2 || true
   return 1
