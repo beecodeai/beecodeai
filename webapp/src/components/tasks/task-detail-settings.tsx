@@ -1032,7 +1032,9 @@ export function TaskDetailSettings({
       <AttachmentPreviewDialog target={previewTarget} onClose={() => setPreviewTarget(null)} />
 
       {annotation.target && (
-        <div className="fixed inset-0 z-[70] bg-white">
+        // 描述编辑是 Radix Modal，打开时 body 被设为 pointer-events:none；标注层挂在弹层内容之外，
+        // 必须自己恢复 pointer-events，否则画布和「完成」在真机、桌面上都点不动。
+        <div className="pointer-events-auto fixed inset-0 z-[70] bg-white">
           <div className="absolute inset-x-0 bottom-0 top-0 flex flex-col">
             <div className="relative min-h-0 flex-1">
               <ImageAnnotation
@@ -1044,7 +1046,7 @@ export function TaskDetailSettings({
               />
             </div>
             <div
-              className="relative z-50 shrink-0 border-t border-border bg-white px-4 py-2"
+              className="shrink-0 border-t border-border bg-white px-4 py-2"
               style={{ paddingBottom: 'max(var(--safe-area-bottom), 0px)' }}
             >
               <ImageAnnotationActions
