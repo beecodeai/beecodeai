@@ -23,6 +23,7 @@ import { useLocalRuntimeStatus } from '@/hooks/use-local-runtime'
 import { useLocalViewerStatus } from '@/hooks/use-local-viewer'
 import { errorText } from '@/lib/sdk'
 import { databaseRowView } from '@/lib/server-health-copy'
+import { shouldAutoEnterProduct } from '@/pages/local/auto-enter'
 import { ensureLocalComputerAccess } from '@/services/local-computer'
 import {
   hasLocalRuntime,
@@ -326,13 +327,29 @@ export function LocalPage({ standalone = false }: { standalone?: boolean }) {
       autoEnterRef.current = false
       return
     }
-    if (!standalone || autoEnterRef.current) return
-    if (runtime.status !== 'setup' && runtime.status !== 'error') return
+    if (autoEnterRef.current) return
     const loopbackUrl = server ? resolveLocalServerUrl(server) : null
-    if (!loopbackUrl) return
+    const enter = shouldAutoEnterProduct({
+      standalone,
+      runtimeStatus: runtime.status,
+      serverState: state,
+      health,
+      healthFailing,
+      loopbackUrl,
+    })
+    if (!enter || !loopbackUrl) return
     autoEnterRef.current = true
     runtime.handleSetupComplete(loopbackUrl, server?.bootstrapCode ?? undefined)
-  }, [standalone, state, runtime, server, server?.loopbackUrl, server?.bootstrapCode])
+  }, [
+    standalone,
+    state,
+    runtime,
+    server,
+    server?.loopbackUrl,
+    server?.bootstrapCode,
+    health,
+    healthFailing,
+  ])
 
   // 「重启服务」起来之后重新连一次：这条路和 standalone 无关（从「我的 → 本机」进来也会卡在连不上）。
   useEffect(() => {
