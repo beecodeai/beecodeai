@@ -14,7 +14,7 @@
  * 禁用行统一使用 readable 样式（#999 文字），覆盖 @代码库和建任务页「更多…」两个入口；
  * 其他选择器仍使用 PickerModal 的共享 dim 默认。
  */
-import { useMemo } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { type PickerGroup, type PickerItem, PickerModal } from '@/components/picker-modal'
 import {
   normalizeGitUrl,
@@ -40,8 +40,13 @@ interface RepoPickerProps {
   currentLast?: boolean
   /** 禁用项文案；不传时 showCurrent 为「当前」，否则为空。 */
   currentLabel?: string
-  onSelect: (repoId: number) => void
+  /** 非确认模式：点行即提交。确认模式下由 onConfirm 提交，不需要传。 */
+  onSelect?: (repoId: number) => void
   onClose: () => void
+  /** 选中只高亮、点底部「保存」才提交；默认 false（点即选）。 */
+  confirmMode?: boolean
+  /** 确认模式的提交：返回错误文案则留在弹层内展示，返回 null 表示成功（由调用方关闭）。 */
+  onConfirm?: (repoId: number) => Promise<string | null>
   /** 副行内容：'source' = 完整地址（默认），'description' = 描述（@代码库沿用现状）。 */
   subtitle?: 'source' | 'description'
   /** 无匹配且搜索为空时的空态文案；默认「暂无代码库」。 */
@@ -91,10 +96,35 @@ export function RepoPicker({
   currentLabel,
   onSelect,
   onClose,
+  confirmMode = false,
+  onConfirm,
   subtitle = 'source',
   emptyText = '暂无代码库',
 }: RepoPickerProps) {
   const disabledDescription = currentLabel ?? (showCurrent && disabledId != null ? '当前' : '')
+  // 确认模式下，选中只记在本地，点「保存」才提交。
+  const [pendingId, setPendingId] = useState<number | null>(disabledId ?? null)
+  const [saving, setSaving] = useState(false)
+  const [confirmError, setConfirmError] = useState<string | null>(null)
+  useEffect(() => {
+    if (visible) {
+      setPendingId(disabledId ?? null)
+      setSaving(false)
+      setConfirmError(null)
+    }
+  }, [visible, disabledId])
+
+  const handleConfirm = async () => {
+    if (pendingId == null || pendingId === disabledId || saving) return
+    setSaving(true)
+    setConfirmError(null)
+    try {
+      const message = (await onConfirm?.(pendingId)) ?? null
+      if (message) setConfirmError(message)
+    } finally {
+      setSaving(false)
+    }
+  }
 
   const items = useMemo<PickerItem[]>(() => {
     if (groupByTeam) return []
@@ -155,13 +185,32 @@ export function RepoPicker({
       title={title}
       items={groupByTeam ? [] : items}
       groups={groupByTeam ? groups : undefined}
-      selectedId={!groupByTeam && currentFirst ? disabledId : undefined}
+      selectedId={confirmMode ? pendingId : !groupByTeam && currentFirst ? disabledId : undefined}
       searchable
       searchPlaceholder="搜索代码库"
       searchEmptyText="没有找到匹配的代码库"
       emptyText={emptyText}
       disabledTone="readable"
-      onSelect={(item) => onSelect(Number(item.id))}
+      confirmOnSelect={confirmMode}
+      closeOnSelect={!confirmMode}
+      confirmLabel={saving ? '保存中…' : '保存'}
+      confirmDisabled={
+        confirmMode ? pendingId == null || pendingId === disabledId || saving : undefined
+      }
+      footerExtra={
+        confirmMode && confirmError ? (
+          <p className="mb-2 text-[13px] leading-5 text-destructive">{confirmError}</p>
+        ) : undefined
+      }
+      onConfirm={confirmMode ? () => void handleConfirm() : undefined}
+      onSelect={(item) => {
+        if (confirmMode) {
+          setPendingId(Number(item.id))
+          setConfirmError(null)
+          return
+        }
+        onSelect?.(Number(item.id))
+      }}
       onClose={onClose}
       // 搜索 + 按团队分组 + 每行带归属/说明：富选择器，桌面走 512 内容对话框。
       desktopDialog

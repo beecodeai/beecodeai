@@ -1,4 +1,5 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { useState } from 'react'
 import { MemoryRouter } from 'react-router'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { TaskDetailSettings } from '@/components/tasks/task-detail-settings.js'
@@ -69,19 +70,38 @@ vi.mock('@/services/user-store', () => ({
 vi.mock('@/components/tasks/task-message-editor.js', () => ({
   TaskMessageEditor: () => <div data-testid="editor" />,
 }))
-vi.mock('@/components/repo-picker.js', () => ({
-  RepoPicker: ({ visible, onSelect }: { visible: boolean; onSelect: (id: number) => void }) =>
-    visible ? (
+// RepoPicker 的确认模式：点行只选中，点「保存」才提交（与产品一致）。
+vi.mock('@/components/repo-picker.js', () => {
+  const RepoPicker = ({
+    visible,
+    repos,
+    onConfirm,
+  }: {
+    visible: boolean
+    repos: Array<{ id: number; name: string }>
+    onConfirm?: (id: number) => Promise<string | null>
+  }) => {
+    const [pending, setPending] = useState<number | null>(null)
+    if (!visible) return null
+    return (
       <div>
-        <button type="button" onClick={() => onSelect(2)}>
-          选择库二
-        </button>
-        <button type="button" onClick={() => onSelect(3)}>
-          选择库三
+        {repos.map((repo) => (
+          <button key={repo.id} type="button" onClick={() => setPending(repo.id)}>
+            选择{repo.name}
+          </button>
+        ))}
+        <button
+          type="button"
+          disabled={pending === null}
+          onClick={() => pending !== null && void onConfirm?.(pending)}
+        >
+          保存
         </button>
       </div>
-    ) : null,
-}))
+    )
+  }
+  return { RepoPicker }
+})
 vi.mock('@/components/tasks/set-parent-picker.js', () => ({ SetParentPicker: () => null }))
 vi.mock('@/components/tasks/task-owner-sheet.js', () => ({
   TaskOwnerSheet: () => null,
@@ -169,22 +189,20 @@ describe('TaskDetailSettings', () => {
     mocks.getCredentials.mockResolvedValue({ items: [] })
   })
 
-  it('待办：换库随卡内保存提交 repoId', async () => {
+  it('待办：代码库行选中后点保存，只提交一次 repoId 与团队', async () => {
     renderSettings()
 
     fireEvent.click(screen.getByText('代码库').closest('button')!)
     fireEvent.click(screen.getByRole('button', { name: '选择库二' }))
-    expect(screen.getByText('库二', { exact: true })).toBeInTheDocument()
+    // 选中只高亮，不发请求
+    expect(mocks.updateTask).not.toHaveBeenCalled()
     fireEvent.click(screen.getByRole('button', { name: '保存' }))
 
     await waitFor(() => expect(mocks.updateTask).toHaveBeenCalledTimes(1))
-    expect(mocks.updateTask).toHaveBeenCalledWith(
-      5,
-      expect.objectContaining({ repoId: 2, title: '任务标题' }),
-    )
+    expect(mocks.updateTask).toHaveBeenCalledWith(5, { teamId: 1, repoId: 2 })
   })
 
-  it('待办：换团队只改表单，不发请求、不弹提示；代码库未选择且保存禁用', () => {
+  it('待办：团队行打开组合选择器，选别的团队的库后保存，一次带团队与库', async () => {
     renderSettings(
       {},
       {
@@ -194,71 +212,35 @@ describe('TaskDetailSettings', () => {
     )
 
     fireEvent.click(screen.getByText('团队').closest('button')!)
-    fireEvent.click(screen.getByText('团队二').closest('button')!)
+    fireEvent.click(screen.getByRole('button', { name: '选择库三' }))
+    expect(mocks.updateTask).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button', { name: '保存' }))
 
-    expect(
-      screen
-        .getAllByRole('button')
-        .find(
-          (button) =>
-            button.textContent?.includes('团队') && button.textContent?.includes('团队二'),
-        ),
-    ).toBeInTheDocument()
-    expect(screen.getByText('未选择', { exact: true })).toBeInTheDocument()
+    await waitFor(() => expect(mocks.updateTask).toHaveBeenCalledTimes(1))
+    expect(mocks.updateTask).toHaveBeenCalledWith(5, { teamId: 2, repoId: 3 })
+  })
+
+  it('待办：选择器没选中任何库时保存禁用', () => {
+    renderSettings()
+
+    fireEvent.click(screen.getByText('代码库').closest('button')!)
     expect(screen.getByRole('button', { name: '保存' })).toBeDisabled()
     expect(mocks.updateTask).not.toHaveBeenCalled()
-    expect(mocks.toast.info).not.toHaveBeenCalledWith('已切换团队，请重新选择代码库')
   })
 
-  it('待办：换团队后选库保存，只发一次请求且同时带团队和库', async () => {
-    renderSettings(
-      {},
-      {
-        teams: [...TEAMS, { id: 2, name: '团队二' } as unknown as TeamConfig],
-        repos: [...REPOS, { id: 3, name: '库三', teamId: 2 } as unknown as RepoConfig],
-      },
-    )
-
-    fireEvent.click(screen.getByText('团队').closest('button')!)
-    fireEvent.click(screen.getByText('团队二').closest('button')!)
-    fireEvent.click(screen.getByText('代码库').closest('button')!)
-    fireEvent.click(screen.getByRole('button', { name: '选择库三' }))
-    fireEvent.click(screen.getByRole('button', { name: '保存' }))
-
-    await waitFor(() => expect(mocks.updateTask).toHaveBeenCalledTimes(1))
-    expect(mocks.updateTask).toHaveBeenCalledWith(
-      5,
-      expect.objectContaining({ teamId: 2, repoId: 3 }),
-    )
-  })
-
-  it('0 库团队加载中显示加载态，不提前显示空态', () => {
-    renderSettings({ teamId: 2, repoId: null }, { reposLoading: true })
-    expect(screen.getByText('加载中…')).toBeInTheDocument()
-    expect(screen.queryByText(/该团队没有可用的代码库/)).not.toBeInTheDocument()
-  })
-
-  it('0 库团队加载完成显示说明文字并禁用保存', () => {
-    renderSettings({ teamId: 2, repoId: null }, { reposLoading: false })
-    expect(screen.getByText(/该团队没有可用的代码库/)).toBeInTheDocument()
-    expect(screen.queryByText('代码库', { exact: true })?.closest('button')).toBeNull()
-    expect(screen.getByRole('button', { name: '保存' })).toBeDisabled()
-  })
-
-  it('任务所在库已归档：库照常显示、保存可用，不按“没有可用库”处理', async () => {
+  it('当前库已归档：卡片照常显示库名，选择器里没有可选库、保存禁用', () => {
     renderSettings(
       {},
       { repos: [{ id: 1, name: '库一', teamId: 1, archivedAt: 10 } as unknown as RepoConfig] },
     )
 
-    expect(screen.queryByText(/该团队没有可用的代码库/)).not.toBeInTheDocument()
+    // 任务所在库仍显示（用户要知道自己现在在哪）
     expect(screen.getByText('库一', { exact: true })).toBeInTheDocument()
-    const save = screen.getByRole('button', { name: '保存' })
-    expect(save).toBeEnabled()
-    fireEvent.click(save)
-    await waitFor(() => expect(mocks.updateTask).toHaveBeenCalledTimes(1))
-    // 库没变就不带 repoId；关键是保存没被“没有可用库”卡住
-    expect(mocks.updateTask).toHaveBeenCalledWith(5, expect.objectContaining({ title: '任务标题' }))
+    fireEvent.click(screen.getByText('代码库').closest('button')!)
+    // 归档库不可选，列表为空 → 没有可选项可点，保存禁用
+    expect(screen.queryByRole('button', { name: '选择库一' })).toBeNull()
+    expect(screen.getByRole('button', { name: '保存' })).toBeDisabled()
+    expect(mocks.updateTask).not.toHaveBeenCalled()
   })
 
   it('待办：任务凭证卡独立展示，移除即时生效、不再随保存提交', async () => {
@@ -292,12 +274,9 @@ describe('TaskDetailSettings', () => {
     await waitFor(() =>
       expect(revokeCredential).toHaveBeenCalledWith({ taskId: 5, credentialId: 11 }),
     )
-    fireEvent.click(screen.getByRole('button', { name: '保存' }))
-    await waitFor(() => expect(mocks.updateTask).toHaveBeenCalledTimes(1))
-    expect(mocks.updateTask).not.toHaveBeenCalledWith(
-      5,
-      expect.objectContaining({ credentialIds: expect.anything() }),
-    )
+    // 页面已没有大「保存」：凭证移除即时生效，不会随任何保存提交
+    expect(screen.queryByRole('button', { name: '保存' })).toBeNull()
+    expect(mocks.updateTask).not.toHaveBeenCalled()
   })
 
   it('代码库锁定：只读展示当前库，原因走 ⓘ toast 不铺开', () => {

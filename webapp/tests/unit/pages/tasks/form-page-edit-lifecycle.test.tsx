@@ -104,47 +104,35 @@ describe('任务编辑页生命周期变化', () => {
     useSessionStore.setState({ loadedTaskIds: { 5: true }, sessionIdsByTask: { 5: [] } } as never)
   })
 
-  it('阶段变化不应丢未保存标题/描述，也不提示', () => {
+  it('阶段变化后展示最新任务，不提示', () => {
     renderPage()
-    fireEvent.change(screen.getByPlaceholderText('输入任务标题...'), {
-      target: { value: '我的标题' },
-    })
-    fireEvent.change(screen.getByPlaceholderText('详细描述你的任务...'), {
-      target: { value: '我的描述' },
-    })
-
     updateTask({ workflowStage: 'developing' })
 
-    expect(screen.getByDisplayValue('我的标题')).toBeInTheDocument()
-    expect(screen.getByDisplayValue('我的描述')).toBeInTheDocument()
+    expect(screen.getByText('任务标题')).toBeInTheDocument()
     expect(mocks.toast).not.toHaveBeenCalled()
   })
 
-  it('待办被关闭时切只读并提示', () => {
+  it('待办被关闭时切只读并提示一次', () => {
     renderPage()
-    fireEvent.change(screen.getByPlaceholderText('输入任务标题...'), {
-      target: { value: '我的标题' },
-    })
-
     updateTask({ status: 'closed' })
 
     expect(screen.getByText('已关闭')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '编辑' })).toBeNull()
     expect(mocks.toast).toHaveBeenCalledWith('任务状态已更新，编辑表单已关闭')
   })
 
-  it('待办被分配 Agent 后回到待办，不复活旧草稿', () => {
+  it('待办被分配 Agent 后回到待办，展示远端最新标题', () => {
     renderPage()
-    fireEvent.change(screen.getByPlaceholderText('输入任务标题...'), {
-      target: { value: '我的标题' },
-    })
+    // 待办：标题、描述各有「编辑」
+    expect(screen.getAllByRole('button', { name: '编辑' })).toHaveLength(2)
 
     updateTask({ agentIds: [1] })
-    expect(screen.queryByPlaceholderText('输入任务标题...')).toBeNull()
+    // 进行中：描述只读，只剩标题「编辑」；切走时有一次状态提示
+    expect(screen.getAllByRole('button', { name: '编辑' })).toHaveLength(1)
     expect(mocks.toast).toHaveBeenCalledWith('任务状态已更新，编辑表单已关闭')
 
     updateTask({ agentIds: [], title: '远端标题', workflowStage: 'developing' })
-    expect(screen.getByDisplayValue('远端标题')).toBeInTheDocument()
-    expect(screen.queryByDisplayValue('我的标题')).toBeNull()
+    expect(screen.getByText('远端标题')).toBeInTheDocument()
   })
 
   it('进行中改标题时阶段变化，弹窗和输入都保留', () => {
@@ -170,7 +158,7 @@ describe('任务编辑页生命周期变化', () => {
     expect(mocks.toast).not.toHaveBeenCalled()
   })
 
-  it('进行中标题弹窗打开时移至待办，弹窗关闭、表单展示最新 task、不提示', () => {
+  it('进行中标题弹窗打开时移至待办，弹窗关闭、页面展示最新标题、不提示', () => {
     updateTask({ agentIds: [1] })
     renderPage()
     fireEvent.click(screen.getByRole('button', { name: '编辑' }))
@@ -179,7 +167,7 @@ describe('任务编辑页生命周期变化', () => {
     updateTask({ agentIds: [] })
 
     expect(screen.queryByRole('dialog', { name: '编辑任务标题' })).toBeNull()
-    expect(screen.getByPlaceholderText('输入任务标题...')).toHaveValue('任务标题')
+    expect(screen.getByText('任务标题')).toBeInTheDocument()
     expect(mocks.toast).not.toHaveBeenCalled()
   })
 

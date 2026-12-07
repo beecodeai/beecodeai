@@ -32,7 +32,7 @@ export function TaskFormPage() {
   const previousLifecycleRef = useRef<{ taskId: number; lifecycle: TaskLifecycle } | null>(null)
   const localPermanentCloseRef = useRef(false)
 
-  const { repos, fetchRepos, loading: reposLoading } = useRepoStore()
+  const { repos, fetchRepos } = useRepoStore()
   const { teams, fetchTeams } = useTeamStore()
   const { agents, fetchAgents } = useAgentStore()
   const loadTask = useTaskStore((state) => state.loadTask)
@@ -144,7 +144,6 @@ export function TaskFormPage() {
         agents={agents}
         repoEditable={repoEditable}
         repoLoading={repoLoading}
-        reposLoading={reposLoading}
         {...(repoLockReason ? { repoLockReason } : {})}
         activity={activity}
         onPermanentCloseChange={(active) => {
