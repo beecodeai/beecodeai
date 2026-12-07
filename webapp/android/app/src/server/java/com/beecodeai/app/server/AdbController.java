@@ -188,9 +188,37 @@ final class AdbController {
         ScheduledFuture<?> tick = scheduledTick;
         if (tick != null) tick.cancel(false);
         scheduledTick = null;
+        stopDiscovery();
         unregisterWirelessObserver();
         unregisterNetworkCallback();
         controlLog.write("watchdog stop");
+    }
+
+    /** 停看护时把 NSD 监听一并停掉，否则下次 startDiscovery 看到非空监听会直接跳过，服务重启后永远收不到新端口。 */
+    private void stopDiscovery() {
+        if (nsdManager == null) {
+            pairingListener = null;
+            connectListener = null;
+            return;
+        }
+        NsdManager.DiscoveryListener pairing = pairingListener;
+        pairingListener = null;
+        if (pairing != null) {
+            try {
+                nsdManager.stopServiceDiscovery(pairing);
+            } catch (Exception error) {
+                controlLog.write("pairing discovery stop failed " + error);
+            }
+        }
+        NsdManager.DiscoveryListener connect = connectListener;
+        connectListener = null;
+        if (connect != null) {
+            try {
+                nsdManager.stopServiceDiscovery(connect);
+            } catch (Exception error) {
+                controlLog.write("connect discovery stop failed " + error);
+            }
+        }
     }
 
     void startDiscovery() {
