@@ -54,7 +54,7 @@ const url = (await $\`browser start\`).text().trim()
 - Playwright：`chromium.connectOverCDP(url)`。
 - 不要用 http 入口（`browserURL`）：那里拿到的是不带 token 的地址，连不上。
 - 客户端库的兼容性跟 WebView 版本走：WebView 114 上 Puppeteer 拿不到页面、Playwright 报 `Browser context management is not supported`，这时用 raw CDP（`Target.getTargets` → `attachToTarget` → `Runtime.evaluate`）直接驱动。
-- 只有一个页面，不支持 `Target.createTarget`（新开标签）；需要新开独立渲染会话的工具不能把它当渲染后端（会报「不支持创建独立渲染会话」）。page 级 `/devtools/page/<id>` 不要用：WebView 不接受带 `?token=` 的 page 路径，而且 `Target.*` 在 page 端点上返回 `Not allowed`；统一用浏览器级地址。
+- 只有一个页面，不支持 `Target.createTarget`（新开标签）。要出图的工具可以复用这一页：先 `browser acquire` 拿独占、渲染完 `release`；平台只提供这一页，能不能复用由调用方自己定（`ezboti-gzh` 的做法是只复用 `about:blank` 或它自己的 `card-render.invalid`，其它页面直接报 `HTML_BACKEND_FAILED`、message「唯一页面不是空白页，无法安全复用」，不接管也不 reset），所以渲染前要保证页面空白。必须新开独立渲染会话、又没有单页复用能力的工具仍会报「不支持创建独立渲染会话」。page 级 `/devtools/page/<id>` 不要用：WebView 不接受带 `?token=` 的 page 路径，而且 `Target.*` 在 page 端点上返回 `Not allowed`；统一用浏览器级地址。
 
 ## 限制
 
