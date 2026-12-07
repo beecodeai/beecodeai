@@ -503,3 +503,106 @@ describe('呈报审查门禁', () => {
     expect(result.response.status).toBe(200)
   })
 })
+
+describe('提案 / 验收锚定用户评论（task 45597）', () => {
+  async function eventCount(): Promise<number> {
+    const row = await target.one('SELECT count(*)::int AS n FROM "taskEvents" WHERE "taskId"=1')
+    return Number(row?.n)
+  }
+
+  function proposalWithAnchor(anchor: number) {
+    return agentRpc('comment/create', {
+      taskId: 1,
+      content: `提案正文 ${mentionUser(humanId)}`,
+      workflowAction: 'proposal',
+      attachmentRefs: ['mention://attachment/1.md'],
+      reactionToEventId: anchor,
+    })
+  }
+
+  it('提案锚定用户评论：200，指针落库并随响应返回', async () => {
+    await setStage('discussing')
+    const anchor = await userSays('先看下提案')
+
+    const result = await proposalWithAnchor(anchor)
+    expect(result.response.status).toBe(200)
+    expect(result.body.reactionToEventId).toBe(anchor)
+
+    const row = await target.one(
+      'SELECT "type", "workflowAction", "reactionToEventId" FROM "taskEvents" WHERE "id"=$1',
+      [Number(result.body.id)],
+    )
+    expect(row.type).toBe('comment')
+    expect(row.workflowAction).toBe('proposal')
+    expect(Number(row.reactionToEventId)).toBe(anchor)
+  })
+
+  it('验收锚定用户评论：200，指针落库并随响应返回', async () => {
+    await setStage('developing')
+    const anchor = await userSays('验收文档呢')
+
+    const result = await agentRpc('comment/create', {
+      taskId: 1,
+      content: `验收正文 ${mentionUser(humanId)}`,
+      workflowAction: 'acceptance',
+      attachmentRefs: ['mention://attachment/1.md'],
+      reactionToEventId: anchor,
+    })
+    expect(result.response.status).toBe(200)
+    expect(result.body.reactionToEventId).toBe(anchor)
+
+    const row = await target.one(
+      'SELECT "type", "workflowAction", "reactionToEventId" FROM "taskEvents" WHERE "id"=$1',
+      [Number(result.body.id)],
+    )
+    expect(row.type).toBe('comment')
+    expect(row.workflowAction).toBe('acceptance')
+    expect(Number(row.reactionToEventId)).toBe(anchor)
+  })
+
+  it('锚点不存在或属于别的任务：400 InvalidParams 且不落库', async () => {
+    await setStage('discussing')
+    await target.client.query(
+      'INSERT INTO "tasks" ("id","repoId","title","status","agentIds","executorAgentId","reviewerAgentId","workflowStage","privilegedMode","ownerUserId","createdAt","updatedAt") VALUES (2,1,$1,$2,$3::jsonb,1,1,$4,false,1,1,1)',
+      ['别的任务', 'open', '[1]', 'discussing'],
+    )
+    await target.client.query(
+      'INSERT INTO "taskEvents" ("id","taskId","type","authorType","content","createdAt") VALUES ($1,$2,$3,$4,$5,1)',
+      [9001, 2, 'comment', 'user', '别的任务的评论'],
+    )
+
+    for (const anchor of [99999999, 9001]) {
+      const before = await eventCount()
+      const result = await proposalWithAnchor(anchor)
+      expect(result.response.status).toBe(400)
+      expect(result.body.code).toBe('InvalidParams')
+      expect(await eventCount()).toBe(before)
+    }
+  })
+
+  it('锚点是轻回复：400 InvalidParams 且不落库', async () => {
+    await setStage('discussing')
+    const replyTarget = await userSays('先回我一句')
+    const reaction = await rpc('comment/create', {
+      taskId: 1,
+      content: '👍',
+      reactionToEventId: replyTarget,
+    })
+    expect(reaction.response.status).toBe(200)
+
+    const before = await eventCount()
+    const result = await proposalWithAnchor(Number(reaction.body.id))
+    expect(result.response.status).toBe(400)
+    expect(result.body.code).toBe('InvalidParams')
+    expect(await eventCount()).toBe(before)
+  })
+
+  it('回归：reject 仍必须指向呈报', async () => {
+    const plain = await agentRpc('comment/create', { taskId: 1, content: '普通评论' })
+    expect(plain.response.status).toBe(200)
+
+    const result = await reviewerReject(Number(plain.body.id))
+    expect(result.response.status).toBe(400)
+    expect(result.body.message).toBe('审查对象必须是呈报：提案、验收或 @ 用户的汇报')
+  })
+})
