@@ -55,7 +55,7 @@ afterEach(() => {
 function renderSheet(props: Partial<React.ComponentProps<typeof FullscreenSheet>> = {}) {
   const onClose = vi.fn()
   const result = render(
-    <FullscreenSheet open onClose={onClose} title="整页标题" {...props}>
+    <FullscreenSheet open onClose={onClose} title="整页标题" variant="form" {...props}>
       内容
     </FullscreenSheet>,
   )

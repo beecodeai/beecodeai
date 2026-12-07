@@ -700,7 +700,7 @@ export function CreateTaskDialog() {
           onClose={annotation.cancel}
           title={annotation.target.name || '图片'}
           header={null}
-          contentWidth="full"
+          variant="viewer"
           bodyClassName="relative overflow-hidden"
           footer={
             <ImageAnnotationActions

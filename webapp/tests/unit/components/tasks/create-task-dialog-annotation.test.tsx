@@ -177,6 +177,8 @@ describe('创建任务层：图片标注接线', () => {
     fireEvent.click(screen.getByRole('button', { name: '点图' }))
     expect(await screen.findByText('标注画布')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '完成' })).toBeInTheDocument()
+    // 标注页是图像画布：桌面也保持整页（viewer），不能退回表单档的 768 卡片。
+    expect(screen.getByRole('dialog')).toHaveAttribute('data-shell', 'page')
 
     fireEvent.click(screen.getByRole('button', { name: '完成' }))
     await waitFor(() => expect(screen.queryByText('标注画布')).toBeNull())
