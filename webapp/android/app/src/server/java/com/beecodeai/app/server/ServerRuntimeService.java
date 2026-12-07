@@ -1066,6 +1066,7 @@ public class ServerRuntimeService extends Service {
             AdbController adb = AdbController.get(this);
             adb.startDiscovery();
             adb.refresh(true);
+            adb.startWatchdog();
         } catch (Throwable error) {
             if (cancelled) return;
             Log.e(TAG, "runtime failed", error);
@@ -1468,6 +1469,9 @@ public class ServerRuntimeService extends Service {
         refreshNotification();
         daemonDetail = "";
         writeLog(log, "daemon: started");
+        AdbController adb = AdbController.get(this);
+        adb.startDiscovery();
+        adb.startWatchdog();
         final long daemonProcessStartedAt = daemonStartedAt;
         Thread watcher = new Thread(() -> {
             int code = -1;
@@ -2099,6 +2103,7 @@ public class ServerRuntimeService extends Service {
             cleanup.start();
         }
         mainHandler.removeCallbacksAndMessages(null);
+        AdbController.get(this).onRuntimeStopped();
         if (instance == this) instance = null;
         // 服务销毁时子进程随之被 killChildren 清掉；把 RUNNING 收回未启动，
         // 否则上面 onStartCommand 的守卫会挡住下一次启动，界面停在假的“运行中”。

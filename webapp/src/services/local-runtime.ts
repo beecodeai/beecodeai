@@ -36,6 +36,8 @@ export type LocalAdbState =
   | 'connected'
   | 'disconnected'
   | 'disabled'
+  | 'searching'
+  | 'needs_pair'
 /** 虚拟屏幕的三态：off = 没建屏；on = 屏幕已打开；unsupported = Android < 13。 */
 export type LocalScreenState = 'off' | 'on' | 'unsupported'
 /** 浏览器状态；starting 覆盖建 WebView 和 :browser 进程被回收后的重启窗口。 */
@@ -209,9 +211,9 @@ export interface LocalRuntimePlugin {
   pairAdb(options: { code: string }): Promise<void>
   enableAdb(): Promise<void>
   disableAdb(): Promise<void>
-  /** 本机服务侧诊断日志的元信息：8 段，不含正文。 */
+  /** 本机服务侧诊断日志的元信息：9 段，不含正文。 */
   readLogs(): Promise<{ segments: LocalLogSegment[] }>
-  /** 预览：8 段，每段最近 50 行；读不到的段带 error。 */
+  /** 预览：9 段，每段最近 50 行；读不到的段带 error。 */
   readLogPreview(): Promise<{ segments: LocalLogPreviewSegment[] }>
   /** 由 JS 指定文件，原生只读首行 / 尾行，返回客户端日志的时间范围。 */
   readLogEdgeLines(options: { files: string[] }): Promise<{

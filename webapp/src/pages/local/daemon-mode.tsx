@@ -11,7 +11,6 @@ import { useLocalViewerStatus } from '@/hooks/use-local-viewer'
 import { errorText } from '@/lib/sdk'
 import { onForeground } from '@/services/app-lifecycle'
 import {
-  type LocalAdbState,
   type LocalRuntimeStatus,
   type LocalViewerSource,
   localRuntime,
@@ -21,8 +20,10 @@ import { FileAccessCard } from './file-access-card'
 import { ScreenViewer } from './screen-viewer'
 import {
   AutoStartGuide,
+  adbAction,
   adbDescription,
   adbInfo,
+  adbSheetMode,
   browserInfo,
   Card,
   Dot,
@@ -145,15 +146,6 @@ function InfoRow({ label, children }: { label: string; children: React.ReactNode
       <div className="flex min-w-0 items-center gap-1.5">{children}</div>
     </div>
   )
-}
-
-function adbAction(state: LocalAdbState) {
-  if (state === 'connected') return '关闭'
-  if (state === 'disabled') return '开启'
-  if (state === 'off') return '开启无线调试'
-  if (state === 'waiting_pair') return '继续配对'
-  if (state === 'disconnected') return '检测'
-  return null
 }
 
 interface DaemonModePageProps {
@@ -312,14 +304,14 @@ export function DaemonModePage({ status, refresh }: DaemonModePageProps) {
       })
       return
     }
-    if (adb.state === 'disconnected') {
-      void runAction('adb', async () => {
-        await localRuntime.refreshAdb()
-        await refresh()
-      })
-      return
+    if (
+      adb.state === 'off' ||
+      adb.state === 'waiting_pair' ||
+      adb.state === 'needs_pair' ||
+      adb.state === 'disconnected'
+    ) {
+      setDeviceOpen(true)
     }
-    setDeviceOpen(true)
   }, [adb.state, busy, runAction, refresh])
 
   // 首次进入、回到前台、以及按状态定的复查节拍：接入中要快，稳定后放慢。
@@ -334,13 +326,25 @@ export function DaemonModePage({ status, refresh }: DaemonModePageProps) {
   useEffect(() => {
     let delay: number | null = null
     if (daemon.state === 'starting') delay = 1_000
-    else if (daemon.state === 'running') delay = daemon.link === 'connecting' ? 2_000 : 30_000
+    else if (daemon.state === 'running') {
+      delay = daemon.link === 'connecting' ? 2_000 : 30_000
+    }
     if (delay === null) return
     const timer = setInterval(() => {
       if (!document.hidden) void refreshInfo()
     }, delay)
     return () => clearInterval(timer)
   }, [daemon.state, daemon.link, refreshInfo])
+
+  // 设备控制卡按 adb 状态读本地状态（不查服务器）：未连接 2s、已连接 30s。
+  useEffect(() => {
+    if (daemon.state !== 'running') return
+    const delay = adb.state === 'connected' ? 30_000 : 2_000
+    const timer = setInterval(() => {
+      if (!document.hidden) void refresh()
+    }, delay)
+    return () => clearInterval(timer)
+  }, [daemon.state, adb.state, refresh])
 
   const header = (
     <PageHeader
@@ -483,7 +487,7 @@ export function DaemonModePage({ status, refresh }: DaemonModePageProps) {
                 </div>
               </div>
               <p className="mt-1 text-[15px] leading-6 text-muted-foreground">
-                {adbDescription(adbState, 'daemon')}
+                {adbDescription(adbState, 'daemon', adb.paired)}
               </p>
             </div>
 
@@ -626,6 +630,7 @@ export function DaemonModePage({ status, refresh }: DaemonModePageProps) {
       />
       <DeviceControlSheet
         open={deviceOpen}
+        mode={adbSheetMode(adb.state)}
         adb={adb ? { state: adb.state, detail: adb.detail } : null}
         onClose={() => {
           setDeviceOpen(false)
@@ -633,7 +638,11 @@ export function DaemonModePage({ status, refresh }: DaemonModePageProps) {
         }}
       />
       {viewerSource ? (
-        <ScreenViewer source={viewerSource} onClose={() => setViewerSource(null)} />
+        <ScreenViewer
+          source={viewerSource}
+          deviceControl={adb.state}
+          onClose={() => setViewerSource(null)}
+        />
       ) : null}
     </PageLayout>
   )

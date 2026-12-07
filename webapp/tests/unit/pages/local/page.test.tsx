@@ -133,16 +133,17 @@ describe('设备控制按钮', () => {
     expect(await screen.findByRole('button', { name: '关闭' })).toBeInTheDocument()
   })
 
-  it('未连接时点「检测」调用 refreshAdb 并等到连接', async () => {
+  it('未连接时点「重新配对」打开配对弹层并开始查找', async () => {
     mocks.status.mockResolvedValue(localStatus('disconnected'))
     renderPage()
 
-    const button = await screen.findByRole('button', { name: '检测' })
-    mocks.status.mockResolvedValue(localStatus('connected'))
+    const button = await screen.findByRole('button', { name: '重新配对' })
     fireEvent.click(button)
 
     await waitFor(() => expect(mocks.refreshAdb).toHaveBeenCalledTimes(1))
-    expect(await screen.findByRole('button', { name: '关闭' })).toBeInTheDocument()
+    expect(
+      await screen.findByText('按系统弹窗输入 6 位配对码；配对成功后会自动连接。'),
+    ).toBeInTheDocument()
   })
 })
 

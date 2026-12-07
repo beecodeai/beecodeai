@@ -39,7 +39,7 @@ describe('画面查看器', () => {
     render(<ScreenViewer source="screen" onClose={() => undefined} />)
 
     expect(await screen.findByText('现在没有画面')).toBeInTheDocument()
-    expect(screen.getByText('先在上一行点「检测」。')).toBeInTheDocument()
+    expect(screen.getByText('先等设备控制自动重试；一直连不上可重新配对。')).toBeInTheDocument()
     expect(mocks.startViewer).not.toHaveBeenCalled()
   })
 

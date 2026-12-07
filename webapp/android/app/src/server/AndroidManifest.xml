@@ -5,6 +5,8 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <!-- 网络变化回调：Wi-Fi/Tailscale 切换后重新发现无线调试端口。 -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <!-- Agent 要直接处理手机里已有的文件：主机版 target 28，READ + WRITE 覆盖共享存储（Android/data 除外），
          不需要 MANAGE_EXTERNAL_STORAGE。main 清单里这两个权限带 maxSdkVersion 限制，这里整条替换掉。 -->
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" tools:node="replace" />
