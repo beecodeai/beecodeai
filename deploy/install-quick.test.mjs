@@ -201,6 +201,13 @@ case "$url" in
     exit 0
     ;;
   *api/server/health)
+    if [ -n "\${STUB_HEALTH_FAIL_AFTER:-}" ]; then
+      _count="\${STUB_LOG:?}.health_calls"
+      _n=$(cat "$_count" 2>/dev/null || printf 0)
+      _n=$((_n + 1))
+      printf '%s' "$_n" >"$_count"
+      [ "$_n" -gt "\${STUB_HEALTH_FAIL_AFTER}" ] && exit 22
+    fi
     [ "\${STUB_HEALTH_FAIL:-0}" = "1" ] && exit 22
     if [ -n "\${STUB_HEALTH_BODY:-}" ]; then
       emit "$STUB_HEALTH_BODY"
@@ -1935,7 +1942,8 @@ test("服务端访问不到：server.unreachable + 退出码 1 + 联系行", asy
 	const dir = makeDir();
 	try {
 		const env = makeEnv(dir);
-		const result = await runInstaller(env, [], { STUB_HEALTH_FAIL: "1" });
+		// 等就绪时 health 必须正常（否则会先在 ready_timeout 失败）；到接入器阶段才不可达。
+		const result = await runInstaller(env, [], { STUB_HEALTH_FAIL_AFTER: "1" });
 		assert.equal(result.code, 1);
 		assert.equal(endBodies(env).at(-1).code, "server.unreachable");
 		assert.equal(endBodies(env).at(-1).message, undefined);
@@ -2164,7 +2172,7 @@ test("daemon.bootstrap_failed：引导脚本原始输出进 message，且不发 
 	}
 });
 
-test("server.ready_timeout：health 的 state/error 进 install/end.message", async () => {
+test("server.ready_timeout：healthy / starting 也要探测 health，超时带 state/error", async () => {
 	const dir = makeDir();
 	try {
 		const env = makeEnv(dir);
@@ -2182,26 +2190,81 @@ test("server.ready_timeout：health 的 state/error 进 install/end.message", as
 			'curl_local() { curl --noproxy "*" "$@"; }',
 			"wait_ready beecodeai-server-prod 4 server",
 		].join("\n");
-		const result = await runBash(
-			dir,
-			'export PATH="' + env.bin + ':$PATH"\n' +
-				'export STUB_LOG="' + env.env.STUB_LOG + '"\n' +
-				"export STUB_CONTAINER_STATUS=running\n" +
-				'export STUB_HEALTH_BODY=\'{"ready":false,"state":"initialization_failed","error":"bootstrap_failed"}\'\n' +
-				script,
-		);
-		assert.equal(result.code, 1);
-		assert.match(result.stderr, /服务端健康状态：/, "本机仍要打出完整 health body");
-		const ends = endBodies(env);
-		assert.equal(ends.length, 1);
-		assert.equal(ends[0].code, "server.ready_timeout");
-		assert.equal(ends[0].message, "state=initialization_failed error=bootstrap_failed");
+		for (const status of ["healthy", "starting"]) {
+			rmSync(env.env.STUB_LOG, { force: true });
+			const result = await runBash(
+				dir,
+				'export PATH="' + env.bin + ':$PATH"\n' +
+					'export STUB_LOG="' + env.env.STUB_LOG + '"\n' +
+					"export STUB_CONTAINER_STATUS=" + status + "\n" +
+					'export STUB_HEALTH_BODY=\'{"ready":false,"state":"initialization_failed","error":"bootstrap_failed"}\'\n' +
+					script,
+			);
+			assert.equal(result.code, 1, status);
+			assert.match(result.stderr, /服务端健康状态：/, "本机仍要打出完整 health body：" + status);
+			const ends = endBodies(env);
+			assert.equal(ends.length, 1, status);
+			assert.equal(ends[0].code, "server.ready_timeout");
+			assert.equal(ends[0].message, "state=initialization_failed error=bootstrap_failed", status);
+		}
 	} finally {
 		rmSync(dir, { recursive: true, force: true });
 	}
 });
 
-test("health 摘要：没响应写 unreachable，没有 error 只带 state，--only-server 同样带", async () => {
+test("server.ready_timeout：最后一次探测没响应时带 last_state，不把旧状态当成当前 state", async () => {
+	const dir = makeDir();
+	try {
+		const env = makeEnv(dir);
+		const calls = join(dir, "health-calls.txt");
+		const script = [
+			INCLUDES["# __INCLUDE_JSON_LIB__"],
+			INCLUDES["# __INCLUDE_REPORT__"],
+			"export BEECODEAI_SERVER_ID=srv-health",
+			"export STARTED=1",
+			"export INSTALL_API_ORIGIN=http://site.test",
+			"export SITE_URL=http://site.test",
+			"export FAIL_EXIT_CODE=1",
+			'HEALTH_CALLS="' + calls + '"',
+			': > "$HEALTH_CALLS"',
+			extractFunction("server_http_ready"),
+			extractFunction("wait_ready"),
+			'docker_() { command docker "$@"; }',
+			"curl_local() {",
+			"  local n",
+			'  n=$(cat "$HEALTH_CALLS")',
+			"  n=$((n + 1))",
+			'  printf "%s" "$n" > "$HEALTH_CALLS"',
+			'  if [ "$n" -eq 1 ]; then',
+			'    printf \'{"ready":false,"state":"database_unavailable","error":"auth_failed"}\'',
+			"    return 0",
+			"  fi",
+			"  return 22",
+			"}",
+			"wait_ready beecodeai-server-prod 4 server",
+		].join("\n");
+		const result = await runBash(
+			dir,
+			'export PATH="' + env.bin + ':$PATH"\n' +
+				'export STUB_LOG="' + env.env.STUB_LOG + '"\n' +
+				"export STUB_CONTAINER_STATUS=healthy\n" +
+				script,
+		);
+		assert.equal(result.code, 1);
+		assert.match(result.stderr, /服务端健康状态：/, "保留的超时前状态仍要打给本机看");
+		const ends = endBodies(env);
+		assert.equal(ends.length, 1);
+		assert.equal(ends[0].code, "server.ready_timeout");
+		assert.equal(
+			ends[0].message,
+			"state=unreachable last_state=database_unavailable last_error=auth_failed",
+		);
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+});
+
+test("health 摘要：没响应写 unreachable，没有 error 只带 state，server 三个失败码同口径", async () => {
 	const dir = makeDir();
 	try {
 		const env = makeEnv(dir);
@@ -2226,6 +2289,12 @@ test("health 摘要：没响应写 unreachable，没有 error 只带 state，--o
 				body: '{"ready":false,"state":"database_unavailable","error":"auth_failed"}',
 				message: "state=database_unavailable error=auth_failed",
 			},
+			{
+				code: "server.start_failed",
+				body: '{"ready":false,"state":"database_unavailable","error":"auth_failed"}',
+				message: "state=database_unavailable error=auth_failed",
+			},
+			{ code: "server.start_failed", body: "", message: "state=unreachable" },
 		];
 		for (const item of cases) {
 			rmSync(env.env.STUB_LOG, { force: true });
@@ -2317,7 +2386,7 @@ test("PUBLIC_URL 是本机地址时，接入器引导脚本下载也绕代理", 
 	}
 });
 
-test("wait_ready：running 或 inspect 为空且 HTTP 不可达时不能判定就绪", async () => {
+test("wait_ready：healthy / starting / running / 读不到但 HTTP 不可达时不能判定就绪", async () => {
 	const dir = makeDir();
 	try {
 		const env = makeEnv(dir);
@@ -2329,7 +2398,7 @@ test("wait_ready：running 或 inspect 为空且 HTTP 不可达时不能判定�
 			'fail() { printf "FAIL %s %s\\n" "$1" "$2"; exit 1; }',
 			"wait_ready beecodeai-server-prod 4 server",
 		].join("\n");
-		for (const status of ["running", ""]) {
+		for (const status of ["healthy", "starting", "running", ""]) {
 			const result = await runBash(
 				dir,
 				'export PATH="' + env.bin + ':$PATH"\n' +
