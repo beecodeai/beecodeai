@@ -32,6 +32,7 @@ import {
 } from './task-collaboration.js'
 import { resolveAuthorizableCredentialIds } from './task-credentials.js'
 import { inferTaskOwnerOnAgentAssignment, lockTaskRows, recordTaskEvent } from './task-events.js'
+import { resolveOwnerAccess } from './task-owner-access.js'
 import { CARD_MAX_TOKENS, LIGHT_REPLY_MAX_BYTES } from './workflow-config.js'
 import { readWorkflowAction, WORKFLOW_ACTIONS } from './workflow-labels.js'
 import { applyWorkflow } from './workflow-routes.js'
@@ -328,6 +329,13 @@ const commentCreate: RpcHandler = async (ctx, raw) => {
         if (current.status !== 'open')
           throw new RpcError('InvalidParams', '任务已关闭，不能变更成员')
         requested.push(...input.agentChanges)
+      }
+
+      // 已关闭的任务只读：没有负责人权限的 Agent 写进来的评论没人处理，只会变成死信。
+      // 负责人权限（负责人本人 / 特权执行者 / 直属父 executor）照常，用于关闭后补充说明。
+      if (current.status !== 'open' && author.type === 'agent') {
+        const owner = await resolveOwnerAccess(tx, current, author, authorTaskForAccess)
+        if (!owner.ownerForm) throw new RpcError('TaskClosed', '评论不能发给已关闭的任务')
       }
 
       // 职责目标必须是成员：--executor / --reviewer 指定非成员时先加入（暂停的恢复），

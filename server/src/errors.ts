@@ -39,7 +39,7 @@ export const ErrorCode = {
   AttachmentReferenceMismatch: 'AttachmentReferenceMismatch',
   WorkfileReferenceMismatch: 'WorkfileReferenceMismatch',
   WorkfileUnavailable: 'WorkfileUnavailable',
-  /** 大文件上传（任务 45208） */
+  /** 任务已关闭（只读操作被拒绝） */
   TaskClosed: 'TaskClosed',
   WorkfileTargetMissing: 'WorkfileTargetMissing',
   UploadOffsetMismatch: 'UploadOffsetMismatch',
