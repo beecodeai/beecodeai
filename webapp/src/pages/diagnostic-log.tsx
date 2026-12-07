@@ -174,7 +174,7 @@ export function DiagnosticLogPage() {
   )
   // 占用大小 = 客户端 + 本机服务全部日志；不展示容量上限，也不单独拆本机服务那一块。
   const totalBytes = (summary?.bytes ?? 0) + serverBytes
-  // 时间范围同样覆盖全部段：客户端来自 summary，本机 9 段取各自首尾行。
+  // 时间范围同样覆盖全部段：客户端来自 summary，本机各段取各自首尾行。
   const rangeText = formatDiagnosticRange(
     earliest([summary?.oldest ?? null, ...serverSegments.map((item) => item.oldest ?? null)]),
     latest([summary?.newest ?? null, ...serverSegments.map((item) => item.newest ?? null)]),
