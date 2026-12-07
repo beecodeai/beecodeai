@@ -22,8 +22,7 @@ use std::process::{Output, Stdio};
 use std::ptr::{null, null_mut};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use windows_sys::Win32::Foundation::{
-    CloseHandle, GetLastError, SetHandleInformation, HANDLE, HANDLE_FLAG_INHERIT, SYSTEMTIME,
-    WAIT_OBJECT_0,
+    CloseHandle, GetLastError, SetHandleInformation, HANDLE, HANDLE_FLAG_INHERIT, WAIT_OBJECT_0,
 };
 use windows_sys::Win32::Networking::WinHttp::{
     WinHttpCloseHandle, WinHttpConnect, WinHttpOpen, WinHttpOpenRequest, WinHttpQueryDataAvailable,
@@ -38,7 +37,6 @@ use windows_sys::Win32::System::JobObjects::{
     JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
 };
 use windows_sys::Win32::System::Power::SetThreadExecutionState;
-use windows_sys::Win32::System::SystemInformation::GetLocalTime;
 use windows_sys::Win32::System::Threading::{
     CreateProcessW, GetExitCodeProcess, OpenProcess, ResumeThread, TerminateProcess,
     WaitForSingleObject, CREATE_NO_WINDOW, CREATE_SUSPENDED, CREATE_UNICODE_ENVIRONMENT, INFINITE,
@@ -46,7 +44,6 @@ use windows_sys::Win32::System::Threading::{
 };
 
 const STILL_ACTIVE: u32 = 259;
-const MAX_LOG_BYTES: u64 = 10 * 1024 * 1024;
 const VERSION_PROBE_TIMEOUT: Duration = Duration::from_secs(5);
 const INSPECT_TIMEOUT: Duration = Duration::from_secs(10);
 const INSPECT_TIMEOUT_HOOK: Duration = Duration::from_secs(4);
@@ -303,18 +300,6 @@ fn log_handles(path: &Path) -> Result<(File, File), String> {
         .parent()
         .ok_or_else(|| "log path has no parent".to_owned())?;
     std::fs::create_dir_all(parent).map_err(|error| error.to_string())?;
-    if let Ok(metadata) = std::fs::metadata(path) {
-        if metadata.len() >= MAX_LOG_BYTES {
-            let first_backup = path.with_extension("log.1");
-            let second_backup = path.with_extension("log.2");
-            let _ = std::fs::remove_file(&second_backup);
-            if first_backup.exists() {
-                std::fs::rename(&first_backup, &second_backup)
-                    .map_err(|error| error.to_string())?;
-            }
-            std::fs::rename(path, &first_backup).map_err(|error| error.to_string())?;
-        }
-    }
     let stdout = OpenOptions::new()
         .create(true)
         .append(true)
@@ -1239,32 +1224,18 @@ fn probe_build_id(program: &Path) -> Result<String, String> {
     run_version(program, VERSION_PROBE_TIMEOUT)
 }
 
-/// 当前用户本地时间，用于 desktop.log 行首。
-fn local_timestamp() -> String {
-    let mut time: SYSTEMTIME = unsafe { std::mem::zeroed() };
-    unsafe { GetLocalTime(&mut time) };
-    format!(
-        "{:04}-{:02}-{:02} {:02}:{:02}:{:02}",
-        time.wYear, time.wMonth, time.wDay, time.wHour, time.wMinute, time.wSecond
-    )
-}
-
 /// Host 自己的日志：计划任务里没人收 stderr，desktop.log 是唯一落点。
 fn desktop_log(paths: &DesktopPaths, message: &str) {
     let path = paths.bin_dir.join("logs").join("desktop.log");
     if let Some(parent) = path.parent() {
         let _ = fs::create_dir_all(parent);
     }
-    if let Ok(metadata) = fs::metadata(&path) {
-        if metadata.len() >= MAX_LOG_BYTES {
-            let backup = path.with_extension("log.1");
-            // Windows 的 rename 在目标已存在时失败，先删掉上一份备份。
-            let _ = fs::remove_file(&backup);
-            let _ = fs::rename(&path, &backup);
-        }
-    }
     if let Ok(mut file) = OpenOptions::new().create(true).append(true).open(&path) {
-        let _ = writeln!(file, "{} {message}", local_timestamp());
+        let _ = writeln!(
+            file,
+            "{} {message}",
+            crate::desktop::logs::local_timestamp()
+        );
     }
     eprintln!("BeeCodeAI desktop: {message}");
 }
@@ -1907,6 +1878,10 @@ fn daemon_host_loop() -> Result<(), String> {
     // 电源请求必须与 daemon_host_loop 主循环同线程：只在这里 set/clear，GUI 不跨线程调 API。
     let mut power = PowerRequest::default();
     loop {
+        // 日志滚动：复用 host 守护循环的 10 秒节拍，不新增定时器。
+        for warning in crate::desktop::logs::trim_logs(&paths.bin_dir.join("logs")) {
+            desktop_log(&paths, &warning);
+        }
         if std::fs::metadata(quit_marker_path()).is_ok() {
             power.set(false);
             let _ = supervisor.stop();
