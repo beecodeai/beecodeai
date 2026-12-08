@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import { createWriteStream, mkdirSync, rmSync } from 'node:fs'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { join } from 'node:path'
@@ -71,6 +72,8 @@ export async function handleAttachmentStreamUpload(
   let invalid = false
   let tooLarge = false
   let sizeBytes = 0
+  // 与 sizeBytes 同一批字节累计内容摘要：落库时用于同任务内复用已有附件，不再额外读一遍文件。
+  const contentHash = createHash('sha256')
   let output: ReturnType<typeof createWriteStream> | undefined
   let writeFinished: Promise<void> | undefined
 
@@ -153,6 +156,7 @@ export async function handleAttachmentStreamUpload(
       output.on('error', fail)
       file.on('data', (chunk: Buffer) => {
         sizeBytes += chunk.length
+        contentHash.update(chunk)
       })
       file.on('limit', () => {
         tooLarge = true
@@ -198,6 +202,7 @@ export async function handleAttachmentStreamUpload(
           ...metadata,
           tempPath,
           sizeBytes,
+          contentHash: contentHash.digest(),
           actor,
           isAgentUpload,
           requestId,
