@@ -300,6 +300,9 @@ public class ServerRuntimeService extends Service {
             }
             // 和本机服务启动一样先清掉上一轮的运行环境进程：不再有接管，统一「先清干净，再拉起」。
             reclaimRuntime(dataRoot, log);
+            // 接入器模式不跑本机服务组件：上一次运行（切换用法前）可能还留着 :search 绑定。
+            // 留着的话旧 Meilisearch 继续占端口，切回本机服务时新端口等不到、搜索降级。
+            stopSearch();
             if (daemonCancelled) {
                 // 用户在安装期间点了停止/退出：不要再拉起一个没人管的接入器。
                 stopDaemonStart();
