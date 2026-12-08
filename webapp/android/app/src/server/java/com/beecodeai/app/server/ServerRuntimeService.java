@@ -1599,7 +1599,9 @@ public class ServerRuntimeService extends Service {
     /** 绑定 :daemon；绑定方是前台服务，所以该进程按前台优先级常驻。 */
     private void bindDaemon(File root, File dataRoot, File daemonDir, FileOutputStream log) {
         File bun = new File(root, "usr/bin/bun");
-        File lib = new File(root, "usr/lib/libbunhost.so");
+        // 两个库分工不同：宿主由 System.load 载入（只导出 JNI），运行时由宿主 dlopen（才有 bun_embed_*）。
+        File host = new File(root, "usr/lib/libbunhost.so");
+        File runtime = new File(root, "usr/lib/libbun.so");
         File entry = new File(root, "daemon/index.js");
         java.util.Map<String, String> env = runtimeEnvironment(root, dataRoot);
         applyAgentExecShim(env, root, dataRoot);
@@ -1618,7 +1620,8 @@ public class ServerRuntimeService extends Service {
                 .putExtra(DaemonService.EXTRA_ENVP, envp)
                 .putExtra(DaemonService.EXTRA_LOG, new File(dataRoot, "daemon.log").getAbsolutePath())
                 .putExtra(DaemonService.EXTRA_CWD, root.getAbsolutePath())
-                .putExtra(DaemonService.EXTRA_LIB, lib.getAbsolutePath());
+                .putExtra(DaemonService.EXTRA_HOST, host.getAbsolutePath())
+                .putExtra(DaemonService.EXTRA_LIB, runtime.getAbsolutePath());
         if (daemonConnection == null) daemonConnection = new DaemonConnection();
         try {
             daemonBound = bindService(intent, daemonConnection, BIND_AUTO_CREATE | BIND_ABOVE_CLIENT);

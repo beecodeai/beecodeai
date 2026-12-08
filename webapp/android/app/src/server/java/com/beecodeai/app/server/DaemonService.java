@@ -29,6 +29,9 @@ public class DaemonService extends Service {
     public static final String EXTRA_ENVP = "envp";
     public static final String EXTRA_LOG = "log";
     public static final String EXTRA_CWD = "cwd";
+    /** 要 System.load 的宿主库（libbunhost.so）。 */
+    public static final String EXTRA_HOST = "host";
+    /** 宿主 dlopen 的运行时（libbun.so）。两个库不能混：宿主只导出 JNI，运行时才有 bun_embed_*。 */
     public static final String EXTRA_LIB = "lib";
 
     private static final String TAG = "BeeDaemon";
@@ -66,39 +69,42 @@ public class DaemonService extends Service {
         if (started) return;
         started = true;
         if (intent == null) {
-            Log.w(TAG, "missing intent; cannot start daemon");
-            stopSelf();
+            fail("daemon: intent 缺失，无法启动", false);
             return;
         }
         String[] argv = intent.getStringArrayExtra(EXTRA_ARGV);
         String[] envp = intent.getStringArrayExtra(EXTRA_ENVP);
         String log = intent.getStringExtra(EXTRA_LOG);
         String cwd = intent.getStringExtra(EXTRA_CWD);
+        String host = intent.getStringExtra(EXTRA_HOST);
         String lib = intent.getStringExtra(EXTRA_LIB);
-        if (argv == null || argv.length == 0 || envp == null || log == null || cwd == null || lib == null) {
-            appendLog(log, "daemon: intent 缺少 argv/envp/log/cwd/lib，无法启动");
-            stopSelf();
+        // 先落定日志路径：后面任何一条失败都要能写进用户看得到的 daemon.log。
+        logPath = log;
+        if (argv == null || argv.length == 0 || envp == null || log == null || cwd == null
+                || host == null || lib == null) {
+            fail("daemon: intent 缺少 argv/envp/log/cwd/host/lib，无法启动", false);
             return;
         }
-        logPath = log;
-        File library = new File(lib);
-        if (!library.isFile()) {
-            appendLog(log, "daemon: 缺少共享库 " + library);
-            stopSelf();
+        File hostLibrary = new File(host);
+        File bunLibrary = new File(lib);
+        if (!hostLibrary.isFile()) {
+            fail("daemon: 缺少宿主库 " + hostLibrary, true);
+            return;
+        }
+        if (!bunLibrary.isFile()) {
+            fail("daemon: 缺少运行时 " + bunLibrary, true);
             return;
         }
         try {
-            System.load(library.getAbsolutePath());
+            System.load(hostLibrary.getAbsolutePath());
             loaded = true;
         } catch (Throwable error) {
-            appendLog(log, "daemon: 加载共享库失败：" + error);
-            stopSelf();
+            fail("daemon: 加载宿主库失败：" + error, true);
             return;
         }
         int code = BunHost.nativeStart(argv, envp, log, cwd, lib);
         if (code != 0) {
-            appendLog(log, "daemon: nativeStart 失败 code=" + code + " " + BunHost.nativeLastError());
-            stopSelf();
+            fail("daemon: nativeStart 失败 code=" + code + " " + BunHost.nativeLastError(), true);
             return;
         }
         watchStartup(log);
@@ -113,8 +119,7 @@ public class DaemonService extends Service {
             long deadline = System.currentTimeMillis() + START_TIMEOUT_MS;
             while (System.currentTimeMillis() < deadline) {
                 if (BunHost.nativeStatus() == BunHost.STATE_FAILED) {
-                    appendLog(log, "daemon: VM 启动失败 " + BunHost.nativeLastError());
-                    stopSelf();
+                    fail("daemon: VM 启动失败 " + BunHost.nativeLastError(), true);
                     return;
                 }
                 sleep(100);
@@ -143,6 +148,19 @@ public class DaemonService extends Service {
             watchdog.start();
         }
         super.onDestroy();
+    }
+
+    /**
+     * 起不来就结束这个进程。
+     *
+     * <p>不能只 stopSelf()：服务还被绑定着，绑定存在时 stopSelf 不会销毁它，结果是「进程活着、VM 死了、
+     * 界面显示运行中」。结束进程能让绑定方收到 onServiceDisconnected，走「只重拉一次」的既定路径，
+     * 最终状态在「本机」页可见。
+     */
+    private void fail(String reason, boolean exit) {
+        appendLog(logPath, reason);
+        stopSelf();
+        if (exit) android.os.Process.killProcess(android.os.Process.myPid());
     }
 
     private void sleep(long millis) {
