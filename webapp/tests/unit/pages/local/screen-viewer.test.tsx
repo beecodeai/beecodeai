@@ -112,6 +112,31 @@ describe('画面查看器', () => {
     expect(screen.queryByText('画面没有连上')).toBeNull()
   })
 
+  it('播放中进度停住（既不报 error 也不报 stalled）也会自动重连', async () => {
+    vi.useFakeTimers()
+    try {
+      mocks.viewerStatus.mockResolvedValue(available)
+      mocks.startViewer
+        .mockResolvedValueOnce('http://example.test/api/screen/stream?ticket=one')
+        .mockResolvedValue('http://example.test/api/screen/stream?ticket=two')
+      render(<ScreenViewer source="browser" onClose={() => undefined} />)
+      await vi.advanceTimersByTimeAsync(50)
+      const video = document.querySelector('video') as HTMLVideoElement
+      expect(video).not.toBeNull()
+      // jsdom 没有真实播放：手动模拟"正在播且进度不动"。
+      Object.defineProperty(video, 'paused', { configurable: true, get: () => false })
+      fireEvent.playing(video)
+
+      // 进度一直停在 0：看门狗 2 秒后触发重连。
+      video.currentTime = 0
+      await vi.advanceTimersByTimeAsync(4000)
+      await vi.advanceTimersByTimeAsync(2000)
+      expect(mocks.startViewer.mock.calls.length).toBeGreaterThanOrEqual(2)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('deviceControl 变化后（effect 重跑）断流仍能自动重连', async () => {
     mocks.viewerStatus.mockResolvedValue(available)
     mocks.startViewer

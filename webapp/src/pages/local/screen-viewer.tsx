@@ -22,6 +22,11 @@ const RECONNECT_ATTEMPTS = 10
 const RECONNECT_DELAY_MS = 500
 /** 连续几次「源不可用」才认定是关掉了：重建过程中状态会在 idle / starting 之间闪一下。 */
 const UNAVAILABLE_STREAK = 2
+/** 播放进度停住的采样间隔与阈值：有的机型断流时既不报 error 也不报 stalled，只能靠进度判断。 */
+const STALL_CHECK_MS = 500
+const STALL_TICKS = 4
+/** 看门狗连续重连次数上限：重连后仍然不动就进错误态，不无限重连。 */
+const STALL_RECONNECTS = 3
 
 /** 空态兜底：状态说「有画面」但 startViewer 没给流时，至少说清这里什么时候会有画面。 */
 const FALLBACK_HINT: Record<LocalViewerSource, string> = {
@@ -160,6 +165,8 @@ export function ScreenViewer({
   const startedRef = useRef(false)
   /** 用户已经关掉查看器：自动重连的循环要停下，不能在关闭后又把流要回来。 */
   const closedRef = useRef(false)
+  /** 看门狗已经重连过几次；拿到新流就清零，避免卡住的流被无限重连。 */
+  const stallRef = useRef(0)
 
   const stop = useCallback(() => {
     if (!startedRef.current) return
@@ -224,6 +231,7 @@ export function ScreenViewer({
         return 'unavailable'
       }
       startedRef.current = true
+      stallRef.current = 0
       setStreamUrl(url)
       setPhase('live')
       return 'live'
@@ -316,6 +324,38 @@ export function ScreenViewer({
       }
     }
   }, [streamUrl, recheck])
+
+  /**
+   * 播放看门狗：有的机型断流时既不报 error 也不报 stalled，画面就停在最后一帧。
+   * 播放中 currentTime 连续 2 秒不推进就当作断流重连；连续重连 3 次仍不动才进错误态。
+   */
+  useEffect(() => {
+    if (phase !== 'live' || !streamUrl) return
+    let lastTime = -1
+    let stuck = 0
+    const timer = setInterval(() => {
+      const video = videoRef.current
+      if (!video || video.paused || video.ended) {
+        stuck = 0
+        return
+      }
+      if (video.currentTime !== lastTime) {
+        lastTime = video.currentTime
+        stuck = 0
+        return
+      }
+      stuck += 1
+      if (stuck < STALL_TICKS) return
+      stuck = 0
+      stallRef.current += 1
+      if (stallRef.current > STALL_RECONNECTS) {
+        setPhase('error')
+        return
+      }
+      void recheck()
+    }, STALL_CHECK_MS)
+    return () => clearInterval(timer)
+  }, [phase, streamUrl, recheck])
 
   const close = useCallback(() => {
     closedRef.current = true
