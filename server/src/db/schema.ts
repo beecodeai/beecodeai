@@ -737,6 +737,9 @@ export const attachments = pgTable(
     filename: text('filename').notNull(),
     extension: text('extension').notNull(),
     sizeBytes: bigint('sizeBytes', { mode: 'number' }).notNull(),
+    // 内容 SHA-256 摘要：带 taskId 的上传按 (taskId, contentHash, filename) 复用已有行。
+    // NULL = 该列上线前的历史行（不回填），不参与复用。
+    contentHash: bytes('contentHash'),
     createdAt: timestamp('createdAt').notNull(),
   },
   (table) => [index('idx_attachments_taskId').on(table.taskId)],

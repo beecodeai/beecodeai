@@ -1,6 +1,6 @@
 import { mkdir, readFile, rename, rm, stat } from 'node:fs/promises'
 import { dirname } from 'node:path'
-import { eq } from 'drizzle-orm'
+import { and, eq } from 'drizzle-orm'
 import { z } from 'zod'
 import { assertAttachmentReadable, assertTaskAttachmentReadable } from './attachment-access.js'
 import { attachmentReadError } from './attachment-binary.js'
@@ -57,6 +57,7 @@ export async function commitAttachment(
   input: z.infer<typeof AttachmentUploadMetadataSchema> & {
     tempPath: string
     sizeBytes: number
+    contentHash: Buffer
     actor: RepoReadActor
     isAgentUpload: boolean
     requestId: string
@@ -86,7 +87,7 @@ export async function commitAttachment(
   }
   let final: string | undefined
   try {
-    const row = await deps.db.orm.transaction(async (tx) => {
+    const result = await deps.db.orm.transaction(async (tx) => {
       if (input.taskId) {
         const [task] = await tx
           .select({ id: tasks.id })
@@ -96,6 +97,22 @@ export async function commitAttachment(
         if (!task) notFound('task', input.taskId)
         // 上传与读侧共用同一判据（软删库/团队、system 团队、团队成员）。
         await assertTaskAttachmentReadable(tx, input.taskId, input.actor)
+        // 幂等复用：同任务、同文件名、同内容的上传直接返回已有附件，不落第二行/第二份文件。
+        // 判重依赖上面 tasks 行的 FOR UPDATE：同任务的上传与评论认领在这里串行，后到者能读到
+        // 先到者已提交的行，所以不需要唯一索引兜底。
+        const [existing] = await tx
+          .select()
+          .from(attachments)
+          .where(
+            and(
+              eq(attachments.taskId, input.taskId),
+              eq(attachments.contentHash, input.contentHash),
+              eq(attachments.filename, input.filename),
+            ),
+          )
+          .orderBy(attachments.id)
+          .limit(1)
+        if (existing) return { row: existing, reused: true }
       }
       // id 由数据库 identity 生成：先 insert 拿到 id，再按行拼 final 路径并落盘。
       const [inserted] = await tx
@@ -106,6 +123,7 @@ export async function commitAttachment(
           filename: input.filename,
           extension,
           sizeBytes: input.sizeBytes,
+          contentHash: input.contentHash,
           createdAt,
         })
         .returning()
@@ -115,9 +133,10 @@ export async function commitAttachment(
       await rename(input.tempPath, final)
       if (inserted.taskId !== null && isIndexableAttachment(inserted.filename))
         await enqueueSearchRefresh(tx, 'attachment', inserted.id, createdAt)
-      return inserted
+      return { row: inserted, reused: false }
     })
-    return publicAttachment(deps, row)
+    if (result.reused) await rm(input.tempPath, { force: true })
+    return publicAttachment(deps, result.row)
   } catch (error) {
     await rm(input.tempPath, { force: true })
     if (final) await rm(final, { force: true })

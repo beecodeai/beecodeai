@@ -1,6 +1,6 @@
 {
-  "id": "c7a6b8a1-cd48-49fa-973d-497e94bcf94c",
-  "prevId": "06619390-c9fa-48e5-8b4e-92f3fbfc68e2",
+  "id": "bd0c6574-6c76-4cd7-92c7-23d3767cd750",
+  "prevId": "c7a6b8a1-cd48-49fa-973d-497e94bcf94c",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -397,6 +397,12 @@
           "type": "bigint",
           "primaryKey": false,
           "notNull": true
+        },
+        "contentHash": {
+          "name": "contentHash",
+          "type": "bytea",
+          "primaryKey": false,
+          "notNull": false
         },
         "createdAt": {
           "name": "createdAt",
