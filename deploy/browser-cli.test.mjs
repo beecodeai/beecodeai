@@ -11,6 +11,7 @@ import {
 	holderFromContext,
 	main,
 	parseArgs,
+	parseDimension,
 	parseDuration,
 	readDiscovery,
 	renderText,
@@ -66,6 +67,31 @@ test('parseArgs 不接受与命令无关的参数，也不把选项当成值', (
 	assert.throws(() => parseArgs(['acquire', '--holder=']), CliError)
 	assert.throws(() => parseArgs(['acquire', '--timeout']), CliError)
 	assert.equal(parseArgs(['acquire', '--holder', 'agent-1/task-2']).holder, 'agent-1/task-2')
+})
+
+test('parseDimension 只收正整数 CSS 像素', () => {
+	assert.equal(parseDimension('540', '--width'), 540)
+	assert.equal(parseDimension(' 720 ', '--height'), 720)
+	for (const bad of ['0', '-1', '540.5', 'abc', '', '540px']) {
+		assert.throws(() => parseDimension(bad, '--width'), CliError)
+	}
+})
+
+test('parseArgs 接受 --width/--height，且只给 start/acquire', () => {
+	const start = parseArgs(['start', '--width', '540', '--height=720'])
+	assert.equal(start.width, 540)
+	assert.equal(start.height, 720)
+	assert.equal(start.command, 'start')
+
+	const acquire = parseArgs(['acquire', '--width=1200'])
+	assert.equal(acquire.width, 1200)
+	assert.equal(acquire.height, null)
+
+	assert.throws(() => parseArgs(['start', '--width']), CliError)
+	assert.throws(() => parseArgs(['start', '--width', '--json']), CliError)
+	assert.throws(() => parseArgs(['start', '--width', '0']), CliError)
+	assert.throws(() => parseArgs(['close', '--width', '540']), CliError)
+	assert.throws(() => parseArgs(['release', '--height', '720']), CliError)
 })
 
 test('holder 只取 agentId/taskId 拼接', () => {
@@ -188,6 +214,65 @@ test('acquire 把 holder / timeout / force 平铺进请求体', async () => {
 				{ url: '/api/browser/acquire', method: 'POST', body: { holder: 'agent-75/task-45355', timeoutMs: 60_000, force: true } },
 				{ url: '/api/browser/acquire', method: 'POST', body: { holder: 'agent-75/task-45355', timeoutMs: 300_000, force: false } },
 			])
+		},
+	)
+})
+
+test('start 不带宽高时请求体为空，带了才平铺进 body', async () => {
+	const bodies = []
+	await withControl(
+		async (request, response) => {
+			const chunks = []
+			for await (const chunk of request) chunks.push(chunk)
+			bodies.push(JSON.parse(Buffer.concat(chunks).toString('utf8')))
+			response.writeHead(200, { 'content-type': 'application/json' })
+			response.end(JSON.stringify({ url: 'ws://127.0.0.1:1/devtools/browser?token=t', holder: null, width: 540, height: 720 }))
+		},
+		async (home) => {
+			assert.equal(await main(['start'], { HOME: home }, fakeIo().io), 0)
+			assert.equal(await main(['start', '--width', '540', '--height', '720'], { HOME: home }, fakeIo().io), 0)
+			assert.deepEqual(bodies, [{}, { width: 540, height: 720 }])
+		},
+	)
+})
+
+test('acquire 带宽高时和 holder 一起平铺进请求体', async () => {
+	const bodies = []
+	const context = Buffer.from(JSON.stringify({ agentId: 80, taskId: 45592 })).toString('base64url')
+	await withControl(
+		async (request, response) => {
+			const chunks = []
+			for await (const chunk of request) chunks.push(chunk)
+			bodies.push(JSON.parse(Buffer.concat(chunks).toString('utf8')))
+			response.writeHead(200, { 'content-type': 'application/json' })
+			response.end(JSON.stringify({ url: 'ws://x', holder: 'agent-80/task-45592', expiresAt: 1, width: 1200, height: 1688 }))
+		},
+		async (home) => {
+			const env = { HOME: home, BEECODEAI_SESSION_CONTEXT: context }
+			assert.equal(await main(['acquire', '--width', '1200', '--height', '1688'], env, fakeIo().io), 0)
+			assert.deepEqual(bodies, [
+				{ holder: 'agent-80/task-45592', timeoutMs: 300_000, force: false, width: 1200, height: 1688 },
+			])
+		},
+	)
+})
+
+test('视口超限按 InvalidParams 退出码 1，文案原样带出', async () => {
+	await withControl(
+		(request, response) => {
+			response.writeHead(400, { 'content-type': 'application/json' })
+			response.end(
+				JSON.stringify({
+					code: 'InvalidParams',
+					message: '视口超出这台手机的编码器能力：宽 48–2048、高 48–2048 CSS、30fps（当前 2400×3400）',
+				}),
+			)
+		},
+		async (home) => {
+			await assert.rejects(
+				main(['start', '--width', '2400', '--height', '3400'], { HOME: home }, fakeIo().io),
+				(error) => error instanceof CliError && error.exitCode === 1 && /编码器能力/.test(error.message),
+			)
 		},
 	)
 })

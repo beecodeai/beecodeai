@@ -7,6 +7,7 @@ import android.content.Intent;
 import android.graphics.Color;
 import android.graphics.PixelFormat;
 import android.hardware.display.DisplayManager;
+import android.view.Display;
 import android.hardware.display.VirtualDisplay;
 import android.media.ImageReader;
 import android.media.MediaCodec;
@@ -93,13 +94,10 @@ public class AgentBrowserService extends Service {
     private static final int MAX_HEADER_BYTES = 64 * 1024;
     private static final int MAX_BODY_BYTES = 64 * 1024;
     /**
-     * 390×844 CSS @2x（物理 780×1688，density 320）：和主流手机的逻辑分辨率一致，
-     * 移动 UA 配移动视口才自洽——否则站点按 UA 给移动版、却被摊到桌面宽度。
-     * 视口固定、不跟随设备屏幕：跟随会让不同机型拿到不同宽度，Agent 行为不可复现。
+     * 视口的密度固定：CSS 视口 × 2 = 物理表面，截图就是物理尺寸。
+     * 宽高是实例属性（{@link #viewport}），默认取手机屏幕物理分辨率；显式传了 --width/--height 才按请求。
      */
-    private static final int VIEWPORT_WIDTH = 780;
-    private static final int VIEWPORT_HEIGHT = 1688;
-    private static final int VIEWPORT_DPI = 320;
+    private static final int VIEWPORT_DPI = BrowserViewport.DPI;
     private static final String DATA_DIR_SUFFIX = "agent-browser";
     /** 查看器画面参数：和虚拟屏幕服务同一套（30fps / 2Mbps / 1 秒一个关键帧）。 */
     private static final int VIEWER_FPS = 30;
@@ -147,11 +145,15 @@ public class AgentBrowserService extends Service {
 
     private boolean supported;
     private volatile boolean destroyed;
+    /** 编码器边界只查一次（进程内不变）；读不到能力时不缓存，下次再试。 */
+    private volatile BrowserViewport.EncoderCapability encoderCapability;
     private String controlToken;
     /** 状态请求在 manager 队列外读这个字段：建实例的 15 秒不能挡住 /api/browser/status。 */
     private volatile String browserState = STATE_IDLE;
 
     private WebView webView;
+    /** 当前实例的视口；没有实例时是 null。建实例时定，换尺寸只能重建。 */
+    private volatile BrowserViewport viewport;
     private Presentation presentation;
     private VirtualDisplay virtualDisplay;
     private ImageReader imageReader;
@@ -397,16 +399,21 @@ public class AgentBrowserService extends Service {
         markTraffic();
         switch (request.path) {
             case "/api/browser/start": {
-                request.requireOnly();
-                ensureUsableInstance();
+                request.requireOnly("width", "height");
+                // 不带 = 不要求尺寸：有实例就复用，没有才按屏幕建。start 是显式动作，不查 holder。
+                ensureViewport(request.optionalPositiveInt("width"), request.optionalPositiveInt("height"));
                 return startResult();
             }
             case "/api/browser/acquire": {
-                request.requireOnly("holder", "timeoutMs", "force");
+                request.requireOnly("holder", "timeoutMs", "force", "width", "height");
                 String caller = request.requireNonEmptyString("holder");
                 long timeout = request.optionalPositiveLong("timeoutMs", DEFAULT_TIMEOUT_MS);
                 boolean force = request.optionalBoolean("force", false);
-                ensureUsableInstance();
+                Integer width = request.optionalPositiveInt("width");
+                Integer height = request.optionalPositiveInt("height");
+                // 先把占用判掉：别人占着就直接报错，不能为了换尺寸把别人的实例拆了。
+                ensureFreeForAcquire(caller, force);
+                ensureViewport(width, height);
                 return acquireResult(caller, timeout, force);
             }
             case "/api/browser/release": {
@@ -444,8 +451,16 @@ public class AgentBrowserService extends Service {
             JSONObject result = new JSONObject();
             result.put("url", currentUrlLocked());
             result.put("holder", holder == null ? JSONObject.NULL : holder);
+            putViewportLocked(result);
             return result;
         }
+    }
+
+    /** 响应带实例的实际视口（CSS）：只带一边时另一边是沿用的，调用方得知道最终值。 */
+    private void putViewportLocked(JSONObject result) throws org.json.JSONException {
+        BrowserViewport current = viewport;
+        result.put("width", current == null ? JSONObject.NULL : current.cssWidth);
+        result.put("height", current == null ? JSONObject.NULL : current.cssHeight);
     }
 
     private JSONObject acquireResult(String caller, long timeout, boolean force) throws ApiException, org.json.JSONException {
@@ -468,6 +483,7 @@ public class AgentBrowserService extends Service {
             result.put("url", currentUrlLocked());
             result.put("holder", holder);
             result.put("expiresAt", holderExpiresAtEpoch);
+            putViewportLocked(result);
             return result;
         }
     }
@@ -512,11 +528,110 @@ public class AgentBrowserService extends Service {
 
     // ---------------------------------------------------------------- 实例
 
-    /** 有实例就取用，没有才创建；调用方不要持锁，且必须在 manager 线程上。 */
-    private void ensureUsableInstance() throws ApiException {
-        if (instanceUsable()) return;
+    /**
+     * 确保实例存在、且视口是这次要的尺寸；尺寸不同就重建。
+     *
+     * <p>先算目标视口再动手：请求超限要在拆实例之前报错，不能为一个非法请求把正在用的实例拆掉。
+     * 调用方不要持锁，且必须在 manager 线程上。
+     */
+    private void ensureViewport(Integer requestCssWidth, Integer requestCssHeight) throws ApiException {
+        BrowserViewport.EncoderCapability capability = capability();
+        BrowserViewport current = instanceUsable() ? viewport : null;
+        BrowserViewport target = BrowserViewport.resolve(
+                current, requestCssWidth, requestCssHeight, screenViewport(), capability, VIEWER_FPS);
+        if (current != null && target.sameSize(current)) return;
+        if (!capability.supports(target.physicalWidth(), target.physicalHeight(), VIEWER_FPS)) {
+            // 尺寸是用户显式给的才对不上：此时不建实例，原实例（如果有）保持不动。
+            throw new ApiException(400, "InvalidParams", target.describeLimit(VIEWER_FPS), null);
+        }
         closeInstance();
-        createInstance();
+        createInstance(target);
+    }
+
+    /** acquire 的协作检查：别人占着（还没过期）就报占用。start / close 是显式动作，不走这里。 */
+    private void ensureFreeForAcquire(String caller, boolean force) throws ApiException, org.json.JSONException {
+        if (force) return;
+        String other;
+        long expiresAt;
+        synchronized (stateLock) {
+            boolean heldByOther = holder != null && !holder.equals(caller) && SystemClock.elapsedRealtime() < holderExpiresAt;
+            other = heldByOther ? holder : null;
+            expiresAt = holderExpiresAtEpoch;
+        }
+        if (other == null) return;
+        JSONObject data = new JSONObject();
+        data.put("holder", other);
+        data.put("expiresAt", expiresAt);
+        throw new ApiException(400, "BrowserBusy", "实例已被占用：" + other, data);
+    }
+
+    /** 手机屏幕的物理分辨率 → 默认视口（CSS = 物理 ÷ 2）。不跟随系统的显示尺寸 Override。 */
+    private BrowserViewport screenViewport() {
+        DisplayManager manager = (DisplayManager) getSystemService(DISPLAY_SERVICE);
+        Display display = manager == null ? null : manager.getDisplay(Display.DEFAULT_DISPLAY);
+        Display.Mode mode = display == null ? null : display.getMode();
+        if (mode == null) {
+            Log.w(TAG, "display mode unavailable, falling back to 390x844");
+            return BrowserViewport.ofCss(390, 844);
+        }
+        return BrowserViewport.ofScreen(mode.getPhysicalWidth(), mode.getPhysicalHeight());
+    }
+
+    /** 编码器边界：问一次缓存一次（同一尺寸反复问没有意义，重建实例本身就要几秒）。 */
+    private BrowserViewport.EncoderCapability capability() {
+        BrowserViewport.EncoderCapability cached = encoderCapability;
+        if (cached != null) return cached;
+        BrowserViewport.EncoderCapability queried = this::encoderAccepts;
+        encoderCapability = queried;
+        return queried;
+    }
+
+    /**
+     * 编码器能不能编这个尺寸：用和 {@link #startEncoder} 完全相同的 codec 与 MediaFormat 试一次
+     * （create → configure → createInputSurface → start → 释放），不接画面也不出帧。
+     *
+     * <p>不能用 {@code VideoCapabilities} 的声明范围当边界：这台机声明高度上限 2160，
+     * 实测 2240、3376 都能编，声明值会把用户本来能用的画布拒掉。
+     */
+    private boolean encoderAccepts(int physicalWidth, int physicalHeight, int fps) {
+        MediaCodec codec = null;
+        Surface surface = null;
+        try {
+            MediaFormat format = encoderFormat(physicalWidth, physicalHeight, fps);
+            codec = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_VIDEO_AVC);
+            codec.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE);
+            surface = codec.createInputSurface();
+            codec.start();
+            Log.i(TAG, "viewport " + physicalWidth + "x" + physicalHeight + " accepted by "
+                    + codec.getCodecInfo().getName());
+            return true;
+        } catch (Throwable error) {
+            Log.i(TAG, "viewport " + physicalWidth + "x" + physicalHeight + " rejected: " + describe(error));
+            return false;
+        } finally {
+            try {
+                if (codec != null) codec.stop();
+            } catch (Throwable ignored) {
+            }
+            try {
+                if (codec != null) codec.release();
+            } catch (Throwable ignored) {
+            }
+            try {
+                if (surface != null) surface.release();
+            } catch (Throwable ignored) {
+            }
+        }
+    }
+
+    /** 查看器编码用的格式：探针和 startEncoder 都用这一份，判定和实际编码才是同一个口径。 */
+    private static MediaFormat encoderFormat(int physicalWidth, int physicalHeight, int fps) {
+        MediaFormat format = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, physicalWidth, physicalHeight);
+        format.setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface);
+        format.setInteger(MediaFormat.KEY_BIT_RATE, VIEWER_BITRATE);
+        format.setInteger(MediaFormat.KEY_FRAME_RATE, fps);
+        format.setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, VIEWER_I_FRAME_SECONDS);
+        return format;
     }
 
     /**
@@ -570,7 +685,7 @@ public class AgentBrowserService extends Service {
         }
     }
 
-    private void createInstance() throws ApiException {
+    private void createInstance(BrowserViewport target) throws ApiException {
         // 建新实例前必须先停查看器：旧虚拟屏/ImageReader 马上要被销毁，编码器不能还挂在上面。
         stopViewer();
         // 上一次销毁可能因为主线程卡住没做成、引用还占着：先重试，成功前不建新的，
@@ -579,6 +694,8 @@ public class AgentBrowserService extends Service {
             throw new ApiException(400, "BrowserUnavailable", "上一个浏览器实例还没释放完，稍后再试", null);
         }
         browserState = STATE_STARTING;
+        // 先定视口：buildInstance 和编码器都读它。
+        viewport = target;
         try {
             callOnMain(() -> {
                 buildInstance();
@@ -622,8 +739,10 @@ public class AgentBrowserService extends Service {
     private void buildInstance() {
         WebSettings settings;
         DisplayManager manager = (DisplayManager) getSystemService(DISPLAY_SERVICE);
-        imageReader = ImageReader.newInstance(VIEWPORT_WIDTH, VIEWPORT_HEIGHT, PixelFormat.RGBA_8888, 2);
-        virtualDisplay = manager.createVirtualDisplay("agent-browser", VIEWPORT_WIDTH, VIEWPORT_HEIGHT,
+        BrowserViewport current = viewport;
+        if (current == null) throw new IllegalStateException("视口没有定就建实例");
+        imageReader = ImageReader.newInstance(current.physicalWidth(), current.physicalHeight(), PixelFormat.RGBA_8888, 2);
+        virtualDisplay = manager.createVirtualDisplay("agent-browser", current.physicalWidth(), current.physicalHeight(),
                 VIEWPORT_DPI, imageReader.getSurface(), DisplayManager.VIRTUAL_DISPLAY_FLAG_OWN_CONTENT_ONLY);
         Context displayContext = createDisplayContext(virtualDisplay.getDisplay());
         presentation = new Presentation(displayContext, virtualDisplay.getDisplay());
@@ -668,6 +787,7 @@ public class AgentBrowserService extends Service {
         CdpBridge currentBridge;
         synchronized (stateLock) {
             browserState = STATE_IDLE;
+            viewport = null;
             currentBridge = bridge;
             bridge = null;
             instanceToken = null;
@@ -1040,13 +1160,9 @@ public class AgentBrowserService extends Service {
         MediaCodec codec = null;
         Surface surface = null;
         try {
-            MediaFormat format = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC,
-                    VIEWPORT_WIDTH, VIEWPORT_HEIGHT);
-            format.setInteger(MediaFormat.KEY_COLOR_FORMAT,
-                    MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface);
-            format.setInteger(MediaFormat.KEY_BIT_RATE, VIEWER_BITRATE);
-            format.setInteger(MediaFormat.KEY_FRAME_RATE, VIEWER_FPS);
-            format.setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, VIEWER_I_FRAME_SECONDS);
+            BrowserViewport current = viewport;
+            if (current == null) throw new ApiException(400, "BrowserUnavailable", "浏览器实例没有就绪", null);
+            MediaFormat format = encoderFormat(current.physicalWidth(), current.physicalHeight(), VIEWER_FPS);
             codec = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_VIDEO_AVC);
             encoder = codec;
             codec.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE);
@@ -1055,7 +1171,7 @@ public class AgentBrowserService extends Service {
             codec.start();
             // 新时间线从 0 开始：上一个查看器缓存的分片和票据都要丢掉，否则新客户端会先补发旧关键帧。
             streamServer.closeClients();
-            Fmp4Muxer muxer = new Fmp4Muxer(VIEWPORT_WIDTH, VIEWPORT_HEIGHT, streamServer);
+            Fmp4Muxer muxer = new Fmp4Muxer(current.physicalWidth(), current.physicalHeight(), streamServer);
             EncoderPipeline pipeline = new EncoderPipeline(codec, muxer);
             encoderThread = pipeline;
             pipeline.start();
@@ -1511,6 +1627,21 @@ public class AgentBrowserService extends Service {
                 throw new ApiException(400, "InvalidParams", name + " 必须是正整数毫秒", null);
             }
             return parsed;
+        }
+
+        /** 可选的正整数；没传返回 null（= 不要求），传了非法值按用法错误（退出码 1）拒绝。 */
+        Integer optionalPositiveInt(String name) throws ApiException {
+            if (!body.has(name) || body.isNull(name)) return null;
+            Object value = body.opt(name);
+            if (!(value instanceof Number)) {
+                throw new ApiException(400, "InvalidParams", name + " 必须是正整数", null);
+            }
+            double raw = ((Number) value).doubleValue();
+            long parsed = ((Number) value).longValue();
+            if (raw != parsed || parsed <= 0 || parsed > Integer.MAX_VALUE) {
+                throw new ApiException(400, "InvalidParams", name + " 必须是正整数", null);
+            }
+            return (int) parsed;
         }
 
         boolean optionalBoolean(String name, boolean fallback) throws ApiException {

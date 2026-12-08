@@ -86,8 +86,11 @@ describe('画面查看器', () => {
     expect(screen.queryByText('画面没有连上')).toBeNull()
   })
 
-  it('流断了但源还在：显示错误和重试', async () => {
+  it('流断了但源还在：自动重连到新流，不显示错误', async () => {
     mocks.viewerStatus.mockResolvedValue(available)
+    mocks.startViewer
+      .mockResolvedValueOnce('http://example.test/api/screen/stream?ticket=one')
+      .mockResolvedValue('http://example.test/api/screen/stream?ticket=two')
     render(<ScreenViewer source="screen" onClose={() => undefined} />)
 
     const video = await waitFor(() => {
@@ -95,14 +98,25 @@ describe('画面查看器', () => {
       expect(element).not.toBeNull()
       return element as HTMLVideoElement
     })
+    expect(video.getAttribute('src')).toBe('http://example.test/api/screen/stream?ticket=one')
     fireEvent.playing(video)
     fireEvent.ended(video)
 
-    expect(await screen.findByText('画面没有连上')).toBeInTheDocument()
+    // 尺寸换掉会重建实例、流断开；查看器自己重连到新流，不需要用户点重试。
+    await waitFor(() => expect(mocks.startViewer).toHaveBeenCalledTimes(2))
+    await waitFor(() =>
+      expect(document.querySelector('video')?.getAttribute('src')).toBe(
+        'http://example.test/api/screen/stream?ticket=two',
+      ),
+    )
+    expect(screen.queryByText('画面没有连上')).toBeNull()
   })
 
-  it('断流后状态读不到：按源已关闭回空态，不报错', async () => {
+  it('断流后状态读不到、取流也失败：按源已关闭回空态，不报错', async () => {
     mocks.viewerStatus.mockResolvedValueOnce(available).mockRejectedValue(new Error('boom'))
+    mocks.startViewer
+      .mockResolvedValueOnce('http://example.test/api/screen/stream?ticket=one')
+      .mockRejectedValue(new Error('boom'))
     render(<ScreenViewer source="browser" onClose={() => undefined} />)
 
     const video = await waitFor(() => {
@@ -113,9 +127,10 @@ describe('画面查看器', () => {
     fireEvent.playing(video)
     fireEvent.ended(video)
 
-    expect(await screen.findByText('现在没有画面')).toBeInTheDocument()
+    // 重连预算用完（10 × 500ms）才判定源没了：这里等它走完。
+    expect(await screen.findByText('现在没有画面', {}, { timeout: 9000 })).toBeInTheDocument()
     expect(screen.queryByText('画面没有连上')).toBeNull()
-  })
+  }, 15000)
 
   it('关闭时停掉编码并回调关闭', async () => {
     mocks.viewerStatus.mockResolvedValue(available)

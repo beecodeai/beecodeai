@@ -14,6 +14,9 @@ import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
 
+import org.json.JSONException;
+import org.json.JSONObject;
+
 /**
  * 浏览器控制面的 App 侧协调者：把环境 CLI 的 browser 命令转发给 :browser 的内部通道。
  *
@@ -140,19 +143,15 @@ public final class BrowserCoordinator {
         return out.toByteArray();
     }
 
+    /** 按 JSON 解析取字段：手写截取不反转义，holder 里的 "/" 会显示成 "\/"。 */
     private static String json(String body, String key) {
-        if (body == null) return null;
-        String needle = "\"" + key + "\":";
-        int index = body.indexOf(needle);
-        if (index < 0) return null;
-        int start = index + needle.length();
-        while (start < body.length() && body.charAt(start) == ' ') start++;
-        if (start < body.length() && body.charAt(start) == '"') {
-            int end = body.indexOf('"', start + 1);
-            return end > start ? body.substring(start + 1, end) : null;
+        if (body == null || body.isEmpty()) return null;
+        try {
+            JSONObject object = new JSONObject(body);
+            if (!object.has(key) || object.isNull(key)) return null;
+            return String.valueOf(object.get(key));
+        } catch (JSONException error) {
+            return null;
         }
-        int end = start;
-        while (end < body.length() && (Character.isDigit(body.charAt(end)) || body.charAt(end) == '-')) end++;
-        return end > start ? body.substring(start, end) : null;
     }
 }
