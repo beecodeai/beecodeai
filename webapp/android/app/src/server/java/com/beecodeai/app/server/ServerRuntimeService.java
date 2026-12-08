@@ -448,7 +448,8 @@ public class ServerRuntimeService extends Service {
         stopDaemonRuntime(instance);
         if (!DAEMON_UNCONFIGURED.equals(daemonState)) {
             daemonState = DAEMON_STOPPED;
-            daemonDetail = "";
+            // 用户主动停要能和「异常退出」区分：两者都是 stopped，只有这一句 detail 能说明是谁停的。
+            daemonDetail = "接入器已停止";
         }
         ServerRuntimeService service = instance;
         refreshNotification();
