@@ -24,8 +24,18 @@ import { supportsPiMediaExtension } from './compatibility'
  * --extension；坏文件由 daemon 单测用真实 pi 加载一次拦截。
  */
 
-/** 单个媒体文件上限；与附件上传上限（10 MiB）对齐。 */
-export const PI_MEDIA_DEFAULT_MAX_BYTES = 10 * 1024 * 1024
+/**
+ * 媒体文件硬上限 35 MiB：本地文件只能走 Base64，MiMo 单媒体 Base64 上限 50 MB，
+ * 35 MiB 折合 Base64 约 46.67 MiB（48.93 MB），留出余量。附件上传上限是服务器
+ * 存储口径，与这里无关。
+ */
+export const PI_MEDIA_DEFAULT_MAX_BYTES = 35 * 1024 * 1024
+
+/**
+ * 每轮随历史重发的上限 3.5 MiB（Base64 后约 4.89 MB/轮）：短片段常驻上下文；
+ * 超过它的媒体只附到模型给出收尾回复为止，之后要看请重新 read。
+ */
+export const PI_MEDIA_INLINE_MAX_BYTES = 3.5 * 1024 * 1024
 
 /** 首版只覆盖官方 MiMo V2.6 系列；新模型先实测再显式加入。 */
 export const PI_MEDIA_MODEL_PREFIX = 'mimo-v2.6-'
@@ -36,6 +46,8 @@ export const PI_MEDIA_MODEL_APIS: readonly string[] = ['openai.chat', 'anthropic
 export interface PiMediaExtensionConstants {
   /** 单个媒体文件上限；单测用更小的值覆盖超限路径。 */
   maxMediaBytes?: number
+  /** 每轮重发的分档阈值；单测用更小的值覆盖大媒体路径。 */
+  inlineMediaBytes?: number
 }
 
 export interface PiMediaCapabilityInput {
@@ -83,6 +95,7 @@ import { extname, isAbsolute, join, resolve as nodeResolvePath } from 'node:path
 import { fileURLToPath } from 'node:url'
 
 const MAX_MEDIA_BYTES = __MAX_MEDIA_BYTES__
+const INLINE_MEDIA_BYTES = __INLINE_MAX_BYTES__
 const AUDIO_FORMATS = 'mp3, wav, m4a, ogg, flac'
 const VIDEO_FORMATS = 'mp4, mov, avi, wmv'
 
@@ -282,20 +295,23 @@ function inspectMedia(path) {
         path,
     }
   }
-  return {
-    kind: 'media',
-    text:
-      'Attached ' +
-      type.kind +
-      ' ' +
-      path +
-      ' (' +
-      type.mime +
-      ', ' +
-      formatBytes(stats.size) +
-      '). The media is part of this conversation; understand it directly.',
-    details: mediaDetails(path, type, stats),
+  let text =
+    'Attached ' +
+    type.kind +
+    ' ' +
+    path +
+    ' (' +
+    type.mime +
+    ', ' +
+    formatBytes(stats.size) +
+    ')'
+  if (stats.size > INLINE_MEDIA_BYTES) {
+    // 大档：说清「这轮能看到」和「之后要看就重新 read」，不写注入机制。
+    text += '. Available for this turn only; read the file again to look at it later.'
+  } else {
+    text += '. The media is part of this conversation; understand it directly.'
   }
+  return { kind: 'media', text, details: mediaDetails(path, type, stats) }
 }
 
 // ─── read tool override ──────────────────────────────────────────────
@@ -490,44 +506,108 @@ function contentBlocks(content) {
   return []
 }
 
+/** Assistant 的消息里是否带非空文字。 */
+function hasTextContent(content) {
+  if (typeof content === 'string') return content.trim().length > 0
+  if (!Array.isArray(content)) return false
+  for (const block of content) {
+    if (
+      block &&
+      block.type === 'text' &&
+      typeof block.text === 'string' &&
+      block.text.trim() !== ''
+    ) {
+      return true
+    }
+  }
+  return false
+}
+
+/** Assistant 是否在请求工具调用：OpenAI 的 tool_calls / Anthropic 的 tool_use。 */
+function requestsToolCall(message) {
+  if (Array.isArray(message.tool_calls) && message.tool_calls.length > 0) return true
+  if (Array.isArray(message.content)) {
+    for (const block of message.content) {
+      if (block && (block.type === 'tool_use' || block.type === 'tool_call')) return true
+    }
+  }
+  return false
+}
+
+/**
+ * 收尾回复：assistant 有文字且不带工具调用。
+ *
+ * 工具调用轮无论带不带文字都不算作答——否则模型「说一句 + 调工具」之后媒体就
+ * 消失，它真正作答时只能凭记忆编。
+ */
+function isFinalReply(message) {
+  if (!message || message.role !== 'assistant') return false
+  if (requestsToolCall(message)) return false
+  return hasTextContent(message.content)
+}
+
+/** 最后一条收尾回复的下标；没有收尾回复返回 -1。 */
+function lastFinalReplyIndex(messages) {
+  for (let index = messages.length - 1; index >= 0; index--) {
+    if (isFinalReply(messages[index])) return index
+  }
+  return -1
+}
+
 /**
  * Attaches one media group to a tool result. A direct read owns its
  * placeholder, so a failure replaces it; a codemode result keeps the script
- * output and only appends a note.
+ * output and only appends a note. Media above the inline threshold is skipped
+ * once the model closed the turn with a final reply, which keeps later
+ * requests small.
  */
-function attachGroup(blocks, direct, nested, makePart, attached) {
+function attachGroup(blocks, direct, nested, makePart, attached, allowLargeMedia) {
   if (direct) {
     const state = mediaState(direct)
     if (!state.ok) {
-      return { blocks: [{ type: 'text', text: failureText(direct, state) }], replaced: true }
+      return {
+        blocks: [{ type: 'text', text: failureText(direct, state) }],
+        replaced: true,
+        changed: true,
+      }
+    }
+    if (!allowLargeMedia && state.size > INLINE_MEDIA_BYTES) {
+      return { blocks, replaced: false, changed: false }
     }
     const key = direct.mediaPath + ':' + state.size + ':' + state.mtimeMs
-    if (attached.has(key)) return { blocks, replaced: false }
+    if (attached.has(key)) return { blocks, replaced: false, changed: false }
     attached.add(key)
     blocks.push({ type: 'text', text: 'Media read from ' + direct.mediaPath + ':' })
     blocks.push(makePart(direct, state))
-    return { blocks, replaced: false }
+    return { blocks, replaced: false, changed: true }
   }
+  let changed = false
   for (const details of nested) {
     const state = mediaState(details)
     if (!state.ok) {
       blocks.push({ type: 'text', text: nestedFailureText(details, state) })
+      changed = true
       continue
     }
+    if (!allowLargeMedia && state.size > INLINE_MEDIA_BYTES) continue
     const key = details.mediaPath + ':' + state.size + ':' + state.mtimeMs
     if (attached.has(key)) continue
     attached.add(key)
     blocks.push({ type: 'text', text: 'Media read from ' + details.mediaPath + ':' })
     blocks.push(makePart(details, state))
+    changed = true
   }
-  return { blocks, replaced: false }
+  return { blocks, replaced: false, changed }
 }
 
 function attachToPayload(payload) {
   if (!payload || !Array.isArray(payload.messages)) return undefined
   const attached = new Set()
+  const lastReply = lastFinalReplyIndex(payload.messages)
   let changed = false
-  const messages = payload.messages.map((message) => {
+  const messages = payload.messages.map((message, index) => {
+    // 收尾回复之前（含工具调用轮）照常带大媒体；收尾回复之后不再带。
+    const allowLargeMedia = index > lastReply
     if (!message || typeof message !== 'object') return message
     // OpenAI-compatible chat: tool results are role "tool" messages.
     if (message.role === 'tool' && typeof message.tool_call_id === 'string') {
@@ -540,7 +620,9 @@ function attachToPayload(payload) {
         nested || [],
         openAiPart,
         attached,
+        allowLargeMedia,
       )
+      if (!group.changed) return message
       changed = true
       return Object.assign({}, message, {
         content: group.replaced ? group.blocks[0].text : group.blocks,
@@ -563,7 +645,9 @@ function attachToPayload(payload) {
         nested || [],
         anthropicPart,
         attached,
+        allowLargeMedia,
       )
+      if (!group.changed) return block
       localChanged = true
       if (group.replaced) return Object.assign({}, block, { content: group.blocks[0].text })
       return Object.assign({}, block, { content: group.blocks })
@@ -610,10 +694,17 @@ export const __test = { normalizeInputPath, resolveReadPath, inspectMedia, detai
 
 export function renderPiMediaExtension(options: PiMediaExtensionConstants = {}): string {
   const maxMediaBytes = options.maxMediaBytes ?? PI_MEDIA_DEFAULT_MAX_BYTES
+  const inlineMediaBytes = options.inlineMediaBytes ?? PI_MEDIA_INLINE_MAX_BYTES
   if (!Number.isSafeInteger(maxMediaBytes) || maxMediaBytes <= 0) {
     throw new Error('maxMediaBytes must be a positive integer')
   }
-  return PI_MEDIA_EXTENSION_SOURCE.replace('__MAX_MEDIA_BYTES__', String(maxMediaBytes))
+  if (!Number.isSafeInteger(inlineMediaBytes) || inlineMediaBytes <= 0) {
+    throw new Error('inlineMediaBytes must be a positive integer')
+  }
+  return PI_MEDIA_EXTENSION_SOURCE.replace('__MAX_MEDIA_BYTES__', String(maxMediaBytes)).replace(
+    '__INLINE_MAX_BYTES__',
+    String(inlineMediaBytes),
+  )
 }
 
 /** 原子写入扩展文件；失败返回 undefined，会话继续用内置 read。 */
