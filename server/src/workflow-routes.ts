@@ -182,7 +182,8 @@ export async function applyWorkflow(
     }
   }
 
-  // 目标事件（accept / reviewer reject）：必须存在且属于本任务。
+  // 目标事件（accept / reviewer reject 的审查对象；proposal / acceptance 的回复对象）：
+  // 必须存在且属于本任务。
   let target:
     | {
         id: number
@@ -205,17 +206,21 @@ export async function applyWorkflow(
       .where(and(eq(taskEvents.id, input.reactionToEventId), eq(taskEvents.taskId, task.id)))
       .limit(1)
     if (!target) throw new RpcError('InvalidParams', '目标事件不存在或不属于本任务')
-    // 审查对象必须是呈报（proposal / acceptance / 汇报）；其余事件不能作为审查目标。
+    // 目标只能是一条评论：轻回复、流程动作等没有可挂靠的卡片，不能当回复或审查目标。
     if (target.type !== 'comment') throw new RpcError('InvalidParams', '审查对象必须是一条评论')
-    // 呈报判定和读投影、daemon 同一个来源：Agent 发的、正文直接 @ 用户的评论。
-    // 普通评论不能被当成呈报，避免在评论上完成审批。
-    const targetIsUserReport = isBriefingComment({
-      type: target.type,
-      authorType: target.authorType,
-      content: target.content,
-    })
-    if (!targetIsUserReport)
-      throw new RpcError('InvalidParams', '审查对象必须是呈报：提案、验收或 @ 用户的汇报')
+    // 呈报判定只约束审查动作：被审对象是不是呈报，决定审批能不能落地。
+    // 提案 / 验收的指针只是「回复哪条评论」，不参与审批，可以指向用户评论（task 45597）。
+    if (action !== 'proposal' && action !== 'acceptance') {
+      // 呈报判定和读投影、daemon 同一个来源：Agent 发的、正文直接 @ 用户的评论。
+      // 普通评论不能被当成呈报，避免在评论上完成审批。
+      const targetIsUserReport = isBriefingComment({
+        type: target.type,
+        authorType: target.authorType,
+        content: target.content,
+      })
+      if (!targetIsUserReport)
+        throw new RpcError('InvalidParams', '审查对象必须是呈报：提案、验收或 @ 用户的汇报')
+    }
   }
 
   const reviewerActor = isReviewerActor(task, author)
