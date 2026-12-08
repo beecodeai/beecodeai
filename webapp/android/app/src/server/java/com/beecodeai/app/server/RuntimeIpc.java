@@ -73,6 +73,8 @@ final class RuntimeIpc {
     static final String KEY_EVENT_NAME = "eventName";
     static final String KEY_EVENT_PAYLOAD = "eventPayload";
 
+    /** 等绑定就绪的上限：bindService 是异步的，刚 load 完立刻发命令会拿到 null。 */
+    private static final long CONNECT_WAIT_MS = 2_000L;
     /** 单条命令的默认超时。备份导出会主动 cancel、启动服务走通知，都不靠这一步等结果。 */
     private static final long DEFAULT_TIMEOUT_MS = 5_000L;
     /** 备份状态查询要读文件，给宽一点；仍远小于页面可等待的时长。 */
@@ -139,7 +141,7 @@ final class RuntimeIpc {
 
     JSONObject call(String method, JSONObject args, long timeoutMs) throws Exception {
         bind();
-        Messenger target = toServer;
+        Messenger target = awaitConnection();
         if (target == null) throw new IpcException("ServiceUnavailable", "服务未运行");
 
         int id = nextId.getAndIncrement();
@@ -173,6 +175,27 @@ final class RuntimeIpc {
         return slot.result == null ? new JSONObject() : slot.result;
     }
 
+    /**
+     * 等绑定就绪。{@code bindService} 是异步的：刚 {@code load()} 完立刻发命令时
+     * {@code onServiceConnected} 还没跑，直接判失败会把「正常启动中」误报成「服务未运行」。
+     */
+    private Messenger awaitConnection() {
+        long deadline = System.currentTimeMillis() + CONNECT_WAIT_MS;
+        synchronized (this) {
+            while (toServer == null) {
+                long remaining = deadline - System.currentTimeMillis();
+                if (remaining <= 0) return null;
+                try {
+                    wait(remaining);
+                } catch (InterruptedException interrupted) {
+                    Thread.currentThread().interrupt();
+                    return null;
+                }
+            }
+            return toServer;
+        }
+    }
+
     private static long timeoutFor(String method) {
         if (M_BACKUP_STATUS.equals(method) || M_BACKUP_EXPORT.equals(method)) return BACKUP_TIMEOUT_MS;
         return DEFAULT_TIMEOUT_MS;
@@ -181,14 +204,19 @@ final class RuntimeIpc {
     private final ServiceConnection connection = new ServiceConnection() {
         @Override
         public void onServiceConnected(ComponentName name, IBinder binder) {
-            toServer = new Messenger(binder);
-            if (replyMessenger == null) replyMessenger = new Messenger(new IncomingHandler());
+            synchronized (RuntimeIpc.this) {
+                toServer = new Messenger(binder);
+                if (replyMessenger == null) replyMessenger = new Messenger(new IncomingHandler());
+                RuntimeIpc.this.notifyAll();
+            }
             Log.i(TAG, ":server connected");
         }
 
         @Override
         public void onServiceDisconnected(ComponentName name) {
-            toServer = null;
+            synchronized (RuntimeIpc.this) {
+                toServer = null;
+            }
             failAllPending();
             Log.w(TAG, ":server disconnected");
         }

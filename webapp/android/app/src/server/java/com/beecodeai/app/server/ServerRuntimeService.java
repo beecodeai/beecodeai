@@ -628,6 +628,36 @@ public class ServerRuntimeService extends Service {
             channel.setDescription("保持" + getString(com.beecodeai.app.R.string.app_name) + "运行");
             getSystemService(NotificationManager.class).createNotificationChannel(channel);
         }
+        // 注意：这里<b>不</b>获取唤醒锁、也不启动控制端口。绑定命令通道（onBind）会创建本服务实例，
+        // 把这段放进 onCreate 会让「只是打开 App 看一眼本机页」就持锁并占用控制端口。
+        // 真正需要时由 ensureRuntimeInfrastructure() 懒加载。
+        // UI 进程的命令通道：本进程是这些静态状态的唯一持有者，插件只能经它读写。
+        ipc = new ServerRuntimeIpc(this);
+        // 备份进度/结果在 :server 里产生，推回 UI 进程由插件转成 notifyListeners。
+        LocalRuntimeStatus.setBackupEvents((name, payload) -> {
+            ServerRuntimeIpc current = ipc;
+            if (current != null) current.emitEvent(name, payload);
+        });
+        BackupJob.setListener((status, terminal) -> {
+            try {
+                LocalRuntimeStatus.emitBackupEvent(terminal, status);
+            } catch (Exception error) {
+                Log.w(TAG, "forward backup event failed", error);
+            }
+        });
+    }
+
+    /**
+     * 运行环境的基础设施：CPU/WiFi 唤醒锁、虚拟屏幕、控制端口。
+     *
+     * <p>懒加载而不是放在 {@link #onCreate()}：插件 {@code bindService(BIND_AUTO_CREATE)}
+     * 会创建服务实例，若在 onCreate 里持锁，用户只是打开 App 就会一直持有唤醒锁并占用控制端口。
+     * 只有真正启动运行时（或需要查看器）时才初始化。
+     *
+     * <p>幂等：重复调用直接返回。
+     */
+    synchronized void ensureRuntimeInfrastructure() {
+        if (wakeLock != null) return;
         PowerManager pm = (PowerManager) getSystemService(POWER_SERVICE);
         wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "BeeCodeAI:ServerRuntime");
         wakeLock.setReferenceCounted(false);
@@ -651,20 +681,12 @@ public class ServerRuntimeService extends Service {
         Thread cleanup = new Thread(screenController::cleanupStale, "screen-stale-cleanup");
         cleanup.setDaemon(true);
         cleanup.start();
-        // UI 进程的命令通道：本进程是这些静态状态的唯一持有者，插件只能经它读写。
-        ipc = new ServerRuntimeIpc(this);
-        // 备份进度/结果在 :server 里产生，推回 UI 进程由插件转成 notifyListeners。
-        LocalRuntimeStatus.setBackupEvents((name, payload) -> {
-            ServerRuntimeIpc current = ipc;
-            if (current != null) current.emitEvent(name, payload);
-        });
-        BackupJob.setListener((status, terminal) -> {
-            try {
-                LocalRuntimeStatus.emitBackupEvent(terminal, status);
-            } catch (Exception error) {
-                Log.w(TAG, "forward backup event failed", error);
-            }
-        });
+    }
+
+    /** 让 UI 侧的命令（查看器、虚拟屏幕）在需要时初始化基础设施；服务还没创建时什么也不做。 */
+    static void ensureInfrastructure() {
+        ServerRuntimeService current = instance;
+        if (current != null) current.ensureRuntimeInfrastructure();
     }
 
     /**
@@ -894,6 +916,7 @@ public class ServerRuntimeService extends Service {
     }
 
     private void runRuntime(int gen) {
+        ensureRuntimeInfrastructure();
         state = STATE_INSTALLING;
         detail = "正在准备运行环境…";
         File logFile = new File(getFilesDir(), "runtime-spike.log");

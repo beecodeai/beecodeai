@@ -102,6 +102,8 @@ public class LocalRuntimePlugin extends Plugin {
         try {
             resolve(call, ipc.call(method, args));
         } catch (RuntimeIpc.IpcException error) {
+            // 命令失败要能在日志里定位是哪一条，但不按秒刷屏：「启动中」时页面会轮询 getStatus。
+            Log.w(TAG, "command " + method + " failed: " + error.code + " " + error.getMessage());
             call.reject(error.getMessage(), error.code);
         } catch (Exception error) {
             call.reject(error.getMessage() == null ? "操作失败" : error.getMessage(), "Failed");

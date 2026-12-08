@@ -206,6 +206,8 @@ final class LocalRuntimeStatus {
 
     /** 查看器状态：读不到按空态返回，设备控制仍取第一行的真源。 */
     static JSONObject viewerStatus(Context context) throws Exception {
+        // 查看器依赖虚拟屏幕与控制端口：只有真正要看画面时才初始化，绑定命令通道不触发。
+        ServerRuntimeService.ensureInfrastructure();
         ScreenController.Snapshot snapshot;
         try {
             snapshot = ScreenController.get().snapshot();
@@ -241,6 +243,7 @@ final class LocalRuntimeStatus {
 
     static JSONObject startViewer(Context context, String source) throws Exception {
         if (!isViewerSource(source)) throw new RuntimeIpc.IpcException("InvalidSource", "source 必须是 screen 或 browser");
+        ServerRuntimeService.ensureInfrastructure();
         String streamUrl;
         try {
             streamUrl = ScreenController.get().startViewer(source);
