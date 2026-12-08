@@ -70,12 +70,14 @@ const REQUIRED_EXECUTABLES = [
 	'usr/bin/node',
 	'usr/bin/bun',
 	'usr/bin/adb',
-	'usr/bin/meilisearch',
 	'usr/bin/vision',
 	'usr/bin/screen',
 	'usr/bin/linux-run',
 	'usr/bin/ccusage',
 ]
+
+/** 必须存在、但不需要可执行位的运行时文件（搜索是共享库，由 :search 进程 System.load）。 */
+const REQUIRED_RUNTIME_FILES = ['usr/lib/libmeilisearch.so']
 
 const ELF_MAGIC = Buffer.from([0x7f, 0x45, 0x4c, 0x46])
 
@@ -429,13 +431,13 @@ export function verifyAssets({ assetsDir, lock }) {
 	}
 
 	const meiliDir = join(assetsDir, 'meilisearch', lock.meilisearch.version)
-	const meiliBinary = join(meiliDir, lock.meilisearch.binary)
-	if (!existsSync(meiliBinary)) {
-		problems.push(`缺少 Meilisearch 产物：meilisearch/${lock.meilisearch.version}/${lock.meilisearch.binary}`)
+	const meiliArtifact = join(meiliDir, lock.meilisearch.artifact)
+	if (!existsSync(meiliArtifact)) {
+		problems.push(`缺少 Meilisearch 产物：meilisearch/${lock.meilisearch.version}/${lock.meilisearch.artifact}`)
 	} else {
-		const size = statSync(meiliBinary).size
+		const size = statSync(meiliArtifact).size
 		if (size !== lock.meilisearch.size) problems.push(`Meilisearch 大小不符：期望 ${lock.meilisearch.size} 实际 ${size}`)
-		else if (sha256File(meiliBinary) !== lock.meilisearch.sha256) problems.push('Meilisearch sha256 不符：meilisearch/' + lock.meilisearch.version + '/' + lock.meilisearch.binary)
+		else if (sha256File(meiliArtifact) !== lock.meilisearch.sha256) problems.push('Meilisearch sha256 不符：meilisearch/' + lock.meilisearch.version + '/' + lock.meilisearch.artifact)
 	}
 	if (!existsSync(join(meiliDir, 'build-info.json'))) {
 		problems.push(`缺少 meilisearch/${lock.meilisearch.version}/build-info.json（install.mjs 需要它）`)
@@ -533,7 +535,7 @@ export function verifyAssets({ assetsDir, lock }) {
 		piPath,
 		ccusagePath,
 		tzdataPath,
-		meiliBinary,
+		meiliArtifact,
 		visionModels,
 		sysrootDebs,
 		bootstrapPath,
@@ -1627,6 +1629,12 @@ export function verifyRuntime({ runtimeRoot, lock }) {
 		else if ((statSync(absolute).mode & 0o111) === 0) problems.push(`文件不可执行：${path}`)
 	}
 
+	for (const path of REQUIRED_RUNTIME_FILES) {
+		const absolute = join(runtimeRoot, path)
+		if (!existsSync(absolute)) problems.push(`缺少运行时文件：${path}`)
+		else if (statSync(absolute).size === 0) problems.push(`运行时文件为空：${path}`)
+	}
+
 	/*
 	 * usr/bin/env 是 coreutils 的软链：APK assets 不保存链接，所以磁盘上没有这个文件，
 	 * 它靠 manifest 的 LINK 行在安装期重建。这里按清单断言——缺了所有 `#!/usr/bin/env …`
@@ -1947,7 +1955,7 @@ export function assemble({
 		'--runtime',
 		runtimeRoot,
 		'--artifact',
-		assets.meiliBinary,
+		assets.meiliArtifact,
 	])
 
 	// 启动自愈清单要在全部资产就位后生成（manifest 生成之后还会追加 shim/Meilisearch）。

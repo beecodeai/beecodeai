@@ -45,7 +45,7 @@ App 首装流式解包，单文件修复不打开归档。Termux 初始化包仍
 ├─ pi/pi-1.5.2-node_modules.tar.zst   Pi 运行时（15.6 MiB）
 ├─ ccusage/ccusage-linux-arm64-20.1.2.tgz  ccusage 静态二进制归档（3.5 MiB）
 ├─ tzdata/tzdata_<版本>_all.deb      IANA 时区数据（0.26 MiB）
-├─ meilisearch/v<version>/            meilisearch-android-aarch64 + build-info.json
+├─ meilisearch/v<version>/            libmeilisearch.so + build-info.json
 └─ bootstrap/bootstrap-aarch64-<版本>.zip            Termux 官方 bootstrap（33 MB；构建只做校验和清单来源）
    bootstrap/bootstrap-aarch64-<版本>-<sha12>.zip.zst 同一份 ZIP 的 Stored + zstd 产物（约 24 MB，进 APK）
 ```
@@ -549,8 +549,9 @@ release 即可。
   要等真机首启才炸）；
 - 清单里标可执行的文件在盘上必须带 `+x`；
 - 清单里每条 `LINK:` 的目标必须能解析（断链在打包阶段就失败，不留到真机）；
-- `usr/bin/{node,bun,adb,meilisearch,pi,screen}` 必须存在，且 `adb` 的动态依赖库在 `usr/lib`
+- `usr/bin/{node,bun,adb,pi,screen}` 必须存在，且 `adb` 的动态依赖库在 `usr/lib`
   或清单链接里（44540 只补了 adb 一个文件、缺 6 个依赖库，真机执行才失败）；
+- `usr/lib/libmeilisearch.so` 必须存在且非空（搜索是共享库，由 `:search` 进程 `System.load`）；
 - `LINK:cli/index.js` 必须在清单里（daemon 的 `resolveSelfInvocation` 依赖它）；
 - Termux bootstrap 官方 ZIP 和 `.zip.zst` 都必须在资产目录里，大小/sha256 对得上；官方 ZIP 的必需条目
   （`bin/bash`、`bin/apt`、`bin/dpkg`）与可执行位也对（缺件或不符直接失败，避免打出首启解包就失败的包）；

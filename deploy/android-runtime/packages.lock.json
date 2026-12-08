@@ -1164,9 +1164,9 @@
   },
   "meilisearch": {
     "version": "v1.56.1",
-    "binary": "meilisearch-android-aarch64",
-    "size": 48084552,
-    "sha256": "0e6c17d73f2767ddd750d698304420c8af33c4d51b8662794f296c55ff2c36c3"
+    "artifact": "libmeilisearch.so",
+    "size": 56309512,
+    "sha256": "e1b37e37fe3a1111907157b1bbcfd89e7b970ccd6d18bbad563ffc4db251b9b1"
   },
   "vision": {
     "version": "PP-OCRv6",

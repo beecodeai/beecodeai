@@ -107,7 +107,7 @@ function makeAssets(t) {
 	write(join(assetsDir, 'pi/pi-1.4.0-node_modules.tar.zst'), 'pi-bytes', 0o644)
 	write(join(assetsDir, 'ccusage/ccusage-linux-arm64-20.1.2.tgz'), 'ccusage-bytes', 0o644)
 	write(join(assetsDir, 'tzdata/tzdata_2026f-0+deb13u1_all.deb'), 'tzdata-bytes', 0o644)
-	write(join(assetsDir, 'meilisearch/v1.56.1/meilisearch-android-aarch64'), 'meili-bytes', 0o755)
+	write(join(assetsDir, 'meilisearch/v1.56.1/libmeilisearch.so'), 'meili-bytes', 0o644)
 	write(join(assetsDir, 'meilisearch/v1.56.1/build-info.json'), '{}', 0o644)
 	const version = '2026.11.29-r1+apt.android-7'
 	const bootstrapFile = bootstrapFileName(version)
@@ -133,7 +133,7 @@ function makeAssets(t) {
 		pi: { version: '1.4.0', file: 'pi-1.4.0-node_modules.tar.zst', size: 8, sha256: sha256File(join(assetsDir, 'pi/pi-1.4.0-node_modules.tar.zst')) },
 		ccusage: { version: '20.1.2', file: 'ccusage-linux-arm64-20.1.2.tgz', size: 13, sha256: sha256File(join(assetsDir, 'ccusage/ccusage-linux-arm64-20.1.2.tgz')) },
 		tzdata: { version: '2026f-0+deb13u1', file: 'tzdata_2026f-0+deb13u1_all.deb', size: 12, sha256: sha256File(join(assetsDir, 'tzdata/tzdata_2026f-0+deb13u1_all.deb')) },
-		meilisearch: { version: 'v1.56.1', binary: 'meilisearch-android-aarch64', size: 11, sha256: sha256File(join(assetsDir, 'meilisearch/v1.56.1/meilisearch-android-aarch64')) },
+		meilisearch: { version: 'v1.56.1', artifact: 'libmeilisearch.so', size: 11, sha256: sha256File(join(assetsDir, 'meilisearch/v1.56.1/libmeilisearch.so')) },
 		vision: { models: [] },
 		sysroot: { packages: [] },
 		prebuilt: { files: [] },
@@ -245,7 +245,7 @@ test('verifyAssets 通过并返回解包/拷贝要用的路径', (t) => {
 	assert.ok(result.piPath.endsWith('pi-1.4.0-node_modules.tar.zst'))
 	assert.ok(result.ccusagePath.endsWith('ccusage-linux-arm64-20.1.2.tgz'))
 	assert.ok(result.tzdataPath.endsWith('tzdata_2026f-0+deb13u1_all.deb'))
-	assert.ok(result.meiliBinary.endsWith('meilisearch-android-aarch64'))
+	assert.ok(result.meiliArtifact.endsWith('libmeilisearch.so'))
 	assert.ok(result.bootstrapPath.endsWith('bootstrap/bootstrap-aarch64-2026.11.29-r1+apt.android-7.zip'))
 	assert.ok(result.bootstrapZstdPath.endsWith('bootstrap/' + lock.termuxBootstrap.zstdFile))
 	assert.deepEqual(result.bootstrapCheckList, ['bin/apt', 'bin/bash', 'bin/dpkg'])
@@ -675,7 +675,6 @@ function makeRuntime(t, mutate) {
 		'usr/bin/node',
 		'usr/bin/bun',
 		'usr/bin/adb',
-		'usr/bin/meilisearch',
 		'usr/bin/ccusage',
 		'usr/bin/vision',
 		'usr/bin/ssh',
@@ -704,6 +703,8 @@ function makeRuntime(t, mutate) {
 	write(join(runtimeRoot, 'usr/lib/bee-sysroot/etc/ssl/certs/ca-certificates.crt'), 'ca')
 	write(join(runtimeRoot, 'usr/lib/bee-sysroot/usr/lib/ssl/cert.pem'), 'ca')
 	write(join(runtimeRoot, 'usr/lib/bee-sysroot/usr/bin/bee-selfcheck'), 'selfcheck', 0o755)
+	// 搜索是共享库（不是可执行文件），由 :search 进程 System.load。
+	write(join(runtimeRoot, 'usr/lib/libmeilisearch.so'), 'meili-shared-lib', 0o644)
 	write(join(runtimeRoot, 'usr/lib/libtermux-exec-direct-ld-preload.so'), 'bee-exec patched')
 	write(join(runtimeRoot, 'usr/lib/libtalloc.so.2'), 'talloc')
 	write(join(runtimeRoot, 'skills/android-runtime/SKILL.md'), '---\nname: android-runtime\n---\n')
@@ -806,7 +807,7 @@ function manifestLines(root, options = {}) {
 		'usr/bin/node\t1',
 		'usr/bin/bun\t1',
 		'usr/bin/adb\t1',
-		'usr/bin/meilisearch\t1',
+		'usr/lib/libmeilisearch.so\t0',
 		'LINK:usr/bin/pi\t../../pi/node_modules/@earendil-works/pi-coding-agent/dist/bundle/cli.js',
 		'usr/bin/ccusage\t1',
 		'usr/bin/vision\t1',

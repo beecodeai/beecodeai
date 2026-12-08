@@ -525,6 +525,12 @@ public class ServerRuntimeService extends Service {
         return searchDown;
     }
 
+    /** 绑定到 :search 进程的连接；进程被杀/崩溃时由 onServiceDisconnected 感知。 */
+    private ServiceConnection searchConnection;
+    private boolean searchBound = false;
+    /** 本轮运行已重绑次数：按 D2 只重绑一次，再失败就只标降级。 */
+    private int searchRebinds = 0;
+
     /** 数据库进程是否已退出；本机页的「数据库」行读它，不依赖 Server 是否还活着。 */
     private static volatile boolean databaseDown = false;
     /** 数据库进程的退出码；-1 = 没读到（还没启动，或不是本进程拉起的）。 */
@@ -547,6 +553,9 @@ public class ServerRuntimeService extends Service {
     private static volatile boolean backupRestoring;
 
     private static void killChildren() {
+        // 搜索不再是子进程，而是 :search 受管进程：停止时必须解绑并 stopService。
+        ServerRuntimeService service = instance;
+        if (service != null) service.stopSearch();
         List<Process> children;
         synchronized (CHILDREN) {
             children = new ArrayList<>(CHILDREN);
@@ -1155,58 +1164,110 @@ public class ServerRuntimeService extends Service {
     }
 
     /**
-     * 启动内置 Meilisearch；失败只记日志并返回 false，由调用方把搜索标成降级。
-     * 日志写入 data/meilisearch.log，数据库在 data/meilisearch。
+     * 启动内嵌搜索：绑定 :search 受管进程（进程内 System.load 整个 Meilisearch），等端口就绪。
+     * 失败只记日志并返回 false，由调用方把搜索标成降级。
+     *
+     * <p>不再用 ProcessBuilder 起原生二进制：那会变成幽灵进程清理的目标，杀掉后没人拉起。
      */
     private boolean startMeilisearch(File root, File dataRoot, FileOutputStream log) {
-        try {
-            File binary = new File(root, "usr/bin/meilisearch");
-            if (!binary.isFile()) {
-                writeLog(log, "meilisearch binary missing: " + binary);
-                return false;
-            }
-            File dbPath = new File(dataRoot, "meilisearch");
-            dbPath.mkdirs();
-            String secret = readOrCreateSecret(new File(dataRoot, "server-secret"));
-            ProcessBuilder builder = new ProcessBuilder(
-                    recorded(dataRoot, root, binary.getAbsolutePath()));
-            builder.directory(root);
-            builder.redirectErrorStream(true);
-            builder.redirectOutput(ProcessBuilder.Redirect.appendTo(new File(dataRoot, "meilisearch.log")));
-            java.util.Map<String, String> env = runtimeEnvironment(root, dataRoot);
-            env.put("MEILI_ENV", "production");
-            env.put("MEILI_HTTP_ADDR", "127.0.0.1:" + ports.meilisearch);
-            env.put("MEILI_DB_PATH", dbPath.getAbsolutePath());
-            env.put("MEILI_MASTER_KEY", secret);
-            env.put("MEILI_NO_ANALYTICS", "true");
-            builder.environment().putAll(env);
-            Process process = builder.start();
-            CHILDREN.add(process);
-            // 进程退出后把搜索标成不可用：控制面只读 state/detail，不主动探测子进程。
-            Thread watcher = new Thread(() -> {
-                try {
-                    process.waitFor();
-                } catch (InterruptedException ignored) {
-                    return;
-                }
-                searchDown = true;
-                if (!cancelled && STATE_RUNNING.equals(state) && !detail.contains("搜索不可用")) {
-                    detail = detail + " · 搜索不可用";
-                }
-            }, "meilisearch-watch");
-            watcher.setDaemon(true);
-            watcher.start();
-            writeLog(log, "meilisearch started");
-            if (!waitForPort("127.0.0.1", ports.meilisearch, 30_000)) {
-                writeLog(log, "meilisearch not ready on 127.0.0.1:" + ports.meilisearch + " within 30s");
-                return false;
-            }
-            writeLog(log, "meilisearch ready on 127.0.0.1:" + ports.meilisearch);
-            return true;
-        } catch (Exception error) {
-            writeLog(log, "meilisearch failed: " + error);
+        File library = new File(root, "usr/lib/libmeilisearch.so");
+        if (!library.isFile()) {
+            writeLog(log, "search library missing: " + library);
             return false;
         }
+        // 每次「启动运行环境」重置重绑预算，重绑只用于覆盖这一次运行中的偶发崩溃。
+        searchRebinds = 0;
+        searchDown = false;
+        bindSearch(root, dataRoot, log);
+        writeLog(log, "search service bound");
+        if (!waitForPort("127.0.0.1", ports.meilisearch, 30_000)) {
+            writeLog(log, "search not ready on 127.0.0.1:" + ports.meilisearch + " within 30s");
+            return false;
+        }
+        writeLog(log, "search ready on 127.0.0.1:" + ports.meilisearch);
+        return true;
+    }
+
+    /** 绑定 :search；绑定方是前台服务，因此该进程按前台优先级常驻。 */
+    private void bindSearch(File root, File dataRoot, FileOutputStream log) {
+        if (searchConnection == null) {
+            searchConnection = new ServiceConnection() {
+                @Override
+                public void onServiceConnected(ComponentName name, IBinder binder) {
+                    appendRuntimeLog("search service connected");
+                }
+
+                @Override
+                public void onServiceDisconnected(ComponentName name) {
+                    searchBound = false;
+                    searchDown = true;
+                    appendRuntimeLog("search service disconnected");
+                    if (cancelled || serviceDestroyed) return;
+                    if (searchRebinds >= 1) {
+                        markSearchUnavailable();
+                        return;
+                    }
+                    // 按 D2：断开后只重绑一次；再断就保持降级，不再拉起。
+                    searchRebinds += 1;
+                    mainHandler.postDelayed(() -> {
+                        if (cancelled || serviceDestroyed) return;
+                        unbindSearch();
+                        bindSearch(RuntimeInstaller.runtimeDir(ServerRuntimeService.this),
+                                new File(getFilesDir(), "data"), null);
+                        new Thread(() -> {
+                            if (waitForPort("127.0.0.1", ports.meilisearch, 20_000)) {
+                                searchDown = false;
+                                appendRuntimeLog("search service recovered after rebind");
+                                refreshNotification();
+                            } else {
+                                markSearchUnavailable();
+                            }
+                        }, "search-rebind-wait").start();
+                    }, 1_000L);
+                }
+            };
+        }
+        Intent intent = new Intent(this, SearchService.class)
+                .putExtra(SearchService.EXTRA_ROOT, root.getAbsolutePath())
+                .putExtra(SearchService.EXTRA_DATA_ROOT, dataRoot.getAbsolutePath())
+                .putExtra(SearchService.EXTRA_PORT, ports.meilisearch);
+        try {
+            searchBound = bindService(intent, searchConnection, BIND_AUTO_CREATE | BIND_ABOVE_CLIENT);
+        } catch (Throwable error) {
+            searchBound = false;
+            if (log != null) writeLog(log, "bind search service failed: " + error);
+            else appendRuntimeLog("bind search service failed: " + error);
+        }
+    }
+
+    /** 解绑并停掉 :search，连同它进程内的 Meilisearch。 */
+    private void stopSearch() {
+        // 不清空 mainHandler：备份流程也会走 killChildren，清空会把浏览器的重绑回调一起取消。
+        unbindSearch();
+        try {
+            stopService(new Intent(this, SearchService.class));
+        } catch (Throwable error) {
+            appendRuntimeLog("stop search service failed: " + error);
+        }
+    }
+
+    private void unbindSearch() {
+        if (!searchBound) return;
+        try {
+            unbindService(searchConnection);
+        } catch (Throwable error) {
+            appendRuntimeLog("unbind search service failed: " + error);
+        }
+        searchBound = false;
+    }
+
+    /** 搜索不可用时的界面口径：运行中才往 detail 追加，避免把已停止的状态改脏。 */
+    private void markSearchUnavailable() {
+        searchDown = true;
+        if (!cancelled && STATE_RUNNING.equals(state) && !detail.contains("搜索不可用")) {
+            detail = detail + " · 搜索不可用";
+        }
+        refreshNotification();
     }
 
     /** 启动 Server；日志写入 data/server.log，常驻。进程退出即把状态置为失败。 */

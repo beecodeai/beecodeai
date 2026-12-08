@@ -6,8 +6,12 @@
  * 词典（默认 feature `all-tokenizations`）。我们只用中文，裁掉后约 46 MiB。
  * 详见同目录 README.md。
  *
+ * 产物是共享库（不是原生二进制）：App 的 :search 受管进程 System.load 它，整条 server 跑在
+ * 该进程里，不再有会被幽灵进程清理干掉的子进程。
+ *
  * 不改上游源码：只用官方支持的 `--no-default-features --features chinese` 和标准 cargo
- * 参数；唯一的构建侧处理是 NDK 缺 libgcc 时的链接垫片（android-link.sh）。
+ * 参数；构建侧只有两处处理——NDK 缺 libgcc 时的链接垫片（android-link.sh），以及把 embed/
+ * 复制到解包源码旁并复用上游 Cargo.lock（不复用会依赖漂移，milli 直接编不过）。
  *
  * 用法：node deploy/meilisearch-android/build.mjs [--output <dir>] [--force]
  */
@@ -38,8 +42,12 @@ export const TARGET = 'aarch64-linux-android'
 export const API_LEVEL = 24
 export const FEATURES = ['--no-default-features', '--features', 'chinese']
 /** 护栏：strip 后超过这个体积说明上游又往默认构建里塞了词典，构建必须失败。 */
-export const MAX_STRIPPED_BYTES = 60 * 1024 * 1024
-export const BINARY_NAME = 'meilisearch-android-aarch64'
+export const MAX_STRIPPED_BYTES = 70 * 1024 * 1024
+/** 产物是共享库（整条 server 编进 .so，由 ART 的 :search 进程 System.load）。 */
+export const ARTIFACT_NAME = 'libmeilisearch.so'
+/** 仓库里的 JNI 包装 crate；构建时复制到缓存目录并把 __MEILI_SRC__ 换成解包源码路径。 */
+export const EMBED_DIR = 'embed'
+export const EMBED_CRATE_NAME = 'meilisearch_embed'
 export const BUILD_INFO_NAME = 'build-info.json'
 /** 产物复用签名的结构版本；改签名口径时加一，旧产物自动失效。 */
 export const SIGNATURE_VERSION = 2
@@ -168,9 +176,10 @@ export function needsRebuild({ force, outputExists, previousBuildInfo, signature
 export function verifyArtifactFacts(facts) {
   const problems = []
   if (!/AArch64/i.test(facts.machine)) problems.push(`machine 不是 AArch64：${facts.machine}`)
-  if (!/DYN/i.test(facts.elfType)) problems.push(`不是 PIE 可执行文件：${facts.elfType}`)
-  if (facts.interpreter !== '/system/bin/linker64') {
-    problems.push(`interpreter 不是 /system/bin/linker64：${facts.interpreter}`)
+  if (!/DYN/i.test(facts.elfType)) problems.push(`不是 DYN（PIE 可执行 / 共享库）：${facts.elfType}`)
+  // 可执行文件必须有 linker64；共享库没有 PT_INTERP，interpreter 为空才是对的。
+  if (facts.interpreter !== '/system/bin/linker64' && facts.interpreter !== '') {
+    problems.push(`interpreter 既不是 /system/bin/linker64 也不是空：${facts.interpreter}`)
   }
   const allowed = new Set(['libdl.so', 'libm.so', 'libc.so'])
   const unexpected = facts.needed.filter((name) => !allowed.has(name))
@@ -296,7 +305,7 @@ function main() {
   const tarballPath = join(cacheDir, `${version}.tar.gz`)
   const ndkBin = join(ndk.path, 'toolchains', 'llvm', 'prebuilt', hostTag(), 'bin')
   const outputDir = options.output ?? join(HERE, 'build', version)
-  const binaryPath = join(outputDir, BINARY_NAME)
+  const binaryPath = join(outputDir, ARTIFACT_NAME)
   const buildInfoPath = join(outputDir, BUILD_INFO_NAME)
 
   mkdirSync(cacheDir, { recursive: true })
@@ -334,9 +343,23 @@ function main() {
   copyFileSync(join(HERE, 'android-link.sh'), linker)
   chmodSync(linker, 0o755)
 
+  // 把仓库里的 JNI 包装 crate 复制到缓存目录：Cargo.toml 指向解包源码，并复用上游 Cargo.lock。
+  // 不复制锁文件的话依赖会漂移，milli 直接编不过（实测：SmartString 未实现 Serialize）。
+  const embedDir = join(cacheDir, EMBED_DIR)
+  rmSync(embedDir, { recursive: true, force: true })
+  mkdirSync(join(embedDir, 'src'), { recursive: true })
+  copyFileSync(join(HERE, EMBED_DIR, 'src', 'lib.rs'), join(embedDir, 'src', 'lib.rs'))
+  writeFileSync(
+    join(embedDir, 'Cargo.toml'),
+    readFileSync(join(HERE, EMBED_DIR, 'Cargo.toml.in'), 'utf8').replaceAll('__MEILI_SRC__', sourceDir),
+  )
+  copyFileSync(join(sourceDir, 'Cargo.lock'), join(embedDir, 'Cargo.lock'))
+
   const clang = join(ndkBin, `aarch64-linux-android${API_LEVEL}-clang`)
-  run('cargo', ['build', '--release', '-p', 'meilisearch', '--target', TARGET, ...FEATURES], {
-    cwd: sourceDir,
+  // 显式指定上游 toolchain：embed 目录不在上游仓库里，不会自动读它的 rust-toolchain.toml，
+  // 落到开发机默认 rustc 会编不过（实测 1.89 时 roaring 要求 1.90+）。
+  run('cargo', [`+${rustChannel}`, 'build', '--release', '--manifest-path', join(embedDir, 'Cargo.toml'), '--target', TARGET], {
+    cwd: embedDir,
     env: {
       ...process.env,
       ANDROID_NDK_HOME: ndk.path,
@@ -352,7 +375,7 @@ function main() {
     },
   })
 
-  const built = join(cacheDir, 'target', TARGET, 'release', 'meilisearch')
+  const built = join(cacheDir, 'target', TARGET, 'release', `lib${EMBED_CRATE_NAME}.so`)
   if (!existsSync(built)) fail(`cargo 没有产出预期文件：${built}`)
   mkdirSync(outputDir, { recursive: true })
   copyFileSync(built, binaryPath)

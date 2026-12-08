@@ -3,7 +3,7 @@
  * 把内置 Meilisearch 装进 Android runtime assets 树。
  *
  * 产物由 deploy/meilisearch-android/build.mjs 生成；这里只做三件事：
- * 1. 拷贝二进制到 <runtime>/usr/bin/meilisearch 并给可执行位；
+ * 1. 拷贝共享库到 <runtime>/usr/lib/libmeilisearch.so（不需要可执行位）；
  * 2. 拷贝 MIT 许可到 <runtime>/usr/share/licenses/meilisearch/LICENSE.md；
  * 3. 确保 manifest.txt 登记这两个文件——RuntimeInstaller 只安装 manifest 里有的条目，
  *    漏登记等于没打包（这一步最容易漏，本地手工验证时 manifest 可能是旧的、恰好还能用）。
@@ -18,13 +18,14 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 
 const HERE = dirname(fileURLToPath(import.meta.url))
 
-export const BINARY_NAME = 'meilisearch-android-aarch64'
-export const BINARY_IN_RUNTIME = 'usr/bin/meilisearch'
+/** 产物是共享库：由 App 的 :search 进程 System.load，不可执行。 */
+export const ARTIFACT_NAME = 'libmeilisearch.so'
+export const ARTIFACT_IN_RUNTIME = 'usr/lib/libmeilisearch.so'
 export const LICENSE_IN_RUNTIME = 'usr/share/licenses/meilisearch/LICENSE.md'
 
 /** manifest 行：路径 + 是否可执行（1/0）。 */
 export const MANIFEST_ENTRIES = [
-	{ path: BINARY_IN_RUNTIME, executable: true },
+	{ path: ARTIFACT_IN_RUNTIME, executable: false },
 	{ path: LICENSE_IN_RUNTIME, executable: false },
 ]
 
@@ -94,7 +95,7 @@ function main() {
 	const options = parseArgs(process.argv.slice(2))
 	const version = readPinnedVersion(readFileSync(join(HERE, 'version.txt'), 'utf8'))
 	const artifact =
-		options.artifact ?? join(HERE, 'build', version, BINARY_NAME)
+		options.artifact ?? join(HERE, 'build', version, ARTIFACT_NAME)
 	const buildInfoPath = join(dirname(artifact), 'build-info.json')
 	if (!existsSync(artifact)) {
 		fail(`找不到产物：${artifact}。先跑 node deploy/meilisearch-android/build.mjs`)
@@ -119,10 +120,11 @@ function main() {
 		)
 	}
 
-	mkdirSync(join(options.runtime, 'usr/bin'), { recursive: true })
-	const binaryTarget = join(options.runtime, BINARY_IN_RUNTIME)
-	copyFileSync(artifact, binaryTarget)
-	chmodSync(binaryTarget, 0o755)
+	const artifactTarget = join(options.runtime, ARTIFACT_IN_RUNTIME)
+	mkdirSync(dirname(artifactTarget), { recursive: true })
+	copyFileSync(artifact, artifactTarget)
+	// 共享库只需要可读；不要给可执行位（它不是可执行文件，给了反而误导）。
+	chmodSync(artifactTarget, 0o644)
 
 	const licenseTarget = join(options.runtime, LICENSE_IN_RUNTIME)
 	mkdirSync(dirname(licenseTarget), { recursive: true })
@@ -134,7 +136,7 @@ function main() {
 	if (added.length > 0) writeFileSync(manifestPath, text)
 
 	console.log(`[meilisearch-install] 版本 ${version}，sha256 ${artifactSha}`)
-	console.log(`[meilisearch-install] 二进制：${binaryTarget}`)
+	console.log(`[meilisearch-install] 共享库：${artifactTarget}`)
 	console.log(`[meilisearch-install] 许可：${licenseTarget}`)
 	console.log(
 		added.length > 0
