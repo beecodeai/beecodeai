@@ -27,7 +27,9 @@ interface ToolUseBlockViewProps {
 
 export function ToolUseBlockView({ block, expanded, onToggle }: ToolUseBlockViewProps) {
   const summary = getToolSummary(block.toolName, block.input)
-  const isError = block.isError === true
+  // 转后台（promoted）是正常流程：结构化状态优先，它不是失败也不是成功。
+  const isBackgroundRunning = block.toolStatus === 'running'
+  const isError = block.isError === true && !isBackgroundRunning
   const [preview, setPreview] = useState<AttachmentPreviewTarget | null>(null)
   const handleClosePreview = useCallback(() => setPreview(null), [])
   const hasImages = block.imageUrls && block.imageUrls.length > 0
@@ -46,7 +48,16 @@ export function ToolUseBlockView({ block, expanded, onToggle }: ToolUseBlockView
       case 'Edit':
         return <EditToolView input={block.input} />
       case 'Bash':
-        return <BashToolView input={block.input} result={block.result} />
+        return (
+          <>
+            {isBackgroundRunning && (
+              <div className="mb-2 text-xs text-muted-foreground">
+                后台运行中，命令结束后会提示退出码
+              </div>
+            )}
+            <BashToolView input={block.input} result={block.result} />
+          </>
+        )
       case 'run_code':
         return <RunCodeToolView input={block.input} result={block.result} />
       case 'codemode':
@@ -80,15 +91,16 @@ export function ToolUseBlockView({ block, expanded, onToggle }: ToolUseBlockView
     </button>
   ) : undefined
 
-  const icon = block.isRunning ? (
-    <Loader2 size={14} className="text-primary animate-spin shrink-0" />
-  ) : (
-    <ToolIcon
-      toolName={block.toolName}
-      size={14}
-      className={isError ? 'text-destructive shrink-0' : 'text-success shrink-0'}
-    />
-  )
+  const icon =
+    block.isRunning || isBackgroundRunning ? (
+      <Loader2 size={14} className="text-primary animate-spin shrink-0" />
+    ) : (
+      <ToolIcon
+        toolName={block.toolName}
+        size={14}
+        className={isError ? 'text-destructive shrink-0' : 'text-success shrink-0'}
+      />
+    )
 
   return (
     <>
@@ -103,9 +115,17 @@ export function ToolUseBlockView({ block, expanded, onToggle }: ToolUseBlockView
         className={cn(
           isError
             ? 'border border-destructive/40 bg-destructive/10'
-            : 'border border-border/60 bg-accent/30',
+            : isBackgroundRunning
+              ? 'border border-primary/30 bg-primary/5'
+              : 'border border-border/60 bg-accent/30',
         )}
-        headerClassName={cn(isError ? 'hover:bg-destructive/10' : 'hover:bg-accent/50')}
+        headerClassName={cn(
+          isError
+            ? 'hover:bg-destructive/10'
+            : isBackgroundRunning
+              ? 'hover:bg-primary/10'
+              : 'hover:bg-accent/50',
+        )}
       >
         {renderExpandedContent()}
       </CollapsibleCard>

@@ -103,6 +103,33 @@ export function handleSystemMessage(
 
   // 上下文压缩完成：所有 runtime 归一后的稳定标记，给用户可读文案。
   // 每次完成的压缩只落一条；start/summary/prune、失败/取消不产此标记。
+  // 转后台的命令结束时，daemon 把扩展的 custom message 投影成系统消息。
+  // 卡片本身是静态的，这里不更新卡片，只在会话里追加一条结束记录。
+  if (subtype === 'bash_background_finished') {
+    const status = msg.status as string | undefined
+    const exitCode = typeof msg.exitCode === 'number' ? msg.exitCode : undefined
+    const command = typeof msg.command === 'string' ? msg.command : ''
+    const outputPath = typeof msg.outputPath === 'string' ? msg.outputPath : ''
+    let headline: string
+    if (status === 'timed_out') {
+      headline = '后台任务已终止 · 超过时限'
+    } else if (status === 'killed') {
+      headline = '后台任务已终止 · 退出码 ' + String(exitCode ?? '未知')
+    } else {
+      headline = '后台任务结束 · 退出码 ' + String(exitCode ?? '未知')
+    }
+    session.blocks.push({
+      type: 'system',
+      id: `sys:${seq!}`,
+      variant: 'info',
+      headline,
+      detail: [command ? `命令：${command}` : '', outputPath ? `输出：${outputPath}` : '']
+        .filter(Boolean)
+        .join('\n'),
+    })
+    return
+  }
+
   if (subtype === 'context_compaction') {
     session.compactionCount += 1
     session.blocks.push({

@@ -522,6 +522,18 @@ export const SDKMirrorErrorMessageSchema = z.object({
   sessionId: z.string(),
 })
 
+// 33. SDKBashBackgroundFinishedMessage
+// pi 扩展的 custom message（customType: pi-bash-background）被 daemon 投影成系统消息。
+export const SDKBashBackgroundFinishedSchema = z.object({
+  type: z.literal('system'),
+  subtype: z.literal('bash_background_finished'),
+  kind: z.literal('bash_background_finished'),
+  status: z.enum(['finished', 'killed', 'timed_out']),
+  exitCode: z.number().optional(),
+  command: z.string(),
+  outputPath: z.string(),
+})
+
 // ─── SDKMessage 联合类型 ─────────────────────────────────────────────────
 
 export const SDKMessageSchema = z.discriminatedUnion('type', [
@@ -555,6 +567,7 @@ export const SDKMessageSchema = z.discriminatedUnion('type', [
   SDKElicitationCompleteMessageSchema,
   SDKPermissionDeniedMessageSchema,
   SDKMirrorErrorMessageSchema,
+  SDKBashBackgroundFinishedSchema,
   // type: 'stream_event'
   SDKPartialAssistantMessageSchema,
   // type: 'tool_progress'

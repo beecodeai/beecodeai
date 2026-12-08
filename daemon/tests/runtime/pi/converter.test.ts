@@ -229,6 +229,35 @@ describe('piEventToRuntimeMessages', () => {
       })
     })
 
+    it('projects the promoted bash status as a structured tool_status', () => {
+      const promoted = piEventToRuntimeMessages({
+        type: 'tool_execution_end',
+        toolCallId: 'call_promoted',
+        toolName: 'bash',
+        result: {
+          content: [{ type: 'text', text: '[not finished] Moved to background after 120s' }],
+          details: { bashStatus: 'running' },
+        },
+        isError: false,
+      })
+      expect(promoted[0]).toMatchObject({
+        type: 'tool_result',
+        tool_use_id: 'call_promoted',
+        is_error: false,
+        tool_status: 'running',
+      })
+
+      // 没有该 details 的普通结果不出现字段（旧会话 / 旧数据回退）。
+      const finished = piEventToRuntimeMessages({
+        type: 'tool_execution_end',
+        toolCallId: 'call_finished',
+        toolName: 'bash',
+        result: { content: [{ type: 'text', text: 'hi' }], details: {} },
+        isError: false,
+      })
+      expect(finished[0]).not.toHaveProperty('tool_status')
+    })
+
     it('rejects an invalid Pi tool result instead of displaying its wrapper', () => {
       expect(() =>
         piEventToRuntimeMessages({
@@ -239,6 +268,55 @@ describe('piEventToRuntimeMessages', () => {
           isError: false,
         }),
       ).toThrow('invalid Pi tool result content')
+    })
+  })
+
+  describe('custom messages', () => {
+    it('projects the pi bash background notification as a system message', () => {
+      const result = piEventToRuntimeMessages({
+        type: 'message_end',
+        message: {
+          role: 'custom',
+          customType: 'pi-bash-background',
+          content: 'Background bash job finished: exit 0.',
+          display: false,
+          details: {
+            kind: 'bash_background_finished',
+            status: 'finished',
+            exitCode: 0,
+            command: 'sleep 130; echo background-done',
+            outputPath: '/tmp/bash-jobs/x/output.log',
+          },
+        },
+      })
+
+      expect(result).toEqual([
+        {
+          type: 'system',
+          subtype: 'bash_background_finished',
+          data: {
+            kind: 'bash_background_finished',
+            status: 'finished',
+            exitCode: 0,
+            command: 'sleep 130; echo background-done',
+            outputPath: '/tmp/bash-jobs/x/output.log',
+          },
+        },
+      ])
+    })
+
+    it('ignores other custom messages', () => {
+      expect(
+        piEventToRuntimeMessages({
+          type: 'message_end',
+          message: {
+            role: 'custom',
+            customType: 'some-other-extension',
+            content: 'x',
+            display: false,
+          },
+        }),
+      ).toEqual([])
     })
   })
 

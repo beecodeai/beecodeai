@@ -144,6 +144,8 @@ export function piEventToRuntimeMessages(event: PiEvent): RuntimeMessage[] {
     }
 
     case 'message_end': {
+      const custom = convertCustomMessageEnd(event as PiMessageEndEvent)
+      if (custom) return custom
       return convertMessageEnd(event as PiMessageEndEvent)
     }
 
@@ -164,12 +166,17 @@ export function piEventToRuntimeMessages(event: PiEvent): RuntimeMessage[] {
       const teEvent = event as PiToolExecEndEvent
       if (teEvent.parentToolCallId) return []
       const content = formatToolResult(teEvent.result)
+      // 转后台的 bash 带 details.bashStatus='running'：投影成结构化状态给前端，
+      // 前端不解析正文判断"还在跑"。
+      const bashStatus = (teEvent.result as { details?: { bashStatus?: unknown } }).details
+        ?.bashStatus
       return [
         {
           type: 'tool_result',
           tool_use_id: teEvent.toolCallId,
           content,
           is_error: teEvent.isError,
+          ...(bashStatus === 'running' ? { tool_status: 'running' as const } : {}),
         },
       ]
     }
@@ -216,6 +223,22 @@ export function piEventToRuntimeMessages(event: PiEvent): RuntimeMessage[] {
  * toolCall 跳过：实测 toolCall 与 tool_execution_start 一一对应，tool_use 已由
  * tool_execution_start 投影，这里再投影会重复。
  */
+/**
+ * pi 的 custom message（扩展 sendMessage）会走 message_end，role 是 'custom'，
+ * 携带 customType 与 details。这里只投影我们自己的后台任务结束通知，
+ * 其余 custom message 保持原来的"不投影"行为。
+ */
+function convertCustomMessageEnd(event: PiMessageEndEvent): RuntimeMessage[] | undefined {
+  const message = (event as { message?: { role?: string; customType?: string; details?: unknown } })
+    .message
+  if (message?.role !== 'custom' || message.customType !== 'pi-bash-background') return undefined
+  const details =
+    message.details && typeof message.details === 'object'
+      ? (message.details as Record<string, unknown>)
+      : {}
+  return [{ type: 'system', subtype: 'bash_background_finished', data: details }]
+}
+
 function convertMessageEnd(event: PiMessageEndEvent): RuntimeMessage[] {
   if (event.message?.role !== 'assistant') return []
   const blocks = event.message?.content
