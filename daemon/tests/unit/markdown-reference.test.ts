@@ -28,6 +28,15 @@ describe('markdown reference', () => {
     )
   })
 
+  it('honours an explicit form over the media type', () => {
+    expect(
+      buildMarkdownReference('mention://attachment/1.png', 'shot.png', 'image/png', 'link'),
+    ).toBe('[shot.png](mention://attachment/1.png)')
+    expect(
+      buildMarkdownReference('mention://attachment/1.md', 'a.md', 'text/markdown', 'image'),
+    ).toBe('![a.md](mention://attachment/1.md)')
+  })
+
   it('escapes only characters that break the link text', () => {
     expect(escapeMarkdownLinkText('a[b]\\c].md')).toBe('a\\[b\\]\\\\c\\].md')
     expect(buildMarkdownReference('mention://workfile/1/2.png', 'shot[1].png', 'image/png')).toBe(

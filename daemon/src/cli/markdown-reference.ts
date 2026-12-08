@@ -12,13 +12,19 @@ export type MarkdownReferenceField = 'attachmentRef' | 'workfileRef'
 
 export { escapeMarkdownLinkText }
 
+/**
+ * 生成引用；`form` 指定时按调用方给的形态（`--attach` 尊重用户写的 `![]()` / `[]()`），
+ * 不传时沿用 mediaType 推断（Server 返回的附件元数据只有 mediaType 可用）。
+ */
 export function buildMarkdownReference(
   ref: string,
   filename: string,
   mediaType: string | undefined,
+  form?: 'image' | 'link',
 ): string {
   const label = escapeMarkdownLinkText(filename)
-  return mediaType?.startsWith('image/') ? `![${label}](${ref})` : `[${label}](${ref})`
+  const image = form === undefined ? mediaType?.startsWith('image/') === true : form === 'image'
+  return image ? `![${label}](${ref})` : `[${label}](${ref})`
 }
 
 /**

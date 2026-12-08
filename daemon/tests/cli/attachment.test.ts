@@ -117,6 +117,39 @@ describe('attachment CLI', () => {
     expect(result.requests).toEqual([])
   })
 
+  it('reports a missing file with the original stat error', async () => {
+    mkdirSync(tempDir, { recursive: true })
+    const path = join(tempDir, 'missing.txt')
+    const result = await runCli({
+      argv: ['attachment', 'upload', '--file', path],
+      env: { BEECODEAI_SESSION_CONTEXT: testContext },
+      attachmentFetch: async () => {
+        throw new Error('must not fetch')
+      },
+    })
+
+    expect(result.exitCode).toBe(1)
+    expect(result.stderr).toContain('ENOENT')
+    expect(result.requests).toEqual([])
+  })
+
+  it('rejects a directory before opening HTTP', async () => {
+    mkdirSync(tempDir, { recursive: true })
+    const path = join(tempDir, 'folder')
+    mkdirSync(path, { recursive: true })
+    const result = await runCli({
+      argv: ['attachment', 'upload', '--file', path],
+      env: { BEECODEAI_SESSION_CONTEXT: testContext },
+      attachmentFetch: async () => {
+        throw new Error('must not fetch')
+      },
+    })
+
+    expect(result.exitCode).toBe(1)
+    expect(result.stderr).toContain('附件必须是常规文件')
+    expect(result.requests).toEqual([])
+  })
+
   it('downloads binary bytes through injected fetch and reports the target', async () => {
     mkdirSync(tempDir, { recursive: true })
     const target = join(tempDir, 'note.bin')

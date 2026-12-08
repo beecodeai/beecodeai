@@ -27,7 +27,7 @@ BeeCodeAI（中文名“艺爪编程”）是 AI 编程 Agent 的任务协作与
 
 - `beecodeai comment create --task-id <task-id> --content "$(cat <<'MDEOF' ... MDEOF)"` — 发评论（一律使用下方 heredoc 方式）
 - `beecodeai comment create --task-id <task-id> --workflow-action <action> --content "$(cat <<'MDEOF' ... MDEOF)"` — 提交流程动作和评论
-- `beecodeai comment create --task-id <task-id> [--attach <path>]... --content-file <path>` — 从已有文件读取评论内容；`--attach` 上传附件并把引用追加到正文
+- `beecodeai comment create --task-id <task-id> [--attach <value>]... --content-file <path>` — 从已有文件读取评论内容；`--attach` 上传附件并把引用追加到正文
 - `beecodeai comment create --task-id <task-id> [--executor <agentId>] [--reviewer <agentId>] [--pause <agentIds>] [--resume <agentIds>] [--remove <agentIds>]` — 成员/职责指令随评论提交；纯成员操作可省略正文
 
 ### Pull Request
@@ -427,7 +427,7 @@ def finish_task(task, approver):
 
 - 评论和 .md 附件里引用文件或图片，用附件、Workfile 的 `mention://` 链接，不要使用 HTTP URL；图片引用在附件预览里同样渲染成图，不要 base64 内嵌。
 - `beecodeai attachment upload --file <path> --json` — 上传需要长期保存的文件，返回 `attachmentRef` 和 `markdownRef`（可直接粘贴的 Markdown 引用；图片已用 `![...]`）
-- 评论带附件时用 `comment create --attach <path>[=<链接文字>]`：上传、引用、发布一条命令完成；`<链接文字>` 用读者看得懂的名称（如 `./tmp/proposal.md=完整提案`），不写时用文件名；写文档、写评论正文和这条命令放在同一次 program 里
+- 评论带附件时用 `comment create --attach '<value>'`（可重复）：上传、引用、发布一条命令完成；值必须是一个 Markdown 链接或图片，括号里写本地路径（相对当前目录或绝对路径）：`--attach '[完整提案](./tmp/proposal.md)'`、`--attach '![登录页](./tmp/login.png)'`；链接文字用读者看得懂的名称；值含空格时整段加引号，括号里路径含空格时用尖括号包住：`--attach '![图](<./tmp/a b.png>)'`；写文档、写评论正文和这条命令放在同一次 program 里
 - `beecodeai workfile create --file <path> --json` — 为当前 execution workdir 内的文件创建实时引用，返回 `workfileRef` 和 `markdownRef`（图片已用 `![...]`）
 - Workfile 不上传或保存文件正文，每次读取都是原路径当前内容；不需要长期保存的临时文件、大文件和实时变化文件使用 Workfile。需要长期保存的文件使用附件。
 - 在评论中引用附件或 Workfile：直接原样使用返回的 `markdownRef`；需要更贴切的链接文字时，只改方括号里的名称，不要改目标地址。

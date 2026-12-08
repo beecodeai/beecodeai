@@ -56,17 +56,27 @@ export async function parseAttachmentError(
   )
 }
 
+/**
+ * 校验可上传的本地文件：必须存在、是常规文件、不超过上传上限。
+ *
+ * 不存在时抛回 stat 的原始错误（调用方靠它拿到真实路径与 errno），
+ * `attachment upload` 与 `comment create --attach` 共用这一套报错，不各写一份。
+ */
+export async function assertUploadableAttachment(filePath: string): Promise<void> {
+  const fileStat = await stat(filePath)
+  if (!fileStat.isFile()) throw invalidParams('附件必须是常规文件')
+  if (fileStat.size > ATTACHMENT_UPLOAD_MAX_BYTES)
+    throw cliError('PayloadTooLarge', attachmentUploadTooLargeMessage())
+}
+
 /** 上传本地文件到目标任务；返回 Server 的附件元数据。 */
 export async function uploadAttachment(
   filePath: string,
   services: CliCommandServices,
   taskId: number | undefined,
 ): Promise<Record<string, unknown>> {
+  await assertUploadableAttachment(filePath)
   const fileName = basename(filePath)
-  const fileStat = await stat(filePath)
-  if (!fileStat.isFile()) throw invalidParams('附件必须是常规文件')
-  if (fileStat.size > ATTACHMENT_UPLOAD_MAX_BYTES)
-    throw cliError('PayloadTooLarge', attachmentUploadTooLargeMessage())
   const form = new FormData()
   if (taskId !== undefined) form.set('taskId', String(taskId))
   // Bun 的 openAsBlob 返回 File，FormData.set 的第三个参数会被忽略，上传名会变成路径；
