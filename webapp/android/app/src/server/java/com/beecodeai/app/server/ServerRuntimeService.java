@@ -1624,6 +1624,9 @@ public class ServerRuntimeService extends Service {
                 .putExtra(DaemonService.EXTRA_LIB, runtime.getAbsolutePath());
         if (daemonConnection == null) daemonConnection = new DaemonConnection();
         try {
+            // 先 startService 再 bind：只绑定的话，:main 被 LMK 回收时绑定消失、AMS 会连 :daemon 一起销毁，
+            // 平台照样掉线。启动态让接入器在 :main 死后继续跑；START_NOT_STICKY 保证它自己死后不被自动重建。
+            startService(intent);
             daemonBound = bindService(intent, daemonConnection, BIND_AUTO_CREATE | BIND_ABOVE_CLIENT);
         } catch (Throwable error) {
             daemonBound = false;
