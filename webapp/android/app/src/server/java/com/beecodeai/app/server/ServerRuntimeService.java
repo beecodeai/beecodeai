@@ -184,7 +184,7 @@ public class ServerRuntimeService extends Service {
             int computerId,
             String computerToken,
             boolean daemonMode) {
-        stopDaemonProcess(context);
+        stopDaemonRuntime(context);
         daemonCancelled = false;
         try {
             File dataRoot = new File(context.getFilesDir(), "data");
@@ -216,7 +216,7 @@ public class ServerRuntimeService extends Service {
 
     /** daemon-only 服务收到启动请求：服务器没在跑时只拉起接入器。 */
     private void startDaemonOnlyIfConfigured() {
-        if (daemonProcess != null || daemonStarting) return;
+        if (daemonAlive || daemonStarting) return;
         daemonStarting = true;
         try {
             startDaemonOnlyIfConfiguredInner();
@@ -231,7 +231,7 @@ public class ServerRuntimeService extends Service {
      * 和启动本机服务共用同一套安装器，不另写一份。
      */
     private void startDaemonOnlyIfConfiguredInner() {
-        if (daemonProcess != null) return;
+        if (daemonAlive) return;
         File dataRoot = new File(getFilesDir(), "data");
         File daemonDir = new File(dataRoot, "daemon");
         File configFile = new File(daemonDir, "daemon-config.json");
@@ -328,7 +328,14 @@ public class ServerRuntimeService extends Service {
         }
     }
 
-    private static volatile Process daemonProcess;
+    /** 接入器现在跑在 :daemon 受管进程里（原先是 App 拉起的原生子进程），这里只留绑定状态。 */
+    private static volatile boolean daemonBound;
+    /** VM 已就绪（绑定成功）。界面上的「接入器运行中」按它判断。 */
+    private static volatile boolean daemonAlive;
+    /** :daemon 的连接；断开后按「只重拉一次」处理。 */
+    private static ServiceConnection daemonConnection;
+    /** 本轮已重拉次数：与 :search 的 searchRebinds 同一套语义。 */
+    private int daemonRebinds;
     /** 接入器进程拉起时刻：界面用「刚启动」宽限期区分接入中与未接入。 */
     public static volatile long daemonStartedAt;
     /** 接入器取消标记：安装运行环境时用户点了停止/退出，installer 在下一个文件前退出。 */
@@ -369,7 +376,7 @@ public class ServerRuntimeService extends Service {
         markServerStopping("backup");
         markDaemonStopping("backup");
         cancelled = true;
-        stopDaemonProcess(instance);
+        stopDaemonRuntime(instance);
         if (!DAEMON_UNCONFIGURED.equals(daemonState)) daemonState = DAEMON_STOPPED;
         killChildren();
         markStopped();
@@ -430,7 +437,7 @@ public class ServerRuntimeService extends Service {
 
     /** 是否有接入器在跑（或正在启动）：服务是它的宿主，不能随便销毁。 */
     public static boolean hasDaemon() {
-        return daemonProcess != null || daemonStarting;
+        return daemonAlive || daemonStarting;
     }
 
     /** 停掉接入器；服务器继续跑。服务器本来就没跑时把只有接入器的服务一并收掉。 */
@@ -438,7 +445,7 @@ public class ServerRuntimeService extends Service {
         // 先立取消标记：正在解压运行环境时也能在下一个文件前退出。
         markDaemonStopping("user-stop");
         daemonCancelled = true;
-        stopDaemonProcess(instance);
+        stopDaemonRuntime(instance);
         if (!DAEMON_UNCONFIGURED.equals(daemonState)) {
             daemonState = DAEMON_STOPPED;
             daemonDetail = "";
@@ -452,7 +459,7 @@ public class ServerRuntimeService extends Service {
     public static void uninstallDaemon(Context context) {
         markDaemonStopping("user-stop");
         daemonCancelled = true;
-        stopDaemonProcess(context);
+        stopDaemonRuntime(context);
         File dataRoot = new File(context.getFilesDir(), "data");
         File configFile = new File(dataRoot, "daemon/daemon-config.json");
         File codeFile = new File(dataRoot, "daemon-code.txt");
@@ -472,23 +479,37 @@ public class ServerRuntimeService extends Service {
     }
 
     /**
-     * 停掉自己拉起的接入器进程，并清掉它发布的运行期文件，避免下次启动读到一个已经死掉的端口。
+     * 停掉接入器：解绑 -> AMS 销毁 :daemon -> onDestroy 发 SIGTERM 让 daemon drainRuntimes，
+     * 再 stopService 兜一次，最后清掉它发布的运行期文件（避免下次启动读到一个已经死掉的端口）。
+     *
+     * <p>不在这里做「等它退出」：停止是异步的，界面状态由 onServiceDisconnected 收口；
+     * 真正的强制退出兜底在 :daemon 进程内（DaemonService.onDestroy 的 10s 看门狗）。
      */
-    private static void stopDaemonProcess(Context context) {
-        Process process = daemonProcess;
-        daemonProcess = null;
-        if (process != null) {
-            CHILDREN.remove(process);
-            process.destroyForcibly();
+    private static void stopDaemonRuntime(Context context) {
+        markDaemonStopping("stop");
+        daemonAlive = false;
+        daemonBound = false;
+        ServerRuntimeService service = instance;
+        if (service != null && daemonConnection != null) {
+            try {
+                service.unbindService(daemonConnection);
+            } catch (Throwable error) {
+                service.appendRuntimeLog("unbind daemon service failed: " + error);
+            }
         }
-        daemonStartedAt = 0;
         if (context != null) {
+            try {
+                context.stopService(new Intent(context, DaemonService.class));
+            } catch (Throwable error) {
+                Log.w(TAG, "stop daemon service failed", error);
+            }
             File runtime = new File(new File(context.getFilesDir(), "data/daemon"), "daemon.runtime.json");
             try {
                 java.nio.file.Files.deleteIfExists(runtime.toPath());
             } catch (Exception ignored) {
             }
         }
+        daemonStartedAt = 0;
     }
 
     /**
@@ -558,10 +579,9 @@ public class ServerRuntimeService extends Service {
         if (service != null) service.stopSearch();
         List<Process> children;
         synchronized (CHILDREN) {
+            // 接入器不在这里：它跑在 :daemon 受管进程里，停服务器不能把它一起停掉。
             children = new ArrayList<>(CHILDREN);
             CHILDREN.clear();
-            // 接入器独立于本机服务器：停服务器不能把它一起杀掉。
-            if (daemonProcess != null) children.remove(daemonProcess);
         }
         for (Process child : children) {
             child.destroyForcibly();
@@ -1388,7 +1408,7 @@ public class ServerRuntimeService extends Service {
                         java.nio.file.StandardCopyOption.REPLACE_EXISTING);
             }
             writeLog(log, "daemon: serverUrl " + current + " -> " + expected);
-            stopDaemonProcess(this);
+            stopDaemonRuntime(this);
         } catch (Throwable error) {
             writeLog(log, "daemon: sync serverUrl failed " + error);
         }
@@ -1557,52 +1577,122 @@ public class ServerRuntimeService extends Service {
                 new File(new File(context.getFilesDir(), "data"), "daemon/daemon-config.json"));
     }
 
+    /**
+     * 拉起接入器：绑定 :daemon 受管进程，由 libbun 在那边跑 daemon bundle。
+     *
+     * <p>为什么不再用 ProcessBuilder：Android 12+ 的幽灵进程清理会 SIGKILL App 拉起的原生子进程，
+     * daemon 一死平台就掉线。声明进程由 AMS 管理，不计入幽灵名额。
+     *
+     * <p>为什么 env 在这里算：{@code runtimeEnvironment()} 的端口取自 {@code RuntimePorts.current()}，
+     * 在 :main 里才是权威值（首选端口被占时会落到后备端口）。在 :daemon 里重算会拿到首选值，
+     * daemon 就会连错 adb server。算好随 Intent 传过去，只有一处推导。
+     */
     private void launchDaemon(File root, File dataRoot, File daemonDir, FileOutputStream log) throws Exception {
-        ProcessBuilder builder = new ProcessBuilder(recorded(dataRoot, root,
-                new File(root, "usr/bin/bun").getAbsolutePath(),
-                new File(root, "daemon/index.js").getAbsolutePath(),
-                "daemon", "run"));
-        builder.directory(root);
-        builder.redirectErrorStream(true);
-        builder.redirectOutput(ProcessBuilder.Redirect.appendTo(new File(dataRoot, "daemon.log")));
+        daemonStopReason = null;
+        daemonRebinds = 0;
+        daemonState = DAEMON_STARTING;
+        daemonDetail = "";
+        bindDaemon(root, dataRoot, daemonDir, log);
+        writeLog(log, "daemon: bind :daemon service");
+    }
+
+    /** 绑定 :daemon；绑定方是前台服务，所以该进程按前台优先级常驻。 */
+    private void bindDaemon(File root, File dataRoot, File daemonDir, FileOutputStream log) {
+        File bun = new File(root, "usr/bin/bun");
+        File lib = new File(root, "usr/lib/libbunhost.so");
+        File entry = new File(root, "daemon/index.js");
         java.util.Map<String, String> env = runtimeEnvironment(root, dataRoot);
         applyAgentExecShim(env, root, dataRoot);
         env.put("BEECODEAI_DIR", daemonDir.getAbsolutePath());
-        builder.environment().putAll(env);
-        Process process = builder.start();
-        daemonProcess = process;
-        daemonStopReason = null;
-        daemonStartedAt = System.currentTimeMillis();
-        CHILDREN.add(process);
-        daemonState = DAEMON_RUNNING;
-        refreshNotification();
-        daemonDetail = "";
-        writeLog(log, "daemon: started");
-        AdbController adb = AdbController.get(this);
-        adb.startDiscovery();
-        adb.startWatchdog();
-        final long daemonProcessStartedAt = daemonStartedAt;
-        Thread watcher = new Thread(() -> {
-            int code = -1;
-            try {
-                code = process.waitFor();
-            } catch (InterruptedException ignored) {
-            } finally {
-                CHILDREN.remove(process);
-                appendRuntimeLog("daemon exited code=" + code
-                        + " uptime=" + Math.max(0, (System.currentTimeMillis() - daemonProcessStartedAt) / 1000) + "s"
-                        + " reason=" + takeStopReason(false));
-                // 只处理自己这一次进程的退出：重启时已换成新进程，不能把新进程标成已停止。
-                if (daemonProcess == process) {
-                    daemonProcess = null;
-                    daemonStartedAt = 0;
-                    daemonState = DAEMON_STOPPED;
-                    daemonDetail = "接入器已停止";
-                }
+        // ART 里 process.execPath 是 app_process64；daemon 要 spawn 引擎 CLI 时必须回到 launcher，
+        // 这个绝对路径只有 :main 确知。
+        env.put("BEECODEAI_SELF_EXEC", bun.getAbsolutePath());
+        String[] envp = new String[env.size()];
+        int index = 0;
+        for (java.util.Map.Entry<String, String> item : env.entrySet()) {
+            envp[index++] = item.getKey() + "=" + item.getValue();
+        }
+        Intent intent = new Intent(this, DaemonService.class)
+                .putExtra(DaemonService.EXTRA_ARGV, new String[]{
+                        bun.getAbsolutePath(), entry.getAbsolutePath(), "daemon", "run"})
+                .putExtra(DaemonService.EXTRA_ENVP, envp)
+                .putExtra(DaemonService.EXTRA_LOG, new File(dataRoot, "daemon.log").getAbsolutePath())
+                .putExtra(DaemonService.EXTRA_CWD, root.getAbsolutePath())
+                .putExtra(DaemonService.EXTRA_LIB, lib.getAbsolutePath());
+        if (daemonConnection == null) daemonConnection = new DaemonConnection();
+        try {
+            daemonBound = bindService(intent, daemonConnection, BIND_AUTO_CREATE | BIND_ABOVE_CLIENT);
+        } catch (Throwable error) {
+            daemonBound = false;
+            daemonState = DAEMON_STOPPED;
+            daemonDetail = "接入器启动失败：" + error;
+            if (log != null) writeLog(log, "daemon: bind failed " + error);
+            else appendRuntimeLog("daemon: bind failed " + error);
+            refreshNotification();
+        }
+    }
+
+    private void unbindDaemon() {
+        if (!daemonBound) return;
+        try {
+            unbindService(daemonConnection);
+        } catch (Throwable error) {
+            appendRuntimeLog("unbind daemon service failed: " + error);
+        }
+        daemonBound = false;
+    }
+
+    /**
+     * :daemon 的连接状态。
+     *
+     * <p>断开后只重拉一次：按负责人 2026-12-09 的决策「重拉一次即可，不需要复杂的重启机制」，
+     * 与已上线的 :search（searchRebinds）同一套语义——没有退避梯度、没有失败计数器。
+     * 第二次断开就停下来并让原因在「本机」页可见，用户点「启动」才重置。
+     */
+    private final class DaemonConnection implements ServiceConnection {
+        @Override
+        public void onServiceConnected(ComponentName name, IBinder binder) {
+            daemonBound = true;
+            daemonAlive = true;
+            daemonStartedAt = System.currentTimeMillis();
+            daemonState = DAEMON_RUNNING;
+            daemonDetail = "";
+            refreshNotification();
+            appendRuntimeLog("daemon service connected");
+            AdbController adb = AdbController.get(ServerRuntimeService.this);
+            adb.startDiscovery();
+            adb.startWatchdog();
+        }
+
+        @Override
+        public void onServiceDisconnected(ComponentName name) {
+            daemonBound = false;
+            daemonAlive = false;
+            long uptime = daemonStartedAt == 0
+                    ? 0 : Math.max(0, (System.currentTimeMillis() - daemonStartedAt) / 1000);
+            appendRuntimeLog("daemon service disconnected uptime=" + uptime + "s"
+                    + " reason=" + takeStopReason(false));
+            daemonStartedAt = 0;
+            if (cancelled || serviceDestroyed) return;
+            if (daemonRebinds >= 1) {
+                daemonState = DAEMON_STOPPED;
+                daemonDetail = "接入器异常退出";
+                // 不再拉起：解绑掉，免得 AMS 按 BIND_AUTO_CREATE 继续重建这个服务。
+                unbindDaemon();
+                refreshNotification();
+                return;
             }
-        }, "bee-daemon-watch");
-        watcher.setDaemon(true);
-        watcher.start();
+            daemonRebinds += 1;
+            daemonState = DAEMON_STARTING;
+            daemonDetail = "接入器重启中…";
+            refreshNotification();
+            mainHandler.postDelayed(() -> {
+                if (cancelled || serviceDestroyed) return;
+                appendRuntimeLog("daemon service rebind");
+                bindDaemon(RuntimeInstaller.runtimeDir(ServerRuntimeService.this),
+                        new File(getFilesDir(), "data"), new File(getFilesDir(), "data/daemon"), null);
+            }, 1_000L);
+        }
     }
 
     /** 首次登录码：生成一次后落盘，后续启动复用。 */
@@ -2213,8 +2303,9 @@ public class ServerRuntimeService extends Service {
     }
 
     private static void markDaemonStopping(String reason) {
+        // 「进程存在」现在是「绑定还在」：没绑定时置标记会留到下一次意外退出、把原因写错。
         daemonStopReason = StopReason.mark(
-                daemonStopReason, daemonProcess != null, reason);
+                daemonStopReason, daemonAlive || daemonBound, reason);
     }
 
     private static void writeLog(FileOutputStream log, String line) {
@@ -2254,18 +2345,16 @@ public class ServerRuntimeService extends Service {
         if (STATE_RUNNING.equals(state)) markStopped();
         cancelled = true;
         killChildren();
-        // 接入器是独立生命周期，但服务被真正销毁时不能只把句柄置空：
-        // 那样进程还在、句柄没了，谁也叫不停它（离开服务器后仍在心跳就是这么来的）。
-        Process orphan = daemonProcess;
-        daemonProcess = null;
-        if (orphan != null) {
-            CHILDREN.remove(orphan);
-            orphan.destroyForcibly();
+        // 接入器是独立生命周期，但服务被真正销毁时不能只把绑定丢掉：
+        // 那样 :daemon 进程还在跑、谁也叫不停它（离开服务器后仍在心跳就是这么来的）。
+        if (daemonBound || daemonAlive) {
+            stopDaemonRuntime(this);
             if (!DAEMON_UNCONFIGURED.equals(daemonState)) {
                 daemonState = DAEMON_STOPPED;
                 daemonDetail = "";
             }
         }
+        daemonConnection = null;
         worker = null;
         if (wakeLock != null && wakeLock.isHeld()) wakeLock.release();
         if (wifiLock != null && wifiLock.isHeld()) wifiLock.release();

@@ -1,0 +1,20 @@
+# libbun 的两个宿主形态，同一份「定位并 dlopen libbun.so」的代码：
+#   - cdylib bunhost -> usr/lib/libbunhost.so：ART 受管进程（:daemon）里的 JNI 宿主；
+#   - bin bun        -> usr/bin/bun：替代 Termux bun 的 CLI 入口。
+# 产物由 deploy/libbun/build.sh 统一构建，与 libbun.so 同批、同 buildId 分发。
+[package]
+name = "libbun_embed"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[lib]
+name = "bunhost"
+crate-type = ["cdylib"]
+
+[[bin]]
+name = "bun"
+path = "src/bin/main.rs"
+
+[dependencies]
+jni = "0.21"

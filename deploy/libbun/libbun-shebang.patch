@@ -1,0 +1,125 @@
+diff --git a/src/jsc/bindings/bun-spawn.cpp b/src/jsc/bindings/bun-spawn.cpp
+index 74caf034..8769f3f0 100644
+--- a/src/jsc/bindings/bun-spawn.cpp
++++ b/src/jsc/bindings/bun-spawn.cpp
+@@ -223,6 +223,94 @@ extern "C" __attribute__((weak)) void __asan_handle_vfork(void* sp);
+ 
+ #endif
+ 
++
++#if OS(LINUX)
++#include <string>
++#include <vector>
++
++// Android: 脚本首行 #!/usr/bin/env node 由内核解析，而 /usr/bin/env 不存在 -> ENOENT。
++// 在父进程（clone/vfork 之前）把解释器改写到 prefix 下，子进程只做一次 execve——
++// vfork 子进程共享父内存且不能分配/返回，所以解析不能放在子进程里。
++struct BunShebangRewrite {
++    std::vector<std::string> storage;
++    std::vector<char*> argv;
++    std::string path;
++};
++
++static void bunRewriteShebangForPrefix(const char* script, char* const argv[], BunShebangRewrite& out)
++{
++    out.path = script ? script : "";
++    out.argv.clear();
++    out.storage.clear();
++    if (!script || !argv)
++        return;
++
++    // 只读前 256 字节：非 #! 的（ELF 等）直接放行
++    char head[256];
++    int fd = open(script, O_RDONLY | O_CLOEXEC);
++    if (fd < 0)
++        return;
++    ssize_t n = read(fd, head, sizeof(head) - 1);
++    close(fd);
++    if (n < 3 || head[0] != 0x23 || head[1] != 0x21)
++        return;
++    head[n] = 0;
++    char* nl = static_cast<char*>(memchr(head, 0x0a, static_cast<size_t>(n)));
++    char* end = nl ? nl : head + n;
++    char* p = head + 2;
++    while (p < end && (*p == 0x20 || *p == 0x09))
++        p++;
++    char* interpEnd = p;
++    while (interpEnd < end && *interpEnd != 0x20 && *interpEnd != 0x09)
++        interpEnd++;
++    if (interpEnd == p)
++        return;
++    std::string interp(p, interpEnd);
++
++    // 解释器本来就能执行 -> 不改写
++    if (access(interp.c_str(), X_OK) == 0)
++        return;
++
++    const char* prefix = getenv("PREFIX");
++    if (!prefix || !*prefix)
++        prefix = getenv("TERMUX__PREFIX");
++    if (!prefix || !*prefix)
++        return;
++
++    // 前缀映射（termux-exec 同款规则）：/usr/bin/env -> $PREFIX/bin/env。
++    // Termux 的 PREFIX 本身以 /usr 结尾（.../files/usr），所以要把 interp 的 /usr 前缀去掉再拼，
++    // 否则会得到 <prefix>/usr/bin/env 这种不存在的路径。
++    std::string candidate;
++    if (interp.compare(0, 5, "/usr/") == 0)
++        candidate = std::string(prefix) + interp.substr(4);
++    else
++        candidate = std::string(prefix) + interp;
++    if (access(candidate.c_str(), X_OK) != 0)
++        return;
++
++    // 内核语义：#!interp rest -> exec(interp, [interp, rest(整段一个 arg), script, ...])；
++    // rest 原样保留，env -S 由 env 自己再切。
++    char* rest = interpEnd;
++    while (rest < end && (*rest == 0x20 || *rest == 0x09))
++        rest++;
++    bool hasRest = rest < end;
++
++    out.storage.reserve(4);
++    out.storage.emplace_back(candidate);
++    if (hasRest)
++        out.storage.emplace_back(rest, end);
++    out.storage.emplace_back(script);
++    for (size_t i = 1; argv[i]; i++)
++        out.storage.emplace_back(argv[i]);
++
++    out.argv.reserve(out.storage.size() + 1);
++    for (auto& item : out.storage)
++        out.argv.push_back(item.data());
++    out.argv.push_back(nullptr);
++    out.path = out.storage.front();
++}
++#endif
++
+ extern "C" ssize_t posix_spawn_bun(
+     int* pid,
+     const char* path,
+@@ -233,6 +321,16 @@ extern "C" ssize_t posix_spawn_bun(
+     sigset_t blockall, oldmask;
+     int res = 0, cs = 0;
+ 
++#if OS(LINUX)
++    BunShebangRewrite shebangRewrite;
++    bunRewriteShebangForPrefix(path, argv, shebangRewrite);
++    const char* execPath = shebangRewrite.argv.empty() ? path : shebangRewrite.path.c_str();
++    char* const* execArgv = shebangRewrite.argv.empty() ? argv : shebangRewrite.argv.data();
++#else
++    const char* execPath = path;
++    char* const* execArgv = argv;
++#endif
++
+ #if OS(DARWIN) || OS(FREEBSD)
+     // On macOS, we use fork() which requires a self-pipe trick to detect exec failures.
+     // Create a pipe for child-to-parent error communication.
+@@ -477,7 +575,7 @@ extern "C" ssize_t posix_spawn_bun(
+ #if OS(LINUX)
+         sigaction(SIGSYS, &sa, 0);
+ #endif
+-        if (execve(path, argv, envp) == -1) {
++        if (execve(execPath, execArgv, envp) == -1) {
+             return childFailed();
+         }
+         rawExit(127);

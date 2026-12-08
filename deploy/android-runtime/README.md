@@ -552,7 +552,10 @@ release 即可。
 - `usr/bin/{node,bun,adb,pi,screen}` 必须存在，且 `adb` 的动态依赖库在 `usr/lib`
   或清单链接里（44540 只补了 adb 一个文件、缺 6 个依赖库，真机执行才失败）；
 - `usr/lib/libmeilisearch.so` 必须存在且非空（搜索是共享库，由 `:search` 进程 `System.load`）；
-- `LINK:cli/index.js` 必须在清单里（daemon 的 `resolveSelfInvocation` 依赖它）；
+- `usr/lib/libbun.so`、`usr/lib/libbunhost.so` 必须存在且非空（Bun 运行时与 ART 宿主，
+  由 `:daemon` 进程 `System.load`）；`usr/bin/bun` 是 launcher，**小于 2 MiB**
+  （Termux 的 88.8 MB bun 没被替换掉会直接失败）；
+- `LINK:usr/bin/bunx` 必须指向 `usr/bin/bun`（Bun 按 argv[0] 结尾判断 bunx）；
 - Termux bootstrap 官方 ZIP 和 `.zip.zst` 都必须在资产目录里，大小/sha256 对得上；官方 ZIP 的必需条目
   （`bin/bash`、`bin/apt`、`bin/dpkg`）与可执行位也对（缺件或不符直接失败，避免打出首启解包就失败的包）；
 - 最终 APK 必须带 `assets/termux-bootstrap.zip.zst` 且是 Stored（`noCompress` 失效时运行时 `openFd`

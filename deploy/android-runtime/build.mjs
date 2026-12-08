@@ -76,8 +76,15 @@ const REQUIRED_EXECUTABLES = [
 	'usr/bin/ccusage',
 ]
 
-/** 必须存在、但不需要可执行位的运行时文件（搜索是共享库，由 :search 进程 System.load）。 */
-const REQUIRED_RUNTIME_FILES = ['usr/lib/libmeilisearch.so']
+/** 必须存在、但不需要可执行位的运行时文件（搜索/Bun/宿主都是共享库，由受管进程 System.load）。 */
+const REQUIRED_RUNTIME_FILES = [
+	'usr/lib/libmeilisearch.so',
+	'usr/lib/libbun.so',
+	'usr/lib/libbunhost.so',
+]
+
+/** usr/bin/bun 现在是 launcher；Termux 的 88.8 MB bun 没被替换掉时用体积兜住。 */
+const BUN_LAUNCHER_MAX_BYTES = 2 * 1024 * 1024
 
 const ELF_MAGIC = Buffer.from([0x7f, 0x45, 0x4c, 0x46])
 
@@ -439,6 +446,27 @@ export function verifyAssets({ assetsDir, lock }) {
 		if (size !== lock.meilisearch.size) problems.push(`Meilisearch 大小不符：期望 ${lock.meilisearch.size} 实际 ${size}`)
 		else if (sha256File(meiliArtifact) !== lock.meilisearch.sha256) problems.push('Meilisearch sha256 不符：meilisearch/' + lock.meilisearch.version + '/' + lock.meilisearch.artifact)
 	}
+	// libbun 三件（libbun.so.zst / bun / libbunhost.so）按 buildId + MANIFEST.json 校验：
+	// 同一版本目录下会有多次构建，靠 buildId 区分，缺件或 sha 不符直接失败。
+	const libbunDir = join(assetsDir, 'libbun', lock.libbun.version, lock.libbun.buildId)
+	const libbunManifestPath = join(libbunDir, 'MANIFEST.json')
+	if (!existsSync(libbunManifestPath)) {
+		problems.push(`缺少 libbun 清单：libbun/${lock.libbun.version}/${lock.libbun.buildId}/MANIFEST.json`)
+	} else {
+		for (const artifact of lock.libbun.artifacts) {
+			const path = join(libbunDir, artifact.file)
+			if (!existsSync(path)) {
+				problems.push(`缺少 libbun 产物：libbun/${lock.libbun.version}/${lock.libbun.buildId}/${artifact.file}`)
+				continue
+			}
+			const size = statSync(path).size
+			if (size !== artifact.size) {
+				problems.push(`libbun ${artifact.file} 大小不符：期望 ${artifact.size} 实际 ${size}`)
+			} else if (sha256File(path) !== artifact.sha256) {
+				problems.push(`libbun ${artifact.file} sha256 不符`)
+			}
+		}
+	}
 	if (!existsSync(join(meiliDir, 'build-info.json'))) {
 		problems.push(`缺少 meilisearch/${lock.meilisearch.version}/build-info.json（install.mjs 需要它）`)
 	}
@@ -536,6 +564,7 @@ export function verifyAssets({ assetsDir, lock }) {
 		ccusagePath,
 		tzdataPath,
 		meiliArtifact,
+		libbunDir,
 		visionModels,
 		sysrootDebs,
 		bootstrapPath,
@@ -1713,7 +1742,15 @@ export function verifyRuntime({ runtimeRoot, lock }) {
 		else if (statSync(absolute).size !== model.size) problems.push(`模型大小不符：${model.file}`)
 	}
 
-	if (!entries.has('LINK:cli/index.js')) problems.push('清单缺少 LINK:cli/index.js（daemon 的 resolveSelfInvocation 需要）')
+	if (!entries.has('LINK:usr/bin/bunx')) problems.push('清单缺少 LINK:usr/bin/bunx（Bun 按 argv[0] 结尾判断 bunx）')
+	const bunPath = join(runtimeRoot, 'usr/bin/bun')
+	if (!existsSync(bunPath)) problems.push('缺少 usr/bin/bun（libbun launcher）')
+	else {
+		const bunSize = statSync(bunPath).size
+		if (bunSize >= BUN_LAUNCHER_MAX_BYTES) {
+			problems.push(`usr/bin/bun 有 ${bunSize} 字节：Termux 的 bun 没被 launcher 替换掉`)
+		}
+	}
 
 	// 手机服务端版 Agent 的首批工具链（44613）：缺任何一个，手机上都干不了活。
 	// 符号链接（npm/python3/pip）在清单里是 LINK 行，普通文件是路径行，两种都接受。
@@ -1945,7 +1982,7 @@ export function assemble({
 	])
 	log(manifestOutput.trim())
 
-	// 下面两步只往清单追加条目（shim 的 cli 链接、Meilisearch 两个文件），不会再重生成清单。
+	// 下面三步只往清单追加条目（shim 的 Pi 入口、Meilisearch、libbun），不会再重生成清单。
 	log('安装 libandroid-shmem 与 Pi 入口')
 	runCapture(process.execPath, [join(REPO_ROOT, 'webapp/scripts/install-runtime-shim.mjs'), '--runtime', runtimeRoot])
 
@@ -1956,6 +1993,15 @@ export function assemble({
 		runtimeRoot,
 		'--artifact',
 		assets.meiliArtifact,
+	])
+
+	log('安装 libbun 产物（launcher + 运行时 + ART 宿主）')
+	runCapture(process.execPath, [
+		join(REPO_ROOT, 'deploy/libbun/install.mjs'),
+		'--runtime',
+		runtimeRoot,
+		'--artifact-dir',
+		assets.libbunDir,
 	])
 
 	// 启动自愈清单要在全部资产就位后生成（manifest 生成之后还会追加 shim/Meilisearch）。

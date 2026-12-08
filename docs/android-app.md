@@ -25,7 +25,8 @@
 - 端口只在服务启动时解析一次，运行中不重新绑定。地址变化时本机页显示「端口 X 被占用，已改用 Y」，接入器配置同步；地址变化可能需要重登一次（会话 token 未迁移）。
 - `ports.json` 不在备份白名单里；恢复备份后没有这个文件，走首选。写失败只记日志，本次仍用选中端口。
 - `dev` 不是可用部署代号；开发构建用稳定的有效代号（例如 `debug`）就会得到稳定的 Server 槽位。
-- adb server 端口通过 `ANDROID_ADB_SERVER_PORT` 注入运行环境，daemon 和 Agent shell 共用；启动时先按 `runtime.pids` 回收上一轮接入器，新的接入器按本次 adb 端口启动，避免 Agent shell 用旧端口。
+- adb server 端口通过 `ANDROID_ADB_SERVER_PORT` 注入运行环境，daemon 和 Agent shell 共用；端口只在 `:main` 里解析一次（`RuntimePorts.current()`）。接入器不再由 App 拉起进程：`:main` 把算好的 env 随 Intent 交给 `:daemon`，所以不存在「接入器拿着旧端口」的第二份推导。
+- 受管进程：`:search`（Meilisearch）、`:daemon`（接入器，libbun 跑 daemon bundle）、`:browser`（隐藏 WebView）都是清单里声明的 `android:process`，由 AMS 管理，不计入 Android 12+ 的幽灵进程名额。`:main` 用 `bindService` + 前台服务优先级托管它们；`:daemon` 断开后只重绑一次（与 `:search` 的 `searchRebinds` 同一套语义），第二次断开就停下并在本机页显示「接入器异常退出」。`runtime.pids` 只用于清理真正由 App 拉起的子进程（Server / PostgreSQL），不含这三个受管进程。
 - 本机页地址、PUBLIC_URL、健康检查、接入器配置都跟随 Server 端口；Web 侧从原生状态的 `server.loopbackUrl` 读取，不写死 9630。
 - 设备级边界：adbd / 无线调试目标是设备共享的，多个构建各自配对；物理屏幕同一时刻只有一个 App 在前台；同一 App 在工作资料/多用户里会算到同一段，不支持两个用户同时运行同一主机版。
 - 代码：`RuntimePorts`（区间/选定端口/内部扫描）、`LocalAddresses`（带端口的地址）、`LocalRuntimePlugin`（`loopbackUrl`/端口提示）、`ServerRuntimeService.runtimeEnvironment`（adb 端口）、`daemon/src/services/login-shell.ts`（Agent shell 透传）、`webapp/src/services/local-runtime.ts`（动态回环地址）。

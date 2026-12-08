@@ -109,6 +109,26 @@ function makeAssets(t) {
 	write(join(assetsDir, 'tzdata/tzdata_2026f-0+deb13u1_all.deb'), 'tzdata-bytes', 0o644)
 	write(join(assetsDir, 'meilisearch/v1.56.1/libmeilisearch.so'), 'meili-bytes', 0o644)
 	write(join(assetsDir, 'meilisearch/v1.56.1/build-info.json'), '{}', 0o644)
+	// libbun 三件（launcher + 运行时 + ART 宿主）：按 buildId 分目录，MANIFEST.json 是安装期核对来源。
+	const libbunVersion = '1.4.5'
+	const libbunBuildId = 'aaaaaaaaaaaa'
+	const libbunFiles = {
+		'libbun.so.zst': 'libbun-zst-bytes',
+		bun: 'bun-launcher-bytes',
+		'libbunhost.so': 'libbunhost-bytes',
+	}
+	for (const [file, content] of Object.entries(libbunFiles)) {
+		write(join(assetsDir, 'libbun', libbunVersion, libbunBuildId, file), content, 0o644)
+	}
+	const libbunArtifacts = Object.keys(libbunFiles).map((file) => {
+		const path = join(assetsDir, 'libbun', libbunVersion, libbunBuildId, file)
+		return { file, size: statSync(path).size, sha256: sha256File(path) }
+	})
+	write(
+		join(assetsDir, 'libbun', libbunVersion, libbunBuildId, 'MANIFEST.json'),
+		JSON.stringify({ version: libbunVersion, target: 'aarch64-linux-android28', buildId: libbunBuildId, canary: false, files: libbunArtifacts }),
+		0o644,
+	)
 	const version = '2026.11.29-r1+apt.android-7'
 	const bootstrapFile = bootstrapFileName(version)
 	write(join(assetsDir, 'bootstrap/' + bootstrapFile), BOOTSTRAP_ZIP)
@@ -134,6 +154,7 @@ function makeAssets(t) {
 		ccusage: { version: '20.1.2', file: 'ccusage-linux-arm64-20.1.2.tgz', size: 13, sha256: sha256File(join(assetsDir, 'ccusage/ccusage-linux-arm64-20.1.2.tgz')) },
 		tzdata: { version: '2026f-0+deb13u1', file: 'tzdata_2026f-0+deb13u1_all.deb', size: 12, sha256: sha256File(join(assetsDir, 'tzdata/tzdata_2026f-0+deb13u1_all.deb')) },
 		meilisearch: { version: 'v1.56.1', artifact: 'libmeilisearch.so', size: 11, sha256: sha256File(join(assetsDir, 'meilisearch/v1.56.1/libmeilisearch.so')) },
+		libbun: { version: libbunVersion, buildId: libbunBuildId, target: 'aarch64-linux-android28', artifacts: libbunArtifacts },
 		vision: { models: [] },
 		sysroot: { packages: [] },
 		prebuilt: { files: [] },
@@ -529,11 +550,11 @@ test('verifyRuntime 拦下漏登记的迁移、可执行位不一致与断链', 
 	assert.throws(() => verifyRuntime({ runtimeRoot: badMode.runtimeRoot, lock: EMPTY_VISION_LOCK }), /清单标了可执行但磁盘没有 \+x：usr\/bin\/bun/)
 
 	const brokenLink = makeRuntime(t, (root) => {
-		rmSync(join(root, 'daemon/index.js'))
+		rmSync(join(root, 'pi/node_modules/@earendil-works/pi-coding-agent/dist/bundle/cli.js'))
 	})
 	assert.throws(
 		() => verifyRuntime({ runtimeRoot: brokenLink.runtimeRoot, lock: EMPTY_VISION_LOCK }),
-		/清单里的符号链接目标不存在：cli\/index\.js/,
+		/清单里的符号链接目标不存在：usr\/bin\/pi/,
 	)
 })
 
@@ -705,6 +726,9 @@ function makeRuntime(t, mutate) {
 	write(join(runtimeRoot, 'usr/lib/bee-sysroot/usr/bin/bee-selfcheck'), 'selfcheck', 0o755)
 	// 搜索是共享库（不是可执行文件），由 :search 进程 System.load。
 	write(join(runtimeRoot, 'usr/lib/libmeilisearch.so'), 'meili-shared-lib', 0o644)
+	// Bun 运行时与 ART 宿主：daemon 在 :daemon 进程里 System.load / dlopen 的两个共享库。
+	write(join(runtimeRoot, 'usr/lib/libbun.so'), 'bun-runtime', 0o644)
+	write(join(runtimeRoot, 'usr/lib/libbunhost.so'), 'bun-host', 0o644)
 	write(join(runtimeRoot, 'usr/lib/libtermux-exec-direct-ld-preload.so'), 'bee-exec patched')
 	write(join(runtimeRoot, 'usr/lib/libtalloc.so.2'), 'talloc')
 	write(join(runtimeRoot, 'skills/android-runtime/SKILL.md'), '---\nname: android-runtime\n---\n')
@@ -808,6 +832,9 @@ function manifestLines(root, options = {}) {
 		'usr/bin/bun\t1',
 		'usr/bin/adb\t1',
 		'usr/lib/libmeilisearch.so\t0',
+		'usr/lib/libbun.so\t0',
+		'usr/lib/libbunhost.so\t0',
+		'LINK:usr/bin/bunx\tbun',
 		'LINK:usr/bin/pi\t../../pi/node_modules/@earendil-works/pi-coding-agent/dist/bundle/cli.js',
 		'usr/bin/ccusage\t1',
 		'usr/bin/vision\t1',
@@ -825,7 +852,6 @@ function manifestLines(root, options = {}) {
 		'LINK:usr/bin/env\tcoreutils',
 		'LINK:usr/bin/npm\t../lib/node_modules/npm/bin/npm-cli.js',
 		'usr/lib/libc++_shared.so\t0',
-		'LINK:cli/index.js\t../daemon/index.js',
 	]
 	if (!options.skipDrizzle) lines.push('server/drizzle/0014_brave_legion.sql\t0')
 	return `${lines.join('\n')}\n`

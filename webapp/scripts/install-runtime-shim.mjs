@@ -55,12 +55,8 @@ const manifestLines = manifest.split('\n')
 // 旧包里 usr/bin/pi 是普通文件；换成软链时不能留下文件条目，安装器会把它当资产解包。
 const stalePiLine = manifestLines.some((line) => line === 'usr/bin/pi\t1' || line === 'usr/bin/pi')
 const needsPiLink = !manifestLines.includes(piLinkLine)
-// daemon 的 resolveSelfInvocation 会找 ../cli/index.js；APK 不能带符号链接，
-// 用 manifest 的 LINK 条目在安装时创建。
-const needsCliLink = !manifestLines.includes('LINK:cli/index.js')
-if (needsPiLink || needsCliLink || stalePiLine) {
+if (needsPiLink || stalePiLine) {
   const lines = manifestLines.filter((line) => line !== 'usr/bin/pi\t1' && line !== 'usr/bin/pi')
-  if (needsCliLink) lines.unshift('LINK:cli/index.js\t../daemon/index.js')
   if (needsPiLink) {
     const linkIndex = lines.findIndex((line) => line.startsWith('LINK:'))
     if (linkIndex >= 0) lines.splice(linkIndex, 0, piLinkLine)
@@ -68,7 +64,7 @@ if (needsPiLink || needsCliLink || stalePiLine) {
   }
   manifest = lines.join('\n')
   writeFileSync(manifestPath, manifest)
-  console.log(`manifest: pi-link=${needsPiLink} cli=${needsCliLink}`)
+  console.log(`manifest: pi-link=${needsPiLink}`)
 }
 console.log(`pi entry -> ${piLinkTarget}`)
 

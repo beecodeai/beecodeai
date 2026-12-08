@@ -63,14 +63,6 @@
         "sha256": "4fba29438b2b44f8470d52173b4548e938542dc2fc632f8699be5a284cbb9485"
       },
       {
-        "package": "bun",
-        "version": "1.4.5",
-        "arch": "aarch64",
-        "file": "bun_1.4.5_aarch64.deb",
-        "size": 25622208,
-        "sha256": "ebc12e294c3ee6dde21f8a78c1dd42f3304a599b68ebd074333838cff2d0e880"
-      },
-      {
         "package": "bzip2",
         "version": "1.0.8-8",
         "arch": "aarch64",
@@ -1306,6 +1298,28 @@
         "file": "linux-run",
         "size": 46352,
         "sha256": "12687b9cda9d65df2e34d8ab80edb1322cd36c07678f716f101a52fe8ecccefb"
+      }
+    ]
+  },
+  "libbun": {
+    "version": "1.4.5",
+    "buildId": "1a85377dfcd0",
+    "target": "aarch64-linux-android28",
+    "artifacts": [
+      {
+        "file": "libbun.so.zst",
+        "size": 37795639,
+        "sha256": "c15930a7fa6093cd0e6fe74068d0495d405bbf855b713cdf5d74c462dd4ee214"
+      },
+      {
+        "file": "bun",
+        "size": 337992,
+        "sha256": "0838640175f56f65096f85ff54599235e22bef175cc767e768f4f143a56f3153"
+      },
+      {
+        "file": "libbunhost.so",
+        "size": 379512,
+        "sha256": "c09d79cbee29115f6dfb142afb8c98107f52d974b381617530c012adf68a389b"
       }
     ]
   }

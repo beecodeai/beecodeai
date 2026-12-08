@@ -123,7 +123,7 @@ function readSingle(dir, expectedName) {
  * 这里用展开 previous 而不是白名单重建：升级某个 deb 时不该把 bootstrap、proot/sysroot
  * 这些没重算的段丢掉——丢一次 lock 就缺段，下一次 readLock 直接失败。
  */
-export function buildLock(previous, { packages, pi, meilisearch, vision, ccusage, tzdata }) {
+export function buildLock(previous, { packages, pi, meilisearch, libbun, vision, ccusage, tzdata }) {
 	return {
 		...previous,
 		schemaVersion: 1,
@@ -134,6 +134,7 @@ export function buildLock(previous, { packages, pi, meilisearch, vision, ccusage
 		},
 		pi,
 		meilisearch,
+		...(libbun ? { libbun } : {}),
 		vision,
 		...(ccusage ? { ccusage } : {}),
 		...(tzdata ? { tzdata } : {}),
@@ -187,6 +188,33 @@ function main() {
 	const meili = { ...previousMeili, version, artifact }
 	const meiliStat = readSingle(join(assetsDir, 'meilisearch', version), artifact)
 
+	// libbun：buildId 必须显式给（同一版本目录下有多组构建，猜「最新一个」会装错产物）。
+	// 版本以 deploy/libbun/toolchain.lock.json 为唯一来源，和构建脚本同口径。
+	const libbunToolchain = JSON.parse(
+		readFileSync(join(REPO_ROOT, 'deploy/libbun/toolchain.lock.json'), 'utf8'),
+	)
+	const libbunVersion = libbunToolchain.bun.version
+	const libbunBuildId = arg(argv, '--libbun-build-id', previous.libbun?.buildId)
+	if (!libbunBuildId) {
+		throw new Error('缺少 libbun buildId：用 --libbun-build-id <12 位> 指定（或让现有 lock 提供）')
+	}
+	const libbunDir = join(assetsDir, 'libbun', libbunVersion, libbunBuildId)
+	const libbunManifest = JSON.parse(readFileSync(join(libbunDir, 'MANIFEST.json'), 'utf8'))
+	if (libbunManifest.canary !== false) {
+		throw new Error(`libbun MANIFEST.json 的 canary 应为 false，实际 ${libbunManifest.canary}`)
+	}
+	if (libbunManifest.buildId !== libbunBuildId) {
+		throw new Error(
+			`libbun MANIFEST.json 的 buildId ${libbunManifest.buildId} 与目录/参数 ${libbunBuildId} 不一致`,
+		)
+	}
+	const libbun = {
+		version: libbunVersion,
+		buildId: libbunBuildId,
+		target: libbunManifest.target,
+		artifacts: libbunManifest.files.map(({ file, size, sha256 }) => ({ file, size, sha256 })),
+	}
+
 	// vision 模型：固定两个文件名，版本与许可写在 lock 里，便于 build 校验。
 	const visionModels = ['det.onnx', 'rec.onnx'].map((file) => ({
 		file,
@@ -205,6 +233,7 @@ function main() {
 		packages,
 		pi,
 		meilisearch: { ...meili, ...meiliStat },
+		libbun,
 		vision: { ...(previous.vision ?? { version: 'PP-OCRv6', license: 'Apache-2.0' }), models: visionModels },
 		ccusage,
 		tzdata,
@@ -212,7 +241,7 @@ function main() {
 	const target = join(REPO_ROOT, 'deploy/android-runtime/packages.lock.json')
 	// 与仓库里既有的 2 空格缩进保持一致，否则每次重算都会产生整文件 diff。
 	writeFileSync(target, `${JSON.stringify(lock, null, 2)}\n`)
-	console.log(`已更新 ${target}：deb ${packages.length} 个，Pi ${pi.size} 字节，ccusage ${ccusage.size} 字节，tzdata ${tzdata.size} 字节，Meilisearch ${meiliStat.size} 字节，vision 模型 ${visionModels.length} 个`)
+	console.log(`已更新 ${target}：deb ${packages.length} 个，Pi ${pi.size} 字节，ccusage ${ccusage.size} 字节，tzdata ${tzdata.size} 字节，Meilisearch ${meiliStat.size} 字节，libbun ${libbun.buildId}（${libbun.artifacts.length} 件），vision 模型 ${visionModels.length} 个`)
 }
 
 // 只在直接执行时跑 main：测试要 import buildLock，不能带副作用。
