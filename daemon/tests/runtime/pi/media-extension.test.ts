@@ -802,10 +802,8 @@ describe('pi media inline threshold', () => {
     expect(small.content[0].text).toContain(
       'The media is part of this conversation; understand it directly.',
     )
-    expect(large.content[0].text).toContain(
-      'It stays attached until you send a final reply with no tool calls',
-    )
-    expect(large.content[0].text).toContain('read the file again to look at it')
+    expect(large.content[0].text).toContain('Available for this turn only')
+    expect(large.content[0].text).toContain('read the file again to look at it later')
   })
 
   it('keeps small media attached after the final reply', async () => {

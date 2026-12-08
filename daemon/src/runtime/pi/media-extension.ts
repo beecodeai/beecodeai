@@ -306,9 +306,8 @@ function inspectMedia(path) {
     formatBytes(stats.size) +
     ')'
   if (stats.size > INLINE_MEDIA_BYTES) {
-    // 大档：媒体只附到模型给出收尾回复，之后要看只能重新 read。
-    text +=
-      '. It stays attached until you send a final reply with no tool calls; after that only this note remains, so read the file again to look at it.'
+    // 大档：说清「这轮能看到」和「之后要看就重新 read」，不写注入机制。
+    text += '. Available for this turn only; read the file again to look at it later.'
   } else {
     text += '. The media is part of this conversation; understand it directly.'
   }
