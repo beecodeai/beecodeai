@@ -30,6 +30,8 @@ export type RuntimeMessage =
               }
           >
       is_error?: boolean
+      /** 结构化工具状态：只有转后台（promoted）的 bash 会带 'running'，其余不出现。 */
+      tool_status?: 'running'
     }
   | { type: 'result'; status: 'success' | 'error'; text: string; usage?: unknown }
   | { type: 'interrupted' }
@@ -98,6 +100,7 @@ export function toSDKMessage(msg: RuntimeMessage): SDKMessage {
               tool_use_id: msg.tool_use_id,
               content: msg.content,
               is_error: msg.is_error,
+              ...(msg.tool_status ? { tool_status: msg.tool_status } : {}),
             },
           ],
         },

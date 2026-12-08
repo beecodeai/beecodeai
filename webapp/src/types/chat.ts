@@ -44,6 +44,8 @@ export interface ToolUseBlock {
   result?: string
   /** tool_result 的 is_error 字段 */
   isError?: boolean
+  /** 转后台（promoted）的工具：结构化状态，前端不解析正文判断"还在跑" */
+  toolStatus?: 'running'
   isRunning: boolean
   elapsedSeconds?: number
   /** 从 tool_result content 中提取的图片 data URL */

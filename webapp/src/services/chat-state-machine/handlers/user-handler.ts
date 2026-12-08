@@ -65,6 +65,8 @@ function backfillToolResult(block: RawBlock, session: SessionData): void {
   if (target) {
     target.result = resultContent
     target.isError = block.is_error === true
+    // 旧消息没有该字段 → undefined，走原有 isError 分支（兼容回退）。
+    target.toolStatus = block.tool_status === 'running' ? 'running' : undefined
     target.isRunning = false
     const imageUrls = extractImageUrlsFromToolResult(rawContent)
     if (imageUrls.length > 0) target.imageUrls = imageUrls

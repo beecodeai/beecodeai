@@ -144,6 +144,8 @@ export function piEventToRuntimeMessages(event: PiEvent): RuntimeMessage[] {
     }
 
     case 'message_end': {
+      const custom = convertCustomMessageEnd(event as PiMessageEndEvent)
+      if (custom) return custom
       return convertMessageEnd(event as PiMessageEndEvent)
     }
 
@@ -164,12 +166,17 @@ export function piEventToRuntimeMessages(event: PiEvent): RuntimeMessage[] {
       const teEvent = event as PiToolExecEndEvent
       if (teEvent.parentToolCallId) return []
       const content = formatToolResult(teEvent.result)
+      // 转后台的 bash 带 details.bashStatus='running'：投影成结构化状态给前端，
+      // 前端不解析正文判断"还在跑"。
+      const bashStatus = (teEvent.result as { details?: { bashStatus?: unknown } }).details
+        ?.bashStatus
       return [
         {
           type: 'tool_result',
           tool_use_id: teEvent.toolCallId,
           content,
           is_error: teEvent.isError,
+          ...(bashStatus === 'running' ? { tool_status: 'running' as const } : {}),
         },
       ]
     }
@@ -203,6 +210,18 @@ export function piEventToRuntimeMessages(event: PiEvent): RuntimeMessage[] {
 }
 
 // ─── helpers ──────────────────────────────────────────────────────
+
+/** pi 扩展 sendMessage 的 custom message（role=custom）→ 后台任务结束的系统消息。 */
+function convertCustomMessageEnd(event: PiMessageEndEvent): RuntimeMessage[] | undefined {
+  const message = (event as { message?: { role?: string; customType?: string; details?: unknown } })
+    .message
+  if (message?.role !== 'custom' || message.customType !== 'pi-bash-background') return undefined
+  const details =
+    message.details && typeof message.details === 'object'
+      ? (message.details as Record<string, unknown>)
+      : {}
+  return [{ type: 'system', subtype: 'bash_background_finished', data: details }]
+}
 
 /**
  * message_end → 完整消息（对齐 claude 完整消息范式）。

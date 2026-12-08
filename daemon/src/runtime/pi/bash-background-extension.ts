@@ -134,6 +134,14 @@ export default function (pi) {
             customType: 'pi-bash-background',
             content: status + NL + 'Command: ' + command + NL + 'Output: ' + job.logPath,
             display: false,
+            // 结构化字段给 daemon 投影成会话里的系统消息，UI 不解析上面的文本。
+            details: {
+              kind: 'bash_background_finished',
+              status: job.timedOut ? 'timed_out' : killed ? 'killed' : 'finished',
+              ...(typeof job.exitCode === 'number' ? { exitCode: job.exitCode } : {}),
+              command,
+              outputPath: job.logPath,
+            },
           },
           { triggerTurn: true, deliverAs: 'followUp' },
         )
@@ -255,7 +263,7 @@ export default function (pi) {
               NL +
                 '[not finished] Moved to background after ' +
                 foregroundSeconds +
-                's; exit code is not final.' +
+                's; exit code will be available when it ends.' +
                 NL +
                 'Output: ' +
                 logPath +
@@ -281,7 +289,9 @@ export default function (pi) {
             killJob(job)
           }, Math.max(totalSeconds - foregroundSeconds, 0) * 1000)
           totalTimer.unref?.()
-          return { exitCode: 0 }
+          // 转后台时命令还在跑，没有最终退出码：-1 是哨兵（真实退出状态是 0–255），
+          // 让 codemode 等结构化消费者不再把"还在跑"当成"已成功完成"。
+          return { exitCode: -1 }
         },
       }
     }
@@ -306,6 +316,30 @@ export default function (pi) {
         MAX_TIMEOUT_SECONDS +
         '); a command still running after 2 minutes continues in the background and is killed at the limit.'
       pi.registerTool(definition)
+    })
+
+    // promoted 结果只改了退出码哨兵（-1），pi 会据此追加 "Command exited with code -1"
+    // 并把结果标成错误。这里把"还在跑"改回非错误呈现：剥掉 pi 追加的那行、置 isError false，
+    // 结构化结果原样带回给 codemode，另用 details.bashStatus 给 UI 一个中性状态。
+    // 判据必须用结构化字段：这个钩子对所有工具生效，按文本匹配会把 read/grep 到这段源码的
+    // 结果也误判成后台运行（-1 只可能来自上面的 promoted 分支；真实退出码是 0–255、超时 124）。
+    pi.on('tool_result', (event) => {
+      if (event.toolName !== 'bash' || event.structuredContent?.exit_code !== -1) return undefined
+      const blocks = Array.isArray(event.content) ? event.content : []
+      const text = blocks.map((block) => block.text || '').join('')
+      // pi 会在正文末尾追加 "Command exited with code -1"（前面可能带空行），只去掉这一行。
+      const lines = text.split(NL)
+      while (lines.length > 0 && lines[lines.length - 1].trim() === '') lines.pop()
+      if (lines.length > 0 && lines[lines.length - 1].trim() === 'Command exited with code -1') {
+        lines.pop()
+        while (lines.length > 0 && lines[lines.length - 1].trim() === '') lines.pop()
+      }
+      return {
+        isError: false,
+        content: [{ type: 'text', text: lines.join(NL) }],
+        structuredContent: event.structuredContent,
+        details: { ...(event.details || {}), bashStatus: 'running' },
+      }
     })
 
     pi.on('session_shutdown', () => {
