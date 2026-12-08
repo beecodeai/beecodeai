@@ -1,0 +1,30 @@
+{
+  "host": "linux-x86_64",
+  "target": "aarch64-linux-android28",
+  "bun": {
+    "tag": "bun-v1.4.5",
+    "commit": "a7733435cf40429e3b35c36072769df2052b80f1",
+    "version": "1.4.5"
+  },
+  "llvm": {
+    "version": "23.1.7",
+    "archive": "LLVM-23.1.7-Linux-X64.tar.xz",
+    "commit": "6532c21545b74e8dbc62183785d397da73e2442e"
+  },
+  "ndk": {
+    "version": "r27c",
+    "archive": "android-ndk-r27c-linux.zip"
+  },
+  "zig": {
+    "version": "0.15.1"
+  },
+  "rust": {
+    "toolchain": "nightly-2026-09-15",
+    "rustc": "1.100.0-nightly (574ff7d98 2026-09-14)"
+  },
+  "artifact": {
+    "name": "libbun.so",
+    "strip": "llvm-strip --strip-unneeded",
+    "sha256": "见构建产物同目录的 libbun.so.sha256"
+  }
+}

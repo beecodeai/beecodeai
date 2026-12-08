@@ -1,0 +1,910 @@
+diff --git a/packages/bun-embed/bun_embed.h b/packages/bun-embed/bun_embed.h
+new file mode 100644
+index 00000000..0db109b8
+--- /dev/null
++++ b/packages/bun-embed/bun_embed.h
+@@ -0,0 +1,62 @@
++#ifndef BUN_EMBED_H
++#define BUN_EMBED_H
++
++/*
++ * Host Bun inside another program.
++ *
++ * Link against (or dlopen with RTLD_GLOBAL) the `libbun` shared library
++ * built with `bun run build --target=libbun`; the RTLD_GLOBAL matters because
++ * native addons resolve `napi_*` against the process's global symbol table.
++ *
++ * Bun keeps a good deal of process-global state, so one process gets one run:
++ * bun_embed_run() may be called exactly once, from any thread with a large
++ * stack (the standalone executable reserves 18 MB; 8 MB is enough for most
++ * scripts). Starting Bun installs its crash-reporting signal handlers, ignores
++ * SIGPIPE/SIGXFSZ, puts stdio into unbuffered mode and, on a TTY, restores the
++ * terminal state on exit; it reads the process environment (`envp` overrides
++ * it before start).
++ */
++
++#ifdef __cplusplus
++extern "C" {
++#endif
++
++/**
++ * Run Bun on the calling thread with the given command line, exactly as the
++ * `bun` executable would run it (`argv[0]` is the program name, e.g.
++ * `{"bun", "run", "script.ts"}`).
++ *
++ * `envp` (`KEY=VALUE` strings, NULL-terminated) is applied to the process
++ * environment before Bun starts; pass NULL to keep it as is.
++ *
++ * Returns Bun's exit code once the script's event loop drains or the script
++ * calls `process.exit()` (or the host calls bun_embed_request_exit()); the
++ * runtime is torn down first, so servers and sockets it opened are closed by
++ * the time this returns. `on_exit`, if non-NULL, is called with the exit code
++ * right before returning; it also fires when Bun ends its run from a place
++ * that cannot return to the caller — a subcommand that exits without running
++ * a script (`bun --version`), an early command-line error, a crash report —
++ * in which case this function never returns and the calling thread parks.
++ *
++ * Returns -1 (without running anything) when called a second time.
++ */
++int bun_embed_run(int argc, const char *const *argv, const char *const *envp,
++                  void (*on_exit)(int code, void *user), void *user);
++
++/**
++ * Ask the running script to exit as if it had called `process.exit(code)`:
++ * `process.on('exit')` listeners run, then bun_embed_run() returns `code`.
++ * Thread-safe; takes effect the next time the event loop turns (a request
++ * that arrives before the event loop starts is applied once it does; one that
++ * arrives after the run finished is dropped).
++ */
++void bun_embed_request_exit(int code);
++
++/** Bun's version string, e.g. "1.3.14". Static; do not free. */
++const char *bun_embed_version(void);
++
++#ifdef __cplusplus
++}
++#endif
++
++#endif /* BUN_EMBED_H */
+diff --git a/scripts/build.ts b/scripts/build.ts
+index 719afd78..53de2b9f 100644
+--- a/scripts/build.ts
++++ b/scripts/build.ts
+@@ -445,6 +445,7 @@ const configFlags: { [K in keyof Required<PartialConfig>]: ConfigFlagKind<NonNul
+   logs: "boolean",
+   baseline: "boolean",
+   canary: "boolean",
++  buildSharedLib: "boolean",
+   staticSqlite: "boolean",
+   staticLibatomic: "boolean",
+   tinycc: "boolean",
+diff --git a/scripts/build/bun.ts b/scripts/build/bun.ts
+index e55cc310..17520e25 100644
+--- a/scripts/build/bun.ts
++++ b/scripts/build/bun.ts
+@@ -35,6 +35,7 @@ import {
+ import { writeIfChanged } from "./fs.ts";
+ import type { Ninja } from "./ninja.ts";
+ import { emitRust, windowsShimPath } from "./rust.ts";
++import { canBuildSharedLib, emitSharedLib } from "./shared-lib.ts";
+ import { quote, slash } from "./shell.ts";
+ import { emitShims, machoPostlinkCommand, machoPostlinkImplicitInputs } from "./shims.ts";
+ import { resolveDep, type Dependency, type DepName, type ResolvedDep } from "./source.ts";
+@@ -441,6 +442,12 @@ export function emitBun(n: Ninja, cfg: Config, sources: Sources): BunOutput {
+     validations: [...depChecks, ...postLinkChecks(cfg, exeName)],
+   });
+ 
++  // ─── libbun (opt-in: `--buildSharedLib=on`) — the same objects, linked as a shared library ───
++  if (cfg.buildSharedLib) {
++    assert(canBuildSharedLib(cfg), "--buildSharedLib needs a position-independent object set: only linux-android is supported");
++    emitSharedLib(n, cfg, linkObjects, depLibs, depLink.lazy, systemLibs(cfg), shimInputs);
++  }
++
+   // ─── Step 7: post-link (strip, dsymutil, smoke test) ───
+   const { strippedExe, dsym } = emitPostLink(n, cfg, exe, exeName, flags.stripflags, [
+     ...linkObjects,
+diff --git a/scripts/build/config.ts b/scripts/build/config.ts
+index e32ce311..e1dcca13 100644
+--- a/scripts/build/config.ts
++++ b/scripts/build/config.ts
+@@ -120,6 +120,16 @@ export interface Config {
+   release: boolean;
+   /** What tells a Config from a {@link CodegenConfig}. */
+   mode: "full";
++  /**
++   * The link being described produces `libbun` (the embeddable shared
++   * library, `scripts/build/shared-lib.ts`) instead of the executable.
++   * Always false in the resolved config; `emitSharedLib` evaluates the link
++   * flag table against `{...cfg, sharedLib: true}` so executable-only flags
++   * (PIE, stack size, the exported-symbol list) drop out.
++   */
++  sharedLib: boolean;
++  /** Also link `libbun` from the executable's objects (`--buildSharedLib=on`). */
++  buildSharedLib: boolean;
+ 
+   // ─── Features (all explicit booleans) ───
+   lto: boolean;
+@@ -369,6 +379,7 @@ export interface PartialConfig {
+   logs?: boolean;
+   baseline?: boolean;
+   canary?: boolean;
++  buildSharedLib?: boolean;
+   staticSqlite?: boolean;
+   staticLibatomic?: boolean;
+   tinycc?: boolean;
+@@ -1311,6 +1322,8 @@ export function resolveConfig(partial: PartialConfig, toolchain: Toolchain): Con
+     debug,
+     release,
+     mode: "full",
++    sharedLib: false,
++    buildSharedLib: partial.buildSharedLib ?? false,
+     lto,
+     pgoGenerate,
+     pgoUse,
+diff --git a/scripts/build/flags.ts b/scripts/build/flags.ts
+index 5b322de8..b8924654 100644
+--- a/scripts/build/flags.ts
++++ b/scripts/build/flags.ts
+@@ -1108,10 +1108,22 @@ export const linkerFlags: Flag[] = [
+ 
+   // ─── macOS ───
+   {
+-    flag: ["-Wl,-no_compact_unwind", `-Wl,-stack_size,${DARWIN_STACK_SIZE}`, "-fno-keep-static-consts"],
++    // The stack size is an executable's: libbun runs on the host's threads.
++    flag: c => [
++      "-Wl,-no_compact_unwind",
++      ...(c.sharedLib ? [] : [`-Wl,-stack_size,${DARWIN_STACK_SIZE}`]),
++      "-fno-keep-static-consts",
++    ],
+     when: c => c.darwin,
+     desc: "18MB stack, skip compact unwind",
+   },
++  {
++    // @loader_path: the shim dylibs (shims.ts) sit next to libbun, not next
++    // to the host executable.
++    flag: ["-dynamiclib", "-install_name", "@rpath/libbun.dylib", "-Wl,-rpath,@loader_path"],
++    when: c => c.darwin && c.sharedLib,
++    desc: "libbun: link as a shared library, located via @rpath",
++  },
+   {
+     // Force the linker to reserve + emit LC_CODE_SIGNATURE on arm64 cross
+     // links so the post-link fixup (shims/macho-postlink.c) has a signature
+@@ -1356,14 +1368,15 @@ export const linkerFlags: Flag[] = [
+     desc: "No PIE (we don't need ASLR; simpler codegen)",
+   },
+   {
+-    flag: ["-fPIC", "-pie"],
++    flag: c => (c.sharedLib ? ["-fPIC", "-shared"] : ["-fPIC", "-pie"]),
+     when: c => c.abi === "android",
+-    desc: "Android: bionic loader requires PIE",
++    desc: "Android: bionic loader requires PIE (executable) / -shared (libbun)",
+   },
+   {
+-    flag: [
++    flag: c => [
+       "-Wl,--as-needed",
+-      "-Wl,-z,stack-size=12800000",
++      // A shared library has no main-thread stack to size.
++      ...(c.sharedLib ? [] : ["-Wl,-z,stack-size=12800000"]),
+       "-Wl,-z,lazy",
+       "-Wl,-z,norelro",
+       // (no --pack-dyn-relocs=relr: DT_RELR needs glibc ≥ 2.36 to load,
+@@ -1474,10 +1487,10 @@ export const linkerFlags: Flag[] = [
+     flag: c => [
+       "-Wl,-Bsymbolic-functions",
+       `-Wl,--export-dynamic-symbol-list=${exportListPath(c)}`,
+-      `-Wl,--version-script=${versionScriptPath(c)}`,
++      `-Wl,--version-script=${c.sharedLib ? sharedLibVersionScriptPath(c) : versionScriptPath(c)}`,
+     ],
+     when: c => c.linux || c.freebsd,
+-    desc: "Export list + version script",
++    desc: "Export list + version script (libbun: the one that adds the embed API)",
+   },
+   // ─── FreeBSD ───
+   {
+@@ -1655,6 +1668,11 @@ export function exportListPath(cfg: Pick<Config, "buildDir">): string {
+   return join(cfg.buildDir, "exports.list");
+ }
+ 
++/** `<buildDir>/linker-libbun.lds`: `src/linker.lds` plus the embed API. Configure writes it (`shared-lib.ts`). */
++export function sharedLibVersionScriptPath(cfg: Pick<Config, "buildDir">): string {
++  return join(cfg.buildDir, "linker-libbun.lds");
++}
++
+ /**
+  * Files the linker reads via flags above. Return as implicit inputs so
+  * ninja relinks when exported symbols / version script change.
+@@ -1669,7 +1687,9 @@ export function linkDepends(cfg: Config): string[] {
+     ? [join(cfg.cwd, "src/symbols.def")]
+     : cfg.darwin
+       ? [join(cfg.cwd, "src/symbols.txt")]
+-      : [exportListPath(cfg), versionScriptPath(cfg)];
++      : cfg.sharedLib
++        ? [exportListPath(cfg), sharedLibVersionScriptPath(cfg)]
++        : [exportListPath(cfg), versionScriptPath(cfg)];
+   if (usesOrderFile(cfg)) depends.push(orderFilePath(cfg));
+   return depends;
+ }
+diff --git a/scripts/build/shared-lib.ts b/scripts/build/shared-lib.ts
+new file mode 100644
+index 00000000..868ee6c5
+--- /dev/null
++++ b/scripts/build/shared-lib.ts
+@@ -0,0 +1,76 @@
++/**
++ * `libbun` — Bun linked as a shared library so another program can host it
++ * in-process through the C API in `packages/bun-embed/bun_embed.h`
++ * (`bun_embed_run`, `bun_embed_request_exit`, `bun_embed_version`; the Rust
++ * side is `src/bun_bin/embed.rs`).
++ *
++ * The library is linked from the very same object set as the executable — only
++ * the link differs: `-shared` instead of `-pie`, no executable-only flags,
++ * and a version script (`src/linker.lds` plus `src/symbols.embed.txt`) that
++ * keeps the napi/v8/uv surface addons resolve against and adds the embed API.
++ * `main` is deliberately not exported.
++ *
++ * The object set must be position-independent. Android is built `-fPIC`
++ * (bionic loads only PIE), so it qualifies; linux-gnu links `-no-pie` objects
++ * and would need a full PIC rebuild of every object, which is why it is
++ * rejected here rather than silently producing an unloadable library.
++ */
++
++import { readFileSync } from "node:fs";
++import { join } from "node:path";
++import { link } from "./compile.ts";
++import type { Config } from "./config.ts";
++import { computeFlags, linkDepends, sharedLibVersionScriptPath } from "./flags.ts";
++import { writeIfChanged } from "./fs.ts";
++import type { Ninja } from "./ninja.ts";
++
++export const SHARED_LIB_NAME = "libbun.so";
++
++/** Whether this configuration can produce libbun. */
++export function canBuildSharedLib(cfg: Config): boolean {
++  return cfg.linux && cfg.abi === "android";
++}
++
++/**
++ * Write libbun's version script and emit the shared-library link edge plus a
++ * `libbun` phony. Returns the library path.
++ */
++export function emitSharedLib(
++  n: Ninja,
++  cfg: Config,
++  linkObjects: string[],
++  depLibs: string[],
++  lazyObjects: string[],
++  systemLibs: string[],
++  shimInputs: string[],
++): string {
++  const libCfg: Config = { ...cfg, sharedLib: true };
++
++  const embedSymbols = readFileSync(join(cfg.cwd, "src/symbols.embed.txt"), "utf8")
++    .split("\n")
++    .map(line => line.trim())
++    .filter(line => line.length > 0 && !line.startsWith("#"))
++    .map(line => line.replace(/^_/, ""))
++    .map(sym => sym + ";")
++    .join("\n\t");
++  const lds = readFileSync(join(cfg.cwd, "src/linker.lds"), "utf8");
++  const withEmbed = lds.replace(/(\n[ \t]*global:\n)/, `$1\t${embedSymbols}\n`);
++  if (withEmbed === lds) {
++    throw new Error("libbun: src/linker.lds has no global: block to add the embed API to");
++  }
++  writeIfChanged(sharedLibVersionScriptPath(cfg), withEmbed);
++
++  const flags = computeFlags(libCfg);
++  const lib = link(n, libCfg, SHARED_LIB_NAME, linkObjects, {
++    libs: depLibs,
++    // Every dependency object is in the --start-lib group on non-Windows
++    // builds; a shared library needs them reachable just as the executable does.
++    lazyObjects,
++    // bionic matches a versioned reference (verneed) against the loaded library
++    // SONAME, not against the DT_NEEDED string.
++    flags: [...flags.ldflags, "-Wl,-soname," + SHARED_LIB_NAME, ...systemLibs],
++    implicitInputs: [...linkDepends(libCfg), join(cfg.cwd, "src/symbols.embed.txt"), ...shimInputs],
++  });
++  n.phony("libbun", [lib]);
++  return lib;
++}
+diff --git a/src/bun_core/Global.rs b/src/bun_core/Global.rs
+index 7954b6b8..759ecc66 100644
+--- a/src/bun_core/Global.rs
++++ b/src/bun_core/Global.rs
+@@ -489,6 +489,13 @@ pub const package_json_version: &str = if env::IS_DEBUG {
+ /// `print_version_and_exit` is a single `write_all` (one syscall).
+ pub const package_json_version_nl: &str = concatcp!(package_json_version, "\n");
+ 
++/// `package_json_version` as a C string (`bun_embed_version`).
++pub const package_json_version_z: &core::ffi::CStr =
++    match core::ffi::CStr::from_bytes_with_nul(concatcp!(package_json_version, "\0").as_bytes()) {
++        Ok(s) => s,
++        Err(_) => panic!("version string contains a NUL"),
++    };
++
+ /// This is used for `bun` without any arguments, it `package_json_version` but with canary if it is a canary build.
+ /// like "1.0.0-canary.12"
+ pub const package_json_version_with_canary: &str = if env::IS_DEBUG {
+@@ -703,6 +710,10 @@ pub fn exit(code: u32) -> ! {
+     // Flush output before exiting to ensure all messages are visible
+     Output::flush();
+ 
++    if is_embedded() {
++        embedded_park(code);
++    }
++
+     #[cfg(target_os = "macos")]
+     {
+         libc_exit(code as i32)
+@@ -728,6 +739,67 @@ pub fn exit(code: u32) -> ! {
+     }
+ }
+ 
++// ──────────────────────────────────────────────────────────────────────────
++// Embedded mode — a host program runs Bun in-process (`bun_embed_run`)
++// ──────────────────────────────────────────────────────────────────────────
++
++/// Set once by `bun_embed_run` before Bun starts: the process belongs to the
++/// host, so nothing here may end it.
++static EMBEDDED: AtomicBool = AtomicBool::new(false);
++/// `bun_embed_run`'s `on_exit` callback and its user pointer.
++static EMBED_ON_EXIT: crate::Mutex<Option<(EmbedExitFn, usize)>> = crate::Mutex::new(None);
++/// Set by [`finish_embedded_run`], read back by `bun_embed_run` as its result.
++static EMBED_EXIT_CODE: core::sync::atomic::AtomicI32 = core::sync::atomic::AtomicI32::new(0);
++static EMBED_FINISHED: AtomicBool = AtomicBool::new(false);
++
++pub type EmbedExitFn = extern "C" fn(code: c_int, user: *mut core::ffi::c_void);
++
++/// Enter embedded mode. Called once, before any other Bun code runs.
++pub fn enter_embedded_mode(on_exit: Option<EmbedExitFn>, user: *mut core::ffi::c_void) {
++    *EMBED_ON_EXIT.lock() = on_exit.map(|f| (f, user as usize));
++    EMBEDDED.store(true, Ordering::Release);
++}
++
++/// A host program is running Bun in-process via `bun_embed_run`.
++#[inline]
++pub fn is_embedded() -> bool {
++    EMBEDDED.load(Ordering::Relaxed)
++}
++
++/// The exit code the embedded run settled on (0 until [`finish_embedded_run`]).
++pub fn embedded_exit_code() -> c_int {
++    EMBED_EXIT_CODE.load(Ordering::Acquire)
++}
++
++/// Embedded counterpart of the process ending: run the exit callbacks
++/// `Bun__onExit` would run from `atexit`, record `code`, and tell the host.
++/// Idempotent — the first caller decides the code.
++pub fn finish_embedded_run(code: c_int) {
++    if EMBED_FINISHED.swap(true, Ordering::AcqRel) {
++        return;
++    }
++    Bun__onExit();
++    EMBED_EXIT_CODE.store(code, Ordering::Release);
++    let on_exit = *EMBED_ON_EXIT.lock();
++    if let Some((f, user)) = on_exit {
++        f(code, user as *mut core::ffi::c_void);
++    }
++}
++
++/// [`exit`] in embedded mode. Bun asked to end the process from a call
++/// stack that has no way back to the host (JS frames, a CLI subcommand's
++/// error path): tell the host the exit code and park this thread instead.
++/// The paths that can return — `Run::start` draining, `process.exit()`
++/// under it — never get here.
++#[cold]
++#[inline(never)]
++fn embedded_park(code: u32) -> ! {
++    finish_embedded_run(code as c_int);
++    loop {
++        std::thread::park();
++    }
++}
++
+ pub fn raise_ignoring_panic_handler(sig: crate::SignalCode) -> ! {
+     raise_ignoring_panic_handler_raw(sig as c_int)
+ }
+diff --git a/src/jsc/VirtualMachine.rs b/src/jsc/VirtualMachine.rs
+index 869f8eb4..af625533 100644
+--- a/src/jsc/VirtualMachine.rs
++++ b/src/jsc/VirtualMachine.rs
+@@ -254,6 +254,14 @@ pub struct VirtualMachine {
+     pub(crate) hide_bun_stackframes: bool,
+ 
+     pub is_shutting_down: bool,
++    /// An embedding host (`bun_embed_run`) is running this VM: `Run::start`
++    /// returns to it when the run is over instead of ending the process, so
++    /// `process.exit()` becomes a termination request (see
++    /// [`request_embedded_exit`](Self::request_embedded_exit)).
++    pub embedded_loop_active: bool,
++    /// Set by [`request_embedded_exit`](Self::request_embedded_exit);
++    /// `Run::start` leaves its loop when it sees this.
++    pub exit_requested: bool,
+     /// Set once `on_exit()` is past `RareData::cleanup_hooks`, run or not
+     /// (`exit_tears_down_napi_envs`). The list is never walked again, so a hook
+     /// pushed after this (a finalizer deferred from the final collection) would only leak.
+@@ -2418,6 +2426,39 @@ impl VirtualMachine {
+         bun_core::Global::exit(u32::from(self.exit_handler.exit_code))
+     }
+ 
++    /// [`global_exit`](Self::global_exit) for a VM an embedding host runs:
++    /// the process goes on without Bun, so the VM is always torn down and the
++    /// exit code goes to the host instead of `exit`. Returns to `Run::start`.
++    pub fn global_exit_embedded(&mut self) {
++        debug_assert!(self.is_shutting_down());
++        let code = self.exit_handler.exit_code;
++        // SAFETY: main-thread VM on the thread that runs it; exit handlers have run.
++        unsafe { Self::teardown(core::ptr::from_mut(self), Teardown::MainThreadExit) };
++        bun_core::Global::finish_embedded_run(i32::from(code));
++    }
++
++    /// `process.exit()` while an embedding host runs this VM: stop script at
++    /// the next safepoint (a JSC termination, as a worker's exit) and let
++    /// `Run::start` return the exit code, rather than ending the process.
++    /// `false` when no run loop would return, and the caller exits as usual.
++    pub fn request_embedded_exit(&mut self) -> bool {
++        if !self.embedded_loop_active {
++            return false;
++        }
++        self.exit_requested = true;
++        // Materializes the VM's TerminationException before the trap that
++        // throws it: a main-thread VM has none until asked (a worker's is
++        // created up front), and JSC asserts on a pending termination without one.
++        // SAFETY: `jsc_vm` is set in `init` and lives as long as this VM.
++        let _ = unsafe { (*self.jsc_vm).termination_exception() };
++        // Keep the handle Open (only raise the trap): on_exit() runs the exit
++        // listeners only while script_allowed(), and moves the handle to
++        // Stopping itself once they ran. Stopping here would silently skip
++        // process.on('exit').
++        self.handle.request_termination_keep_open();
++        true
++    }
++
+     /// Ends this thread's VM, which is not the main thread's: its exit handlers,
+     /// [`teardown`](Self::teardown), and the storage `init` put on the global heap.
+     /// Returns its exit code.
+diff --git a/src/jsc/VmHandle.rs b/src/jsc/VmHandle.rs
+index 9d635246..fe4c73bd 100644
+--- a/src/jsc/VmHandle.rs
++++ b/src/jsc/VmHandle.rs
+@@ -399,6 +399,22 @@ impl VmHandle {
+         }
+     }
+ 
++    /// Raise a JSC `TerminationException` at the VM's next safepoint and wake
++    /// its loop, **without** `stop()`ing the handle. The embedded
++    /// `process.exit()` path uses this: `on_exit()` dispatches
++    /// `process.on('exit')` only while `script_allowed()` (State::Open), and
++    /// `on_exit()` moves the handle to Stopping itself after the listeners ran.
++    /// Any thread.
++    pub fn request_termination_keep_open(&self) {
++        if let Some(_a) = self.enter() {
++            // SAFETY: inside the gate before `Closed` ⇒ the VM is alive;
++            // `notify_need_termination` is thread-safe (VMTraps). Raw field
++            // read, no `&VirtualMachine` formed off-thread.
++            unsafe { (*(*self.0.hot.vm).jsc_vm.cast_const()).notify_need_termination() };
++            self.0.loop_of(LoopKind::Regular).wakeup();
++        }
++    }
++
+     /// Wake the VM's loop (no-op once closed). Any thread.
+     pub fn wake(&self) {
+         if let Some(_a) = self.enter() {
+diff --git a/src/jsc/bindings/InternalModuleRegistry.cpp b/src/jsc/bindings/InternalModuleRegistry.cpp
+index b042c03c..c5e4d71a 100644
+--- a/src/jsc/bindings/InternalModuleRegistry.cpp
++++ b/src/jsc/bindings/InternalModuleRegistry.cpp
+@@ -81,7 +81,9 @@ static String internalModuleString(uint32_t offset, uint32_t length)
+     return WTF::StringImpl::createWithoutCopying(std::span<const char>(bun_internal_modules_data + offset, length));
+ }
+ 
+-#ifdef BUN_DYNAMIC_JS_LOAD_PATH
++// POC: the dynamic (build-dir) loader cannot work off the build machine; the
++// module sources are compiled in (they always are), so use them.
++#if 0
+ static String internalModuleSource(uint32_t id)
+ {
+     const auto& m = internalModuleRecord(id);
+diff --git a/src/runtime/bin_entry/embed.rs b/src/runtime/bin_entry/embed.rs
+new file mode 100644
+index 00000000..43da881e
+--- /dev/null
++++ b/src/runtime/bin_entry/embed.rs
+@@ -0,0 +1,111 @@
++//! The C API for hosting Bun inside another program —
++//! `packages/bun-embed/bun_embed.h`. Exported by `libbun`, the shared
++//! library `scripts/build/shared-lib.ts` links from the executable's objects
++//! (`bun run build --target=libbun`).
++//!
++//! `bun_embed_run` is [`main`](crate::main) on the caller's thread: the same
++//! init sequence, the same CLI. What differs is the end of the run. The
++//! process is the host's, so `Global::exit` must not end it; instead the
++//! main VM's `Run::start` returns to the host once the script is done
++//! (`VirtualMachine::global_exit_embedded`), and a `process.exit()` under it
++//! becomes a termination request the loop observes
++//! (`VirtualMachine::request_embedded_exit`). Whatever still reaches
++//! `Global::exit` — a subcommand with no event loop, an early CLI error —
++//! reports its code through the host's `on_exit` callback and parks the
++//! thread (`Global::embedded_park`), because those stacks have no way back.
++//!
++//! One run per process: argv, the CLI arena and log, the main-thread VM
++//! slot and JSC's own process state are all written once, on the assumption
++//! that the process ends with the run.
++
++use core::ffi::{CStr, c_char, c_int, c_void};
++use core::sync::atomic::{AtomicU8, Ordering};
++use std::ffi::CString;
++
++use bun_core::Global;
++
++const IDLE: u8 = 0;
++const STARTED: u8 = 1;
++static STATE: AtomicU8 = AtomicU8::new(IDLE);
++
++/// # Safety
++/// `argv` points to `argc` NUL-terminated strings and `envp`, when non-null,
++/// to a NUL-terminated array of them; all only need to live for the call.
++#[unsafe(no_mangle)]
++pub(crate) unsafe extern "C" fn bun_embed_run(
++    argc: c_int,
++    argv: *const *const c_char,
++    envp: *const *const c_char,
++    on_exit: Option<Global::EmbedExitFn>,
++    user: *mut c_void,
++) -> c_int {
++    if STATE
++        .compare_exchange(IDLE, STARTED, Ordering::AcqRel, Ordering::Acquire)
++        .is_err()
++    {
++        return -1;
++    }
++
++    // Bun keeps borrowing argv for the rest of the process (`bun_core::argv`,
++    // `process.argv`); the caller's array is only good for the call.
++    let argc = usize::try_from(argc).unwrap_or(0);
++    let owned: Vec<CString> = (0..argc)
++        // SAFETY: fn contract.
++        .map(|i| unsafe { CStr::from_ptr(*argv.add(i)) }.to_owned())
++        .collect();
++    let mut ptrs: Vec<*const c_char> = owned.iter().map(|s| s.as_ptr()).collect();
++    ptrs.push(core::ptr::null());
++    let ptrs = Box::leak(ptrs.into_boxed_slice());
++    Box::leak(owned.into_boxed_slice());
++
++    if !envp.is_null() {
++        let mut p = envp;
++        // SAFETY: fn contract — NUL-terminated array of C strings.
++        while let Some(entry) = unsafe { (*p).as_ref() } {
++            // SAFETY: as above.
++            let bytes = unsafe { CStr::from_ptr(entry) }.to_bytes();
++            if let Some(eq) = bytes.iter().position(|&b| b == b'=') {
++                set_env(&bytes[..eq], &bytes[eq + 1..]);
++            }
++            // SAFETY: as above.
++            p = unsafe { p.add(1) };
++        }
++    }
++
++    Global::enter_embedded_mode(on_exit, user);
++    // SAFETY: `ptrs` is a leaked NUL-terminated argv of process lifetime.
++    let code = unsafe { super::main(argc as c_int, ptrs.as_ptr()) };
++    // The command returned on its own (a run that ended through
++    // `Global::exit` reported itself and never gets here).
++    Global::finish_embedded_run(code);
++    Global::embedded_exit_code()
++}
++
++fn set_env(key: &[u8], value: &[u8]) {
++    #[cfg(unix)]
++    let (key, value) = {
++        use std::os::unix::ffi::OsStrExt;
++        (
++            std::ffi::OsStr::from_bytes(key),
++            std::ffi::OsStr::from_bytes(value),
++        )
++    };
++    #[cfg(not(unix))]
++    let (key, value) = (String::from_utf8_lossy(key), String::from_utf8_lossy(value));
++    if key.is_empty() {
++        return;
++    }
++    // SAFETY: before Bun starts, on the only thread that has entered it.
++    unsafe { std::env::set_var(key, value) };
++}
++
++/// Thread-safe; see `crate::node::process::request_exit_from_host`.
++#[unsafe(no_mangle)]
++pub(crate) extern "C" fn bun_embed_request_exit(code: c_int) {
++    crate::node::process::request_exit_from_host(code);
++}
++
++#[unsafe(no_mangle)]
++pub(crate) extern "C" fn bun_embed_version() -> *const c_char {
++    Global::package_json_version_z.as_ptr()
++}
+diff --git a/src/runtime/bin_entry/mod.rs b/src/runtime/bin_entry/mod.rs
+index 2169092d..4ede1c43 100644
+--- a/src/runtime/bin_entry/mod.rs
++++ b/src/runtime/bin_entry/mod.rs
+@@ -33,6 +33,7 @@
+ use core::ffi::{c_char, c_int};
+ 
+ mod c_abi_exports;
++mod embed;
+ 
+ // Force-link `bun_platform` so its `#[no_mangle]` C exports
+ // (`sys_epoll_pwait2`, …) reach the linker.
+@@ -168,8 +169,18 @@ pub(crate) unsafe extern "C" fn main(argc: c_int, argv: *const *const c_char) ->
+         bun_abort_missing_simd();
+     }
+ 
+-    // 1. Crash handler first so anything below gets a usable trace.
+-    bun_crash_handler::init();
++    // 1. Crash handler first so anything below gets a usable trace — except
++    //    when an embedding host owns the process. Hosts (ART on Android)
++    //    install their own SIGSEGV/SIGBUS/SIGILL handlers (libsigchain +
++    //    crash_dump) for native crashes; Bun's handler replaces them
++    //    process-wide (update_posix_segfault_handler calls sigaction without
++    //    saving the old action, and SA_RESETHAND), so a native SIGSEGV is
++    //    caught by Bun instead: no tombstone, no managed stack dump, and a
++    //    misleading "bug in Bun" report. Java-level exceptions (including
++    //    StackOverflowError) use ART's explicit checks and are unaffected.
++    if !bun_core::Global::is_embedded() {
++        bun_crash_handler::init();
++    }
+ 
+     use_mimalloc_in_dependencies();
+ 
+diff --git a/src/runtime/cli/run_command.rs b/src/runtime/cli/run_command.rs
+index 4de49a0c..a20aaa6a 100644
+--- a/src/runtime/cli/run_command.rs
++++ b/src/runtime/cli/run_command.rs
+@@ -1205,7 +1205,8 @@ Full documentation is available at <magenta>https://bun.com/docs/cli/run<r>
+                 None => Unchecked::Project,
+             }),
+         }
+-        .start()
++        .start();
++        Ok(())
+     }
+ 
+     /// Entry point for
+@@ -1325,7 +1326,8 @@ Full documentation is available at <magenta>https://bun.com/docs/cli/run<r>
+             entry_path: Some(entry),
+             unchecked: None,
+         }
+-        .start()
++        .start();
++        Ok(())
+     }
+ }
+ 
+@@ -1398,19 +1400,27 @@ impl Run<'_> {
+     }
+ 
+     /// `Run.start`: take the JSC API lock, load the entry point, run the event
+-    /// loop until idle, fire `beforeExit`/`exit`, then `globalExit`. The lock
+-    /// guard is never dropped because this never returns.
+-    fn start(self) -> ! {
++    /// loop until idle, fire `beforeExit`/`exit`, then finish. The lock guard
++    /// is never dropped: the embedded return path destroys the JSC VM the
++    /// guard would unlock.
++    fn start(self) {
+         let Run {
+             ctx,
+             vm,
+             entry_path: mut entry,
+             unchecked,
+         } = self;
+-        let _api_lock = vm.global().vm().get_api_lock();
++        let api_lock = vm.global().vm().get_api_lock();
++        // Released by process exit, or never: the embedded return path
++        // destroys the JSC VM the guard would unlock.
++        ::core::mem::forget(api_lock);
+ 
+         vm.hot_reload = ctx.debug.hot_reload;
+         vm.on_unhandled_rejection = Run::on_unhandled_rejection_before_close;
++        vm.embedded_loop_active = bun_core::Global::is_embedded();
++        if vm.embedded_loop_active {
++            crate::node::process::embedded_loop_started(vm);
++        }
+ 
+         // ── CPU profiler ────────────────────────────────────────────────────
+         if ctx.runtime_options.cpu_prof.enabled {
+@@ -1631,7 +1641,10 @@ impl Run<'_> {
+         }
+ 
+         // ── core run-loop ──────────────────────────────────────────────────
+-        if vm.is_watcher_enabled() {
++        if vm.exit_requested {
++            // Embedded: `process.exit()` already stopped script; skip the run
++            // loop. `on_exit()` below still dispatches `process.on('exit')`.
++        } else if vm.is_watcher_enabled() {
+             vm.report_exception_in_hot_reloaded_module_if_needed();
+             loop {
+                 while vm.is_event_loop_alive() {
+@@ -1651,10 +1664,14 @@ impl Run<'_> {
+         } else {
+             while vm.is_event_loop_alive() {
+                 vm.tick();
++                if vm.exit_requested || crate::node::process::host_exit_pending() {
++                    vm.exit_requested = true;
++                    break;
++                }
+                 vm.auto_tick_active();
+             }
+ 
+-            if ctx.runtime_options.eval.eval_and_print {
++            if ctx.runtime_options.eval.eval_and_print && !vm.exit_requested {
+                 let to_print: JSValue = 'brk: {
+                     let result = vm
+                         .entry_point_result
+@@ -1676,7 +1693,7 @@ impl Run<'_> {
+                                 );
+                                 vm.tick();
+                                 vm.auto_tick_active();
+-                                while vm.is_event_loop_alive() {
++                                while vm.is_event_loop_alive() && !vm.exit_requested {
+                                     vm.tick();
+                                     vm.auto_tick_active();
+                                 }
+@@ -1701,7 +1718,9 @@ impl Run<'_> {
+                 }
+             }
+ 
+-            vm.on_before_exit();
++            if !vm.exit_requested {
++                vm.on_before_exit();
++            }
+         }
+ 
+         if log_has_msgs(vm) {
+@@ -1715,6 +1734,13 @@ impl Run<'_> {
+         if vm.unhandled_error_counter > 0 {
+             vm.exit_handler.requested = true;
+         }
++        // A host-requested exit carries its code from another thread
++        // (bun_embed_request_exit). Apply it before the exit listeners run:
++        // process.on('exit') reads exit_handler.exit_code, and finish() takes
++        // the code too late. None when the loop already set it (process.exit).
++        if let Some(code) = crate::node::process::take_host_exit_code() {
++            vm.exit_handler.exit_code = code;
++        }
+         vm.on_exit();
+ 
+         if ANY_UNHANDLED.load(Ordering::Relaxed) {
+@@ -1730,6 +1756,20 @@ impl Run<'_> {
+         // C symbols do.)
+         crate::napi::fix_dead_code_elimination();
+         bun_crash_handler::fix_dead_code_elimination();
++        Self::finish(vm);
++    }
++
++    /// End the process with the VM's exit code — or, under an embedding host,
++    /// tear the VM down and hand the code back to `bun_embed_run`.
++    fn finish(vm: &mut VirtualMachine) {
++        if vm.embedded_loop_active {
++            if let Some(code) = crate::node::process::take_host_exit_code() {
++                vm.exit_handler.exit_code = code;
++            }
++            crate::node::process::embedded_loop_finished();
++            vm.global_exit_embedded();
++            return;
++        }
+         vm.global_exit();
+     }
+ }
+@@ -1799,7 +1839,7 @@ fn exit_with_unhandled_note(vm: &mut VirtualMachine) -> ! {
+     any(target_os = "linux", target_os = "android"),
+     unsafe(link_section = ".text.unlikely")
+ )]
+-fn entry_point_load_failed(vm: &mut VirtualMachine, err: &crate::Error) -> ! {
++fn entry_point_load_failed(vm: &mut VirtualMachine, err: &crate::Error) {
+     if log_has_msgs(vm) {
+         dump_build_error(vm);
+         log_clear_msgs(vm);
+@@ -1810,7 +1850,7 @@ fn entry_point_load_failed(vm: &mut VirtualMachine, err: &crate::Error) -> ! {
+         );
+         Output::flush();
+     }
+-    exit_with_unhandled_note(vm);
++    exit_with_unhandled_note(vm)
+ }
+ 
+ /// Cold tail of `Run::start` when `ANY_UNHANDLED` tripped on an otherwise-clean
+diff --git a/src/runtime/node/node_process.rs b/src/runtime/node/node_process.rs
+index 219c4afb..d00ce834 100644
+--- a/src/runtime/node/node_process.rs
++++ b/src/runtime/node/node_process.rs
+@@ -73,6 +73,9 @@ pub(crate) extern "C" fn exit(global_object: &JSGlobalObject, code: u8) {
+         // @190n: we may need to use requestTerminate or throwTerminationException
+         // instead to terminate the worker sooner
+         worker.exit();
++    } else if vm.request_embedded_exit() {
++        // An embedding host's run loop returns the exit code; like the worker
++        // above, script stops at the next safepoint and this call returns.
+     } else {
+         // A watch-reload kill-signal handler may call process.exit; node restarts the child
+         // regardless. `process.exit()` must never return control to JS, so replace the process
+@@ -92,6 +95,70 @@ pub(crate) extern "C" fn exit(global_object: &JSGlobalObject, code: u8) {
+     }
+ }
+ 
++// ───────────────────────────── exit requested by an embedding host ────────
++//
++// `bun_embed_request_exit` (src/bun_bin/embed.rs) may be called from any
++// thread; the request is carried to the JS thread as a task that does what
++// `process.exit(code)` does there.
++
++/// The main VM's handle for as long as `Run::start` drives it for an
++/// embedding host.
++static HOST_VM: bun_core::Mutex<Option<bun_jsc::VmHandle>> = bun_core::Mutex::new(None);
++/// A host exit request that arrived before the run loop was up (`-1`: none).
++static PENDING_HOST_EXIT: core::sync::atomic::AtomicI32 = core::sync::atomic::AtomicI32::new(-1);
++
++pub(crate) fn embedded_loop_started(vm: &bun_jsc::virtual_machine::VirtualMachine) {
++    let handle = vm.handle();
++    let pending = PENDING_HOST_EXIT.swap(-1, core::sync::atomic::Ordering::AcqRel);
++    if pending >= 0 {
++        post_host_exit(&handle, pending as u8);
++    }
++    *HOST_VM.lock() = Some(handle);
++}
++
++pub(crate) fn embedded_loop_finished() {
++    *HOST_VM.lock() = None;
++}
++
++/// `bun_embed_request_exit`: as `process.exit(code)` from a task on the JS
++/// thread. Before the loop is up the request is kept for it; after the run
++/// it is dropped.
++pub(crate) fn request_exit_from_host(code: core::ffi::c_int) {
++    // `process.exit()` truncates the same way.
++    let code = code as u8;
++    let vm = HOST_VM.lock();
++    match &*vm {
++        Some(handle) => post_host_exit(handle, code),
++        None => PENDING_HOST_EXIT.store(
++            core::ffi::c_int::from(code),
++            core::sync::atomic::Ordering::Release,
++        ),
++    }
++}
++
++static HOST_EXIT_CODE: core::sync::atomic::AtomicI32 = core::sync::atomic::AtomicI32::new(-1);
++
++fn post_host_exit(handle: &bun_jsc::VmHandle, code: u8) {
++    HOST_EXIT_CODE.store(i32::from(code), core::sync::atomic::Ordering::Release);
++    // Wake the loop without raising a termination: the JS thread sees the
++    // request in Run::start's loop and leaves it the way a script calling
++    // process.exit() does. (A termination raised from this thread would hit
++    // JSC's m_terminationException assertion: only the JS thread may
++    // materialize the VM's termination exception.)
++    handle.wake();
++}
++
++/// Whether the host asked Bun to stop (any thread).
++pub(crate) fn host_exit_pending() -> bool {
++    HOST_EXIT_CODE.load(core::sync::atomic::Ordering::Acquire) >= 0
++}
++
++/// The host's requested exit code, taken once (JS thread).
++pub(crate) fn take_host_exit_code() -> Option<u8> {
++    let code = HOST_EXIT_CODE.swap(-1, core::sync::atomic::Ordering::AcqRel);
++    if code < 0 { None } else { Some(code as u8) }
++}
++
+ // ───────────────────────────── misc exports ─────────────────────────────
+ 
+ #[unsafe(no_mangle)]
+diff --git a/src/symbols.embed.txt b/src/symbols.embed.txt
+new file mode 100644
+index 00000000..bd524158
+--- /dev/null
++++ b/src/symbols.embed.txt
+@@ -0,0 +1,5 @@
++# Symbols libbun exports on top of src/symbols.txt: the embed API
++# (packages/bun-embed/bun_embed.h, src/bun_bin/embed.rs).
++_bun_embed_run
++_bun_embed_request_exit
++_bun_embed_version
