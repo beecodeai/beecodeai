@@ -25,7 +25,7 @@ export function expectedAssets(lock) {
 	add('ccusage/' + lock.ccusage.file, lock.ccusage.size, lock.ccusage.sha256)
 	add('tzdata/' + lock.tzdata.file, lock.tzdata.size, lock.tzdata.sha256)
 	add(
-		'meilisearch/' + lock.meilisearch.version + '/' + lock.meilisearch.binary,
+		'meilisearch/' + lock.meilisearch.version + '/' + lock.meilisearch.artifact,
 		lock.meilisearch.size,
 		lock.meilisearch.sha256,
 	)
