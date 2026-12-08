@@ -690,7 +690,7 @@ function makeRuntime(t, mutate) {
 		'usr/bin/linux-run',
 		'usr/bin/proot',
 		'usr/bin/vision',
-		'usr/bin/env',
+		'usr/bin/coreutils',
 		'usr/libexec/proot/loader',
 	]) {
 		write(join(runtimeRoot, path), path, 0o755)
@@ -819,6 +819,9 @@ function manifestLines(root, options = {}) {
 		'usr/bin/dig\t1',
 		'LINK:usr/bin/python3\tpython3.14',
 		'usr/bin/pip\t1',
+		'usr/bin/coreutils\t1',
+		// usr/bin/env 是 coreutils 的软链：assets 不保存链接，靠清单在安装期重建。
+		'LINK:usr/bin/env\tcoreutils',
 		'LINK:usr/bin/npm\t../lib/node_modules/npm/bin/npm-cli.js',
 		'usr/lib/libc++_shared.so\t0',
 		'LINK:cli/index.js\t../daemon/index.js',

@@ -62,9 +62,9 @@ const SYSROOT_TEMPLATES = ['nsswitch.conf', 'hosts', 'passwd', 'group']
 /**
  * 必须存在的运行时可执行文件：少一个就说明归档或依赖没准备全。
  *
- * `usr/bin/env` 也在内：它是 coreutils 的软链，兼容层把它绑到 guest `/usr/bin/env`，
- * 所有 `#!/usr/bin/env …` 脚本都靠它；缺了要构建期就失败，而不是等到会话里 shebang 报错
- * （README「env 缺失时构建失败」这句从这条断言起成立）。
+ * 注意：软链（如 `usr/bin/env` → coreutils）不在这个清单里——APK assets 不保存链接，
+ * 它们由 `manifest.txt` 的 `LINK:` 行在安装期重建，磁盘上本来就没有这个文件。这类条目在
+ * `verifyRuntime` 里按清单断言（见那里的 `env` 检查）。
  */
 const REQUIRED_EXECUTABLES = [
 	'usr/bin/node',
@@ -75,7 +75,6 @@ const REQUIRED_EXECUTABLES = [
 	'usr/bin/screen',
 	'usr/bin/linux-run',
 	'usr/bin/ccusage',
-	'usr/bin/env',
 ]
 
 const ELF_MAGIC = Buffer.from([0x7f, 0x45, 0x4c, 0x46])
@@ -1626,6 +1625,31 @@ export function verifyRuntime({ runtimeRoot, lock }) {
 		const absolute = join(runtimeRoot, path)
 		if (!existsSync(absolute)) problems.push(`缺少可执行文件：${path}`)
 		else if ((statSync(absolute).mode & 0o111) === 0) problems.push(`文件不可执行：${path}`)
+	}
+
+	/*
+	 * usr/bin/env 是 coreutils 的软链：APK assets 不保存链接，所以磁盘上没有这个文件，
+	 * 它靠 manifest 的 LINK 行在安装期重建。这里按清单断言——缺了所有 `#!/usr/bin/env …`
+	 * 脚本都会 bad interpreter，而这正是修复前被 coreutils RUNPATH 问题掩盖掉的一类。
+	 */
+	const envTarget = entries.get('LINK:usr/bin/env')
+	if (!entries.has('usr/bin/env') && envTarget === undefined) {
+		problems.push('清单缺 usr/bin/env（#!/usr/bin/env 脚本的解释器）')
+	} else if (envTarget !== undefined) {
+		const { ok, resolved } = resolveManifestLink({
+			linkPath: 'usr/bin/env',
+			target: envTarget,
+			entries,
+			runtimeRoot,
+		})
+		if (!ok) {
+			problems.push(`usr/bin/env 的符号链接目标不存在：${envTarget}（解析为 ${resolved}）`)
+		} else {
+			const absolute = join(runtimeRoot, resolved)
+			if (!existsSync(absolute) || (statSync(absolute).mode & 0o111) === 0) {
+				problems.push(`usr/bin/env 指向的 ${resolved} 不存在或不可执行`)
+			}
+		}
 	}
 
 	// Pi 入口不是文件而是清单里的软链（APK 资产不保存链接），必须解析到 Pi 自带的 cli.js，
