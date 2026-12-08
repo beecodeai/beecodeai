@@ -18,6 +18,7 @@ import { PI_MEDIA_MIN_VERSION } from '../../../src/runtime/pi/compatibility'
 import {
   materializePiMediaExtension,
   PI_MEDIA_DEFAULT_MAX_BYTES,
+  PI_MEDIA_INLINE_MAX_BYTES,
   PI_MEDIA_MODEL_APIS,
   preparePiMediaExtension,
   renderPiMediaExtension,
@@ -98,7 +99,7 @@ type Loaded = {
 }
 
 async function loadExtension(
-  options: { maxMediaBytes?: number; entries?: unknown[] } = {},
+  options: { maxMediaBytes?: number; inlineMediaBytes?: number; entries?: unknown[] } = {},
 ): Promise<Loaded> {
   const source = renderPiMediaExtension(options)
   const extensionPath = join(tempRoot, 'pi-media-' + Math.random().toString(36).slice(2) + '.mjs')
@@ -751,4 +752,170 @@ describe('pi media extension loading', () => {
     expect(loaded.status).toBe(0)
     expect(loaded.stderr).not.toContain('Failed to load extension')
   }, 30_000)
+})
+describe('pi media inline threshold', () => {
+  function mediaParts(payload: {
+    messages: Array<{ role: string; content: any }>
+  }): Array<{ type: string }> {
+    const parts: Array<{ type: string }> = []
+    const collect = (content: unknown) => {
+      if (!Array.isArray(content)) return
+      for (const block of content) {
+        if (!block) continue
+        if (block.type === 'video' || block.type === 'audio') parts.push(block)
+        // Anthropic 的媒体块挂在 tool_result.content 里。
+        else if (block.type === 'tool_result') collect(block.content)
+      }
+    }
+    for (const message of payload.messages) collect(message.content)
+    return parts
+  }
+
+  it('renders both limits and keeps the base64 form under the provider ceiling', () => {
+    const source = renderPiMediaExtension()
+
+    expect(source).toContain('const MAX_MEDIA_BYTES = ' + PI_MEDIA_DEFAULT_MAX_BYTES)
+    expect(source).toContain('const INLINE_MEDIA_BYTES = ' + PI_MEDIA_INLINE_MAX_BYTES)
+    expect(PI_MEDIA_DEFAULT_MAX_BYTES).toBe(35 * 1024 * 1024)
+    expect(PI_MEDIA_INLINE_MAX_BYTES).toBe(3.5 * 1024 * 1024)
+    // MiMo 单媒体 Base64 上限 50 MB；35 MiB 编码后约 48.93 MB，必须留在里面。
+    expect(Math.ceil(PI_MEDIA_DEFAULT_MAX_BYTES / 3) * 4).toBeLessThan(50 * 1000 * 1000)
+  })
+
+  it('explains the tier for large media and keeps small media text unchanged', async () => {
+    const { definition } = await loadExtension({ inlineMediaBytes: 2048 })
+    const small = await definition.execute(
+      'call-small',
+      { path: writeFixture('small.mp4', 1024) },
+      undefined,
+      undefined,
+      { cwd: tempRoot },
+    )
+    const large = await definition.execute(
+      'call-large',
+      { path: writeFixture('large.mp4', 4096) },
+      undefined,
+      undefined,
+      { cwd: tempRoot },
+    )
+
+    expect(small.content[0].text).toContain(
+      'The media is part of this conversation; understand it directly.',
+    )
+    expect(large.content[0].text).toContain(
+      'It stays attached until you send a final reply with no tool calls',
+    )
+    expect(large.content[0].text).toContain('read the file again to look at it')
+  })
+
+  it('keeps small media attached after the final reply', async () => {
+    const { handlers, definition } = await loadExtension({ inlineMediaBytes: 2048 })
+    const path = writeFixture('small.mp4', 1024)
+    const read = await definition.execute('toolu_small', { path }, undefined, undefined, {
+      cwd: tempRoot,
+    })
+
+    const payload: any = anthropicPayload('toolu_small', read.content[0].text as string)
+    payload.messages.push({ role: 'assistant', content: [{ type: 'text', text: 'done' }] })
+
+    expect(mediaParts(injected(handlers, payload)!)).toHaveLength(1)
+  })
+
+  it('keeps large media across retries and tool-call turns, then drops it after the final reply', async () => {
+    const { handlers, definition } = await loadExtension({
+      inlineMediaBytes: 1024,
+      maxMediaBytes: 1 << 20,
+    })
+    const path = writeFixture('large.mp4', 4096)
+    const read = await definition.execute('toolu_large', { path }, undefined, undefined, {
+      cwd: tempRoot,
+    })
+    const text = read.content[0].text as string
+
+    // 首个请求：附上。
+    expect(mediaParts(injected(handlers, anthropicPayload('toolu_large', text))!)).toHaveLength(1)
+
+    // 请求失败后原地重发（历史里没有收尾回复）：仍然附上。
+    expect(mediaParts(injected(handlers, anthropicPayload('toolu_large', text))!)).toHaveLength(1)
+
+    // 工具调用轮（有文字，但同时请求工具）：仍然附上。
+    const toolTurn: any = anthropicPayload('toolu_large', text)
+    toolTurn.messages.push({
+      role: 'assistant',
+      content: [
+        { type: 'text', text: 'I will check the container format first' },
+        { type: 'tool_use', id: 'call-probe', name: 'bash', input: {} },
+      ],
+    })
+    toolTurn.messages.push({
+      role: 'user',
+      content: [{ type: 'tool_result', tool_use_id: 'call-probe', content: 'mp4' }],
+    })
+    expect(mediaParts(injected(handlers, toolTurn)!)).toHaveLength(1)
+
+    // 收尾回复之后：不再附，也不再改写原文。
+    const finished: any = anthropicPayload('toolu_large', text)
+    finished.messages.push({
+      role: 'assistant',
+      content: [{ type: 'text', text: 'the answer is 98.3%' }],
+    })
+    expect(injected(handlers, finished)).toBeUndefined()
+  })
+
+  it('attaches parallel large reads before the final reply', async () => {
+    const { handlers, definition } = await loadExtension({
+      inlineMediaBytes: 1024,
+      maxMediaBytes: 1 << 20,
+    })
+    await definition.execute(
+      'toolu_a',
+      { path: writeFixture('a.mp4', 4096) },
+      undefined,
+      undefined,
+      { cwd: tempRoot },
+    )
+    await definition.execute(
+      'toolu_b',
+      { path: writeFixture('b.mp4', 4096) },
+      undefined,
+      undefined,
+      { cwd: tempRoot },
+    )
+
+    const payload: any = anthropicPayload('toolu_a')
+    payload.messages.push({
+      role: 'user',
+      content: [{ type: 'tool_result', tool_use_id: 'toolu_b', content: 'Attached media' }],
+    })
+
+    expect(mediaParts(injected(handlers, payload)!)).toHaveLength(2)
+  })
+
+  it('does not re-attach large media after a resumed session that already answered', async () => {
+    const path = writeFixture('large.mp4', 4096)
+    const entries = [
+      {
+        message: {
+          role: 'toolResult',
+          toolName: 'read',
+          toolCallId: 'toolu_resume',
+          content: [{ type: 'text', text: 'Attached media' }],
+          details: { mediaPath: path, mediaMime: 'video/mp4', mediaKind: 'video' },
+        },
+      },
+    ]
+    const { handlers } = await loadExtension({
+      inlineMediaBytes: 1024,
+      maxMediaBytes: 1 << 20,
+      entries,
+    })
+
+    const payload: any = anthropicPayload('toolu_resume')
+    payload.messages.push({
+      role: 'assistant',
+      content: [{ type: 'text', text: 'already answered' }],
+    })
+
+    expect(injected(handlers, payload)).toBeUndefined()
+  })
 })
