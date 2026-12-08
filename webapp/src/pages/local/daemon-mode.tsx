@@ -33,6 +33,7 @@ import {
   screenInfo,
   type Tone,
 } from './shared'
+import { usePhantomGuard } from './use-phantom-guard'
 
 interface DaemonView {
   tone: Tone
@@ -314,6 +315,15 @@ export function DaemonModePage({ status, refresh }: DaemonModePageProps) {
     }
   }, [adb.state, busy, runAction, refresh])
 
+  const phantomGuard = usePhantomGuard({
+    // 原生侧没这个字段时按「不可写」处理：WebView 与原生可以分别升级，不能因此白屏。
+    writable: status?.phantomGuard?.writable ?? false,
+    onNeedChannel: deviceControl,
+    run: (action) => {
+      void runAction('phantomGuard', action)
+    },
+  })
+
   // 首次进入、回到前台、以及按状态定的复查节拍：接入中要快，稳定后放慢。
   useEffect(() => {
     void refreshInfo()
@@ -464,8 +474,14 @@ export function DaemonModePage({ status, refresh }: DaemonModePageProps) {
           batteryIgnoring={status.battery.ignoring}
           autoStart={status.autoStart}
           busy={busy !== null}
+          phantomGuard={status.phantomGuard ?? { enabled: false, writable: false }}
+          phantomGuardBusy={busy === 'phantomGuard'}
+          adbState={adb.state}
+          paired={adb.paired}
+          serviceRunning={status.server.state === 'running' || status.daemon.state === 'running'}
           onOpenGuide={() => setKeepAliveOpen(true)}
           onAutoStartChange={setAutoStart}
+          onPhantomGuardChange={phantomGuard.toggle}
         />
 
         <Section title="设备控制">
@@ -634,6 +650,8 @@ export function DaemonModePage({ status, refresh }: DaemonModePageProps) {
         adb={adb ? { state: adb.state, detail: adb.detail } : null}
         onClose={() => {
           setDeviceOpen(false)
+          // 引导关掉时通道还没连上：这次切换作废，别等以后连上再替用户执行。
+          if (adb.state !== 'connected') phantomGuard.cancel()
           void refresh()
         }}
       />

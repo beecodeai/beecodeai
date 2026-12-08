@@ -118,6 +118,11 @@ export interface LocalRuntimeStatus {
     detail: string
     paired: boolean
   }
+  /**
+   * 系统对 App 子进程的数量清理（幽灵进程）是否已解除。
+   * enabled 读系统设置，不依赖无线调试；writable 只表示现在能不能直接改。
+   */
+  phantomGuard: { enabled: boolean; writable: boolean }
   /** 系统是否已对本应用关闭电池优化；「后台运行」卡「已设置」的唯一判据。 */
   battery: { ignoring: boolean }
   /**
@@ -211,6 +216,8 @@ export interface LocalRuntimePlugin {
   pairAdb(options: { code: string }): Promise<void>
   enableAdb(): Promise<void>
   disableAdb(): Promise<void>
+  /** 解除 / 恢复系统对 App 子进程的数量清理；返回回读后的真实值。无线调试未连上时 reject。 */
+  setPhantomGuard(options: { enabled: boolean }): Promise<{ enabled: boolean }>
   /** 本机服务侧诊断日志的元信息：9 段，不含正文。 */
   readLogs(): Promise<{ segments: LocalLogSegment[] }>
   /** 预览：9 段，每段最近 50 行；读不到的段带 error。 */
@@ -372,6 +379,10 @@ export const localRuntime = {
   disableAdb: async (): Promise<void> => {
     ensureAvailable()
     await LocalRuntime.disableAdb()
+  },
+  setPhantomGuard: async (enabled: boolean): Promise<{ enabled: boolean }> => {
+    ensureAvailable()
+    return LocalRuntime.setPhantomGuard({ enabled })
   },
   readLogs: async (): Promise<{ segments: LocalLogSegment[] }> => {
     ensureAvailable()

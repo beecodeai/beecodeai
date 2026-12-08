@@ -65,6 +65,7 @@ import {
   ServiceRow,
   screenInfo,
 } from './shared'
+import { usePhantomGuard } from './use-phantom-guard'
 
 function Addresses({ addresses }: { addresses: LocalAddress[] }) {
   const { copy, copied } = useClipboard()
@@ -314,6 +315,15 @@ export function LocalPage({ standalone = false }: { standalone?: boolean }) {
       setDeviceOpen(true)
     }
   }, [adbState, busy, setDeviceControl])
+
+  const phantomGuard = usePhantomGuard({
+    // 原生侧没这个字段时按「不可写」处理：WebView 与原生可以分别升级，不能因此白屏。
+    writable: status?.phantomGuard?.writable ?? false,
+    onNeedChannel: deviceControl,
+    run: (action) => {
+      void runAction('phantomGuard', action)
+    },
+  })
 
   const openBatterySettings = useCallback(() => {
     // 先收起引导层，返回 App 时直接看到卡片状态刷新。
@@ -639,8 +649,15 @@ export function LocalPage({ standalone = false }: { standalone?: boolean }) {
               batteryIgnoring={status.battery.ignoring}
               autoStart={status.autoStart}
               busy={busy !== null}
+              phantomGuard={status.phantomGuard ?? { enabled: false, writable: false }}
+              phantomGuardBusy={busy === 'phantomGuard'}
+              adbState={adbState}
+              paired={adb?.paired ?? false}
+              // 这张卡只在服务运行中渲染（本页 state === 'running' 才走到这里）。
+              serviceRunning
               onOpenGuide={() => setKeepAliveOpen(true)}
               onAutoStartChange={setAutoStart}
+              onPhantomGuardChange={phantomGuard.toggle}
             />
 
             <Section title="设备控制">
@@ -764,6 +781,8 @@ export function LocalPage({ standalone = false }: { standalone?: boolean }) {
             adb={adb ? { state: adb.state, detail: adb.detail } : null}
             onClose={() => {
               setDeviceOpen(false)
+              // 引导关掉时通道还没连上：这次切换作废，别等以后连上再替用户执行。
+              if (adbState !== 'connected') phantomGuard.cancel()
               refresh()
             }}
           />

@@ -62,6 +62,7 @@ function status(daemon: Partial<LocalRuntimeStatus['daemon']>): LocalRuntimeStat
       ...daemon,
     },
     adb: { available: true, state: 'disabled', detail: '', paired: false },
+    phantomGuard: { enabled: false, writable: false },
     battery: { ignoring: false },
     autoStart: false,
     autoStartPlatform: 'default',
