@@ -166,7 +166,7 @@ App 不自动发评论。
 - 边界：只有 Android 9+ 支持（进程隔离 API）；只有一个页面，不支持 `Target.createTarget`、下载、PDF、`file://`；page 级 `/devtools/page/<id>` 不可用（WebView 拒绝带 token 的 page 路径，`Target.*` 在那里返回 `Not allowed`），统一用浏览器级 ws 地址。
 - 与 App UI 的调试边界：隐藏浏览器的调试开关只在本进程内生效，App UI 的 WebView 不会出现在它的 CDP 页面列表里，也连不上。UI 自己是否可调试由既有构建配置 `webContentsDebuggingEnabled: APP_ENV !== 'prod'` 决定——prod 包关闭（本次未在 prod 签名包上复验），其它代号默认开启，与本功能无关。
 - App UI 的 WebView 调试：用 Playwright `_android`（见 `webapp/scripts/playwright-android/README.md`）或 `chrome://inspect`；上面的 `browser` CDP 不覆盖 App UI。
-- 代价：桌面站点会被压成 390 宽（移动版单列布局）；需要桌面版页面时本轮不支持，也没有"按需切换视口"的口子——CDP `Emulation.setDeviceMetricsOverride` 在固定表面上硬切会出横向重复伪影，别用。
+- 代价：桌面站点会被压成 390 宽（移动版单列布局）；没有"按需切换视口"的开关，CDP `Emulation.setDeviceMetricsOverride` 在截图表面上硬切会出横向重复伪影，别用它指望一张拍全。要按宽布局整页出图，按 `android-browser` 技能的切片法（按截图表面尺寸切片、clip 平移再拼）。
 - 客户端兼容性跟 WebView 版本走：WebView 150 上 Puppeteer 25.19.0 / Playwright 1.62.1 实测可用；WebView 114 上 Puppeteer 连接成功但拿不到页面（`pages()` 为空）、Playwright 报 `Browser context management is not supported`，这时用 raw CDP（`Target.getTargets` → `attachToTarget` → `Runtime.evaluate`）驱动。
 - 退出码：`0` 成功、`1` 用法错误、`2` 被占用、`3` 系统不支持、`4` 控制面不可达、`5` controlToken 不匹配、`6` 浏览器实例起不来（稍后重试；App 会自动恢复）。脚本按退出码分支，`--json` 输出控制面原始结果。
 

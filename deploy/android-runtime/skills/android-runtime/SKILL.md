@@ -1,6 +1,6 @@
 ---
 name: android-runtime
-description: 安卓手机服务端版运行外部 Linux 程序时的边界说明。glibc 动态程序、Rust GNU 程序、Go 静态 Linux、以及文件里带 /etc/resolv.conf 的静态 Linux 程序，直接按名字或 ./ 运行即可；线索不足的静态 Linux 放进 $HOME/.local/linux/bin 后同样直接运行，或用 linux-run；musl 动态程序本次不支持；Android 程序保持原样。
+description: 安卓手机服务端版运行外部 Linux 程序时的边界说明。glibc 动态程序、Rust GNU 程序、Go 静态 Linux、以及文件里带 /etc/resolv.conf 的静态 Linux 程序，直接按名字或 ./ 运行即可；线索不足的静态 Linux 放进 $HOME/.local/linux/bin 后同样直接运行，或用 linux-run；musl 动态程序本次不支持；Android 程序保持原样；外部制品（GitHub Release 等）下载慢时也按本技能的下载做法处理。
 ---
 
 # 安卓运行时：运行外部 Linux 程序
@@ -43,9 +43,30 @@ pkg install python git clang
   （随包 Python 没有 ensurepip 的离线 wheel，裸 `python3 -m venv` 建出来的 venv 里没有 pip）。
 - 启动时会自愈核心必需集（bun/postgres/meilisearch 及其库）；git/node/adb/proot 等不在自愈范围，坏了让用户升级/重装 App。
 - 包装进 App 私有目录的用户前缀，核心运行时不变；升级 App 不会丢已装的包。
-- 不支持 `sudo`；不要直接写 `/data/data/com.termux/...`（真实路径不存在，前缀重定向只对 Termux 程序生效）。
+- 不支持 `sudo`；命令里统一用 `$HOME`，不要写死 `/data/data/com.termux/...`：那是兼容层进程里的假路径，靠 preload 指到 App 私有目录，非兼容层进程（Java 侧、其它 App）读不到。
+- `$HOME` 和 `/data/data/com.termux/files/home` 是**同一个目录**：Agent shell 里 `$HOME` 是 `/data/user/0/<包名>/files/data/home`，和兼容层里的假 home 同一 inode；日志里两种写法混着出现是正常的，不要以为装到了两个地方。
 - `dlopen` 用写死 Termux 前缀加载插件的包可能失败；用 `pkg` 装官方包一般不受影响。
 - 严格 Private DNS / VPN 下仍用系统暴露的普通 DNS，和兼容层同一条限制。
+
+## 下载外部制品（GitHub 等）
+
+直连速度随时段和网络变化很大（实测从几十 KB/s 到几 MB/s 都有）。慢的时候按「先测速、换端点、全程续传、最后校验」做，不要对着同一条直连反复重试：
+
+```sh
+# 直连并测速；十几 KB/s 就是慢，Ctrl-C 打断，已下部分保留
+curl -fL -C - -O -w '%{speed_download} B/s\n' <URL>
+# 换加速端点：把原始 URL 整段接在端点后面，继续续传
+curl -fL -C - -O -w '%{speed_download} B/s\n' https://gh-proxy.com/<URL>
+# 只校验自己下的那个文件；文件名要和发布页一致（-O 就是用原始文件名）
+curl -fsSL -o SHA256SUMS <发布页的校验文件>
+grep '<文件名>' SHA256SUMS | sha256sum -c -
+```
+
+- 端点会失效、速度会变：实测 `gh-proxy.com`、`ghproxy.net` 可用，`ghfast.top`、`github.moeyy.xyz` 返回 0 字节，`gh.llkk.cc` 超时。换端点前看「非 0 字节 + 速度」，返回 206 也可能是 0 字节。
+- 中断后重跑同一条命令即可，`-C -` 从断点续；不要用 `--max-time` 卡长下载，超时会留下半截文件。
+- 不要用 `sha256sum -c SHA256SUMS --ignore-missing`：名字对不上或没下的行会被跳过，只要有一个文件验过就整体退 0，看起来像全验过了。用原始文件名下载，或只 `grep` 自己那一行。
+- Go / Rust 工具链另有专用镜像（见 `go-dev`、`rust-dev`），这里管的是没有专用源的 GitHub 发布制品。
+- 装/下大包前先 `df -h "$HOME"`；几十 MB 的静态小二进制能解决，就不要下上百 MB 的 Chromium。
 
 ## 程序分四类，跑法四种（排障用）
 
@@ -86,3 +107,19 @@ DNS 状态读不到不再阻止启动（best-effort）：程序会照常运行�
 - VPN 生效时只使用 VPN 提供的 DNS 与搜索域；系统按域名分流、加密等设置对兼容层不生效，解析结果可能与系统程序不同。
 - DNS 配置由 App 统一维护：新启动的程序会先用当下状态；运行中的程序在启动或首次解析时读一次并缓存，换网络后建议重启进程，`c-ares` 的 `dns.resolve*` 与已建连接同样需要重启。
 - 如果 `linux-run` 报"运行时缺少 …"，让用户升级 App，不要自己下载库。
+
+## 读二进制里的字符串
+
+用系统自带的 `/system/bin/strings`。历史反馈里出现过读 23 MB 的 Go 二进制报 `Permission denied`、而 `python3 open().read()` 正常；Android 15 上按 `$HOME`、假前缀路径、软链、`linux-run` 四种上下文实测都正常，**未复现**。**推断（未验证）**：`python3` 能读到内容说明文件本身可读，问题更可能在 `strings` 这个工具或它的读取方式上；具体原因未查明。再遇到先分清是文件读不了还是工具读不了：
+
+- 文件能读（`head -c 1 <文件>` 成功）→ 换 `python3` 提可打印串：
+
+  ```sh
+  python3 - "$文件" <<'PY'
+  import re, sys
+  data = open(sys.argv[1], 'rb').read()
+  print('\n'.join(m.group().decode() for m in re.finditer(rb'[ -~]{6,}', data)))
+  PY
+  ```
+
+- 文件也读不了（`head -c 1` 报 `Permission denied`）→ 是位置或权限问题：先用 `ls -l` / `id` 看清它在哪、属主是谁，再把文件弄到会话工作区（重新下载到 `./` 最稳）后读，不要换着工具反复试。
