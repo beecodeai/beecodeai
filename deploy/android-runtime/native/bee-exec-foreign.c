@@ -940,7 +940,8 @@ static bool beeRunProotExternal(BeeKind kind, const char *path, char *const argv
 
 	size_t argc = 0;
 	while (argv[argc] != NULL) argc++;
-	size_t capacity = argc + 40;
+	/* 槽位：目标 + 参数 + 绑定。加了 /bin/bash 与既有 bind 后留出余量，别卡在边界上。 */
+	size_t capacity = argc + 56;
 	char **next = (char **)calloc(capacity, sizeof(char *));
 	if (next == NULL) {
 		beeError("内存不足，无法启动兼容层。");
@@ -951,6 +952,7 @@ static bool beeRunProotExternal(BeeKind kind, const char *path, char *const argv
 	next[count++] = "--kill-on-exit";
 	char bindUsr[PATH_MAX + 16], bindLib[PATH_MAX + 16], bindEtc[PATH_MAX + 8];
 	char bindEnv[PATH_MAX + 32], bindFakePrefix[PATH_MAX + 64], envHost[PATH_MAX];
+	char bindBash[PATH_MAX + 32], bashHost[PATH_MAX];
 	char bindRoot[PATH_MAX * 3 + 32], bindHome[PATH_MAX * 2 + 32];
 	/*
 	 * 合并 /usr（Debian 13 本来就是）：sysroot 的真实文件全在 usr/ 下，/lib 也指向 usr/lib。
@@ -977,6 +979,17 @@ static bool beeRunProotExternal(BeeKind kind, const char *path, char *const argv
 	snprintf(bindEnv, sizeof(bindEnv), "%s:/usr/bin/env", envHost);
 	next[count++] = "-b";
 	next[count++] = bindEnv;
+	/*
+	 * /bin/bash：内核按 shebang 显式找这个路径，guest 的 /bin 是 Android 的 /bin -> /system/bin，
+	 * 里面没有 bash。绑核心前缀这一份；它的库解析靠 RUNPATH 里的假前缀兜底（构建期 patchElfRpaths
+	 * 给 bionic ELF 加的那条），所以不能用「裸绑」的旧结论判断它跑不起来。
+	 */
+	snprintf(bashHost, sizeof(bashHost), "%s/bin/bash", prefix);
+	if (beeFileExists(bashHost)) {
+		snprintf(bindBash, sizeof(bindBash), "%s:/bin/bash", bashHost);
+		next[count++] = "-b";
+		next[count++] = bindBash;
+	}
 	/*
 	 * 假前缀根绑到持久 rootfs：cache/apt、files/home 都在 /data/data/com.termux 下，
 	 * 不绑这一条 proot 会给它们建临时 glue，写进去的内容随进程退出消失。
@@ -1107,7 +1120,7 @@ static bool beeRunProotTermuxRoot(BeeKind kind, const char *path, char *const ar
 
 	/* 用户 rootfs 里的 tmp；home 优先把宿主的 data/home 绑进去，工具配置两边一致。 */
 	char homePath[PATH_MAX], homeBind[PATH_MAX * 2], tmpPath[PATH_MAX];
-	char homeAlias[PATH_MAX * 2 + 16], prefixAlias[PATH_MAX * 3 + 32];
+	char homeAlias[PATH_MAX * 2 + 16], prefixAlias[PATH_MAX * 3 + 32], bashAlias[PATH_MAX * 3 + 32];
 	const char *hostHome = beeEnv("BEE_TERMUX_HOME");
 	int bindHome = beeDirectoryExists(hostHome) ? 1 : 0;
 	if (bindHome) {
@@ -1122,7 +1135,8 @@ static bool beeRunProotTermuxRoot(BeeKind kind, const char *path, char *const ar
 
 	size_t argc = 0;
 	while (argv[argc] != NULL) argc++;
-	size_t capacity = argc + 40;
+	/* 槽位：目标 + 参数 + 绑定（含 L2 两条与 /bin/bash）。 */
+	size_t capacity = argc + 56;
 	char **next = (char **)calloc(capacity, sizeof(char *));
 	if (next == NULL) {
 		beeError("内存不足，无法启动兼容层。");
@@ -1171,6 +1185,17 @@ static bool beeRunProotTermuxRoot(BeeKind kind, const char *path, char *const ar
 	next[count++] = "-b";
 	next[count++] = prefixAlias;
 	beeDebug("bind host view: %s", prefixAlias);
+	/*
+	 * /bin/bash 绑 rootfs 里 Termux 前缀的那份：-r 的 guest 根是 rootfs，核心真实路径在这里不可见，
+	 * 绑核心 bash 会 ENOENT；rootfs bash 的 RUNPATH 是假前缀绝对路径，在 guest 里就指向它自己。
+	 */
+	char bashSource[PATH_MAX * 2 + 32];
+	snprintf(bashSource, sizeof(bashSource), "%s%s/bin/bash", rootfs, termuxPrefix);
+	if (beeFileExists(bashSource)) {
+		snprintf(bashAlias, sizeof(bashAlias), "%s:/bin/bash", bashSource);
+		next[count++] = "-b";
+		next[count++] = bashAlias;
+	}
 	char bindTmp[PATH_MAX * 2 + 16], guestTmp[PATH_MAX];
 	if (!beeGuestTempDir(guestTmp, sizeof(guestTmp))) {
 		beeError("无法准备兼容层临时目录（guest-tmp）。");
@@ -1318,7 +1343,7 @@ static bool beeRunProotUserPrefix(BeeKind kind, const char *path, char *const ar
 	}
 	char sysroot[PATH_MAX], guestTmp[PATH_MAX];
 	char bindUsr[PATH_MAX + 16], bindLib[PATH_MAX + 16], bindEtc[PATH_MAX + 16];
-	char bindEnv[PATH_MAX + 32], bindTmp[PATH_MAX * 2 + 16];
+	char bindEnv[PATH_MAX + 32], bindBash[PATH_MAX + 32], bashHost[PATH_MAX], bindTmp[PATH_MAX * 2 + 16];
 	snprintf(sysroot, sizeof(sysroot), "%s/%s", core, BEE_SYSROOT_NAME);
 	if (!beeGuestTempDir(guestTmp, sizeof(guestTmp))) {
 		beeError("无法准备兼容层临时目录（guest-tmp）。");
@@ -1367,6 +1392,17 @@ static bool beeRunProotUserPrefix(BeeKind kind, const char *path, char *const ar
 	if (beeFileExists(envHost)) {
 		next[count++] = "-b";
 		next[count++] = bindEnv;
+	}
+	/*
+	 * /bin/bash 绑用户前缀这一份，不能绑核心那份：这种跑法里假前缀映射到用户前缀，
+	 * 核心 bash 会拿到用户的库（跨前缀混配）。用户前缀 bash 的 RUNPATH 是假前缀绝对路径，
+	 * 在 proot 里解析到用户 lib。
+	 */
+	snprintf(bashHost, sizeof(bashHost), "%s/bin/bash", user);
+	if (beeFileExists(bashHost)) {
+		snprintf(bindBash, sizeof(bindBash), "%s:/bin/bash", bashHost);
+		next[count++] = "-b";
+		next[count++] = bindBash;
 	}
 	snprintf(bindTmp, sizeof(bindTmp), "%s:/tmp", guestTmp);
 	next[count++] = "-b";
@@ -1513,6 +1549,35 @@ static int beeExecEnvShebang(const char *path, char *const argv[], char *const e
 	return -1;
 }
 
+/*
+ * `#!/bin/bash` 脚本（只在原生面调用）：宿主的 /bin 是 Android 的 /bin -> /system/bin，里面没有
+ * bash，内核按 shebang 找 /bin/bash 会 ENOENT。这里换成「当前脚本所属前缀」的 bash 执行：
+ *
+ * - 用户前缀脚本（可写、属于 Termux 用户环境）→ 用户前缀 bash：`beeExecNative(userTarget=1)`
+ *   会注入 `LD_LIBRARY_PATH=<userPrefix>/lib` 与 `PREFIX=<userPrefix>`，与用户前缀里的动态程序
+ *   跑法一致；
+ * - 其它位置（核心前缀、data/home、~/.local、/tmp）→ 核心 bash。
+ *
+ * proot 里不要走这个分支：三种跑法各自把「自己前缀的 bash」绑到 guest `/bin/bash`，在这里改写
+ * 会拿错前缀的 bash（根跑法里核心真实路径不可见、用户前缀跑法会命中 core bash）。
+ * 只处理 /bin/bash；`#!/usr/bin/env bash` 走 beeExecEnvShebang。
+ */
+static int beeExecBashShebang(const char *path, char *const argv[], char *const envp[]) {
+	char interp[PATH_MAX], optional[PATH_MAX];
+	if (!beeReadShebangLine(path, interp, sizeof(interp), optional, sizeof(optional))) return 0;
+	if (strcmp(interp, "/bin/bash") != 0) return 0;
+	int userTarget = beePathUnderUserPrefix(path);
+	const char *prefix = userTarget ? beeUserPrefix() : beeCorePrefix();
+	if (prefix == NULL || prefix[0] == '\0') return 0;
+	char bash[PATH_MAX];
+	snprintf(bash, sizeof(bash), "%s/bin/bash", prefix);
+	if (!beeFileExists(bash)) {
+		beeError("运行时缺少 %s，无法执行 %s；请升级 App。", bash, path);
+		return 0;
+	}
+	return beeExecScriptWith(path, bash, optional, argv, envp);
+}
+
 /* 已经在兼容层里：直接 exec，不能再起 proot。 */
 static bool beeExecInLayer(const char *path, char *const argv[], char *const envp[]) {
 	BeeElf elf;
@@ -1576,6 +1641,12 @@ int beeExecForeignExec(const char *path, char *const argv[], char *const envp[])
 		}
 		return -1;
 	}
+
+	/*
+	 * 3.5 原生面的 `#!/bin/bash`：只在 compat 层外面改写，理由见 beeExecBashShebang 的注释。
+	 * 必须放在 beeInLayer() 之后，否则 proot 里会被改写成另一个前缀的 bash。
+	 */
+	if (beeExecBashShebang(path, argv, envp) != 0) return -1;
 
 	/* 4. 用户前缀：apt/dpkg 与静态 ELF 走 Termux 根；假前缀 RUNPATH 的 bionic 走用户前缀跑法；
 	 * glibc/musl 走外部程序跑法；其余动态程序原生。 */
