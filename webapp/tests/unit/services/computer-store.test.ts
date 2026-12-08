@@ -230,6 +230,45 @@ describe('Computer store', () => {
     errorSpy.mockRestore()
   })
 
+  it('does not ask a Computer already known offline and keeps its last snapshot', async () => {
+    api.resource.mockResolvedValueOnce(resource)
+    useComputerStore.setState({ computers: [computer] })
+    await useComputerStore.getState().refreshComputerHealth(31)
+    const fetchedAt = useComputerStore.getState().healthByComputerId[31]?.fetchedAt
+
+    api.resource.mockClear()
+    useComputerStore.setState({ computers: [{ ...computer, reachability: 'offline' }] })
+    await useComputerStore.getState().refreshComputerHealth(31)
+
+    // 已知离线：不再请求 daemon（每次请求都只会得到 503），可达性由 WS 事件维护
+    expect(api.resource).not.toHaveBeenCalled()
+    expect(api.status).not.toHaveBeenCalled()
+    expect(useComputerStore.getState().healthByComputerId[31]).toMatchObject({
+      reachability: 'offline',
+      resource,
+      errorCode: 'ComputerOffline',
+      error: '电脑离线',
+      fetchedAt,
+      loading: false,
+    })
+  })
+
+  it('does not ask a never-installed Computer and reports it as unknown', async () => {
+    useComputerStore.setState({
+      computers: [{ ...computer, reachability: 'unknown', lastSeenAt: null }],
+    })
+
+    await useComputerStore.getState().refreshComputerHealth(31)
+
+    expect(api.resource).not.toHaveBeenCalled()
+    expect(useComputerStore.getState().healthByComputerId[31]).toMatchObject({
+      reachability: 'unknown',
+      errorCode: null,
+      error: null,
+      loading: false,
+    })
+  })
+
   it('classifies a resource failure as degraded only after status confirms online', async () => {
     api.resource.mockRejectedValue(new Error('resource failed'))
     api.status.mockResolvedValue({ ok: true, computerId: 31 })

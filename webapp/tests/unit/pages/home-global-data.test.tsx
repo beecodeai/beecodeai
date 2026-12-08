@@ -16,6 +16,7 @@ const mocks = vi.hoisted(() => ({
     computers: Array<{
       id: string
       displayName: string
+      reachability: 'unknown' | 'online' | 'offline'
       ownerUserId: number | null
       lastSeenAt: number | null
       deletedAt: number | null
@@ -94,6 +95,7 @@ beforeEach(() => {
       {
         id: 'computer-1',
         displayName: 'Workstation',
+        reachability: 'online',
         ownerUserId: 1,
         lastSeenAt: 1,
         deletedAt: null,
@@ -362,6 +364,7 @@ describe('Home pages consume App-owned global data', () => {
         {
           id: 'computer-1',
           displayName: 'One',
+          reachability: 'online',
           ownerUserId: 1,
           lastSeenAt: 1,
           deletedAt: null,
@@ -371,6 +374,7 @@ describe('Home pages consume App-owned global data', () => {
         {
           id: 'computer-2',
           displayName: 'Two',
+          reachability: 'online',
           ownerUserId: 1,
           lastSeenAt: 1,
           deletedAt: null,
@@ -422,6 +426,7 @@ describe('Home pages consume App-owned global data', () => {
         {
           id: 'mine',
           displayName: 'Mine',
+          reachability: 'online',
           ownerUserId: 1,
           lastSeenAt: 1,
           deletedAt: null,
@@ -431,6 +436,7 @@ describe('Home pages consume App-owned global data', () => {
         {
           id: 'theirs',
           displayName: 'Theirs',
+          reachability: 'online',
           ownerUserId: 2,
           lastSeenAt: 2,
           deletedAt: null,
@@ -478,6 +484,7 @@ describe('Home pages consume App-owned global data', () => {
         {
           id: 'mine',
           displayName: 'Mine',
+          reachability: 'online',
           ownerUserId: 1,
           lastSeenAt: 1,
           deletedAt: null,
@@ -519,6 +526,7 @@ describe('Home pages consume App-owned global data', () => {
         {
           id: 'mine',
           displayName: 'Mine',
+          reachability: 'online',
           ownerUserId: 1,
           lastSeenAt: 1,
           deletedAt: null,
@@ -591,6 +599,7 @@ describe('Home pages consume App-owned global data', () => {
         {
           id: 'mine',
           displayName: 'Mine',
+          reachability: 'online',
           ownerUserId: 1,
           lastSeenAt: 1,
           deletedAt: null,
@@ -639,6 +648,7 @@ describe('Home pages consume App-owned global data', () => {
         {
           id: 'mine',
           displayName: 'Mine',
+          reachability: 'online',
           ownerUserId: 1,
           lastSeenAt: 1,
           deletedAt: null,
@@ -648,6 +658,7 @@ describe('Home pages consume App-owned global data', () => {
         {
           id: 'theirs',
           displayName: 'Theirs',
+          reachability: 'online',
           ownerUserId: 2,
           lastSeenAt: 2,
           deletedAt: null,

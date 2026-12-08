@@ -23,6 +23,9 @@ type Candidate = AggregatedComputerHealth & { rank: number }
 /**
  * 汇总首页三角告警：只提示在线且命中 HOME_ALERT_ISSUE_KEYS 的电脑。
  *
+ * 在线以服务端可达性（computers[].reachability）为准：电脑一旦离线，即使健康条目还留着
+ * 上一次「磁盘不足」的快照也不提示，不用等下一次健康刷新把它改判成离线。
+ *
  * 离线 / 探测失败 / 服务器断开都不再产生三角；轻微档（磁盘紧张之外）不提示。
  */
 export function aggregateComputerHealth(
@@ -35,6 +38,7 @@ export function aggregateComputerHealth(
   const candidates: Candidate[] = []
   for (const computer of computers) {
     if (computer.deletedAt !== null) continue
+    if (computer.reachability !== 'online') continue
     const entry = entries[computer.id]
     if (!entry) continue
     if (entry.reachability === 'offline' || entry.reachability === 'error' || entry.error) continue
