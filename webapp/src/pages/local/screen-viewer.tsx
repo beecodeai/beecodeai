@@ -22,11 +22,10 @@ const RECONNECT_ATTEMPTS = 10
 const RECONNECT_DELAY_MS = 500
 /** 连续几次「源不可用」才认定是关掉了：重建过程中状态会在 idle / starting 之间闪一下。 */
 const UNAVAILABLE_STREAK = 2
-/** 播放进度停住的采样间隔与阈值：有的机型断流时既不报 error 也不报 stalled，只能靠进度判断。 */
-const STALL_CHECK_MS = 500
-const STALL_TICKS = 4
-/** 看门狗连续重连次数上限：重连后仍然不动就进错误态，不无限重连。 */
-const STALL_RECONNECTS = 3
+/** 一条流活过这么久才算「健康」：健康过就清零重连计数，避免正常换尺寸累积成误判。 */
+const STREAM_HEALTHY_MS = 10_000
+/** 连续几次「刚拿到就结束」才进错误态：真实断流靠服务端关流判断，不用播放进度去猜。 */
+const MAX_STREAM_ENDS = 4
 
 /** 空态兜底：状态说「有画面」但 startViewer 没给流时，至少说清这里什么时候会有画面。 */
 const FALLBACK_HINT: Record<LocalViewerSource, string> = {
@@ -99,9 +98,14 @@ function attachFmp4(
     let pending: Bytes = new Uint8Array(new ArrayBuffer(0))
     let init: Bytes[] = []
     let moof: Bytes | null = null
+    let ended = false
     for (;;) {
       const { value, done } = await reader.read()
-      if (done || signal.aborted) break
+      if (signal.aborted) return
+      if (done) {
+        ended = true
+        break
+      }
       pending = concatBytes(pending, new Uint8Array(value))
       for (;;) {
         if (pending.length < 8) break
@@ -127,6 +131,11 @@ function attachFmp4(
           pump()
         }
       }
+    }
+    if (ended) {
+      // 服务端关流了（实例重建、viewer/off）：这是可靠的断流信号，交给上层重连。
+      onFail()
+      return
     }
     if (!signal.aborted) void video.play().catch(() => undefined)
   }
@@ -165,8 +174,8 @@ export function ScreenViewer({
   const startedRef = useRef(false)
   /** 用户已经关掉查看器：自动重连的循环要停下，不能在关闭后又把流要回来。 */
   const closedRef = useRef(false)
-  /** 看门狗已经重连过几次；拿到新流就清零，避免卡住的流被无限重连。 */
-  const stallRef = useRef(0)
+  /** 连续「刚拿到就结束」的次数；流健康活过 STREAM_HEALTHY_MS 才清零。 */
+  const streamEndsRef = useRef(0)
 
   const stop = useCallback(() => {
     if (!startedRef.current) return
@@ -231,7 +240,6 @@ export function ScreenViewer({
         return 'unavailable'
       }
       startedRef.current = true
-      stallRef.current = 0
       setStreamUrl(url)
       setPhase('live')
       return 'live'
@@ -240,10 +248,21 @@ export function ScreenViewer({
   )
 
   /**
-   * 流断了：实例可能正按新视口重建（尺寸变化），先有界重连；预算用完再按那一刻的状态
-   * 决定是空态（源真的关了）还是错误态（源还在但没连上）。
+   * 流断了（服务端关流 / 取流失败）：实例可能正按新视口重建（尺寸变化），先有界重连；
+   * 预算用完再按那一刻的状态决定是空态（源真的关了）还是错误态（源还在但没连上）。
+   *
+   * <p>「连续刚拿到就结束」达到上限时直接进错误态：避免服务端一直起不来的情况下，
+   * 每 2 秒重建一次编码器。
    */
   const recheck = useCallback(async () => {
+    streamEndsRef.current += 1
+    if (streamEndsRef.current > MAX_STREAM_ENDS) {
+      stop()
+      setStreamUrl(null)
+      setPlaying(false)
+      setPhase('error')
+      return
+    }
     const readStatus = async (): Promise<LocalViewerStatus | null> => {
       try {
         return await localRuntime.viewerStatus()
@@ -325,37 +344,15 @@ export function ScreenViewer({
     }
   }, [streamUrl, recheck])
 
-  /**
-   * 播放看门狗：有的机型断流时既不报 error 也不报 stalled，画面就停在最后一帧。
-   * 播放中 currentTime 连续 2 秒不推进就当作断流重连；连续重连 3 次仍不动才进错误态。
-   */
+  // 一条流活过 STREAM_HEALTHY_MS 才算健康：把「刚拿到就结束」的计数清零。
+  // 静止页面没有新帧但流是开着的，这样不会把「没有新画面」误判成断流。
   useEffect(() => {
-    if (phase !== 'live' || !streamUrl) return
-    let lastTime = -1
-    let stuck = 0
-    const timer = setInterval(() => {
-      const video = videoRef.current
-      if (!video || video.paused || video.ended) {
-        stuck = 0
-        return
-      }
-      if (video.currentTime !== lastTime) {
-        lastTime = video.currentTime
-        stuck = 0
-        return
-      }
-      stuck += 1
-      if (stuck < STALL_TICKS) return
-      stuck = 0
-      stallRef.current += 1
-      if (stallRef.current > STALL_RECONNECTS) {
-        setPhase('error')
-        return
-      }
-      void recheck()
-    }, STALL_CHECK_MS)
-    return () => clearInterval(timer)
-  }, [phase, streamUrl, recheck])
+    if (!streamUrl) return
+    const timer = setTimeout(() => {
+      streamEndsRef.current = 0
+    }, STREAM_HEALTHY_MS)
+    return () => clearTimeout(timer)
+  }, [streamUrl])
 
   const close = useCallback(() => {
     closedRef.current = true

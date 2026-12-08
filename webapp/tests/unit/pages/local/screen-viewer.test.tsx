@@ -112,7 +112,39 @@ describe('画面查看器', () => {
     expect(screen.queryByText('画面没有连上')).toBeNull()
   })
 
-  it('播放中进度停住（既不报 error 也不报 stalled）也会自动重连', async () => {
+  it('流反复「刚拿到就结束」到上限后进错误态，不无限重连', async () => {
+    mocks.viewerStatus.mockResolvedValue(available)
+    mocks.startViewer.mockImplementation(
+      async () => `http://example.test/api/screen/stream?ticket=${Math.random()}`,
+    )
+    render(<ScreenViewer source="browser" onClose={() => undefined} />)
+
+    const first = await waitFor(() => {
+      const element = document.querySelector('video')
+      expect(element).not.toBeNull()
+      return element as HTMLVideoElement
+    })
+    fireEvent.playing(first)
+
+    // 每次断流都会重连拿到新流，但新流马上又结束；到上限后直接进错误态。
+    for (let round = 0; round < 6; round++) {
+      const current = await waitFor(() => {
+        const element = document.querySelector('video')
+        if (!element) throw new Error('no video yet')
+        return element as HTMLVideoElement
+      })
+      fireEvent.playing(current)
+      fireEvent.ended(current)
+      if (screen.queryByText('画面没有连上')) break
+      await new Promise((resolve) => setTimeout(resolve, 100))
+    }
+
+    expect(await screen.findByText('画面没有连上', {}, { timeout: 5000 })).toBeInTheDocument()
+    // 上限之内，不能无限重建编码器。
+    expect(mocks.startViewer.mock.calls.length).toBeLessThanOrEqual(6)
+  })
+
+  it('流活过健康期后计数清零，再次断流能正常重连', async () => {
     vi.useFakeTimers()
     try {
       mocks.viewerStatus.mockResolvedValue(available)
@@ -123,13 +155,14 @@ describe('画面查看器', () => {
       await vi.advanceTimersByTimeAsync(50)
       const video = document.querySelector('video') as HTMLVideoElement
       expect(video).not.toBeNull()
-      // jsdom 没有真实播放：手动模拟"正在播且进度不动"。
-      Object.defineProperty(video, 'paused', { configurable: true, get: () => false })
       fireEvent.playing(video)
 
-      // 进度一直停在 0：看门狗 2 秒后触发重连。
-      video.currentTime = 0
-      await vi.advanceTimersByTimeAsync(4000)
+      // 静止页面没有新帧但流是开着的：过了健康期不应主动重连。
+      await vi.advanceTimersByTimeAsync(12_000)
+      expect(mocks.startViewer).toHaveBeenCalledTimes(1)
+
+      // 真的断流（ended）后仍能重连到新流。
+      fireEvent.ended(video)
       await vi.advanceTimersByTimeAsync(2000)
       expect(mocks.startViewer.mock.calls.length).toBeGreaterThanOrEqual(2)
     } finally {
