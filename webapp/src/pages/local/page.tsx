@@ -620,17 +620,22 @@ export function LocalPage({ standalone = false }: { standalone?: boolean }) {
                     ) : null
                   }
                 >
-                  <Dot tone={daemonInfo.tone} />
-                  <span className="text-[14px] leading-5 text-muted-foreground">
-                    {daemonInfo.label}
-                  </span>
                   {/* detail 是原生给的具体原因（接入器重启中… / 接入器异常退出 / 接入器已停止）：
-                      只显示状态词时用户分不清「自己停的」和「异常退出」，没法判断要不要重接。 */}
-                  {daemon?.detail ? (
-                    <span className="text-[13px] leading-5 text-muted-foreground/80">
-                      {daemon.detail}
-                    </span>
-                  ) : null}
+                      只显示状态词时用户分不清「自己停的」和「异常退出」，没法判断要不要重接。
+                      竖排：状态词与原因都短，横排会被「重新接入」按钮挤到换行。 */}
+                  <div className="flex min-w-0 flex-col gap-0.5">
+                    <div className="flex items-center gap-1.5">
+                      <Dot tone={daemonInfo.tone} />
+                      <span className="text-[14px] leading-5 text-muted-foreground">
+                        {daemonInfo.label}
+                      </span>
+                    </div>
+                    {daemon?.detail ? (
+                      <span className="text-[13px] leading-5 text-muted-foreground/80">
+                        {daemon.detail}
+                      </span>
+                    ) : null}
+                  </div>
                 </ServiceRow>
                 <ServiceRow label="版本">
                   <span className="text-scroll max-w-[220px] font-mono text-xs text-foreground">
