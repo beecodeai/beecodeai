@@ -35,8 +35,14 @@ public class DaemonService extends Service {
     public static final String EXTRA_LIB = "lib";
 
     private static final String TAG = "BeeDaemon";
-    /** 主动停止时给 daemon 的 drain 时长；超时再兜底强制退出。 */
-    private static final long STOP_TIMEOUT_MS = 10_000L;
+    /**
+     * 主动停止时给 daemon 的 drain 时长；超时再兜底强制退出。
+     *
+     * <p>必须在 onDestroy 里**同步**等完：进程一旦被 stopService 变成「没有组件」，AMS 会很快把整个
+     * 进程杀掉，daemon 连 shutdown 日志都来不及写（真机实测：只起看门狗线程时，stop 后 daemon.log
+     * 没有任何 shutdown signal 行）。1.5s 远低于 ANR 阈值，正常 drain 只要几十毫秒。
+     */
+    private static final long STOP_TIMEOUT_MS = 1_500L;
     /** VM 起不来的判定窗口：够 dlopen + Bun 初始化，又不至于让界面一直停在「启动中」。 */
     private static final long START_TIMEOUT_MS = 15_000L;
 
@@ -134,18 +140,16 @@ public class DaemonService extends Service {
         if (loaded) {
             // 先优雅停：SIGTERM 会让 daemon 走自己的 process.on('SIGTERM') → drainRuntimes → exit(0)。
             BunHost.nativeStop();
-            Thread watchdog = new Thread(() -> {
-                long deadline = System.currentTimeMillis() + STOP_TIMEOUT_MS;
-                while (System.currentTimeMillis() < deadline) {
-                    if (BunHost.nativeStatus() != BunHost.STATE_RUNNING) return;
-                    sleep(100);
-                }
-                // 兜底一旦触发就必须留痕：这是「停止没有 drain」的唯一证据。
+            long deadline = System.currentTimeMillis() + STOP_TIMEOUT_MS;
+            while (System.currentTimeMillis() < deadline) {
+                if (BunHost.nativeStatus() != BunHost.STATE_RUNNING) break;
+                sleep(50);
+            }
+            // 兜底一旦触发就必须留痕：这是「停止没有 drain」的唯一证据。
+            if (BunHost.nativeStatus() == BunHost.STATE_RUNNING) {
                 appendLog(logPath, "daemon stop timeout, force exit");
                 BunHost.nativeForceExit(0);
-            }, "bee-daemon-stop-watch");
-            watchdog.setDaemon(true);
-            watchdog.start();
+            }
         }
         super.onDestroy();
     }
