@@ -1175,6 +1175,14 @@ public class ServerRuntimeService extends Service {
             writeLog(log, "search library missing: " + library);
             return false;
         }
+        // 必须先确保 server-secret 存在：:search 进程启动时要读它当 master key，
+        // 而这个文件原先是在起 Meilisearch 子进程时顺手创建的；改成绑定后调用点没了。
+        try {
+            readOrCreateSecret(new File(dataRoot, "server-secret"));
+        } catch (Exception error) {
+            writeLog(log, "search secret unavailable: " + error);
+            return false;
+        }
         // 每次「启动运行环境」重置重绑预算，重绑只用于覆盖这一次运行中的偶发崩溃。
         searchRebinds = 0;
         searchDown = false;
