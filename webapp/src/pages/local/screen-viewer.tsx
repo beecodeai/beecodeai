@@ -14,6 +14,19 @@ import { browserInfo, screenInfo } from './shared'
 
 type ViewerPhase = 'loading' | 'live' | 'empty' | 'error'
 
+/** load() 的结果：live=拿到流；starting=实例正在重建；unavailable=源没开；failed=取流失败。 */
+type LoadOutcome = 'live' | 'starting' | 'unavailable' | 'failed'
+
+/** 断流后自动重连的预算：3.4 秒的重建也够用，超了才回到空态/错误态让用户处理。 */
+const RECONNECT_ATTEMPTS = 10
+const RECONNECT_DELAY_MS = 500
+/** 连续几次「源不可用」才认定是关掉了：重建过程中状态会在 idle / starting 之间闪一下。 */
+const UNAVAILABLE_STREAK = 2
+/** 一条流活过这么久才算「健康」：健康过就清零重连计数，避免正常换尺寸累积成误判。 */
+const STREAM_HEALTHY_MS = 10_000
+/** 连续几次「刚拿到就结束」才进错误态：真实断流靠服务端关流判断，不用播放进度去猜。 */
+const MAX_STREAM_ENDS = 4
+
 /** 空态兜底：状态说「有画面」但 startViewer 没给流时，至少说清这里什么时候会有画面。 */
 const FALLBACK_HINT: Record<LocalViewerSource, string> = {
   screen: '智能体开始操作后，这里会显示画面。',
@@ -85,9 +98,14 @@ function attachFmp4(
     let pending: Bytes = new Uint8Array(new ArrayBuffer(0))
     let init: Bytes[] = []
     let moof: Bytes | null = null
+    let ended = false
     for (;;) {
       const { value, done } = await reader.read()
-      if (done || signal.aborted) break
+      if (signal.aborted) return
+      if (done) {
+        ended = true
+        break
+      }
       pending = concatBytes(pending, new Uint8Array(value))
       for (;;) {
         if (pending.length < 8) break
@@ -113,6 +131,11 @@ function attachFmp4(
           pump()
         }
       }
+    }
+    if (ended) {
+      // 服务端关流了（实例重建、viewer/off）：这是可靠的断流信号，交给上层重连。
+      onFail()
+      return
     }
     if (!signal.aborted) void video.play().catch(() => undefined)
   }
@@ -149,6 +172,10 @@ export function ScreenViewer({
   const runIdRef = useRef(0)
   /** 是否已经要到流（或正在要）；收尾只在真的开过时调 stopViewer。 */
   const startedRef = useRef(false)
+  /** 用户已经关掉查看器：自动重连的循环要停下，不能在关闭后又把流要回来。 */
+  const closedRef = useRef(false)
+  /** 连续「刚拿到就结束」的次数；流健康活过 STREAM_HEALTHY_MS 才清零。 */
+  const streamEndsRef = useRef(0)
 
   const stop = useCallback(() => {
     if (!startedRef.current) return
@@ -156,64 +183,86 @@ export function ScreenViewer({
     void localRuntime.stopViewer(source).catch(() => undefined)
   }, [source])
 
-  const load = useCallback(async () => {
-    const runId = ++runIdRef.current
-    setPhase('loading')
-    setStreamUrl(null)
-    setPlaying(false)
-    setReason('')
-    // 重试时先收掉上一条流，避免两条流叠着抢编码器。
-    stop()
+  const load = useCallback(
+    async (keepLoading = false): Promise<LoadOutcome> => {
+      const runId = ++runIdRef.current
+      setPhase('loading')
+      setStreamUrl(null)
+      setPlaying(false)
+      setReason('')
+      // 重试时先收掉上一条流，避免两条流叠着抢编码器。
+      stop()
 
-    let status: LocalViewerStatus | null = null
-    try {
-      status = await localRuntime.viewerStatus()
-    } catch {
-      // 状态读不到就直接问 startViewer：它返回 null 才算没画面。
-    }
-    if (runId !== runIdRef.current) return
+      let status: LocalViewerStatus | null = null
+      try {
+        status = await localRuntime.viewerStatus()
+      } catch {
+        // 状态读不到就直接问 startViewer：它返回 null 才算没画面。
+      }
+      if (runId !== runIdRef.current) return 'failed'
 
-    // 状态读不到时不冒充「设备没连上」：按已连接给通用空态，由 startViewer 定论。
-    const deviceState = deviceControl ?? status?.deviceState ?? 'connected'
-    const text =
-      source === 'screen'
-        ? screenInfo(status?.screenState ?? 'off', deviceState)
-        : browserInfo(status?.browserState ?? 'idle')
-    const available =
-      status === null ||
-      (source === 'screen'
-        ? status.screenState === 'on' && status.deviceState === 'connected'
-        : status.browserState === 'running')
-    if (!available) {
-      setReason(text.hint || FALLBACK_HINT[source])
-      setPhase('empty')
-      return
-    }
+      // 状态读不到时不冒充「设备没连上」：按已连接给通用空态，由 startViewer 定论。
+      const deviceState = deviceControl ?? status?.deviceState ?? 'connected'
+      const text =
+        source === 'screen'
+          ? screenInfo(status?.screenState ?? 'off', deviceState)
+          : browserInfo(status?.browserState ?? 'idle')
+      const available =
+        status === null ||
+        (source === 'screen'
+          ? status.screenState === 'on' && status.deviceState === 'connected'
+          : status.browserState === 'running')
+      if (!available) {
+        if (!keepLoading) {
+          setReason(text.hint || FALLBACK_HINT[source])
+          setPhase('empty')
+        }
+        const starting = source === 'browser' && status?.browserState === 'starting'
+        return starting ? 'starting' : 'unavailable'
+      }
 
-    let url: string | null = null
-    try {
-      url = await localRuntime.startViewer(source)
-    } catch {
-      if (runId === runIdRef.current) setPhase('error')
-      return
-    }
-    if (runId !== runIdRef.current) {
-      if (url) void localRuntime.stopViewer(source).catch(() => undefined)
-      return
-    }
-    if (!url) {
-      setReason(text.hint || FALLBACK_HINT[source])
-      setPhase('empty')
-      return
-    }
-    startedRef.current = true
-    setStreamUrl(url)
-    setPhase('live')
-  }, [source, stop, deviceControl])
+      let url: string | null = null
+      try {
+        url = await localRuntime.startViewer(source)
+      } catch {
+        if (runId === runIdRef.current && !keepLoading) setPhase('error')
+        return 'failed'
+      }
+      if (runId !== runIdRef.current) {
+        if (url) void localRuntime.stopViewer(source).catch(() => undefined)
+        return 'failed'
+      }
+      if (!url) {
+        if (!keepLoading) {
+          setReason(text.hint || FALLBACK_HINT[source])
+          setPhase('empty')
+        }
+        return 'unavailable'
+      }
+      startedRef.current = true
+      setStreamUrl(url)
+      setPhase('live')
+      return 'live'
+    },
+    [source, stop, deviceControl],
+  )
 
-  /** 流断了先看源还在不在：源关了回空态（不是错误），源还在才给错误和重试。 */
+  /**
+   * 流断了（服务端关流 / 取流失败）：实例可能正按新视口重建（尺寸变化），先有界重连；
+   * 预算用完再按那一刻的状态决定是空态（源真的关了）还是错误态（源还在但没连上）。
+   *
+   * <p>「连续刚拿到就结束」达到上限时直接进错误态：避免服务端一直起不来的情况下，
+   * 每 2 秒重建一次编码器。
+   */
   const recheck = useCallback(async () => {
-    const runId = runIdRef.current
+    streamEndsRef.current += 1
+    if (streamEndsRef.current > MAX_STREAM_ENDS) {
+      stop()
+      setStreamUrl(null)
+      setPlaying(false)
+      setPhase('error')
+      return
+    }
     const readStatus = async (): Promise<LocalViewerStatus | null> => {
       try {
         return await localRuntime.viewerStatus()
@@ -221,38 +270,50 @@ export function ScreenViewer({
         return null
       }
     }
-    let status = await readStatus()
-    if (status === null) {
-      // close 的瞬间服务可能正关到一半读不到状态：等一下再读一次，别把「刚关掉」显示成故障。
-      await new Promise((resolve) => setTimeout(resolve, 400))
-      if (runId !== runIdRef.current) return
-      status = await readStatus()
-    }
-    if (runId !== runIdRef.current) return
-    const available =
-      status === null ||
-      (source === 'screen'
-        ? status.screenState === 'on' && status.deviceState === 'connected'
-        : status.browserState === 'running')
     stop()
     setStreamUrl(null)
     setPlaying(false)
-    if (!available || status === null) {
-      const deviceState = deviceControl ?? status?.deviceState ?? 'connected'
+    setPhase('loading')
+    // 只认 closedRef：load() 自己会递增 runId（它会作废旧的异步结果），拿 runId 比较会被误判成已取消。
+    let unavailable = 0
+    for (let attempt = 0; attempt < RECONNECT_ATTEMPTS; attempt++) {
+      if (closedRef.current) return
+      if (attempt > 0) {
+        await new Promise((resolve) => setTimeout(resolve, RECONNECT_DELAY_MS))
+        if (closedRef.current) return
+      }
+      const outcome = await load(true)
+      if (outcome === 'live') return
+      // 源连续两次都不可用就是真关了：别让用户对着转圈等满整个重连预算。
+      unavailable = outcome === 'unavailable' ? unavailable + 1 : 0
+      if (unavailable >= UNAVAILABLE_STREAK) break
+    }
+    if (closedRef.current) return
+    const last = await readStatus()
+    if (closedRef.current) return
+    const stillThere =
+      last !== null &&
+      (source === 'screen'
+        ? last.screenState === 'on' && last.deviceState === 'connected'
+        : last.browserState === 'running' || last.browserState === 'starting')
+    if (!stillThere) {
+      const deviceState = deviceControl ?? last?.deviceState ?? 'connected'
       const text =
         source === 'screen'
-          ? screenInfo(status?.screenState ?? 'off', deviceState)
-          : browserInfo(status?.browserState ?? 'idle')
+          ? screenInfo(last?.screenState ?? 'off', deviceState)
+          : browserInfo(last?.browserState ?? 'idle')
       setReason(text.hint || FALLBACK_HINT[source])
       setPhase('empty')
       return
     }
     setPhase('error')
-  }, [source, stop, deviceControl])
-
+  }, [source, stop, deviceControl, load])
   useEffect(() => {
+    // 依赖变化（如 deviceControl 更新）会让 effect 重跑：重新挂载时复位，只有真的卸载才算关闭。
+    closedRef.current = false
     void load()
     return () => {
+      closedRef.current = true
       runIdRef.current += 1
       stop()
     }
@@ -283,7 +344,18 @@ export function ScreenViewer({
     }
   }, [streamUrl, recheck])
 
+  // 一条流活过 STREAM_HEALTHY_MS 才算健康：把「刚拿到就结束」的计数清零。
+  // 静止页面没有新帧但流是开着的，这样不会把「没有新画面」误判成断流。
+  useEffect(() => {
+    if (!streamUrl) return
+    const timer = setTimeout(() => {
+      streamEndsRef.current = 0
+    }, STREAM_HEALTHY_MS)
+    return () => clearTimeout(timer)
+  }, [streamUrl])
+
   const close = useCallback(() => {
+    closedRef.current = true
     runIdRef.current += 1
     stop()
     onClose()

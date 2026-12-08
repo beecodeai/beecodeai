@@ -19,15 +19,17 @@ const EXIT_UNAUTHORIZED = 5
 const EXIT_UNAVAILABLE = 6
 /** 每个命令接受的参数：不接受的直接报用法错误，避免 --timeout 之类的参数被静默忽略。 */
 const COMMAND_FLAGS = {
-	start: [],
-	acquire: ['timeout', 'holder', 'force'],
+	start: ['width', 'height'],
+	acquire: ['timeout', 'holder', 'force', 'width', 'height'],
 	release: ['holder', 'close'],
 	close: [],
 }
 
 const USAGE = `用法：
-  browser start   [--json]                             启动浏览器实例，输出 CDP 地址
-  browser acquire [--timeout 5m] [--force] [--holder <holder>] [--json]
+  browser start   [--width <css>] [--height <css>] [--json]
+                                                       启动浏览器实例，输出 CDP 地址
+  browser acquire [--timeout 5m] [--force] [--holder <holder>]
+                  [--width <css>] [--height <css>] [--json]
                                                        占用实例；被占用时报告当前 holder
   browser release [--holder <holder>] [--close] [--json]
                                                        释放自己的占用；--close 立即关闭实例
@@ -37,6 +39,10 @@ holder 默认取环境变量 BEECODEAI_SESSION_CONTEXT 里的 agentId/taskId，�
 agent-<agentId>/task-<taskId>；解析不到时用 --holder 显式传入。
 --close 立即关闭实例，--timeout 只决定「没有流量时占用保留多久」，
 --force 强取别人正在用的实例（确认对方不用了再用）。
+--width/--height 是视口 CSS 像素（截图是宽高各 2 倍），可只带一边；不带就不要求尺寸：
+有实例就复用（--json 里给实际视口），没有实例则按手机屏幕物理分辨率建。
+只带一边时另一边沿用当前实例，没有实例时用屏幕那一维。尺寸和实例不同会重建实例
+（页面回 about:blank、旧 CDP 地址失效），start / close 不检查 holder；上限由这台手机的编码器决定。
 控制端口和 controlToken 取自 ~/.beecodeai/local-control.json（和 screen 共用）。`
 
 /** CLI 只输出事实和下一步；错误用退出码区分场景，脚本按退出码分支。 */
@@ -58,6 +64,16 @@ export function parseDuration(text) {
 	const ms = value * factor
 	if (!Number.isSafeInteger(ms) || ms <= 0) throw new CliError('--timeout 必须是正数时长')
 	return ms
+}
+
+/** 视口边长：正整数 CSS 像素；范围（编码器上限）由服务端一处判定，CLI 只拦语法。 */
+export function parseDimension(text, flag) {
+	if (typeof text !== 'string' || !/^\d+$/.test(text.trim())) {
+		throw new CliError(`${flag} 需要正整数（CSS 像素）`)
+	}
+	const value = Number.parseInt(text.trim(), 10)
+	if (!Number.isSafeInteger(value) || value <= 0) throw new CliError(`${flag} 需要正整数（CSS 像素）`)
+	return value
 }
 
 /** 身份只取 agentId/taskId；解析不到就让调用方显式传 --holder，不猜。 */
@@ -90,7 +106,7 @@ function nonEmptyFlagValue(value, flag) {
 }
 
 export function parseArgs(argv) {
-	const args = { command: null, holder: null, timeoutMs: DEFAULT_TIMEOUT_MS, force: false, close: false, json: false, help: false }
+	const args = { command: null, holder: null, timeoutMs: DEFAULT_TIMEOUT_MS, force: false, close: false, json: false, help: false, width: null, height: null }
 	const seen = new Set()
 	for (let index = 0; index < argv.length; index++) {
 		const arg = argv[index]
@@ -116,6 +132,18 @@ export function parseArgs(argv) {
 		} else if (arg.startsWith('--timeout=')) {
 			args.timeoutMs = parseDuration(arg.slice('--timeout='.length))
 			seen.add('timeout')
+		} else if (arg === '--width') {
+			args.width = parseDimension(flagValue(argv, ++index, '--width'), '--width')
+			seen.add('width')
+		} else if (arg.startsWith('--width=')) {
+			args.width = parseDimension(arg.slice('--width='.length), '--width')
+			seen.add('width')
+		} else if (arg === '--height') {
+			args.height = parseDimension(flagValue(argv, ++index, '--height'), '--height')
+			seen.add('height')
+		} else if (arg.startsWith('--height=')) {
+			args.height = parseDimension(arg.slice('--height='.length), '--height')
+			seen.add('height')
 		} else if (arg.startsWith('-')) {
 			throw new CliError(`未知参数：${arg}`)
 		} else if (args.command === null) {
@@ -128,7 +156,7 @@ export function parseArgs(argv) {
 	if (!args.command) throw new CliError('缺少命令：start / acquire / release / close')
 	if (!COMMANDS.has(args.command)) throw new CliError(`未知命令：${args.command}`)
 	const allowed = new Set(COMMAND_FLAGS[args.command])
-	for (const name of ['holder', 'timeout', 'force', 'close']) {
+	for (const name of ['holder', 'timeout', 'force', 'close', 'width', 'height']) {
 		if (seen.has(name) && !allowed.has(name)) throw new CliError(`--${name} 不能用于 ${args.command}`)
 	}
 	return args
@@ -251,9 +279,17 @@ export async function main(argv, env = process.env, io = process) {
 	}
 	const discovery = readDiscovery(discoveryPath(env.HOME || homedir()))
 	let body = {}
-	if (args.command === 'acquire') {
-		const holder = args.holder ?? holderFromContext(env.BEECODEAI_SESSION_CONTEXT)
-		body = { holder, timeoutMs: args.timeoutMs, force: args.force }
+	if (args.command === 'start' || args.command === 'acquire') {
+		// 不带的维度不放进请求体：服务端按「不要求」处理，有实例复用、没有就按屏幕建。
+		const size = {}
+		if (args.width !== null) size.width = args.width
+		if (args.height !== null) size.height = args.height
+		if (args.command === 'start') {
+			body = size
+		} else {
+			const holder = args.holder ?? holderFromContext(env.BEECODEAI_SESSION_CONTEXT)
+			body = { holder, timeoutMs: args.timeoutMs, force: args.force, ...size }
+		}
 	} else if (args.command === 'release') {
 		const holder = args.holder ?? holderFromContext(env.BEECODEAI_SESSION_CONTEXT)
 		body = { holder, close: args.close }

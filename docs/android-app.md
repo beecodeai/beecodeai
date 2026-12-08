@@ -162,11 +162,13 @@ App 不自动发评论。
 - 入口：`browser start` 输出的 ws 地址（浏览器级 CDP 端点，`?token=` 是实例凭证）。http 入口（`browserURL`）不可用：它拿到的是不带 token 的地址。
 - 占用：`acquire` 记 holder（`agent-<agentId>/task-<taskId>`），有 CDP 流量就续期；没人占用且没有流量 5 分钟后实例自动关闭。被占用时可加 `--force` 强取。
 - 数据：cookie、localStorage、登录态持久化；实例关闭后重建是 `about:blank`。
-- 视口：`390×844 CSS @2x`（物理 780×1688、density 320，DPR=2），固定值、不跟随设备屏幕——跟随会让不同机型拿到不同宽度，Agent 行为不可复现。UA 保持移动端，与视口自洽（站点给移动版单列）。截图因此是 780×1688。
+- 视口：默认 = 手机屏幕物理分辨率（物理 = `Display.getMode()` 的 physical 宽高，CSS = 物理÷2、DPI 320、截图 = 物理尺寸）；`--width/--height` 可指定，不带尺寸时有实例就复用、没有则按屏幕建。上限 = 这台手机 AVC 编码器真正能编的尺寸：启动时用与 `startEncoder` 相同的 codec/MediaFormat 试编一次（configure → start → 释放），编不了就 `InvalidParams`。不用 `VideoCapabilities` 的声明范围——它比实际能力保守（HUAWEI 声明高 ≤ 2160，实测 2240/3376 都能编）。视口是实例属性，换尺寸要重建实例。UA 保持移动端，与视口自洽（站点给移动版单列）。
+- holder 只在 `acquire` 里用于协作（别人占着报占用、`--force` 接管）；`start`/`close` 不检查 holder，换尺寸直接重建。
+- 查看器：尺寸切换（服务端关流）后自动重连显示新画面，不阻塞命令；静止页面没有新帧不算断流，连续 4 次「刚拿到就结束」才停在「画面没有连上 / 重试」。能编 ≠ 能播：手机 WebView 的 H.264 解码另有边界，且因机型而异（HUAWEI ≤ 2400×2160、Redmi ≤ 2400×2400；2400×3376 / 4096×4096 两台都打不开），超出时查看器走现有「画面没有连上」状态，截图不受影响。
 - 边界：只有 Android 9+ 支持（进程隔离 API）；只有一个页面，不支持 `Target.createTarget`、下载、PDF、`file://`；page 级 `/devtools/page/<id>` 不可用（WebView 拒绝带 token 的 page 路径，`Target.*` 在那里返回 `Not allowed`），统一用浏览器级 ws 地址。
 - 与 App UI 的调试边界：隐藏浏览器的调试开关只在本进程内生效，App UI 的 WebView 不会出现在它的 CDP 页面列表里，也连不上。UI 自己是否可调试由既有构建配置 `webContentsDebuggingEnabled: APP_ENV !== 'prod'` 决定——prod 包关闭（本次未在 prod 签名包上复验），其它代号默认开启，与本功能无关。
 - App UI 的 WebView 调试：用 Playwright `_android`（见 `webapp/scripts/playwright-android/README.md`）或 `chrome://inspect`；上面的 `browser` CDP 不覆盖 App UI。
-- 代价：桌面站点会被压成 390 宽（移动版单列布局）；没有"按需切换视口"的开关，CDP `Emulation.setDeviceMetricsOverride` 在截图表面上硬切会出横向重复伪影，别用它指望一张拍全。要按宽布局整页出图，按 `android-browser` 技能的切片法（按截图表面尺寸切片、clip 平移再拼）。
+- 代价：默认视口跟屏幕走，不同机型宽度不同（要可复现就显式传 `--width/--height`）；桌面站点要宽布局就显式指定视口，不要用 CDP `Emulation.setDeviceMetricsOverride` 在截图表面上硬切（会出横向重复伪影，别指望一张拍全）。要按宽布局整页出图，按 `android-browser` 技能的切片法（按截图表面尺寸切片、clip 平移再拼）。
 - 客户端兼容性跟 WebView 版本走：WebView 150 上 Puppeteer 25.19.0 / Playwright 1.62.1 实测可用；WebView 114 上 Puppeteer 连接成功但拿不到页面（`pages()` 为空）、Playwright 报 `Browser context management is not supported`，这时用 raw CDP（`Target.getTargets` → `attachToTarget` → `Runtime.evaluate`）驱动。
 - 退出码：`0` 成功、`1` 用法错误、`2` 被占用、`3` 系统不支持、`4` 控制面不可达、`5` controlToken 不匹配、`6` 浏览器实例起不来（稍后重试；App 会自动恢复）。脚本按退出码分支，`--json` 输出控制面原始结果。
 
