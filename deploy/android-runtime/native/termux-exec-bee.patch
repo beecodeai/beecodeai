@@ -9,7 +9,22 @@
  static const char* LOG_TAG = "exec";
  
  
-@@ -285,6 +287,10 @@
+@@ -194,6 +196,14 @@
+ 
+     const char *processedExecutablePath = executablePath;
+ 
++    // BeeCodeAI: 软链里记的目标可能是 proot 里的假路径（/data/data/com.termux/...），
++    // 原生面解析不到，access() 会先失败并直接返回，兼容层就没有落点。这里先映射回真实路径。
++    char beeMappedExecutablePathBuffer[PATH_MAX];
++    if (beeResolveGuestSymlink(executablePath, beeMappedExecutablePathBuffer, sizeof(beeMappedExecutablePathBuffer))) {
++        executablePath = beeMappedExecutablePathBuffer;
++        processedExecutablePath = beeMappedExecutablePathBuffer;
++    }
++
+     // - https://man7.org/linux/man-pages/man2/access.2.html
+     if (access(executablePath, X_OK) != 0) {
+         // Error out if the file does not exist or is not executable
+@@ -285,6 +295,10 @@
          shouldEnableInterpreterExec = info.interpreterPath != NULL;
      }
  

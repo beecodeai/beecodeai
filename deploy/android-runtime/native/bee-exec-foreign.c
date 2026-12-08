@@ -665,6 +665,65 @@ static BeeKind beeClassifyUser(const char *path) {
 	return kind;
 }
 
+/*
+ * 软链里记的目标可能是 proot 里写下的假路径（install.sh 在用户前缀跑法里 `ln -sf` 就是这种）：
+ * 目标在原生面解析不到，execve/access/stat 都会失败。这里把目标映射回真实路径。
+ *
+ * 调用点在 termux-exec 的 `access(X_OK)` 检查**之前**（见 termux-exec-bee.patch）：那条检查一旦失败，
+ * 我们的 exec 入口根本不会被调用，所以修复必须发生在它之前。
+ *
+ * 只在「目标确实解析不到」时改写：正常软链保持原样，不改变它们的解析结果。
+ */
+int beeResolveGuestSymlink(const char *path, char *out, size_t size) {
+	if (path == NULL || out == NULL || size == 0 || path[0] != '/') return 0;
+	struct stat info;
+	if (lstat(path, &info) != 0 || !S_ISLNK(info.st_mode)) return 0;
+	/* 目标已经能解析：不动它，避免把正常软链改成另一条路径。 */
+	if (stat(path, &info) == 0) return 0;
+	/* 先存下 stat 的失败原因：后面 lstat/readlink 可能覆盖 errno。 */
+	int resolution = errno;
+	char target[PATH_MAX];
+	ssize_t length = readlink(path, target, sizeof(target) - 1);
+	if (length <= 0) return 0;
+	target[length] = '\0';
+	char mapped[PATH_MAX];
+	if (beePathUnderPrefix(target, BEE_TERMUX_FAKE_HOME)) {
+		const char *home = beeEnv("BEE_TERMUX_HOME");
+		if (home == NULL || home[0] == '\0') return 0;
+		/*
+		 * 收敛判据按软链自身位置：落在 home 下或用户前缀下是已知位置，直接映射；
+		 * 其余位置无法判断属于哪个 home，映射过去可能执行另一个 home 的同名文件，
+		 * 宁可失败也不执行错文件。
+		 */
+		if (!beePathUnderPrefix(path, home) && !beePathUnderUserPrefix(path)) {
+			beeError("软链不在 home 或用户前缀下，不映射：%s -> %s", path, target);
+			return 0;
+		}
+		snprintf(mapped, sizeof(mapped), "%s%s", home, target + sizeof(BEE_TERMUX_FAKE_HOME) - 1);
+	} else if (beePathUnderPrefix(target, BEE_TERMUX_FAKE_PREFIX)) {
+		if (!beeMapExecPath(target, mapped, sizeof(mapped))) return 0;
+	} else {
+		/*
+		 * 目标不是 proot 假路径，但整条软链确实解析不到（例如父目录不可搜索）。
+		 * 改前这种情况完全静默，用户只拿到 shell 的 Permission denied，无从判断是哪条路径。
+		 */
+		if (resolution == 0) resolution = ENOENT;
+		beeError("软链目标不可达：%s -> %s（errno=%d: %s）", path, target, resolution, strerror(resolution));
+		return 0;
+	}
+	if (strcmp(mapped, target) == 0) return 0;
+	if (stat(mapped, &info) != 0 || !S_ISREG(info.st_mode)) {
+		/* 映射后依然不可达：把 errno 和目标写出来，别让用户只看到 shell 的原始报错。 */
+		int failure = errno;
+		beeError("软链目标不可达：%s -> %s，映射到 %s 后仍失败（errno=%d: %s）",
+			path, target, mapped, failure, strerror(failure));
+		return 0;
+	}
+	snprintf(out, size, "%s", mapped);
+	beeDebug("%s symlink-target mapped: %s", path, mapped);
+	return 1;
+}
+
 static BeeKind beeClassify(const char *path) {
 	const char *prefix = beePrefix();
 	if (beeIsSystemPath(path)) return BEE_NONE;
@@ -1034,6 +1093,7 @@ static bool beeRunProotTermuxRoot(BeeKind kind, const char *path, char *const ar
 
 	/* 用户 rootfs 里的 tmp；home 优先把宿主的 data/home 绑进去，工具配置两边一致。 */
 	char homePath[PATH_MAX], homeBind[PATH_MAX * 2], tmpPath[PATH_MAX];
+	char homeAlias[PATH_MAX * 2 + 16], prefixAlias[PATH_MAX * 3 + 32];
 	const char *hostHome = beeEnv("BEE_TERMUX_HOME");
 	int bindHome = beeDirectoryExists(hostHome) ? 1 : 0;
 	if (bindHome) {
@@ -1082,6 +1142,21 @@ static bool beeRunProotTermuxRoot(BeeKind kind, const char *path, char *const ar
 		next[count++] = "-b";
 		next[count++] = homeBind;
 	}
+	/*
+	 * L2：真实路径也要在 guest 里可见。A′ 之后 $HOME 派生的产物、以及 rewrite 过的 shebang，
+	 * 记的都是真实宿主路径；-r 的 guest 根是 rootfs，没有这些目录，不绑就解析不到。
+	 * 只加同路径别名，不动既有绑定（假 home / 假前缀仍指向原来的地方）。
+	 */
+	if (bindHome) {
+		snprintf(homeAlias, sizeof(homeAlias), "%s:%s", hostHome, hostHome);
+		next[count++] = "-b";
+		next[count++] = homeAlias;
+		beeDebug("bind host view: %s", homeAlias);
+	}
+	snprintf(prefixAlias, sizeof(prefixAlias), "%s%s:%s%s", rootfs, termuxPrefix, rootfs, termuxPrefix);
+	next[count++] = "-b";
+	next[count++] = prefixAlias;
+	beeDebug("bind host view: %s", prefixAlias);
 	char bindTmp[PATH_MAX * 2 + 16], guestTmp[PATH_MAX];
 	if (!beeGuestTempDir(guestTmp, sizeof(guestTmp))) {
 		beeError("无法准备兼容层临时目录（guest-tmp）。");
@@ -1113,11 +1188,21 @@ static bool beeRunProotTermuxRoot(BeeKind kind, const char *path, char *const ar
 		return false;
 	}
 	snprintf(tmpEnv, sizeof(tmpEnv), "PROOT_TMP_DIR=%s", prootTmpDir);
+	char homeEnv[PATH_MAX + 8];
 	nextEnv[envCount++] = loaderEnv;
 	nextEnv[envCount++] = tmpEnv;
 	nextEnv[envCount++] = (char *)"PATH=/data/data/com.termux/files/usr/bin:/system/bin";
 	nextEnv[envCount++] = (char *)"PREFIX=/data/data/com.termux/files/usr";
-	nextEnv[envCount++] = (char *)"HOME=/data/data/com.termux/files/home";
+	/*
+	 * HOME 用真实宿主 home（v8.4 A′）：$HOME 会进入工具产出的持久文件（install.sh 的 ln -sf、
+	 * pip/npm 配置、postinst 写的绝对路径）。记成假 home 的话这些文件出了 proot 就解析不到——
+	 * 软链执行表现为 ENOENT(127)，名字被别的应用占着时是 EACCES(126)。
+	 * 假 home 的 bind 保留，程序里写死假路径的场景照常；PREFIX 仍是假前缀。
+	 */
+	const char *guestHome = termuxHome;
+	if (bindHome) guestHome = hostHome;
+	snprintf(homeEnv, sizeof(homeEnv), "HOME=%s", guestHome);
+	nextEnv[envCount++] = homeEnv;
 	nextEnv[envCount++] = (char *)"TMPDIR=/tmp";
 	nextEnv[envCount++] = (char *)"TERMUX__PREFIX=/data/data/com.termux/files/usr";
 	const char *lang = beeEnv("LANG");
@@ -1306,7 +1391,13 @@ static bool beeRunProotUserPrefix(BeeKind kind, const char *path, char *const ar
 	}
 	beeGuestEnvSet(nextEnv, &envCount, 96, "PREFIX", BEE_TERMUX_FAKE_PREFIX);
 	beeGuestEnvSet(nextEnv, &envCount, 96, "TERMUX__PREFIX", BEE_TERMUX_FAKE_PREFIX);
-	beeGuestEnvSet(nextEnv, &envCount, 96, "HOME", fakeHome);
+	/*
+	 * 同 A′：HOME 用真实宿主 home，$HOME 派生的持久文件才在原生面可解析。
+	 * 假 home 的 bind 保留，写死假路径的程序照常；PREFIX 仍是假前缀。
+	 */
+	const char *guestHome = fakeHome;
+	if (hostHome != NULL && beeDirectoryExists(hostHome)) guestHome = hostHome;
+	beeGuestEnvSet(nextEnv, &envCount, 96, "HOME", guestHome);
 	beeGuestEnvSet(nextEnv, &envCount, 96, "TMPDIR", "/tmp");
 	beeGuestEnvSet(nextEnv, &envCount, 96, "PROOT_LOADER", loaderEnv);
 	beeGuestEnvSet(nextEnv, &envCount, 96, "PROOT_TMP_DIR", prootTmpDir);
