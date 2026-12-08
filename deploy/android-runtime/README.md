@@ -329,7 +329,10 @@ spawn 动态子进程——Codex 自带的 `rg` 是 glibc 动态的，只按静�
 解释器。假前缀固定绑到核心运行时，所以 proot 内写死假前缀的旧式脚本会跑核心那份；
 走 PATH 绝对路径的用户工具不受影响（已知限制）。
 
-`env` 缺失时构建直接失败（`usr/bin/env` 在 `REQUIRED_EXECUTABLES` 里，`verifyRuntime` 查存在性与可执行位），不会带着不完整的兼容层发版。
+`env` 缺失时构建直接失败：`usr/bin/env` 是 coreutils 的软链，APK assets 不保存链接，
+它由 `manifest.txt` 的 `LINK:usr/bin/env` 在安装期重建，所以断言也按清单做（`verifyRuntime` 查
+清单条目存在、链接目标能解析且可执行），不会带着不完整的兼容层发版。`REQUIRED_EXECUTABLES`
+（`build.mjs`）只放磁盘上的普通文件，不要把软链加进去。
 
 已经在 proot 里（guest 有 `PROOT_LOADER`）就直接 exec，不再套第二层 proot；外部程序跑法与用户前缀跑法都带 sysroot 的 loader（用户前缀里可以跑 glibc 子进程），只有 Termux 根没有，glibc/musl 目标会给出明确错误而不是嵌套。
 
