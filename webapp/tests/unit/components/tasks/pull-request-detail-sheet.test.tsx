@@ -131,6 +131,37 @@ describe('PullRequestDetailSheet', () => {
     expect(screen.queryByText(/mcporter/)).not.toBeInTheDocument()
   })
 
+  it('shows a missing change instead of a server error when the platform answers 404', async () => {
+    client.current = {
+      pullRequest: {
+        view: vi
+          .fn()
+          .mockRejectedValue(
+            new SdkError(
+              '变更不存在，可能还没有创建，或执行电脑上的平台账号没有访问权限',
+              404,
+              'PullRequestNotFound',
+              { platform: 'gitea', reason: 'not_found', diagnostic: 'not found' },
+            ),
+          ),
+        merge: vi.fn(),
+      },
+    }
+    renderSheet({
+      href: 'https://gitea.example.com/acme/app/pulls/42',
+      canonicalUrl: 'https://gitea.example.com/acme/app/pulls/42',
+      platform: 'gitea',
+      host: 'gitea.example.com',
+      repositoryPath: 'acme/app',
+      number: 42,
+    })
+
+    expect(await screen.findByText('Gitea 变更不存在')).toBeInTheDocument()
+    expect(screen.getByText(/请检查执行电脑上的平台账号是否有访问权限/)).toBeInTheDocument()
+    expect(screen.queryByText(/暂时无法访问/)).not.toBeInTheDocument()
+    expect(screen.queryByText(/服务器/)).not.toBeInTheDocument()
+  })
+
   it.each([
     ['clean mergeable', snapshot(), { merge: true, agent: null }],
     [

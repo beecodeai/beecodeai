@@ -442,6 +442,33 @@ it.each([
   })
 })
 
+it('returns 404 with the daemon not-found message and execution identity', async () => {
+  daemonFailure = {
+    path: '/api/daemon/pullRequest/view',
+    status: 404,
+    code: 'PullRequestNotFound',
+    message: '变更不存在，可能还没有创建，或执行电脑上的平台账号没有访问权限',
+    data: { platform: 'gitea', reason: 'not_found', diagnostic: 'not found' },
+  }
+  const result = await rpc('pullRequest/view', { taskId: 1, url })
+  expect(result.response.status).toBe(404)
+  expect(result.body).toEqual({
+    code: 'PullRequestNotFound',
+    message: '变更不存在，可能还没有创建，或执行电脑上的平台账号没有访问权限',
+    data: {
+      platform: 'gitea',
+      reason: 'not_found',
+      diagnostic: 'not found',
+      executionComputer: {
+        computerId: 1,
+        name: 'C',
+        mode: 'session',
+        source: 'executor_session',
+      },
+    },
+  })
+})
+
 it('uses the owned executor Session, then the only owned online Computer in global mode', async () => {
   expect(
     (await rpc('pullRequest/view', { taskId: 1, url: 'https://example.com/x/1' })).body.code,

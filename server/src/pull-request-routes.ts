@@ -844,7 +844,12 @@ const merge: RpcHandler = async (ctx, raw) => {
 }
 
 function isDefiniteMergeFailure(reason: z.infer<typeof mergeResult>['cliFailureReason']): boolean {
-  return reason === 'not_installed' || reason === 'unauthenticated' || reason === 'rejected'
+  return (
+    reason === 'not_installed' ||
+    reason === 'unauthenticated' ||
+    reason === 'not_found' ||
+    reason === 'rejected'
+  )
 }
 
 const close: RpcHandler = async (ctx, raw) => {

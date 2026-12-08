@@ -14,7 +14,10 @@ import {
   PullRequestCommandError,
   PullRequestUnsupportedFilterError,
 } from '../../src/services/pull-request-adapter-types'
-import { createPullRequestExecutionOperations } from '../../src/services/pull-request-execution'
+import {
+  createPullRequestExecutionOperations,
+  type PullRequestExecutionDependencies,
+} from '../../src/services/pull-request-execution'
 
 const snapshot = {
   title: 'PR',
@@ -1030,5 +1033,182 @@ describe('pull request anchor evidence', () => {
       if (previousHome === undefined) delete process.env.HOME
       else process.env.HOME = previousHome
     }
+  })
+})
+describe('pull request not-found mapping', () => {
+  function operationsWith(
+    failure: PullRequestCommandError,
+    createTarget?: PullRequestExecutionDependencies['createTarget'],
+  ) {
+    return createPullRequestExecutionOperations({
+      anchor: async () => ({ envHost: '', tokenHost: 'github.com' }),
+      resolveWorkdir: async () => '/tmp/session-1',
+      command: vi.fn(),
+      resolvePlatform: async (host) => ({ platform: 'github' as const, host }),
+      ...(createTarget === undefined ? {} : { createTarget }),
+      createRegistry: () => ({
+        resolve: () => ({
+          ref,
+          adapter: {
+            platform: 'github',
+            view: async () => {
+              throw failure
+            },
+            status: async () => {
+              throw failure
+            },
+            merge: async () => {
+              throw failure
+            },
+            close: async () => {
+              throw failure
+            },
+            update: async () => {
+              throw failure
+            },
+          } as never,
+        }),
+        resolvePlatform: () =>
+          ({
+            platform: 'github',
+            list: async () => {
+              throw failure
+            },
+            create: async () => {
+              throw failure
+            },
+          }) as never,
+      }),
+    })
+  }
+
+  const notFound = new PullRequestCommandError('not found', 'not_found')
+
+  it.each([
+    ['view', (operations: ReturnType<typeof operationsWith>) => operations.view(191146, ref)],
+    ['status', (operations: ReturnType<typeof operationsWith>) => operations.status(191146, ref)],
+    ['close', (operations: ReturnType<typeof operationsWith>) => operations.close(191146, ref)],
+    [
+      'update',
+      (operations: ReturnType<typeof operationsWith>) =>
+        operations.update(191146, ref, { title: 'fix' }),
+    ],
+    ['merge', (operations: ReturnType<typeof operationsWith>) => operations.merge(191146, ref)],
+  ])('maps a %s not-found to PullRequestNotFound 404', async (_name, run) => {
+    await expect(run(operationsWith(notFound))).rejects.toMatchObject({
+      code: 'PullRequestNotFound',
+      message: '变更不存在，可能还没有创建，或执行电脑上的平台账号没有访问权限',
+      data: { platform: 'github', reason: 'not_found', diagnostic: 'not found' },
+    })
+  })
+
+  it('maps a repo-level not-found from list to RepoNotFound 404', async () => {
+    await expect(
+      operationsWith(notFound).list(191146, {
+        host: 'github.com',
+        repositoryPath: 'acme/missing',
+        state: 'open',
+        limit: 30,
+      }),
+    ).rejects.toMatchObject({
+      code: 'RepoNotFound',
+      message: '代码库不存在，或执行电脑上的平台账号没有访问权限',
+      data: { platform: 'github', reason: 'not_found', diagnostic: 'not found' },
+    })
+  })
+
+  it('maps a repo-level not-found from create to RepoNotFound 404', async () => {
+    const operations = operationsWith(notFound, async (_workdir, overrides) => ({
+      host: 'github.com',
+      repositoryPath: 'acme/missing',
+      platform: 'github' as const,
+      head: overrides.head ?? 'feature',
+      base: overrides.base ?? 'main',
+    }))
+    await expect(operations.create(191146, { title: 'Add', draft: false })).rejects.toMatchObject({
+      code: 'RepoNotFound',
+      data: { platform: 'github', reason: 'not_found' },
+    })
+  })
+
+  it('keeps a create branch failure on PullRequestCreateFailed', async () => {
+    const branchFailure = new PullRequestCommandError('head branch does not exist', 'rejected')
+    const operations = operationsWith(branchFailure, async (_workdir, overrides) => ({
+      host: 'github.com',
+      repositoryPath: 'acme/repo',
+      platform: 'github' as const,
+      head: overrides.head ?? 'feature',
+      base: overrides.base ?? 'main',
+    }))
+    await expect(operations.create(191146, { title: 'Add', draft: false })).rejects.toMatchObject({
+      code: 'PullRequestCreateFailed',
+      data: { platform: 'github', reason: 'rejected' },
+    })
+  })
+
+  it('keeps non-not-found platform failures on their original code', async () => {
+    const failure = new PullRequestCommandError('connection refused', 'unavailable')
+    await expect(operationsWith(failure).view(191146, ref)).rejects.toMatchObject({
+      code: 'PullRequestViewFailed',
+      data: { platform: 'github', reason: 'unavailable' },
+    })
+  })
+
+  it('reports not_found when the merge command failed and the read-back says not found', async () => {
+    const operations = createPullRequestExecutionOperations({
+      anchor: async () => ({ envHost: '', tokenHost: 'github.com' }),
+      resolveWorkdir: async () => '/tmp/session-1',
+      command: vi.fn(),
+      createRegistry: () => ({
+        resolve: () => ({
+          ref,
+          adapter: {
+            platform: 'github',
+            merge: async () => ({
+              succeeded: false,
+              exit_code: 1,
+              stdout: '',
+              stderr: '',
+              diagnostic: 'not found',
+              failure_reason: 'not_found' as const,
+            }),
+            view: async () => {
+              throw notFound
+            },
+          } as never,
+        }),
+      }),
+    })
+    await expect(operations.merge(191146, ref)).rejects.toMatchObject({
+      code: 'PullRequestNotFound',
+      data: { platform: 'github', reason: 'not_found' },
+    })
+  })
+
+  it('keeps result unknown when the merge command succeeded but the read-back failed', async () => {
+    const operations = createPullRequestExecutionOperations({
+      anchor: async () => ({ envHost: '', tokenHost: 'github.com' }),
+      resolveWorkdir: async () => '/tmp/session-1',
+      command: vi.fn(),
+      createRegistry: () => ({
+        resolve: () => ({
+          ref,
+          adapter: {
+            platform: 'github',
+            merge: async () => ({
+              succeeded: true,
+              exit_code: 0,
+              stdout: '',
+              stderr: '',
+              diagnostic: null,
+            }),
+            view: async () => {
+              throw notFound
+            },
+          } as never,
+        }),
+      }),
+    })
+    await expect(operations.merge(191146, ref)).rejects.toMatchObject({ code: 'OutcomeUnknown' })
   })
 })

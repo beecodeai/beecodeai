@@ -274,12 +274,7 @@ export function createPullRequestExecutionOperations(
       } catch (error) {
         throw executionError('PullRequestMergeFailed', error, resolved.ref.platform)
       }
-      let snapshot: PullRequestSnapshot
-      try {
-        snapshot = await resolved.adapter.view(resolved.ref)
-      } catch {
-        throw mergeRefreshOutcomeUnknown(execution)
-      }
+      const snapshot = await readMergedSnapshot(resolved, execution)
       return {
         outcome: snapshot.state === 'merged' ? 'merged' : 'not_merged',
         cliSucceeded: execution.succeeded,
@@ -396,12 +391,7 @@ export function createPullRequestExecutionOperations(
       } catch (error) {
         throw executionError('PullRequestMergeFailed', error, resolved.ref.platform)
       }
-      let snapshot: PullRequestSnapshot
-      try {
-        snapshot = await resolved.adapter.view(resolved.ref)
-      } catch {
-        throw mergeRefreshOutcomeUnknown(execution)
-      }
+      const snapshot = await readMergedSnapshot(resolved, execution)
       return {
         outcome: snapshot.state === 'merged' ? 'merged' : 'not_merged',
         cliSucceeded: execution.succeeded,
@@ -461,12 +451,64 @@ async function readWorkdirHost(workdir: string): Promise<string | null> {
   }
 }
 
+/**
+ * 合并后的回读。命令没成功、平台又说变更不存在时，这不是「结果未知」而是不存在；
+ * 其余回读失败仍是结果未知——写已经发生，不能替用户下结论。
+ */
+async function readMergedSnapshot(
+  resolved: ResolvedPullRequestAdapter,
+  execution: PullRequestCommandResult,
+): Promise<PullRequestSnapshot> {
+  try {
+    return await resolved.adapter.view(resolved.ref)
+  } catch (error) {
+    if (
+      !execution.succeeded &&
+      error instanceof PullRequestCommandError &&
+      error.reason === 'not_found'
+    )
+      throw executionError('PullRequestMergeFailed', error, resolved.ref.platform)
+    throw mergeRefreshOutcomeUnknown(execution)
+  }
+}
+
 function mergeRefreshOutcomeUnknown(execution: PullRequestCommandResult): RpcError {
   return new RpcError('OutcomeUnknown', '无法通过平台最新状态确认合并结果', {
     cliSucceeded: execution.succeeded,
     cliFailureReason: execution.succeeded ? null : (execution.failure_reason ?? 'unknown'),
     diagnostic: execution.diagnostic,
   })
+}
+
+const PULL_REQUEST_NOT_FOUND_MESSAGE =
+  '变更不存在，可能还没有创建，或执行电脑上的平台账号没有访问权限'
+const REPO_NOT_FOUND_MESSAGE = '代码库不存在，或执行电脑上的平台账号没有访问权限'
+
+/**
+ * 平台明确回答不存在时换成语义码：list/create 的目标是仓库，其余操作的目标是变更本身。
+ * 文案是给用户和 Agent 看的结论，平台原文留在 diagnostic 里。
+ */
+function notFoundError(
+  code:
+    | 'PullRequestViewFailed'
+    | 'PullRequestMergeFailed'
+    | 'PullRequestCreateFailed'
+    | 'PullRequestListFailed'
+    | 'PullRequestCloseFailed'
+    | 'PullRequestUpdateFailed',
+  error: PullRequestCommandError,
+  platform?: ResolvedPullRequestUrl['platform'],
+): RpcError {
+  const repo = code === 'PullRequestListFailed' || code === 'PullRequestCreateFailed'
+  return new RpcError(
+    repo ? 'RepoNotFound' : 'PullRequestNotFound',
+    repo ? REPO_NOT_FOUND_MESSAGE : PULL_REQUEST_NOT_FOUND_MESSAGE,
+    {
+      ...(platform === undefined ? {} : { platform }),
+      reason: error.reason,
+      diagnostic: error.message,
+    },
+  )
 }
 
 function executionError(
@@ -482,12 +524,14 @@ function executionError(
 ): RpcError {
   if (error instanceof RpcError) return error
   const platformData = platform === undefined ? {} : { platform }
-  if (error instanceof PullRequestCommandError)
+  if (error instanceof PullRequestCommandError) {
+    if (error.reason === 'not_found') return notFoundError(code, error, platform)
     return new RpcError(code, error.message, {
       ...platformData,
       reason: error.reason,
       diagnostic: error.message,
     })
+  }
   const detail = error instanceof Error ? error.message : String(error)
   return new RpcError(code, '变更操作失败', {
     ...platformData,
