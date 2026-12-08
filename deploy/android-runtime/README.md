@@ -363,7 +363,7 @@ bee-exec: 软链目标不可达：<软链> -> <目标>（errno=13: Permission de
 
 **限制**：被原生进程「真正打开/读取」时仍然失败——`cat`/`cp`/`grep`/`realpath`/编译器/解释器，以及
 GNU `tar -h`（`-h` 就是解引用；运行时自带 GNU tar 1.35）。`ls`/`ls -l`/`stat`/`readlink`/`find`/`find -L`
-与不带 `-h` 的 `tar` 不失败（toybox 的 `tar -h` 也不解引用），所以从这些命令**看不出**问题。
+与不带 `-h` 的 `tar` 不失败（toybox 的 `tar -h` 也不解引用），所以从这些命令**看不出**问题。 目标写成 `/data/user/0/com.termux/...` 的软链**不映射**（proot 写出来的是 `/data/data/...` 字面写法）：判断与切片必须同源，归一后再按字面切片会拼出错误路径，所以这种写法只打一行针对性诊断。
 
 ### 兼容层维护
 

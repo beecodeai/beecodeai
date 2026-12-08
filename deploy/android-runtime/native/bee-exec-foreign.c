@@ -665,6 +665,15 @@ static BeeKind beeClassifyUser(const char *path) {
 	return kind;
 }
 
+/* 字面前缀比较：软链目标要按它自己的字符串切片，不能像 beePathUnderPrefix 那样先归一
+ * （/data/data -> /data/user/0），否则判断通过、切片按字面长度就会错位，拼出垃圾路径。 */
+static int beeLiteralUnder(const char *path, const char *prefix) {
+	if (path == NULL || prefix == NULL || prefix[0] == '\0') return 0;
+	size_t length = strlen(prefix);
+	if (strncmp(path, prefix, length) != 0) return 0;
+	return path[length] == '\0' || path[length] == '/';
+}
+
 /*
  * 软链里记的目标可能是 proot 里写下的假路径（install.sh 在用户前缀跑法里 `ln -sf` 就是这种）：
  * 目标在原生面解析不到，execve/access/stat 都会失败。这里把目标映射回真实路径。
@@ -687,7 +696,7 @@ int beeResolveGuestSymlink(const char *path, char *out, size_t size) {
 	if (length <= 0) return 0;
 	target[length] = '\0';
 	char mapped[PATH_MAX];
-	if (beePathUnderPrefix(target, BEE_TERMUX_FAKE_HOME)) {
+	if (beeLiteralUnder(target, BEE_TERMUX_FAKE_HOME)) {
 		const char *home = beeEnv("BEE_TERMUX_HOME");
 		if (home == NULL || home[0] == '\0') return 0;
 		/*
@@ -700,7 +709,7 @@ int beeResolveGuestSymlink(const char *path, char *out, size_t size) {
 			return 0;
 		}
 		snprintf(mapped, sizeof(mapped), "%s%s", home, target + sizeof(BEE_TERMUX_FAKE_HOME) - 1);
-	} else if (beePathUnderPrefix(target, BEE_TERMUX_FAKE_PREFIX)) {
+	} else if (beeLiteralUnder(target, BEE_TERMUX_FAKE_PREFIX)) {
 		if (!beeMapExecPath(target, mapped, sizeof(mapped))) return 0;
 	} else {
 		/*
@@ -708,7 +717,12 @@ int beeResolveGuestSymlink(const char *path, char *out, size_t size) {
 		 * 改前这种情况完全静默，用户只拿到 shell 的 Permission denied，无从判断是哪条路径。
 		 */
 		if (resolution == 0) resolution = ENOENT;
-		beeError("软链目标不可达：%s -> %s（errno=%d: %s）", path, target, resolution, strerror(resolution));
+		if (beePathUnderPrefix(target, BEE_TERMUX_FAKE_HOME) || beePathUnderPrefix(target, BEE_TERMUX_FAKE_PREFIX)) {
+			/* 归一写法（/data/user/0/...）判断能过，但切片按字面长度会错位，所以只诊断、不映射。 */
+			beeError("软链目标写成了 /data/user/0 形式，不映射（应写 /data/data/...）：%s -> %s", path, target);
+		} else {
+			beeError("软链目标不可达：%s -> %s（errno=%d: %s）", path, target, resolution, strerror(resolution));
+		}
 		return 0;
 	}
 	if (strcmp(mapped, target) == 0) return 0;
