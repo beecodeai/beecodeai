@@ -24,7 +24,11 @@ const RECONNECT_DELAY_MS = 500
 const UNAVAILABLE_STREAK = 2
 /** 一条流活过这么久才算「健康」：健康过就清零重连计数，避免正常换尺寸累积成误判。 */
 const STREAM_HEALTHY_MS = 10_000
-/** 连续几次「刚拿到就结束」才进错误态：真实断流靠服务端关流判断，不用播放进度去猜。 */
+/**
+ * 允许连续几次「刚拿到就结束」：计数在 recheck 里先加一、再和它比大小，
+ * 所以第 MAX_STREAM_ENDS + 1 次（第 5 次）才进错误态；中间只要有一条流活过
+ * STREAM_HEALTHY_MS，计数就清零。真实断流靠服务端关流判断，不用播放进度去猜。
+ */
 const MAX_STREAM_ENDS = 4
 
 /** 空态兜底：状态说「有画面」但 startViewer 没给流时，至少说清这里什么时候会有画面。 */
