@@ -310,7 +310,8 @@ Android 没有 `/etc/resolv.conf`，静态 Go 会回退到 `127.0.0.1:53` 直接
 | `bee-sysroot/usr:/usr` | ✓ | ✓ | ✓ | ✓ | 合并 /usr：`/usr/bin`、`/usr/include`、`/usr/lib` 一次全可见 |
 | `bee-sysroot/usr/lib:/lib` | ✓ | ✓ | ✓ | ✓ | loader 与 libc（静态程序也会 spawn 动态子进程） |
 | `bee-sysroot/etc:/etc` | ✓ | ✓ | ✓ | ✓ | nsswitch / hosts / passwd / CA |
-| `<core>/bin/env:/usr/bin/env` | ✓ | ✓ | ✓ | ✓ | `#!/usr/bin/env node` 这类脚本头；**必须排在 `bee-sysroot/usr:/usr` 之后**（后绑覆盖前绑） |
+| `<core>/bin/env:/usr/bin/env` | ✓ | ✓ | ✓ | ✓ | `#!/usr/bin/env node` 这类脚本头；**必须排在 `bee-sysroot/usr:/usr` 之后**（后绑覆盖前绑）。这份 env 是 coreutils 的软链，**要求 coreutils 的 RUNPATH 带假前缀兜底**（构建期 `patchElfRpaths` 给所有 bionic ELF 加），否则 guest 里 `$ORIGIN` 落到 sysroot 就找不到 bionic 库 |
+| `<core>/bin/bash:/bin/bash` | ✓ | ✓ | ✓ | ✓ | `#!/bin/bash` 脚本头（客户端的 `/bin` 是 Android 的 `/bin -> /system/bin`，没有 bash）。用户前缀跑法换成 `<userPrefix>/bin/bash`、Termux 根跑法换成 `<rootfs>/data/data/com.termux/files/usr/bin/bash`——**必须绑各自前缀那份**，绑核心 bash 会跨前缀配错库 |
 | `<rootfs>/data/data/com.termux:/data/data/com.termux` | ✓ | ✓ | ✓ | ✓ | 假前缀根：cache/apt、files/home、var/lib/dpkg 落在持久 rootfs 上（本次修复前是临时 glue） |
 | `<core>:/data/data/com.termux/files/usr` | ✓ | ✓ | ✓ | ✓ | Termux 假前缀：旧式 `#!/data/data/com.termux/files/usr/bin/sh`（用户前缀跑法这一项换成用户前缀） |
 | `<BEE_TERMUX_HOME>:/data/data/com.termux/files/home` | ✓ | ✓ | ✓ | ✓ | 假 home 绑到宿主 `data/home`，安装脚本写的配置原生侧可见 |
@@ -328,7 +329,7 @@ spawn 动态子进程——Codex 自带的 `rg` 是 glibc 动态的，只按静�
 解释器。假前缀固定绑到核心运行时，所以 proot 内写死假前缀的旧式脚本会跑核心那份；
 走 PATH 绝对路径的用户工具不受影响（已知限制）。
 
-`env` 缺失时构建直接失败（`verifyRuntime` 会查），不会带着不完整的兼容层发版。
+`env` 缺失时构建直接失败（`usr/bin/env` 在 `REQUIRED_EXECUTABLES` 里，`verifyRuntime` 查存在性与可执行位），不会带着不完整的兼容层发版。
 
 已经在 proot 里（guest 有 `PROOT_LOADER`）就直接 exec，不再套第二层 proot；外部程序跑法与用户前缀跑法都带 sysroot 的 loader（用户前缀里可以跑 glibc 子进程），只有 Termux 根没有，glibc/musl 目标会给出明确错误而不是嵌套。
 
@@ -336,10 +337,17 @@ spawn 动态子进程——Codex 自带的 `rg` 是 glibc 动态的，只按静�
 
 已知限制：musl 只补 loader + libc，**C++ 的 musl 程序缺 `libstdc++`/`libgcc_s`**（Alpine 版约 2.9 MB，本期不补）；x86 不能运行；严格 Private DNS 下
 兼容层只能用系统暴露给应用的普通 DNS，系统加密与按域名分流对它不生效（详见内置技能）。
-`#!/bin/bash` 的脚本在 proot 里跑不了（44754 实测）：guest 的 `/bin` 是 Android 的 `/bin -> /system/bin`，
-里面没有 bash；显式绑 `$PREFIX/bin/bash:/bin/bash` 又会把 bionic bash 的库解析弄坏（启动报
-`libandroid-support.so` 找不到，具体机制未证实），不要重复尝试。脚本头用 `#!/usr/bin/env bash`
-（走下面的 env 绑定）或直接写 `$PREFIX/bin/bash`；`#!/bin/sh` 可以（guest 的 `/bin/sh` 存在）。
+`#!/bin/bash` 现在四种场景都能跑（45589）：guest 与宿主的 `/bin` 都是 Android 的 `/bin -> /system/bin`，
+里面没有 bash，所以靠两件事补上——
+
+1. **proot 内**：三种跑法各自把「自己前缀的 bash」绑到 guest `/bin/bash`（见上面的绑定表）；
+2. **原生面**：shim 在 `beeExecForeignExec` 里把 `#!/bin/bash` 改写成当前前缀的 bash 执行
+   （`beeExecBashShebang`，只在 `!beeInLayer()` 生效；proot 里交给第 1 条的 bind，避免拿错前缀）。
+
+两种方式都依赖 bash 自己的 RUNPATH 能解析到库：核心/用户前缀 bash 是 bionic，靠
+`patchElfRpaths` 加的假前缀兜底；44754 当年「裸绑 `$PREFIX/bin/bash:/bin/bash` 报
+`libandroid-support.so` 找不到」就是缺这条兜底，**不是 bash 不能绑**。
+`#!/bin/sh` 仍可（guest 的 `/bin/sh` 存在）。
 显式入口是 `linux-run`（例如没有 preload 的调用方），退出码 126 = 无法启动，127 = 找不到命令。
 
 （44754 补测）daemon/bun 的 `execFileSync`、`$PREFIX/bin/bash`、`$PREFIX/bin/node` 起外来

@@ -1,13 +1,16 @@
 import assert from 'node:assert/strict'
-import { execFileSync, spawn } from 'node:child_process'
+import { execFileSync, spawn, spawnSync } from 'node:child_process'
 import test from 'node:test'
 import { checkApkRuntimeAssets } from '../webapp/scripts/check-apk-runtime-assets.mjs'
-import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
+import { chmodSync, copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import {
 	ELF_ALIGNMENT_ALLOWLIST,
 	RuntimeBuildError,
+	classifyElf,
+	patchElfRpaths,
+	readElfDynamicInfo,
 	bootstrapFileName,
 	bootstrapFileNameProblem,
 	bootstrapZstdFileName,
@@ -686,6 +689,8 @@ function makeRuntime(t, mutate) {
 		'pi/node_modules/@earendil-works/pi-coding-agent/dist/bundle/cli.js',
 		'usr/bin/linux-run',
 		'usr/bin/proot',
+		'usr/bin/vision',
+		'usr/bin/env',
 		'usr/libexec/proot/loader',
 	]) {
 		write(join(runtimeRoot, path), path, 0o755)
@@ -1070,5 +1075,72 @@ test('update-lock 缺 lock 登记的 deb 时直接失败', (t) => {
 		]),
 		/lock 登记的 deb 不在目录里/,
 	)
+})
+
+
+test('classifyElf 用正标记判 bionic / 外来 / 歧义 / 判不出', () => {
+	const base = { interp: '', needed: [], runpath: '', hasAndroidNote: false }
+	assert.equal(classifyElf({ ...base, interp: '/system/bin/linker64' }).kind, 'bionic')
+	assert.equal(classifyElf({ ...base, hasAndroidNote: true }).kind, 'bionic')
+	assert.equal(classifyElf({ ...base, needed: ['libc.so', 'libdl.so'] }).kind, 'bionic')
+	// libicudata 这类数据 so：没有 note、没有 NEEDED，只有假前缀 RUNPATH。
+	assert.equal(classifyElf({ ...base, runpath: '/data/data/com.termux/files/usr/lib' }).kind, 'bionic')
+	assert.equal(classifyElf({ ...base, interp: '/lib/ld-linux-aarch64.so.1' }).kind, 'foreign')
+	assert.equal(classifyElf({ ...base, needed: ['libc.so.6'] }).kind, 'foreign')
+	assert.equal(classifyElf({ ...base, needed: ['libc.musl-aarch64.so.1'] }).kind, 'foreign')
+	// 两边都命中：不能猜，交给调用方失败。
+	const ambiguous = classifyElf({
+		...base,
+		interp: '/lib/ld-linux-aarch64.so.1',
+		needed: ['libc.so'],
+	})
+	assert.equal(ambiguous.kind, 'ambiguous')
+	assert.equal(classifyElf(base).kind, 'unknown')
+})
+
+test('readElfDynamicInfo 读 interp / NEEDED / RUNPATH，非 ELF 返回 null', (t) => {
+	const root = workspace(t)
+	write(join(root, 'not-elf'), 'hello', 0o644)
+	assert.equal(readElfDynamicInfo(join(root, 'not-elf')), null)
+})
+
+test('patchElfRpaths 给 bionic 加假前缀兜底、给 glibc 只写 $ORIGIN，歧义直接失败', (t) => {
+	if (spawnSync('patchelf', ['--version']).status !== 0) {
+		t.skip('没有 patchelf')
+		return
+	}
+	const sample = ['/bin/true', '/usr/bin/true', '/bin/false'].find(
+		(path) => existsSync(path) && readElfDynamicInfo(path)?.bits === 64,
+	)
+	if (sample === undefined) {
+		t.skip('宿主机没有可用的 64 位 ELF 样本')
+		return
+	}
+	const root = workspace(t)
+	mkdirSync(join(root, 'usr/bin'), { recursive: true })
+	mkdirSync(join(root, 'usr/lib'), { recursive: true })
+	const foreign = join(root, 'usr/bin/foreign')
+	const bionic = join(root, 'usr/bin/bionic')
+	copyFileSync(sample, foreign)
+	copyFileSync(sample, bionic)
+	// 把 glibc 的 NEEDED 换成 bionic 的 libc.so：样本变成 bionic，且不再有 libc.so.6。
+	const replaced = spawnSync('patchelf', ['--replace-needed', 'libc.so.6', 'libc.so', bionic], {
+		encoding: 'utf8',
+	})
+	if (replaced.status !== 0) {
+		t.skip('样本没有 libc.so.6 可替换')
+		return
+	}
+	const rpathOf = (path) => spawnSync('patchelf', ['--print-rpath', path], { encoding: 'utf8' }).stdout.trim()
+
+	patchElfRpaths({ runtimeRoot: root })
+	assert.equal(rpathOf(foreign), '$ORIGIN/../lib')
+	assert.equal(rpathOf(bionic), '$ORIGIN/../lib:/data/data/com.termux/files/usr/lib')
+
+	// 歧义：既有外来 NEEDED 又有假前缀 RUNPATH → 构建失败，不猜。
+	const ambiguous = join(root, 'usr/bin/ambiguous')
+	copyFileSync(sample, ambiguous)
+	spawnSync('patchelf', ['--set-rpath', '/data/data/com.termux/files/usr/lib', ambiguous])
+	assert.throws(() => patchElfRpaths({ runtimeRoot: root }), /无法判定 ELF/)
 })
 
