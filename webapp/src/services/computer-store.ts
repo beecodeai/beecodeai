@@ -210,6 +210,32 @@ export const useComputerStore = create<ComputerState>()((set) => ({
     const existing = healthInFlight.get(computerId)
     if (existing) return existing
 
+    // 可达性以服务端经 WS 维护的 computers.reachability 为准：已知不在线的电脑不再问 daemon。
+    // 对离线电脑的每次请求都必然 503（ComputerOffline），而它的恢复由 computer.updated 事件推过来。
+    const known = useComputerStore.getState().computers.find((item) => item.id === computerId)
+    if (known && known.reachability !== 'online') {
+      const offline = known.reachability === 'offline'
+      set((state) => ({
+        healthByComputerId: {
+          ...state.healthByComputerId,
+          [computerId]: {
+            // 保留上一次成功的快照（与请求失败后的结果一致），只更新可达性结论
+            ...(state.healthByComputerId[computerId] ?? {
+              resource: null,
+              health: null,
+              errorCode: null,
+              fetchedAt: null,
+            }),
+            reachability: known.reachability,
+            errorCode: offline ? 'ComputerOffline' : null,
+            error: offline ? '电脑离线' : null,
+            loading: false,
+          },
+        },
+      }))
+      return Promise.resolve()
+    }
+
     const requestGeneration = healthGeneration
     const requestVersion = healthVersions.get(computerId) ?? 0
     const request = (async () => {

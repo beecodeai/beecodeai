@@ -57,6 +57,32 @@ it('does not write successful response bodies to structured logs', () => {
   log.mockRestore()
 })
 
+it('logs an offline-daemon 503 as warn and keeps other 5xx at error', () => {
+  const log = vi.spyOn(console, 'log').mockImplementation(() => undefined)
+  logHttpOut(
+    'rid',
+    'POST',
+    '/api/computer/resource',
+    503,
+    1,
+    102,
+    JSON.stringify({ code: 'ComputerOffline', message: 'Daemon is unreachable' }),
+  )
+  logHttpOut(
+    'rid',
+    'POST',
+    '/api/pullRequest/view',
+    500,
+    90,
+    226,
+    JSON.stringify({ code: 'PullRequestViewFailed', message: 'not found' }),
+  )
+
+  const levels = log.mock.calls.map(([line]) => JSON.parse(String(line)).level)
+  expect(levels).toEqual(['warn', 'error'])
+  log.mockRestore()
+})
+
 it('does not write request bodies to structured logs', () => {
   const log = vi.spyOn(console, 'log').mockImplementation(() => undefined)
   logHttpIn('rid', 'POST', '/api/comment/create', 123)

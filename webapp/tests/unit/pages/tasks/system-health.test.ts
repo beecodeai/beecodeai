@@ -2,9 +2,10 @@ import { describe, expect, it } from 'vitest'
 import { aggregateComputerHealth } from '@/pages/tasks/system-health'
 import type { ComputerHealthEntry } from '@/services/computer-store'
 
-const computer = (id: string) => ({
+const computer = (id: string, reachability: 'unknown' | 'online' | 'offline' = 'online') => ({
   id,
   displayName: id,
+  reachability,
   deletedAt: null,
   createdAt: 1,
   updatedAt: 1,
@@ -42,6 +43,20 @@ describe('aggregateComputerHealth 首页告警范围', () => {
       text: '2 台电脑严重',
       computerIds: ['disk-a', 'disk-b'],
     })
+  })
+
+  it('服务端已判定离线的电脑，旧快照里的严重问题也不产生三角', () => {
+    expect(
+      aggregateComputerHealth(
+        [computer('went-offline', 'offline')],
+        {
+          'went-offline': entry({
+            health: { level: 'critical', text: '磁盘不足', issueKeys: ['disk-full'] },
+          }),
+        },
+        true,
+      ),
+    ).toBeNull()
   })
 
   it('离线 / 探测失败不再产生三角', () => {
