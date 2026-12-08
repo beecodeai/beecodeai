@@ -5,7 +5,6 @@ import android.content.ActivityNotFoundException;
 import android.content.Intent;
 import android.net.Uri;
 import android.os.Build;
-import android.os.PowerManager;
 import android.provider.Settings;
 import android.util.Log;
 
@@ -21,37 +20,25 @@ import com.getcapacitor.annotation.PermissionCallback;
 
 import org.json.JSONObject;
 
-import java.io.BufferedReader;
 import java.io.File;
-import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.IOException;
-import java.io.InputStreamReader;
-import java.net.HttpURLConnection;
-import java.net.URL;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
-import java.util.concurrent.Future;
-import java.util.concurrent.ThreadFactory;
-import java.util.concurrent.TimeUnit;
-import java.util.concurrent.TimeoutException;
 
 /**
  * 手机服务端版的控制面桥：WebView 里的「本机」页通过它读取/操作本机服务端与接入器。
  *
- * 只在 server flavor 里编译；MainActivity 用 Class.forName 反射注册，标准版没有这个类，
- * WebView 用 Capacitor.isPluginAvailable('LocalRuntime') 判断能力，不靠平台猜测。
+ * <p>它自己<b>不再是</b>本机状态的持有者：{@code ServerRuntimeService} 声明在 {@code :server}
+ * 受管进程后，服务状态、接入器状态、adb/查看器状态都只存在于那个进程。这里的读与写统一经
+ * {@link RuntimeIpc} 转到 {@code :server}，本进程只保留「必须发生在 UI 进程」的动作：
+ * 权限申请、系统设置跳转、{@code notifyListeners}、日志文件读取与导出。
  *
- * 状态不做整页轮询：本机页只在进入 / 操作后 / 回到前台读一次，「启动中」才按秒读；
- * 设备控制的配对对话框自己做受控短轮询。这样既不丢状态变化，也不会一直唤醒页面。
+ * <p>状态不做整页轮询：本机页只在进入 / 操作后 / 回到前台读一次，「启动中」才按秒读；
+ * 设备控制的配对对话框自己做受控短轮询。
  */
 @CapacitorPlugin(
         name = "LocalRuntime",
         permissions = {
-            // 共享存储的运行时权限：备份导出（Android 8/9 写下载目录）和智能体读写手机文件都走这一个别名，
-            // 状态也只有一份，避免两个功能各建一套权限判断。
             @Permission(
                     alias = "storage",
                     strings = {
@@ -61,158 +48,80 @@ import java.util.concurrent.TimeoutException;
         })
 public class LocalRuntimePlugin extends Plugin {
     private static final String TAG = "BeeLocalRuntime";
-    /** 刚拉起接入器的宽限期：本地状态还没发布时按「接入中」显示，不误报未接入。 */
-    /**
-     * 刚拉起接入器后的宽限期：服务端上一条隧道要等超时才会让位，重连可能失败一两次；
-     * 这段时间一律显示「接入中」，不把还在连误报成连不上。
-     */
-    private static final long CONNECT_GRACE_MS = 45_000;
-    /** 画面 RPC 的短超时：页面等不起，超时按不可用 / 空态返回，不留 pending 的调用。 */
-    private static final long VIEWER_STATUS_TIMEOUT_MS = 1_500;
-    private static final long VIEWER_CALL_TIMEOUT_MS = 2_000;
     private static final String SOURCE_SCREEN = "screen";
     private static final String SOURCE_BROWSER = "browser";
-    /** 系统「自启动」引导的平台：只有确认华为手机管家可用才走厂商入口。 */
     private static final String PLATFORM_HUAWEI = "huawei";
-    private static final String PLATFORM_DEFAULT = "default";
     private static final String HUAWEI_MANAGER_PACKAGE = "com.huawei.systemmanager";
     private static final String HUAWEI_MANAGER_ACTION = "huawei.intent.action.PHONE_MANAGER";
 
-    /** 最近一次接入器自读结果：getStatus 只读缓存，网络只在 refreshComputerInfo 里做。 */
-    private static volatile String lastComputerName = null;
-    private static volatile String lastLink = null;
-    private static volatile String lastLinkDetail = null;
+    /** 到 {@code :server} 的命令通道；本进程不持有任何服务状态。 */
+    private RuntimeIpc ipc;
+
+    @Override
+    public void load() {
+        ipc = new RuntimeIpc(getContext());
+        ipc.setListener((name, payload) -> {
+            if (getActivity() == null) return;
+            JSObject status = new JSObject();
+            java.util.Iterator<String> names = payload.keys();
+            while (names.hasNext()) {
+                String key = names.next();
+                Object value = payload.opt(key);
+                status.put(key, value == JSONObject.NULL ? null : value);
+            }
+            if (!payload.has("progress")) status.put("progress", new JSObject());
+            getActivity().runOnUiThread(() -> notifyListeners(name, status));
+        });
+        ipc.bind();
+    }
+
+    @Override
+    protected void handleOnDestroy() {
+        ipc.setListener(null);
+        ipc.unbind();
+        super.handleOnDestroy();
+    }
+
+    /** 把 :server 返回的 JSON 解成页面要的对象；数值/布尔原样透传。 */
+    private void resolve(PluginCall call, JSONObject result) {
+        JSObject out = new JSObject();
+        java.util.Iterator<String> names = result.keys();
+        while (names.hasNext()) {
+            String key = names.next();
+            Object value = result.opt(key);
+            out.put(key, value == JSONObject.NULL ? null : value);
+        }
+        call.resolve(out);
+    }
 
     /**
-     * 画面状态和查看器操作各用后台线程：Capacitor 的插件线程不是 UI 线程，
-     * 这里再用超时兜住原生调用。查看器的 start / stop 串行，超时后的收尾才能排在 start 后面。
+     * 转一条命令到 {@code :server}。失败按原生侧的 code/message 回给页面：
+     * 「服务未运行」这类失败要能被页面区分，不能都压成一句通用错误。
      */
-    private final ExecutorService statusExecutor =
-            Executors.newFixedThreadPool(2, daemonThreads("screen-status"));
-    private final ExecutorService viewerExecutor =
-            Executors.newSingleThreadExecutor(daemonThreads("screen-viewer"));
+    private void forward(PluginCall call, String method, JSONObject args) {
+        try {
+            resolve(call, ipc.call(method, args));
+        } catch (RuntimeIpc.IpcException error) {
+            call.reject(error.getMessage(), error.code);
+        } catch (Exception error) {
+            call.reject(error.getMessage() == null ? "操作失败" : error.getMessage(), "Failed");
+        }
+    }
 
-    private static ThreadFactory daemonThreads(String name) {
-        return runnable -> {
-            Thread thread = new Thread(runnable, "BeeLocalRuntime-" + name);
-            thread.setDaemon(true);
-            return thread;
-        };
+    private static JSONObject args() {
+        return new JSONObject();
     }
 
     @PluginMethod
     public void getStatus(PluginCall call) {
-        // 服务没在跑时也要按上次使用的端口段显示回环地址，不能回落到首选段。
-        RuntimePorts.load(new File(getContext().getFilesDir(), "data"));
-        JSObject result = new JSObject();
-
-        JSObject server = new JSObject();
-        server.put("state", ServerRuntimeService.state);
-        server.put("installed", runtimeInstalled());
-        server.put("detail", ServerRuntimeService.detail == null ? "" : ServerRuntimeService.detail);
-        server.put("loopbackUrl", "http://127.0.0.1:" + RuntimePorts.current().server);
-        server.put("port", RuntimePorts.current().server);
-        server.put("preferredPort", RuntimePorts.preferred(com.beecodeai.app.BuildConfig.DEPLOYMENT).server);
-        server.put("addresses", addresses());
-        server.put("bootstrapCode", ServerRuntimeService.bootstrapCode);
-        server.put("search", ServerRuntimeService.searchDown() ? "degraded" : "ok");
-        // 数据库的进程级事实：服务端自己可能还没察觉数据库已经退出，界面需要这个不依赖 Server 的信号。
-        server.put("database", ServerRuntimeService.databaseState());
-        server.put("databaseExitCode", ServerRuntimeService.databaseExitCode());
-        result.put("server", server);
-
-        // 服务进程重启后静态状态会回到「未配置」；已有 daemon 配置时按「已停止」返回，
-        // 不能把配置过的接入器说成没配置过。
-        String daemonState = ServerRuntimeService.daemonState;
-        int daemonComputerId = ServerRuntimeService.daemonComputerId;
-        if (ServerRuntimeService.DAEMON_UNCONFIGURED.equals(daemonState)) {
-            int configured = configuredComputerId();
-            if (configured > 0) {
-                daemonState = ServerRuntimeService.DAEMON_STOPPED;
-                daemonComputerId = configured;
-            }
-        }
-        JSObject daemon = new JSObject();
-        daemon.put("state", daemonState);
-        daemon.put("detail", ServerRuntimeService.daemonDetail == null ? "" : ServerRuntimeService.daemonDetail);
-        daemon.put("computerId", daemonComputerId > 0 ? daemonComputerId : null);
-        daemon.put("serverUrl", configuredServerUrl());
-        daemon.put("computerName", lastComputerName);
-        // online / connecting / offline / deleted / credential / unknown；null = 还没查过。
-        daemon.put("link", lastLink);
-        daemon.put("linkDetail", lastLinkDetail);
-        result.put("daemon", daemon);
-
-        AdbController adb = AdbController.get(getContext());
-        // getStatus 只读：连接由 AdbController 的看护/事件驱动，页面轮询不能顺带 startDiscovery/checkState。
-        boolean runtimeRunning = ServerRuntimeService.STATE_RUNNING.equals(ServerRuntimeService.state)
-                || ServerRuntimeService.DAEMON_RUNNING.equals(ServerRuntimeService.daemonState);
-        if (!runtimeRunning) adb.onRuntimeStopped();
-        JSObject adbStatus = new JSObject();
-        adbStatus.put("available", adb.available());
-        adbStatus.put("state", runtimeRunning ? AdbController.state : AdbController.STATE_NOT_READY);
-        adbStatus.put("detail", runtimeRunning && adb.detail() != null ? adb.detail() : "");
-        adbStatus.put("paired", adb.paired());
-        result.put("adb", adbStatus);
-
-        // 电池优化白名单：引导卡「已设置」的唯一判据。
-        PowerManager power = getContext().getSystemService(PowerManager.class);
-        JSObject battery = new JSObject();
-        battery.put("ignoring", power.isIgnoringBatteryOptimizations(getContext().getPackageName()));
-        // 系统对 App 子进程的数量清理是否已解除：状态直接读系统设置，不依赖无线调试；
-        // writable 只表示「现在能不能直接改」，不能改时页面仍可点（点了走配对/开无线调试）。
-        JSObject phantomGuard = new JSObject();
-        phantomGuard.put("enabled", phantomGuardEnabled());
-        phantomGuard.put("writable", runtimeRunning && "connected".equals(AdbController.state));
-        result.put("phantomGuard", phantomGuard);
-
-        result.put("battery", battery);
-
-        JSObject storage = new JSObject();
-        storage.put("state", storageState());
-        result.put("storage", storage);
-
-        result.put("mode", HostMode.read(getContext()));
-        result.put("autoStart", AutoStart.enabled(getContext()));
-        result.put("autoStartPlatform", autoStartPlatform());
-        result.put("version", com.beecodeai.app.BuildConfig.RUNTIME_BUILD_ID);
-
-        call.resolve(result);
+        forward(call, RuntimeIpc.M_GET_STATUS, args());
     }
 
-    /**
-     * 虚拟屏幕 / 浏览器的状态。和 getStatus 分开：页面只在能显示两个入口时才调它，
-     * 读 ScreenController 的同一份内存状态，不把 holder / 端口 / token 下发页面。
-     */
     @PluginMethod
     public void status(PluginCall call) {
-        ScreenController.Snapshot snapshot = null;
-        try {
-            snapshot = statusExecutor
-                    .submit(() -> ScreenController.get().snapshot())
-                    .get(VIEWER_STATUS_TIMEOUT_MS, TimeUnit.MILLISECONDS);
-        } catch (TimeoutException timeout) {
-            Log.w(TAG, "read screen status timed out");
-        } catch (Exception error) {
-            Log.w(TAG, "read screen status failed", error);
-        }
-        if (snapshot == null) {
-            call.resolve(unavailableViewerStatus());
-            return;
-        }
-        JSObject result = new JSObject();
-        result.put("deviceState", snapshot.deviceState);
-        result.put("screenState", snapshot.screenState);
-        result.put("browserState", snapshot.browserState);
-        call.resolve(result);
+        forward(call, RuntimeIpc.M_STATUS, args());
     }
 
-    /**
-     * 解除 / 恢复系统对 App 子进程的数量清理。
-     *
-     * <p>写系统设置必须借 shell 身份，走后端已配对的无线调试连接；写成功后回读系统值返回，
-     * 页面用回读值更新开关，不用点击值。失败把 adb 原始输出带回页面。
-     */
     @PluginMethod
     public void setPhantomGuard(PluginCall call) {
         Boolean enabled = call.getBoolean("enabled");
@@ -220,40 +129,15 @@ public class LocalRuntimePlugin extends Plugin {
             call.reject("enabled 必填", "InvalidParams");
             return;
         }
-        String output = AdbController.get(getContext()).setPhantomGuard(enabled);
-        if (output == null) {
-            call.reject("无线调试未连接", "PhantomGuardFailed");
-            return;
-        }
-        // 成败只看回读的系统值：settings 命令无论成败都可能打印内容（成功删 key 会打印 Deleted N rows）。
-        boolean applied = phantomGuardEnabled() == enabled;
-        if (!applied) {
-            // adb 原始输出已由 AdbController 写进 adb-control 日志；界面只给一句用户能读的话。
-            call.reject("未能修改，请重试", "PhantomGuardFailed");
-            return;
-        }
-        JSObject result = new JSObject();
-        result.put("enabled", enabled);
-        call.resolve(result);
-    }
-
-    /** 系统「幽灵进程清理」是否已被解除：值为 false 表示解除；未设置表示系统默认（限制生效）。 */
-    private boolean phantomGuardEnabled() {
+        JSONObject payload = new JSONObject();
         try {
-            String value = Settings.Global.getString(
-                    getContext().getContentResolver(), AdbController.PHANTOM_GUARD_KEY);
-            return "false".equals(value);
-        } catch (Exception error) {
-            // 极少数 ROM 会拦读取：按「未解除」显示，写入仍会走通道并回读真实值。
-            Log.w(TAG, "read phantom guard failed", error);
-            return false;
+            payload.put("enabled", enabled);
+        } catch (Exception ignored) {
+            // 布尔值不会序列化失败。
         }
+        forward(call, RuntimeIpc.M_SET_PHANTOM_GUARD, payload);
     }
 
-    /**
-     * 打开查看器：只读，没画面就返回 null，不创建屏幕、不启动浏览器。
-     * 超时按空态返回；如果 start 在超时后才完成，排在同一个线程里的收尾会立刻把流停掉。
-     */
     @PluginMethod
     public void startViewer(PluginCall call) {
         String source = call.getString("source");
@@ -261,32 +145,15 @@ public class LocalRuntimePlugin extends Plugin {
             call.reject("source 必须是 screen 或 browser", "InvalidSource");
             return;
         }
-        Future<String> future = viewerExecutor.submit(() -> ScreenController.get().startViewer(source));
-        String streamUrl;
+        JSONObject payload = new JSONObject();
         try {
-            streamUrl = future.get(VIEWER_CALL_TIMEOUT_MS, TimeUnit.MILLISECONDS);
-        } catch (TimeoutException timeout) {
-            future.cancel(true);
-            // start 可能还在原生侧跑：等它结束后立刻收尾，别让编码器一直开着。
-            viewerExecutor.execute(() -> {
-                try {
-                    ScreenController.get().stopViewer(source);
-                } catch (Exception error) {
-                    Log.w(TAG, "stop viewer after timeout failed", error);
-                }
-            });
-            Log.w(TAG, "start viewer timed out: " + source);
-            call.resolve(streamResult(null));
-            return;
-        } catch (Exception error) {
-            Log.w(TAG, "start viewer failed: " + source, error);
-            call.reject("读取画面失败，请重试。", "ViewerFailed", error);
-            return;
+            payload.put("source", source);
+        } catch (Exception ignored) {
+            // 字符串不会序列化失败。
         }
-        call.resolve(streamResult(streamUrl));
+        forward(call, RuntimeIpc.M_START_VIEWER, payload);
     }
 
-    /** 关闭查看器：停编码、释放浏览器查看标志；幂等，页面关闭时不因为失败卡住。 */
     @PluginMethod
     public void stopViewer(PluginCall call) {
         String source = call.getString("source");
@@ -294,264 +161,158 @@ public class LocalRuntimePlugin extends Plugin {
             call.reject("source 必须是 screen 或 browser", "InvalidSource");
             return;
         }
-        Future<?> future = viewerExecutor.submit(() -> ScreenController.get().stopViewer(source));
+        JSONObject payload = new JSONObject();
         try {
-            future.get(VIEWER_CALL_TIMEOUT_MS, TimeUnit.MILLISECONDS);
-        } catch (TimeoutException timeout) {
-            future.cancel(true);
-            Log.w(TAG, "stop viewer timed out: " + source);
-        } catch (Exception error) {
-            Log.w(TAG, "stop viewer failed: " + source, error);
+            payload.put("source", source);
+        } catch (Exception ignored) {
+            // 同上。
         }
-        call.resolve();
+        forward(call, RuntimeIpc.M_STOP_VIEWER, payload);
     }
 
     private boolean isViewerSource(String source) {
         return SOURCE_SCREEN.equals(source) || SOURCE_BROWSER.equals(source);
     }
 
-    /** 显式 null：JSONObject.put(key, null) 会删掉键，页面就分不清「没有流」和「没返回」。 */
-    private JSObject streamResult(String streamUrl) {
-        JSObject result = new JSObject();
-        result.put("streamUrl", streamUrl == null ? JSONObject.NULL : streamUrl);
-        return result;
-    }
-
-    /** 状态读不到时按空态返回：设备控制仍取第一行的真源，屏幕未打开、浏览器不可用。 */
-    private JSObject unavailableViewerStatus() {
-        JSObject result = new JSObject();
-        result.put("deviceState", AdbController.state);
-        result.put("screenState", "off");
-        result.put("browserState", "unavailable");
-        return result;
-    }
-
     @PluginMethod
     public void startServer(PluginCall call) {
         // 用户点了「启动服务」：从接入用法切回单独使用（接入失败留下的标记不能挡住启动）。
         HostMode.clear(getContext());
-        ServerRuntimeService.start(getContext());
-        call.resolve();
+        forward(call, RuntimeIpc.M_START_SERVER, args());
     }
 
     @PluginMethod
     public void stopServer(PluginCall call) {
-        // 「停止」是停整个本机服务：先停接入器，再停 PG / Server。
-        // stopRuntime 的 killChildren 明确把接入器排除在外（它是独立进程），
-        // 不先停就会留下一份还在跑、还连着已停服务的接入器。
-        ServerRuntimeService.stopDaemon();
-        ServerRuntimeService.stopRuntime();
-        getContext().stopService(new Intent(getContext(), ServerRuntimeService.class));
-        call.resolve();
+        // 停止顺序在 :server 内部完成：先停接入器、再停 PG/Server、最后 stopSelf。
+        forward(call, RuntimeIpc.M_STOP_SERVER, args());
     }
 
-    /**
-     * 接入已有服务器：预校验 + enroll 都在这里同步做完，失败直接让这次点击失败、界面就地给原因；
-     * 成功才写配置、切接入模式、拉起接入器（运行环境由服务端路径按需安装）。
-     */
     @PluginMethod
     public void connectDaemon(PluginCall call) {
-        String raw = call.getString("code");
-        String code = raw == null ? "" : raw.trim();
-        // 只有用户主动接入（接入配置页）才切接入模式；本机服务器给自己的接入器写配置时
-        // 传 host=server，不能把手机切成接入模式。
-        String host = call.getString("host", "daemon");
-        DaemonConnection.Config config;
-        String name;
-        String token;
+        JSONObject payload = new JSONObject();
         try {
-            config = DaemonConnection.decode(code);
-            DaemonConnection.Prepared prepared = DaemonConnection.prepare(config, code);
-            config = prepared.config;
-            name = prepared.name;
-            token = DaemonConnection.enroll(config);
-        } catch (DaemonConnection.Failure failure) {
-            call.reject(failure.getMessage());
-            return;
+            payload.put("code", call.getString("code"));
+            payload.put("host", call.getString("host", "daemon"));
+        } catch (Exception ignored) {
+            // 字符串不会序列化失败。
         }
-        String error = ServerRuntimeService.connectDaemon(
-                getContext(), config.serverUrl, config.computerId, token,
-                !"server".equals(host));
-        if (error != null) {
-            call.reject(error);
-            return;
-        }
-        lastComputerName = name;
-        lastLink = null;
-        lastLinkDetail = null;
-        JSObject result = new JSObject();
-        result.put("computerId", config.computerId);
-        if (name != null) result.put("name", name);
-        call.resolve(result);
+        forward(call, RuntimeIpc.M_CONNECT_DAEMON, payload);
     }
 
-    /**
-     * 刷新接入器健康与电脑名称：服务端自读给名称和在线结论，服务端不可达时用接入器
-     * 自己发布的注册状态区分「还在连」和「连不上」。只读，不改任何配置。
-     */
     @PluginMethod
     public void refreshComputerInfo(PluginCall call) {
-        JSONObject config = readJson(new File(getContext().getFilesDir(), "data/daemon/daemon-config.json"));
-        if (config == null) {
-            call.reject("还没有接入服务器", "NotConfigured");
-            return;
-        }
-        String serverUrl = config.optString("serverUrl", "");
-        String token = config.optString("computerToken", "");
-        int computerId = config.optInt("computerId", -1);
-        String link;
-        String detail = null;
-        boolean checked = false;
-        try {
-            DaemonConnection.Response response = DaemonConnection.postJson(
-                    serverUrl + "/api/daemon/computer/info", "{}", "Computer " + token);
-            if (response.status == 200) {
-                checked = true;
-                try {
-                    JSONObject body = new JSONObject(response.body);
-                    String name = body.optString("name", "");
-                    if (!name.isEmpty()) lastComputerName = name;
-                    link = body.optBoolean("online", false) ? "online" : localLink();
-                } catch (org.json.JSONException parseError) {
-                    // 响应不是预期结构：按查不到处理，不谎称已接入。
-                    link = localLink();
-                }
-            } else {
-                checked = true;
-                String code = DaemonConnection.codeOf(response.body);
-                if ("ComputerDeleted".equals(code)) {
-                    link = "deleted";
-                } else if ("ComputerTokenInvalid".equals(code) || "ComputerTokenMissing".equals(code)) {
-                    link = "credential";
-                } else if ("MethodNotFound".equals(code)) {
-                    link = "unknown";
-                } else {
-                    link = localLink();
-                    detail = "接入没有成功（HTTP " + response.status + "）。";
-                }
-            }
-        } catch (IOException error) {
-            link = localLink();
-        }
-        if ("deleted".equals(link)) detail = "这台电脑已在服务器上删除，退出后重新添加接入。";
-        else if ("credential".equals(link)) detail = "接入凭证已失效，退出后重新接入。";
-        else if ("superseded".equals(link)) detail = "接入器没有接管成功，停止后再启动即可恢复。";
-        else if ("blocked".equals(link) && detail == null) detail = "接入器被服务器拒绝，请退出后重新接入。";
-        lastLink = link;
-        lastLinkDetail = detail;
-        JSObject result = new JSObject();
-        result.put("computerId", computerId);
-        result.put("name", lastComputerName == null ? "" : lastComputerName);
-        result.put("link", link);
-        result.put("checked", checked);
-        if (detail != null) result.put("detail", detail);
-        call.resolve(result);
+        forward(call, RuntimeIpc.M_REFRESH_COMPUTER_INFO, args());
     }
 
-    /** 读接入器自己发布的注册状态；进程没在跑、文件缺失或端口不通都返回 null。 */
-    private String localRegisterState() {
-        if (!ServerRuntimeService.DAEMON_RUNNING.equals(ServerRuntimeService.daemonState)) return null;
-        JSONObject state = readJson(new File(getContext().getFilesDir(), "data/daemon/daemon.runtime.json"));
-        if (state == null) return null;
-        int port = state.optInt("port", -1);
-        if (port <= 0) return null;
-        HttpURLConnection connection = null;
-        try {
-            connection = (HttpURLConnection) new URL(
-                    "http://127.0.0.1:" + port + "/api/daemon/status").openConnection();
-            connection.setRequestMethod("GET");
-            connection.setConnectTimeout(800);
-            connection.setReadTimeout(800);
-            if (connection.getResponseCode() != 200) return null;
-            StringBuilder body = new StringBuilder();
-            try (BufferedReader reader = new BufferedReader(
-                    new InputStreamReader(connection.getInputStream(), StandardCharsets.UTF_8))) {
-                String line;
-                while ((line = reader.readLine()) != null) body.append(line);
-            }
-            JSONObject control = new JSONObject(body.toString()).optJSONObject("computerControl");
-            JSONObject register = control == null ? null : control.optJSONObject("register");
-            return register == null ? null : register.optString("state", null);
-        } catch (Exception error) {
-            return null;
-        } finally {
-            if (connection != null) connection.disconnect();
-        }
-    }
-
-    /**
-     * 没有服务端在线结论时的本地判断：registering 是还在连，retrying 是上次失败、等下次
-     * 重试（按未接入展示），blocked 是被拒；刚拉起接入器的宽限期内按接入中显示，不把
-     * 「还没连上」误报成「连不上」。
-     */
-    private String localLink() {
-        String register = localRegisterState();
-        if ("deleted".equals(register)) return "deleted";
-        if ("superseded".equals(register)) return "superseded";
-        if ("blocked".equals(register) || "configuration_error".equals(register)) return "blocked";
-        // 刚拉起接入器的一小段时间内，无论注册处于哪一步都按接入中显示：
-        // 第一次注册可能因为上一条隧道还没超时而失败一次，那不是「连不上」。
-        long startedAt = ServerRuntimeService.daemonStartedAt;
-        if (ServerRuntimeService.DAEMON_RUNNING.equals(ServerRuntimeService.daemonState)
-                && startedAt > 0 && System.currentTimeMillis() - startedAt < CONNECT_GRACE_MS)
-            return "connecting";
-        if ("registered".equals(register) || "registering".equals(register)) return "connecting";
-        // retrying = 上次失败、在退避等待：用户要看到「未接入」，否则服务器不可达时永远在转圈。
-        return "offline";
-    }
-
-    private static JSONObject readJson(File file) {
-        if (!file.isFile()) return null;
-        try {
-            return new JSONObject(new String(Files.readAllBytes(file.toPath()), StandardCharsets.UTF_8));
-        } catch (Exception ignored) {
-            return null;
-        }
-    }
-
-    /** 启动已配置的接入器；服务器可以没在跑。 */
     @PluginMethod
     public void startDaemon(PluginCall call) {
-        // 先置状态再递启动意图：界面在这之后会立刻重读一次状态，读到旧值就不会再自动复查。
-        ServerRuntimeService.markDaemonStarting();
-        // 链接结论也置成过渡态：上一次的「未接入」是停止前的旧结论，留着会让页面按 30 秒
-        // 节拍等下一次复查，启动后先显示半分钟「未连上服务器」。
-        lastLink = "connecting";
-        lastLinkDetail = null;
-        ServerRuntimeService.startDaemonOnly(getContext());
-        call.resolve();
+        forward(call, RuntimeIpc.M_START_DAEMON, args());
     }
 
-    /** 只停接入器，本机服务器不动。 */
     @PluginMethod
     public void stopDaemon(PluginCall call) {
-        ServerRuntimeService.stopDaemon();
-        call.resolve();
+        forward(call, RuntimeIpc.M_STOP_DAEMON, args());
     }
 
-    /** 退出服务器：停接入器并删掉配置码 / 接入器配置，下次不会按旧码连回。 */
     @PluginMethod
     public void uninstallDaemon(PluginCall call) {
-        ServerRuntimeService.uninstallDaemon(getContext());
-        lastComputerName = null;
-        lastLink = null;
-        lastLinkDetail = null;
-        call.resolve();
+        forward(call, RuntimeIpc.M_UNINSTALL_DAEMON, args());
     }
 
     @PluginMethod
     public void refreshAdb(PluginCall call) {
-        AdbController adb = AdbController.get(getContext());
-        // 显式用户动作：发现器可能被系统停掉/置空，先确保发现启动，再发起一次有明确触发的尝试。
-        adb.startDiscovery();
-        adb.refresh(true);
-        call.resolve();
+        forward(call, RuntimeIpc.M_REFRESH_ADB, args());
     }
 
     @PluginMethod
+    public void enableAdb(PluginCall call) {
+        forward(call, RuntimeIpc.M_ENABLE_ADB, args());
+    }
+
+    @PluginMethod
+    public void disableAdb(PluginCall call) {
+        forward(call, RuntimeIpc.M_DISABLE_ADB, args());
+    }
+
+    @PluginMethod
+    public void pairAdb(PluginCall call) {
+        String code = call.getString("code");
+        if (code == null || !code.trim().matches("\\d{6}")) {
+            call.reject("配对码是 6 位数字", "InvalidPairingCode");
+            return;
+        }
+        JSONObject payload = new JSONObject();
+        try {
+            payload.put("code", code);
+        } catch (Exception ignored) {
+            // 字符串不会序列化失败。
+        }
+        forward(call, RuntimeIpc.M_PAIR_ADB, payload);
+    }
+
+    /**
+     * 一键导出加密备份。
+     *
+     * <p>写入公共下载目录在 Android 8/9 需要存储权限：先在停服务之前申请，
+     * 拒绝就直接回错误，服务保持运行。
+     */
+    @PluginMethod
+    public void backupExport(PluginCall call) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q
+                && getPermissionState("storage") != PermissionState.GRANTED) {
+            requestPermissionForAlias("storage", call, "backupStoragePermission");
+            return;
+        }
+        startBackup(call);
+    }
+
+    @PermissionCallback
+    private void backupStoragePermission(PluginCall call) {
+        if (getPermissionState("storage") != PermissionState.GRANTED) {
+            call.reject("没有存储权限，无法保存备份。请允许「存储」权限后重试。",
+                    "BACKUP_PERMISSION_DENIED");
+            return;
+        }
+        startBackup(call);
+    }
+
+    private void startBackup(PluginCall call) {
+        JSONObject payload = new JSONObject();
+        try {
+            payload.put("password", call.getString("password"));
+        } catch (Exception ignored) {
+            // 字符串不会序列化失败。
+        }
+        forward(call, RuntimeIpc.M_BACKUP_EXPORT, payload);
+    }
+
+    @PluginMethod
+    public void backupStatus(PluginCall call) {
+        forward(call, RuntimeIpc.M_BACKUP_STATUS, args());
+    }
+
+    @PluginMethod
+    public void backupCancel(PluginCall call) {
+        forward(call, RuntimeIpc.M_BACKUP_CANCEL, args());
+    }
+
+    /**
+     * 打开系统「开发者选项」。
+     *
+     * <p>直接 startActivity：这个页面是本进程能自行打开的，不需要 adb 通道；
+     * 走 {@link AdbController} 会在这个进程里再建一个单例，和服务进程抢同一个无线调试端口。
+     */
+    @PluginMethod
     public void openDeveloperSettings(PluginCall call) {
-        AdbController.get(getContext()).openDeveloperSettings();
-        call.resolve();
+        try {
+            Intent intent = new Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            getContext().startActivity(intent);
+            call.resolve();
+        } catch (Exception error) {
+            Log.w(TAG, "open developer settings failed", error);
+            call.reject("打不开开发者选项，请手动到系统设置里打开。", "OpenSettingsFailed");
+        }
     }
 
     /**
@@ -611,78 +372,6 @@ public class LocalRuntimePlugin extends Plugin {
         call.resolve();
     }
 
-    /** 重新开启设备控制：允许自动重连。 */
-    @PluginMethod
-    public void enableAdb(PluginCall call) {
-        AdbController.get(getContext()).enable();
-        call.resolve();
-    }
-
-    /** 关闭设备控制：断开当前连接，重启后也不自动连。 */
-    @PluginMethod
-    public void disableAdb(PluginCall call) {
-        AdbController.get(getContext()).disable();
-        call.resolve();
-    }
-
-    @PluginMethod
-    public void pairAdb(PluginCall call) {
-        String code = call.getString("code");
-        if (code == null || !code.trim().matches("\\d{6}")) {
-            call.reject("配对码是 6 位数字", "InvalidPairingCode");
-            return;
-        }
-        AdbController.get(getContext()).pair(code.trim(),
-                () -> getActivity().runOnUiThread(call::resolve));
-    }
-
-    /**
-     * 一键导出加密备份。
-     *
-     * 写入公共下载目录在 Android 8/9 需要存储权限：先在停服务之前申请，
-     * 拒绝就直接回错误，服务保持运行（见提案 3.5）。
-     */
-    @PluginMethod
-    public void backupExport(PluginCall call) {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q
-                && getPermissionState("storage") != PermissionState.GRANTED) {
-            requestPermissionForAlias("storage", call, "backupStoragePermission");
-            return;
-        }
-        startBackup(call);
-    }
-
-    @PermissionCallback
-    private void backupStoragePermission(PluginCall call) {
-        if (getPermissionState("storage") != PermissionState.GRANTED) {
-            call.reject("没有存储权限，无法保存备份。请允许「存储」权限后重试。",
-                    "BACKUP_PERMISSION_DENIED");
-            return;
-        }
-        startBackup(call);
-    }
-
-    private void startBackup(PluginCall call) {
-        try {
-            BackupJob.start(getContext(), call.getString("password"));
-            call.resolve();
-        } catch (BackupJob.Failure failure) {
-            call.reject(failure.getMessage(), failure.code);
-        }
-    }
-
-    /** 导出状态唯一真源；进程被杀后由 BackupJob 读持久化 phase 给出结果。 */
-    @PluginMethod
-    public void backupStatus(PluginCall call) {
-        call.resolve(toJs(BackupJob.status(getContext())));
-    }
-
-    @PluginMethod
-    public void backupCancel(PluginCall call) {
-        BackupJob.cancel();
-        call.resolve();
-    }
-
     /** 系统「自启动」引导的平台：华为且手机管家首页可解析才算 huawei，其余 default。 */
     private String autoStartPlatform() {
         if ("HUAWEI".equalsIgnoreCase(Build.MANUFACTURER)) {
@@ -691,7 +380,7 @@ public class LocalRuntimePlugin extends Plugin {
                 return PLATFORM_HUAWEI;
             }
         }
-        return PLATFORM_DEFAULT;
+        return "default";
     }
 
     private Intent huaweiManagerIntent() {
@@ -735,89 +424,6 @@ public class LocalRuntimePlugin extends Plugin {
     public void openAppSettings(PluginCall call) {
         getContext().startActivity(appInfoIntent());
         call.resolve();
-    }
-
-    @Override
-    public void load() {
-        BackupJob.setListener((status, terminal) -> {
-            if (getActivity() == null) return;
-            getActivity().runOnUiThread(() -> notifyListeners(
-                    terminal ? "backupResult" : "backupProgress", toJs(status)));
-        });
-    }
-
-    @Override
-    protected void handleOnDestroy() {
-        BackupJob.setListener(null);
-        // 桥销毁后这些线程不再有人用；留着会跟着 WebView 重建一次次累积。
-        statusExecutor.shutdownNow();
-        viewerExecutor.shutdownNow();
-        super.handleOnDestroy();
-    }
-
-    private JSObject toJs(org.json.JSONObject status) {
-        JSObject result = new JSObject();
-        result.put("state", status.optString("state", "idle"));
-        Object phase = status.opt("phase");
-        result.put("phase", phase == org.json.JSONObject.NULL ? null : phase);
-        org.json.JSONObject progress = status.optJSONObject("progress");
-        JSObject ratio = new JSObject();
-        ratio.put("processed", progress == null ? 0 : progress.optLong("processed"));
-        ratio.put("total", progress == null ? 0 : progress.optLong("total"));
-        result.put("progress", ratio);
-        Object displayPath = status.opt("displayPath");
-        result.put("displayPath", displayPath == org.json.JSONObject.NULL ? null : displayPath);
-        Object error = status.opt("error");
-        result.put("error", error == org.json.JSONObject.NULL ? null : error);
-        Object lastResult = status.opt("lastResult");
-        result.put("lastResult", lastResult == org.json.JSONObject.NULL ? null : lastResult);
-        return result;
-    }
-
-    /** 读 data/daemon/daemon-config.json 里的电脑编号；没有配置返回 -1。 */
-    private int configuredComputerId() {
-        File config = new File(getContext().getFilesDir(), "data/daemon/daemon-config.json");
-        if (!config.isFile()) return -1;
-        try {
-            JSONObject json = new JSONObject(new String(
-                    Files.readAllBytes(config.toPath()), StandardCharsets.UTF_8));
-            return json.optInt("computerId", -1);
-        } catch (Exception ignored) {
-            return -1;
-        }
-    }
-
-    /** 运行环境是否已安装（标记文件 + node 可执行文件）。 */
-    private boolean runtimeInstalled() {
-        File root = RuntimeInstaller.runtimeDir(getContext());
-        return new File(root, ".installed").isFile() && new File(root, "usr/bin/node").isFile();
-    }
-
-    /** 已配置接入器的 serverUrl；没有配置返回 null。 */
-    private String configuredServerUrl() {
-        File config = new File(getContext().getFilesDir(), "data/daemon/daemon-config.json");
-        if (!config.isFile()) return null;
-        try {
-            JSONObject json = new JSONObject(new String(
-                    Files.readAllBytes(config.toPath()), StandardCharsets.UTF_8));
-            return json.optString("serverUrl", null);
-        } catch (Exception ignored) {
-            return null;
-        }
-    }
-
-    /** 可被其他设备访问的地址；空数组表示「仅本机」（界面不显示回环地址）。 */
-    private JSArray addresses() {
-        JSArray result = new JSArray();
-        if (!ServerRuntimeService.STATE_RUNNING.equals(ServerRuntimeService.state)) return result;
-        for (LocalAddresses.Address address :
-                LocalAddresses.list(getContext(), RuntimePorts.current().server)) {
-            JSObject item = new JSObject();
-            item.put("url", address.url);
-            item.put("type", address.type);
-            result.put(item);
-        }
-        return result;
     }
     /** 诊断日志的一段：本机服务侧的一个日志文件。 */
     private static final class LogSegment {

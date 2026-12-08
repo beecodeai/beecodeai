@@ -599,6 +599,8 @@ public class ServerRuntimeService extends Service {
     private boolean browserBound;
     /** 环境里唯一的控制端口 + 虚拟屏幕状态（App 主进程内存，单一真源）。 */
     private ScreenController screenController;
+    /** UI 进程的命令通道；只在 :server 进程里非空。 */
+    private ServerRuntimeIpc ipc;
     private BrowserCoordinator browserCoordinator;
     private LocalControlServer localControlServer;
     private volatile boolean serviceDestroyed;
@@ -649,6 +651,32 @@ public class ServerRuntimeService extends Service {
         Thread cleanup = new Thread(screenController::cleanupStale, "screen-stale-cleanup");
         cleanup.setDaemon(true);
         cleanup.start();
+        // UI 进程的命令通道：本进程是这些静态状态的唯一持有者，插件只能经它读写。
+        ipc = new ServerRuntimeIpc(this);
+        // 备份进度/结果在 :server 里产生，推回 UI 进程由插件转成 notifyListeners。
+        LocalRuntimeStatus.setBackupEvents((name, payload) -> {
+            ServerRuntimeIpc current = ipc;
+            if (current != null) current.emitEvent(name, payload);
+        });
+        BackupJob.setListener((status, terminal) -> {
+            try {
+                LocalRuntimeStatus.emitBackupEvent(terminal, status);
+            } catch (Exception error) {
+                Log.w(TAG, "forward backup event failed", error);
+            }
+        });
+    }
+
+    /**
+     * 绑定返回命令通道。
+     *
+     * <p>绑定只建立查询/命令通道，不启动运行时：服务是否在跑仍由 start/stop 命令决定，
+     * 与改造前「插件只读状态、启动由用户点」的语义一致。
+     */
+    @Override
+    public IBinder onBind(Intent intent) {
+        if (ipc == null) ipc = new ServerRuntimeIpc(this);
+        return ipc.messenger().getBinder();
     }
 
     @Override
@@ -2368,8 +2396,4 @@ public class ServerRuntimeService extends Service {
         super.onDestroy();
     }
 
-    @Override
-    public IBinder onBind(Intent intent) {
-        return null;
-    }
 }
