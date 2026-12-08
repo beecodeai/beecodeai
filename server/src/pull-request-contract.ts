@@ -89,6 +89,7 @@ export const mergeResult = inbound({
       'timeout',
       'unavailable',
       'rejected',
+      'not_found',
       'invalid_output',
       'output_overflow',
       'unknown',

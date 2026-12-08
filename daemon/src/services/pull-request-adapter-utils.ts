@@ -69,10 +69,24 @@ export function parseCommandJsonArray(result: PullRequestCommandResult): unknown
   return parsed
 }
 
+/**
+ * 平台明确回答「对象不存在」的固定形态：HTTP 404、GitHub GraphQL 解析不到仓库/变更、
+ * 平台 CLI 的 not found。放在超时/认证/网络之后判断，避免抢走 DNS、连接类报错。
+ */
+const NOT_FOUND_PATTERN =
+  /\b404\b|could not resolve to (?:a )?(?:repository|pull ?request|issue)|(?:^|[^\w])not found\b/i
+
 export function classifyFailure(
   diagnostic: string,
   killed: boolean | undefined,
+  httpStatus?: number | null,
 ): PullRequestFailureReason {
+  if (httpStatus !== undefined && httpStatus !== null) {
+    if (httpStatus === 404) return 'not_found'
+    if (httpStatus === 401 || httpStatus === 403) return 'unauthenticated'
+    if (httpStatus === 429 || httpStatus >= 500) return 'unavailable'
+    if (httpStatus >= 400) return 'rejected'
+  }
   if (killed || /timed?\s*out|超时/i.test(diagnostic)) return 'timeout'
   if (
     /auth|login|credential|token|unauthorized|forbidden|401|403|未认证|未登录/i.test(diagnostic)
@@ -84,6 +98,7 @@ export function classifyFailure(
   ) {
     return 'unavailable'
   }
+  if (NOT_FOUND_PATTERN.test(diagnostic)) return 'not_found'
   return diagnostic ? 'rejected' : 'unknown'
 }
 

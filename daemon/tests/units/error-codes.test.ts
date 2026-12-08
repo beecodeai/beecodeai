@@ -29,6 +29,10 @@ describe('errorCodeToHttpStatus', () => {
     expect(errorCodeToHttpStatus('PermissionDenied')).toBe(403)
     expect(errorCodeToHttpStatus('RuntimeInterruptFailed')).toBe(500)
     expect(errorCodeToHttpStatus('RepoUseFailed')).toBe(500)
+    expect(errorCodeToHttpStatus('PullRequestNotFound')).toBe(404)
+    expect(errorCodeToHttpStatus('RepoNotFound')).toBe(404)
+    expect(errorCodeToHttpStatus('PullRequestViewFailed')).toBe(500)
+    expect(errorCodeToHttpStatus('PullRequestListFailed')).toBe(500)
   })
 
   it('未知码兜底 500', () => {

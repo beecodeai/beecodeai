@@ -56,6 +56,7 @@ export type PullRequestFailureReason =
   | 'timeout'
   | 'unavailable'
   | 'rejected'
+  | 'not_found'
   | 'invalid_output'
   | 'unknown'
   | 'output_overflow'

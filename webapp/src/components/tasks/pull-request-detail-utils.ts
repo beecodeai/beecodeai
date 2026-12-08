@@ -133,6 +133,14 @@ export function formatPullRequestError(error: unknown): PullRequestErrorPresenta
       diagnostic,
       computerName,
     }
+  if (data.reason === 'not_found') {
+    return {
+      title: `${platform} 变更不存在`,
+      guidance: '请确认链接正确并稍后重试；持续失败时请检查执行电脑上的平台账号是否有访问权限。',
+      diagnostic,
+      computerName,
+    }
+  }
   if (data.reason === 'invalid_output') {
     return {
       title: `${platform} 返回了无法识别的结果`,
@@ -150,6 +158,7 @@ export function mergeFailureText(
   if (reason === 'unauthenticated') return '平台登录已失效，请在目标电脑重新登录'
   if (reason === 'timeout') return '平台命令执行超时'
   if (reason === 'unavailable') return '平台暂时无法访问'
+  if (reason === 'not_found') return '平台没有找到这个变更'
   if (reason === 'invalid_output') return '平台工具返回了无法识别的结果'
   if (reason === 'rejected') return '平台拒绝了本次合并'
   if (reason === 'unknown') return '平台命令执行失败'

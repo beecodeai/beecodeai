@@ -84,6 +84,7 @@ export interface PullRequestMergeResult {
     | 'timeout'
     | 'unavailable'
     | 'rejected'
+    | 'not_found'
     | 'invalid_output'
     | 'unknown'
     | null

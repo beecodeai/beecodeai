@@ -415,9 +415,16 @@ describe('TeaPullRequestAdapter', () => {
     await expect(adapter.view(ref)).rejects.toMatchObject({ reason: 'unauthenticated' })
   })
 
-  it('maps an exit-0 HTTP 404 to unavailable (tea api does not fail the process)', async () => {
+  it('maps an exit-0 HTTP 404 to not_found (tea api does not fail the process)', async () => {
     const { adapter } = build({ [DETAIL]: httpError(404) })
-    await expect(adapter.view(ref)).rejects.toMatchObject({ reason: 'unavailable' })
+    await expect(adapter.view(ref)).rejects.toMatchObject({ reason: 'not_found' })
+  })
+
+  it('keeps rate limiting and server failures as unavailable, not not_found', async () => {
+    for (const status of [429, 500, 503]) {
+      const { adapter } = build({ [DETAIL]: httpError(status) })
+      await expect(adapter.view(ref)).rejects.toMatchObject({ reason: 'unavailable' })
+    }
   })
 
   it('maps an exit-0 HTTP 401 to unauthenticated', async () => {

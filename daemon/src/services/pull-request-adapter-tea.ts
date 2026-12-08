@@ -196,14 +196,14 @@ export class TeaPullRequestAdapter implements PullRequestPlatformAdapter {
     }
     const status = httpStatus(result)
     if (!result.succeeded || (status !== null && status >= 400)) {
+      const diagnostic = await this.mergeFailureDiagnostic(ref, result, status)
       return {
         succeeded: false,
         exit_code: status ?? result.exit_code,
         stdout: '',
         stderr: result.stderr,
-        diagnostic: await this.mergeFailureDiagnostic(ref, result, status),
-        failure_reason:
-          status !== null ? giteaFailureReason(status) : (result.failure_reason ?? 'unknown'),
+        diagnostic,
+        failure_reason: teaFailureReason(result, status, diagnostic ?? ''),
       }
     }
     if (tryParseObject(result.raw_stdout ?? result.stdout)?.merged === false)
@@ -287,12 +287,12 @@ export class TeaPullRequestAdapter implements PullRequestPlatformAdapter {
     })
     const status = httpStatus(result)
     if (result.succeeded && (status === null || status < 400)) return result
+    const diagnostic = diagnosticText(result) ?? result.diagnostic ?? 'tea 命令执行失败'
     return {
       ...result,
       succeeded: false,
-      diagnostic: diagnosticText(result) ?? result.diagnostic ?? 'tea 命令执行失败',
-      failure_reason:
-        status !== null ? giteaFailureReason(status) : (result.failure_reason ?? 'unknown'),
+      diagnostic,
+      failure_reason: teaFailureReason(result, status, diagnostic),
     }
   }
 
@@ -592,14 +592,10 @@ function assertTeaSuccess(result: PullRequestCommandResult): void {
 }
 
 function teaCommandError(result: PullRequestCommandResult): PullRequestCommandError {
-  const status = httpStatus(result)
-  const reason =
-    status !== null
-      ? giteaFailureReason(status)
-      : (result.failure_reason ?? classifyFailure(result.diagnostic ?? '', false))
+  const diagnostic = diagnosticText(result) ?? result.diagnostic ?? 'tea 命令执行失败'
   return new PullRequestCommandError(
-    diagnosticText(result) ?? result.diagnostic ?? 'tea 命令执行失败',
-    reason,
+    diagnostic,
+    teaFailureReason(result, httpStatus(result), diagnostic),
   )
 }
 
@@ -612,11 +608,14 @@ function httpStatus(result: PullRequestCommandResult): number | null {
   return null
 }
 
-function giteaFailureReason(status: number): PullRequestFailureReason {
-  if (status === 401 || status === 403) return 'unauthenticated'
-  if (status === 404 || status === 429 || status >= 500) return 'unavailable'
-  if (status >= 400) return 'rejected'
-  return 'unknown'
+/** 有 HTTP 状态行时以状态为准（404 = 对象不存在），没有才回退到命令自身的分类。 */
+function teaFailureReason(
+  result: PullRequestCommandResult,
+  status: number | null,
+  diagnostic: string,
+): PullRequestFailureReason {
+  if (status !== null) return classifyFailure(diagnostic, false, status)
+  return result.failure_reason ?? classifyFailure(diagnostic, false)
 }
 
 function diagnosticText(result: PullRequestCommandResult): string | null {

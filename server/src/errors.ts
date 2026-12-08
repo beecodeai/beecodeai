@@ -34,6 +34,10 @@ export const ErrorCode = {
   PullRequestComputerRequired: 'PullRequestComputerRequired',
   PullRequestComputerUnavailable: 'PullRequestComputerUnavailable',
   PullRequestFilterUnsupported: 'PullRequestFilterUnsupported',
+  /** 平台明确回答"变更不存在"（HTTP 404）：不是服务器错误，也不是电脑端故障。 */
+  PullRequestNotFound: 'PullRequestNotFound',
+  /** 平台明确回答"仓库不存在或不可见"（pr list / pr create 的 404）。 */
+  RepoNotFound: 'RepoNotFound',
   RepoComputerMismatch: 'RepoComputerMismatch',
   AttachmentNotReady: 'AttachmentNotReady',
   AttachmentReferenceMismatch: 'AttachmentReferenceMismatch',
@@ -204,6 +208,8 @@ export function errorCodeToHttpStatus(code: string): number {
     PullRequestComputerRequired: 409,
     PullRequestComputerUnavailable: 409,
     PullRequestFilterUnsupported: 400,
+    PullRequestNotFound: 404,
+    RepoNotFound: 404,
     RepoComputerMismatch: 409,
     ObjectAlreadyExists: 409,
     ObjectModified: 409,

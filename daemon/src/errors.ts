@@ -49,6 +49,10 @@ export const ErrorCode = {
   PullRequestMergeFailed: 'PullRequestMergeFailed',
   PullRequestCreateFailed: 'PullRequestCreateFailed',
   PullRequestListFailed: 'PullRequestListFailed',
+  /** 平台明确回答"变更不存在"（HTTP 404 / 平台报错）：不是电脑端故障，也不再是服务器错误 */
+  PullRequestNotFound: 'PullRequestNotFound',
+  /** 平台明确回答"仓库不存在或不可见"（pr list / pr create 的 404） */
+  RepoNotFound: 'RepoNotFound',
   PullRequestFilterUnsupported: 'PullRequestFilterUnsupported',
 
   // 权限
@@ -108,6 +112,8 @@ const ERROR_CODE_TO_HTTP_STATUS: Record<ErrorCodeValue, number> = {
   PullRequestMergeFailed: 500,
   PullRequestCreateFailed: 400,
   PullRequestListFailed: 500,
+  PullRequestNotFound: 404,
+  RepoNotFound: 404,
   PullRequestFilterUnsupported: 400,
   PermissionDenied: 403,
   CredentialMissing: 401,

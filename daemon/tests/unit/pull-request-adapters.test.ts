@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
+import { classifyFailure } from '../../src/services/pull-request-adapter-utils.js'
 import {
   createPullRequestAdapterRegistry,
   type PullRequestBodyReadResult,
@@ -1770,3 +1771,40 @@ function jsonSuccess(value: unknown): PullRequestCommandResult {
   const json = JSON.stringify(value)
   return { ...success, raw_stdout: json, stdout: json }
 }
+
+describe('pull request failure classification', () => {
+  it.each([
+    [
+      'GitHub GraphQL missing repository',
+      "GraphQL: Could not resolve to a Repository with the name 'acme/missing'. (repository)",
+    ],
+    [
+      'GitHub GraphQL missing change',
+      'GraphQL: Could not resolve to a PullRequest with the number of 42.',
+    ],
+    [
+      'GitLab 404',
+      'GET https://gitlab.com/api/v4/projects/1/merge_requests/42: 404 {message: 404 Not Found}',
+    ],
+    ['Gitea body message', 'not found'],
+  ])('maps %s to not_found', (_label, diagnostic) => {
+    expect(classifyFailure(diagnostic, false)).toBe('not_found')
+  })
+
+  it.each([
+    ['connection refused', 'connect: connection refused', 'unavailable'],
+    ['DNS lookup failure', 'dial tcp: lookup gitlab.com: no such host', 'rejected'],
+    ['authentication failure', 'HTTP 401: Unauthorized', 'unauthenticated'],
+    ['gateway failure', 'HTTP 502: Bad Gateway', 'unavailable'],
+    ['empty diagnostic', '', 'unknown'],
+  ])('keeps a real %s out of not_found', (_label, diagnostic, expected) => {
+    expect(classifyFailure(diagnostic, false)).toBe(expected)
+  })
+
+  it('trusts the platform HTTP status over the diagnostic text', () => {
+    expect(classifyFailure('boom', false, 404)).toBe('not_found')
+    expect(classifyFailure('not found', false, 401)).toBe('unauthenticated')
+    expect(classifyFailure('not found', false, 500)).toBe('unavailable')
+    expect(classifyFailure('not found', false, 422)).toBe('rejected')
+  })
+})
