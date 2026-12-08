@@ -388,6 +388,53 @@ describe('pi bash background extension promoted results', () => {
     }
   }, 30_000)
 
+  it('does not rewrite results of the real read/grep tools when they read this source', async () => {
+    const piCli = spawnSync('which', ['pi'], { encoding: 'utf8' }).stdout.trim()
+    const piPackageRoot = dirname(dirname(dirname(realpathSync(piCli))))
+    const { toolResultHook, shutdown } = await loadExtension({
+      foregroundWaitSeconds: 1,
+      defaultTimeoutSeconds: 5,
+      maxTimeoutSeconds: 10,
+    })
+    try {
+      const sdk = (await import(pathToFileURL(join(piPackageRoot, 'dist/index.js')).href)) as {
+        createReadToolDefinition: (
+          cwd: string,
+          options?: Record<string, unknown>,
+        ) => { execute: (id: string, args: Record<string, unknown>) => Promise<ToolResult> }
+        createGrepToolDefinition: (
+          cwd: string,
+          options?: Record<string, unknown>,
+        ) => { execute: (id: string, args: Record<string, unknown>) => Promise<ToolResult> }
+      }
+      const cwd = join(process.cwd(), '..')
+      const javaScriptRuntimeRoot = join(process.cwd(), 'src', 'runtime', 'pi')
+
+      // 真跑 read：读扩展源码本身，源码里就写着那句 promoted 文案。
+      const readTool = sdk.createReadToolDefinition(javaScriptRuntimeRoot)
+      const readResult = await readTool.execute('read-1', {
+        path: 'bash-background-extension.ts',
+      })
+      expect(readResult.content.map((block) => block.text).join('')).toContain(
+        'Moved to background after',
+      )
+      expect(applyHook(toolResultHook, 'read', readResult)).toBe(readResult)
+
+      // 真跑 grep：在 daemon/src 里搜这句话。
+      const grepTool = sdk.createGrepToolDefinition(cwd)
+      const grepResult = await grepTool.execute('grep-1', {
+        pattern: 'Moved to background',
+        path: join(cwd, 'daemon', 'src'),
+      })
+      expect(grepResult.content.map((block) => block.text).join('')).toContain(
+        'bash-background-extension.ts',
+      )
+      expect(applyHook(toolResultHook, 'grep', grepResult)).toBe(grepResult)
+    } finally {
+      shutdown()
+    }
+  }, 60_000)
+
   it('does not rewrite read or grep results that mention the promoted marker', async () => {
     const { toolResultHook, shutdown } = await loadExtension({
       foregroundWaitSeconds: 1,
