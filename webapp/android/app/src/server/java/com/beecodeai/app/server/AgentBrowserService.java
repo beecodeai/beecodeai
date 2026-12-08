@@ -145,8 +145,6 @@ public class AgentBrowserService extends Service {
 
     private boolean supported;
     private volatile boolean destroyed;
-    /** 编码器边界只查一次（进程内不变）；读不到能力时不缓存，下次再试。 */
-    private volatile BrowserViewport.EncoderCapability encoderCapability;
     private String controlToken;
     /** 状态请求在 manager 队列外读这个字段：建实例的 15 秒不能挡住 /api/browser/status。 */
     private volatile String browserState = STATE_IDLE;
@@ -535,14 +533,19 @@ public class AgentBrowserService extends Service {
      * 调用方不要持锁，且必须在 manager 线程上。
      */
     private void ensureViewport(Integer requestCssWidth, Integer requestCssHeight) throws ApiException {
-        BrowserViewport.EncoderCapability capability = capability();
+        BrowserViewport.EncoderProbe probe = probe();
         BrowserViewport current = instanceUsable() ? viewport : null;
         BrowserViewport target = BrowserViewport.resolve(
-                current, requestCssWidth, requestCssHeight, screenViewport(), capability, VIEWER_FPS);
+                current, requestCssWidth, requestCssHeight, screenViewport(), probe, VIEWER_FPS);
         if (current != null && target.sameSize(current)) return;
-        if (!capability.supports(target.physicalWidth(), target.physicalHeight(), VIEWER_FPS)) {
+        BrowserViewport.ProbeResult result = probe.probe(target.physicalWidth(), target.physicalHeight(), VIEWER_FPS);
+        if (!BrowserViewport.allowed(result)) {
             // 尺寸是用户显式给的才对不上：此时不建实例，原实例（如果有）保持不动。
             throw new ApiException(400, "InvalidParams", target.describeLimit(VIEWER_FPS), null);
+        }
+        if (result == BrowserViewport.ProbeResult.PROBE_FAILED) {
+            // 试编本身没跑起来（codec 忙 / 没有编码器）：放行，真编不出来由 viewer/on 报。
+            Log.w(TAG, "viewport probe failed, allowing " + target + " (viewer/on 会给出真实结果)");
         }
         closeInstance();
         createInstance(target);
@@ -577,13 +580,9 @@ public class AgentBrowserService extends Service {
         return BrowserViewport.ofScreen(mode.getPhysicalWidth(), mode.getPhysicalHeight());
     }
 
-    /** 编码器边界：问一次缓存一次（同一尺寸反复问没有意义，重建实例本身就要几秒）。 */
-    private BrowserViewport.EncoderCapability capability() {
-        BrowserViewport.EncoderCapability cached = encoderCapability;
-        if (cached != null) return cached;
-        BrowserViewport.EncoderCapability queried = this::encoderAccepts;
-        encoderCapability = queried;
-        return queried;
+    /** 编码器边界：策略是纯函数（每次问都新建 codec 试编），不缓存结果。 */
+    private BrowserViewport.EncoderProbe probe() {
+        return this::probeEncoder;
     }
 
     /**
@@ -593,21 +592,34 @@ public class AgentBrowserService extends Service {
      * <p>不能用 {@code VideoCapabilities} 的声明范围当边界：这台机声明高度上限 2160，
      * 实测 2240、3376 都能编，声明值会把用户本来能用的画布拒掉。
      */
-    private boolean encoderAccepts(int physicalWidth, int physicalHeight, int fps) {
-        MediaCodec codec = null;
+    private BrowserViewport.ProbeResult probeEncoder(int physicalWidth, int physicalHeight, int fps) {
+        MediaCodec codec;
+        try {
+            codec = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_VIDEO_AVC);
+        } catch (Throwable error) {
+            // 拿不到编码器（codec 忙 / 设备没有 AVC 编码器）：不加限制，由真实编码定论。
+            Log.w(TAG, "no avc encoder available for " + physicalWidth + "x" + physicalHeight
+                    + ", viewport not limited: " + describe(error));
+            return BrowserViewport.ProbeResult.PROBE_FAILED;
+        }
         Surface surface = null;
         try {
             MediaFormat format = encoderFormat(physicalWidth, physicalHeight, fps);
-            codec = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_VIDEO_AVC);
             codec.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE);
             surface = codec.createInputSurface();
             codec.start();
             Log.i(TAG, "viewport " + physicalWidth + "x" + physicalHeight + " accepted by "
                     + codec.getCodecInfo().getName());
-            return true;
-        } catch (Throwable error) {
+            return BrowserViewport.ProbeResult.SUPPORTED;
+        } catch (MediaCodec.CodecException error) {
+            // codec 拿到了、但明确拒绝这个尺寸/帧率：确定性不支持。
             Log.i(TAG, "viewport " + physicalWidth + "x" + physicalHeight + " rejected: " + describe(error));
-            return false;
+            return BrowserViewport.ProbeResult.UNSUPPORTED_SIZE;
+        } catch (Throwable error) {
+            // 其它异常（codec 状态、资源临时不足）不能当成"尺寸不支持"。
+            Log.w(TAG, "viewport probe for " + physicalWidth + "x" + physicalHeight
+                    + " failed, not limited: " + describe(error));
+            return BrowserViewport.ProbeResult.PROBE_FAILED;
         } finally {
             try {
                 if (codec != null) codec.stop();

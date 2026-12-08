@@ -112,6 +112,47 @@ describe('画面查看器', () => {
     expect(screen.queryByText('画面没有连上')).toBeNull()
   })
 
+  it('deviceControl 变化后（effect 重跑）断流仍能自动重连', async () => {
+    mocks.viewerStatus.mockResolvedValue(available)
+    mocks.startViewer
+      .mockResolvedValueOnce('http://example.test/api/screen/stream?ticket=one')
+      .mockResolvedValue('http://example.test/api/screen/stream?ticket=two')
+    const { rerender } = render(
+      <ScreenViewer
+        source="screen"
+        deviceControl={{ deviceState: 'connected', screenState: 'on' }}
+        onClose={() => undefined}
+      />,
+    )
+
+    const video = await waitFor(() => {
+      const element = document.querySelector('video')
+      expect(element).not.toBeNull()
+      return element as HTMLVideoElement
+    })
+    fireEvent.playing(video)
+
+    // 设备状态一变，load 的依赖变化 → effect cleanup 后重跑；closedRef 必须复位，否则下面的断流会永远停在 loading。
+    rerender(
+      <ScreenViewer
+        source="screen"
+        deviceControl={{ deviceState: 'connected', screenState: 'on', detail: 'changed' }}
+        onClose={() => undefined}
+      />,
+    )
+    await waitFor(() => expect(document.querySelector('video')).not.toBeNull())
+    const afterRerender = document.querySelector('video') as HTMLVideoElement
+    fireEvent.playing(afterRerender)
+    fireEvent.ended(afterRerender)
+
+    await waitFor(() => expect(mocks.startViewer.mock.calls.length).toBeGreaterThanOrEqual(3))
+    await waitFor(() => expect(document.querySelector('video')?.getAttribute('src')).toBeTruthy())
+    // 重连到新流后画面正常开始播，不会停在 loading。
+    fireEvent.playing(document.querySelector('video') as HTMLVideoElement)
+    await waitFor(() => expect(screen.queryByText('正在连接画面')).toBeNull())
+    expect(screen.queryByText('画面没有连上')).toBeNull()
+  })
+
   it('断流后状态读不到、取流也失败：按源已关闭回空态，不报错', async () => {
     mocks.viewerStatus.mockResolvedValueOnce(available).mockRejectedValue(new Error('boom'))
     mocks.startViewer

@@ -53,12 +53,12 @@ final class BrowserViewport {
      * 不该因为屏幕大就启动失败）；显式给了尺寸就照请求走，超限由调用方报错。
      */
     static BrowserViewport resolve(BrowserViewport current, Integer requestCssWidth, Integer requestCssHeight,
-                                   BrowserViewport screen, EncoderCapability capability, int fps) {
+                                   BrowserViewport screen, EncoderProbe probe, int fps) {
         boolean explicit = requestCssWidth != null || requestCssHeight != null;
         int width = requestCssWidth != null ? requestCssWidth : (current != null ? current.cssWidth : screen.cssWidth);
         int height = requestCssHeight != null ? requestCssHeight : (current != null ? current.cssHeight : screen.cssHeight);
         BrowserViewport target = ofCss(width, height);
-        if (current == null && !explicit) return target.fit(capability, fps);
+        if (current == null && !explicit) return target.fit(probe, fps);
         return target;
     }
 
@@ -69,14 +69,17 @@ final class BrowserViewport {
      * （HUAWEI 声明高度上限 2160，实际 2240/3376 都能编），拿它当边界会拒掉本来能用的画布。
      * 所以逐级缩小再问编码器，缩到能接受为止；缩到底还不行就由调用方报错。
      */
-    BrowserViewport fit(EncoderCapability capability, int fps) {
-        if (capability.supports(physicalWidth(), physicalHeight(), fps)) return this;
+    BrowserViewport fit(EncoderProbe probe, int fps) {
+        if (probe.probe(physicalWidth(), physicalHeight(), fps) != ProbeResult.UNSUPPORTED_SIZE) return this;
         BrowserViewport current = this;
         for (int attempt = 0; attempt < FIT_ATTEMPTS; attempt++) {
             int width = Math.max(1, (int) Math.floor(current.cssWidth * FIT_STEP));
             int height = Math.max(1, (int) Math.floor(current.cssHeight * FIT_STEP));
             current = ofCss(width, height);
-            if (capability.supports(current.physicalWidth(), current.physicalHeight(), fps)) return current;
+            // 缩到 codec 明确接受为止；试编没跑起来（PROBE_FAILED）也算可以停，由调用方放行。
+            if (probe.probe(current.physicalWidth(), current.physicalHeight(), fps) != ProbeResult.UNSUPPORTED_SIZE) {
+                return current;
+            }
         }
         return current;
     }
@@ -95,14 +98,22 @@ final class BrowserViewport {
         return cssWidth + "x" + cssHeight;
     }
 
+    /** 试编的三种结果：codec 明确支持 / 明确不支持这个尺寸 / 试编本身没跑起来。 */
+    enum ProbeResult { SUPPORTED, UNSUPPORTED_SIZE, PROBE_FAILED }
+
+    /** 只有"codec 明确不支持"才拒绝；试编本身失败（codec 忙、没有编码器）放行，由真实编码定论。 */
+    static boolean allowed(ProbeResult result) {
+        return result != ProbeResult.UNSUPPORTED_SIZE;
+    }
+
     /**
      * 设备 H.264 编码器"能不能编这个尺寸"的判定。实现必须和 {@code startEncoder} 走同一个 codec
      * （同一 {@code MediaCodec.createEncoderByType} 返回的实例、同一 MediaFormat），否则"问的是 A、编的是 B"。
      */
-    interface EncoderCapability {
-        boolean supports(int physicalWidth, int physicalHeight, int fps);
+    interface EncoderProbe {
+        ProbeResult probe(int physicalWidth, int physicalHeight, int fps);
 
         /** 读不到编码器时不加限制：没有编码器也就没有查看画面，截图仍然可用。 */
-        EncoderCapability UNLIMITED = (physicalWidth, physicalHeight, fps) -> true;
+        EncoderProbe UNLIMITED = (physicalWidth, physicalHeight, fps) -> ProbeResult.SUPPORTED;
     }
 }

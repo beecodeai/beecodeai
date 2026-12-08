@@ -282,6 +282,8 @@ export function ScreenViewer({
     setPhase('error')
   }, [source, stop, deviceControl, load])
   useEffect(() => {
+    // 依赖变化（如 deviceControl 更新）会让 effect 重跑：重新挂载时复位，只有真的卸载才算关闭。
+    closedRef.current = false
     void load()
     return () => {
       closedRef.current = true
