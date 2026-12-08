@@ -291,6 +291,91 @@ describe('pr CLI', () => {
     expect(result.stdout).not.toContain('executionComputer')
   })
 
+  it('routes pr close with the current task identity', async () => {
+    const { result, requests } = await runWithJsonResponse(
+      ['--json', 'pr', 'close', '--url', 'https://github.com/acme/app/pull/12'],
+      { title: 'PR', state: 'closed' },
+    )
+
+    expect(result.exitCode).toBe(0)
+    expect(requests).toHaveLength(1)
+    expect(requests[0].request.url).toBe(
+      'https://server.example.test/control/api/pullRequest/close',
+    )
+    expect(requests[0].body).toEqual({ taskId: 1019, url: 'https://github.com/acme/app/pull/12' })
+  })
+
+  it('fails pr close when the platform did not close the change', async () => {
+    const { result } = await runWithJsonResponse(
+      ['pr', 'close', '--url', 'https://github.com/acme/app/pull/12'],
+      { title: 'PR', state: 'open' },
+    )
+    expect(result.exitCode).toBe(1)
+  })
+
+  it('routes pr update with only the requested fields and reads the body from a file', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'pr-update-'))
+    const file = join(dir, 'body.md')
+    writeFileSync(file, 'line1\nline2')
+    try {
+      const { result, requests } = await runWithJsonResponse(
+        [
+          '--json',
+          'pr',
+          'update',
+          '--url',
+          'https://github.com/acme/app/pull/12',
+          '--title',
+          'T',
+          '--body-file',
+          file,
+        ],
+        { title: 'T', body: 'line1\nline2', state: 'open' },
+      )
+      expect(result.exitCode).toBe(0)
+      expect(requests[0].request.url).toBe(
+        'https://server.example.test/control/api/pullRequest/update',
+      )
+      expect(requests[0].body).toEqual({
+        taskId: 1019,
+        url: 'https://github.com/acme/app/pull/12',
+        title: 'T',
+        body: 'line1\nline2',
+      })
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('rejects pr update without any field before HTTP', async () => {
+    const { result, requests } = await runWithJsonResponse(
+      ['pr', 'update', '--url', 'https://github.com/acme/app/pull/12'],
+      { title: 'T' },
+    )
+    expect(result.exitCode).toBe(1)
+    expect(requests).toEqual([])
+    expect(result.stderr).toContain('至少指定 --title、--body 或 --body-file 中的一项')
+  })
+
+  it('rejects pr update when both --body and --body-file are given', async () => {
+    const { result, requests } = await runWithJsonResponse(
+      [
+        'pr',
+        'update',
+        '--url',
+        'https://github.com/acme/app/pull/12',
+        '--body',
+        'b',
+        '--body-file',
+        '/tmp/never-read',
+      ],
+      { title: 'T' },
+    )
+    expect(result.exitCode).toBe(1)
+    expect(requests).toEqual([])
+    expect(result.stderr).toContain('--body 与 --body-file 不能同时使用')
+  })
+
   it('rejects an out-of-range pr list limit before HTTP', async () => {
     const { result, requests } = await runWithJsonResponse(['pr', 'list', '--limit', '0'], {
       items: [],

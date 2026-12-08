@@ -27,6 +27,8 @@ const mergePathCalls = () =>
 let baseLabel = 'feature/base'
 let mergeDelayMs = 0
 let merged = false
+let closed = false
+let statusClosed = false
 let statusMerged = false
 let mergeSnapshotOpen = false
 let mergeCliSucceeded = true
@@ -44,6 +46,7 @@ let daemonFailure:
 let listResult: Record<string, unknown> = { items: [], hasMore: false }
 const snapshot = () => ({
   title: 'PR title',
+  body: 'PR body',
   state: merged ? 'merged' : 'open',
   author: 'dev',
   isDraft: false,
@@ -65,10 +68,19 @@ const snapshot = () => ({
         lowerBoundFields,
       },
 })
+const closedSnapshot = () => ({
+  ...snapshot(),
+  state: 'closed',
+  mergeable: false,
+  mergeState: 'terminal',
+  mergeConditions: [],
+})
 beforeEach(async () => {
   root = mkdtempSync(join(tmpdir(), 'pull-request-'))
   calls.length = 0
   merged = false
+  closed = false
+  statusClosed = false
   statusMerged = false
   mergeSnapshotOpen = false
   mergeCliSucceeded = true
@@ -101,13 +113,26 @@ beforeEach(async () => {
       return
     }
     let result: unknown
-    if (req.url === '/api/daemon/pullRequest/view') result = snapshot()
+    if (req.url === '/api/daemon/pullRequest/view')
+      result = statusClosed || closed ? closedSnapshot() : snapshot()
     else if (req.url === '/api/daemon/pullRequest/create')
       result = { canonicalUrl: 'https://github.com/acme/repo/pull/42' }
     else if (req.url === '/api/daemon/pullRequest/list') result = listResult
     else if (req.url === '/api/daemon/pullRequest/status')
-      result = { state: statusMerged || merged ? 'merged' : 'open', base: { label: baseLabel } }
-    else if (req.url === '/api/daemon/pullRequest/merge') {
+      result = {
+        state: statusClosed ? 'closed' : statusMerged || merged ? 'merged' : 'open',
+        base: { label: baseLabel },
+      }
+    else if (req.url === '/api/daemon/pullRequest/close') {
+      closed = true
+      result = closedSnapshot()
+    } else if (req.url === '/api/daemon/pullRequest/update') {
+      result = {
+        ...snapshot(),
+        title: typeof body.title === 'string' ? body.title : snapshot().title,
+        body: typeof body.body === 'string' ? body.body : snapshot().body,
+      }
+    } else if (req.url === '/api/daemon/pullRequest/merge') {
       if (mergeDelayMs > 0) await new Promise((resolve) => setTimeout(resolve, mergeDelayMs))
       merged = true
       result = {
@@ -994,6 +1019,58 @@ it('writes exactly one system success comment for concurrent confirmed merges', 
       pullRequestLinks: [{ canonicalUrl: 'https://github.com/acme/repo/pull/42', state: 'merged' }],
     },
   ])
+})
+
+it('closes a pull request, stores the terminal snapshot and skips the close call when already closed', async () => {
+  const first = await rpc('pullRequest/close', { taskId: 1, url }, true)
+  expect(first.response.status).toBe(200)
+  expect(first.body).toMatchObject({ state: 'closed', body: 'PR body' })
+  expect(mergePathCalls()).toContain('/api/daemon/pullRequest/close')
+  const stored = (await target.one(`SELECT "state" FROM "pullRequests" WHERE "canonicalUrl"=$1`, [
+    ref.canonicalUrl,
+  ])) as { state: string }
+  expect(stored.state).toBe('closed')
+
+  calls.length = 0
+  statusClosed = true
+  const second = await rpc('pullRequest/close', { taskId: 1, url }, true)
+  expect(second.response.status).toBe(200)
+  expect(second.body).toMatchObject({ state: 'closed' })
+  expect(mergePathCalls()).toEqual([
+    '/api/daemon/pullRequest/status',
+    '/api/daemon/pullRequest/view',
+  ])
+})
+
+it('updates only the requested fields and returns the read-back snapshot', async () => {
+  const result = await rpc(
+    'pullRequest/update',
+    { taskId: 1, url, title: 'New title', body: 'New body' },
+    true,
+  )
+  expect(result.response.status).toBe(200)
+  expect(result.body).toMatchObject({ title: 'New title', body: 'New body' })
+  const updateCall = calls.find((call) => call.path === '/api/daemon/pullRequest/update')
+  expect(updateCall?.body).toEqual({
+    sessionId: 1,
+    ref,
+    title: 'New title',
+    body: 'New body',
+  })
+})
+
+it('updates a title without sending a description', async () => {
+  const result = await rpc('pullRequest/update', { taskId: 1, url, title: 'Only title' }, true)
+  expect(result.response.status).toBe(200)
+  expect(result.body).toMatchObject({ title: 'Only title', body: 'PR body' })
+  const updateCall = calls.find((call) => call.path === '/api/daemon/pullRequest/update')
+  expect(updateCall?.body).toEqual({ sessionId: 1, ref, title: 'Only title' })
+})
+
+it('rejects an empty pullRequest/update before contacting the daemon', async () => {
+  const result = await rpc('pullRequest/update', { taskId: 1, url }, true)
+  expect(result.response.status).toBe(400)
+  expect(calls).toEqual([])
 })
 
 it('enriches explicit Markdown PR links in comment and Task Event reads from the latest snapshot', async () => {

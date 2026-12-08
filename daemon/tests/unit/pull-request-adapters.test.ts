@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import {
   createPullRequestAdapterRegistry,
+  type PullRequestBodyReadResult,
   type PullRequestCommandResult,
   type ResolvedPullRequestUrl,
   runPullRequestCommand,
@@ -124,6 +125,7 @@ describe('pull request adapter registry', () => {
             ...success,
             stdout: JSON.stringify({
               title: 'Adapter view',
+              body: 'Adapter body',
               state: 'OPEN',
               author: { login: 'octocat' },
               isDraft: false,
@@ -160,6 +162,7 @@ describe('pull request adapter registry', () => {
     const resolved = registry.resolve(refFromUrl('https://github.com/acme/mobile/pull/42'))
     await expect(resolved?.adapter.view(resolved.ref)).resolves.toMatchObject({
       title: 'Adapter view',
+      body: 'Adapter body',
       state: 'open',
       author: 'octocat',
       mergeable: true,
@@ -758,6 +761,7 @@ describe('pull request adapter registry', () => {
           ...success,
           stdout: JSON.stringify({
             title: 'Settling MR',
+            description: 'Settling MR body',
             state: 'opened',
             author: { username: 'code1' },
             draft: false,
@@ -779,7 +783,11 @@ describe('pull request adapter registry', () => {
       refFromUrl('https://gitlab.example.test/acme/app/-/merge_requests/42'),
     )
     const snapshot = await settleWithFakeTimers(() => resolved!.adapter.view(resolved!.ref))
-    expect(snapshot).toMatchObject({ mergeable: true, mergeState: 'mergeable' })
+    expect(snapshot).toMatchObject({
+      body: 'Settling MR body',
+      mergeable: true,
+      mergeState: 'mergeable',
+    })
     expect(viewCalls).toBe(2)
   })
 
@@ -1191,6 +1199,7 @@ describe('pull request adapter registry', () => {
     const resolved = registry.resolve(refFromUrl('https://gitee.com/acme/mobile/pulls/42'))
     await expect(resolved?.adapter.view(resolved.ref)).resolves.toEqual({
       title: 'Gitee adapter',
+      body: null,
       state: 'open',
       author: 'gitee-user',
       isDraft: false,
@@ -1583,6 +1592,123 @@ describe('pull request adapter registry', () => {
       diagnostic: '401 Unauthorized',
       failure_reason: 'unauthenticated',
     })
+  })
+})
+
+describe('pull request close and update', () => {
+  it('routes GitHub close and update through gh with only the requested fields', async () => {
+    const calls: string[][] = []
+    const registry = createPullRequestAdapterRegistry({
+      command: async (_binary, args) => {
+        calls.push(args)
+        return success
+      },
+    })
+    const ref = refFromUrl('https://github.com/acme/mobile/pull/42')
+    const resolved = registry.resolve(ref)
+    await resolved?.adapter.close(ref)
+    await resolved?.adapter.update(ref, { title: 'T' })
+    await resolved?.adapter.update(ref, { body: 'B' })
+    expect(calls).toEqual([
+      ['pr', 'close', 'https://github.com/acme/mobile/pull/42'],
+      ['pr', 'edit', 'https://github.com/acme/mobile/pull/42', '--title', 'T'],
+      ['pr', 'edit', 'https://github.com/acme/mobile/pull/42', '--body', 'B'],
+    ])
+  })
+
+  it('routes GitLab close and update with the host environment', async () => {
+    const calls: Array<{ args: string[]; env?: NodeJS.ProcessEnv }> = []
+    const registry = createPullRequestAdapterRegistry({
+      command: async (_binary, args, options) => {
+        calls.push({ args, ...(options?.env === undefined ? {} : { env: options.env }) })
+        return success
+      },
+    })
+    const ref = refFromUrl('https://gitlab.example.test/acme/app/-/merge_requests/42')
+    const resolved = registry.resolve(ref)
+    await resolved?.adapter.close(ref)
+    await resolved?.adapter.update(ref, { title: 'T', body: 'B' })
+    expect(calls).toEqual([
+      {
+        args: ['mr', 'close', '42', '--repo', 'acme/app'],
+        env: { GITLAB_HOST: 'gitlab.example.test', NO_COLOR: '1' },
+      },
+      {
+        args: [
+          'mr',
+          'update',
+          '42',
+          '--repo',
+          'acme/app',
+          '--yes',
+          '--title',
+          'T',
+          '--description',
+          'B',
+        ],
+        env: { GITLAB_HOST: 'gitlab.example.test', NO_COLOR: '1' },
+      },
+    ])
+  })
+
+  it('routes Gitee close through update_pull and rejects an MCP error envelope', async () => {
+    const calls: Array<{ args: string[] }> = []
+    let response: PullRequestCommandResult = jsonSuccess({ title: 'Gitee' })
+    const registry = createPullRequestAdapterRegistry({
+      command: async (_binary, args) => {
+        calls.push({ args })
+        return response
+      },
+    })
+    const ref = refFromUrl('https://gitee.com/acme/mobile/pulls/42')
+    const resolved = registry.resolve(ref)
+    await expect(resolved?.adapter.close(ref)).resolves.toMatchObject({ succeeded: true })
+    expect(calls[0]?.args).toEqual([
+      'call',
+      'gitee.update_pull',
+      '--args',
+      '{"owner":"acme","repo":"mobile","number":42,"state":"closed"}',
+      '--output',
+      'json',
+    ])
+    response = jsonSuccess({ error: 'no permission' })
+    await expect(resolved?.adapter.close(ref)).resolves.toMatchObject({
+      succeeded: false,
+      diagnostic: 'no permission',
+    })
+  })
+
+  it('verifies a Gitee description update and refuses to write when it cannot read back', async () => {
+    const calls: Array<{ args: string[] }> = []
+    let body: PullRequestBodyReadResult = { status: 'available', text: 'Old body' }
+    const registry = createPullRequestAdapterRegistry({
+      command: async (_binary, args) => {
+        calls.push({ args })
+        return jsonSuccess({ title: 'Gitee' })
+      },
+      giteeBody: async () => body,
+    })
+    const ref = refFromUrl('https://gitee.com/acme/mobile/pulls/42')
+    const resolved = registry.resolve(ref)
+    await expect(resolved?.adapter.update(ref, { body: 'New body' })).resolves.toMatchObject({
+      succeeded: true,
+    })
+    expect(calls).toHaveLength(1)
+    expect(calls[0]?.args).toContain('gitee.update_pull')
+    body = {
+      status: 'unavailable',
+      reason: 'unauthenticated',
+      detail: '没有可用的 Gitee token',
+    }
+    await expect(resolved?.adapter.update(ref, { body: 'New body' })).rejects.toMatchObject({
+      reason: 'unauthenticated',
+      message: '没有可用的 Gitee token',
+    })
+    expect(calls).toHaveLength(1)
+    await expect(resolved?.adapter.update(ref, { title: 'T' })).resolves.toMatchObject({
+      succeeded: true,
+    })
+    expect(calls).toHaveLength(2)
   })
 })
 

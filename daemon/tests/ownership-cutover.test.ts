@@ -27,10 +27,12 @@ daemon/gitea/status
 daemon/heavy/list
 daemon/heavy/start
 daemon/heavy/stop
+daemon/pullRequest/close
 daemon/pullRequest/create
 daemon/pullRequest/list
 daemon/pullRequest/merge
 daemon/pullRequest/status
+daemon/pullRequest/update
 daemon/pullRequest/view
 daemon/runtime/credential
 daemon/runtime/install
@@ -121,6 +123,8 @@ describe('daemon ownership cutover', () => {
     expect(Methods.pullRequest.view).toBe('daemon/pullRequest/view')
     expect(Methods.pullRequest.merge).toBe('daemon/pullRequest/merge')
     expect(Methods.pullRequest.create).toBe('daemon/pullRequest/create')
+    expect(Methods.pullRequest.close).toBe('daemon/pullRequest/close')
+    expect(Methods.pullRequest.update).toBe('daemon/pullRequest/update')
     expect(createRouter().list()).not.toContain('pullRequest/view')
     expect(createRouter().list()).not.toContain('pullRequest/merge')
     expect(createRouter().list()).not.toContain('pullRequest/create')

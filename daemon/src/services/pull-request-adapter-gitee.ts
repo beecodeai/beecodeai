@@ -13,6 +13,7 @@ import type {
   PullRequestPlatformAdapter,
   PullRequestSnapshot,
   PullRequestStatus,
+  PullRequestUpdateInput,
   ResolvedPullRequestUrl,
 } from './pull-request-adapter-types'
 import { PullRequestCommandError } from './pull-request-adapter-types'
@@ -114,6 +115,7 @@ export class GiteePullRequestAdapter implements PullRequestPlatformAdapter {
     })
     return {
       title: detail.title,
+      body: await this.readBody(ref),
       state: detail.state,
       author: objectString(detail.raw.user, 'login') ?? objectString(detail.raw.user, 'name'),
       isDraft: detail.isDraft,
@@ -172,6 +174,72 @@ export class GiteePullRequestAdapter implements PullRequestPlatformAdapter {
         merge_method: 'merge',
         prune_source_branch: true,
         close_related_issue: false,
+      }),
+    )
+    if (!result.succeeded) return result
+    try {
+      const envelope = objectValue(JSON.parse(result.raw_stdout ?? result.stdout) as unknown)
+      const error = stringValue(envelope?.error)
+      return error
+        ? {
+            ...result,
+            succeeded: false,
+            diagnostic: error,
+            failure_reason: classifyFailure(error, false),
+          }
+        : result
+    } catch {
+      return {
+        ...result,
+        succeeded: false,
+        diagnostic: '平台 CLI 返回了非法 JSON',
+        failure_reason: 'invalid_output',
+      }
+    }
+  }
+
+  async close(ref: ResolvedPullRequestUrl): Promise<PullRequestCommandResult> {
+    return this.updatePull(ref, { state: 'closed' })
+  }
+
+  async update(
+    ref: ResolvedPullRequestUrl,
+    input: PullRequestUpdateInput,
+  ): Promise<PullRequestCommandResult> {
+    // A description update without a read-back cannot be verified. Fail before
+    // writing instead of reporting a success we cannot confirm.
+    if (input.body !== undefined) await this.requireBodyReadable(ref)
+    const payload: Record<string, unknown> = {}
+    if (input.title !== undefined) payload.title = input.title
+    if (input.body !== undefined) payload.body = input.body
+    return this.updatePull(ref, payload)
+  }
+
+  private async readBody(ref: ResolvedPullRequestUrl): Promise<string | null> {
+    if (!this.dependencies.giteeBody) return null
+    const result = await this.dependencies.giteeBody(ref)
+    return result.status === 'available' ? result.text : null
+  }
+
+  private async requireBodyReadable(ref: ResolvedPullRequestUrl): Promise<void> {
+    if (!this.dependencies.giteeBody)
+      throw new PullRequestCommandError('未配置 Gitee 描述回读', 'unavailable')
+    const result = await this.dependencies.giteeBody(ref)
+    if (result.status !== 'available')
+      throw new PullRequestCommandError(result.detail, result.reason)
+  }
+
+  /** update_pull returns an API error envelope on some failures even when mcporter exits 0. */
+  private async updatePull(
+    ref: ResolvedPullRequestUrl,
+    payload: Record<string, unknown>,
+  ): Promise<PullRequestCommandResult> {
+    const result = await this.dependencies.command(
+      this.requireBinary(),
+      mcporterArgs('gitee.update_pull', {
+        ...giteeIdentity(ref),
+        number: ref.number,
+        ...payload,
       }),
     )
     if (!result.succeeded) return result

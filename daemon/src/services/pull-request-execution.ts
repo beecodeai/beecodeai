@@ -1,11 +1,13 @@
 import { getBeecodeaiDir } from '../env-config'
 import { RpcError } from '../errors'
 import { readGitCommand } from './git-command'
+import { readGiteePullBody } from './gitee-pull-body'
 import { getLoginEnvironment } from './login-shell'
 import type { PullRequestCliTool } from './pull-request-adapter-types'
 import {
   createPullRequestAdapterRegistry,
   type PullRequestAdapterDependencies,
+  type PullRequestBodyReadResult,
   type PullRequestCommand,
   PullRequestCommandError,
   type PullRequestCommandResult,
@@ -17,6 +19,7 @@ import {
   type PullRequestSnapshot,
   type PullRequestStatus,
   PullRequestUnsupportedFilterError,
+  type PullRequestUpdateInput,
   type ResolvedPullRequestAdapter,
   type ResolvedPullRequestUrl,
   runPullRequestCommand,
@@ -58,6 +61,7 @@ export interface PullRequestCreateRequest {
 
 export interface PullRequestExecutionDependencies {
   resolveWorkdir(sessionId: number): Promise<string>
+  giteeBody?: (ref: ResolvedPullRequestUrl) => Promise<PullRequestBodyReadResult>
   command?: PullRequestCommand
   teaLogin?: (host: string) => Promise<string | null>
   teaCwd?: () => Promise<string>
@@ -98,10 +102,13 @@ export function createPullRequestExecutionOperations(
       if (workdir !== undefined) next.cwd = options?.cwd ?? workdir
       return command(tool, args, next)
     }
+    const adapterWorkdir = workdir ?? getBeecodeaiDir()
     return (dependencies.createRegistry ?? createPullRequestAdapterRegistry)({
       command: adapterCommand,
       teaLogin: dependencies.teaLogin ?? createTeaLoginResolver(workdir),
       teaCwd: dependencies.teaCwd ?? resolveTeaCommandCwd,
+      giteeBody:
+        dependencies.giteeBody ?? ((ref) => readGiteePullBody(ref, { cwd: adapterWorkdir })),
     })
   }
   const resolvePlatform = dependencies.resolvePlatform ?? resolvePlatformForHost
@@ -173,6 +180,72 @@ export function createPullRequestExecutionOperations(
     }
   }
 
+  const executeClose = async (
+    resolved: ResolvedPullRequestAdapter,
+  ): Promise<PullRequestSnapshot> => {
+    let execution: PullRequestCommandResult
+    try {
+      execution = await resolved.adapter.close(resolved.ref)
+    } catch (error) {
+      throw executionError('PullRequestCloseFailed', error, resolved.ref.platform)
+    }
+    if (!execution.succeeded)
+      throw executionError(
+        'PullRequestCloseFailed',
+        new PullRequestCommandError(
+          execution.diagnostic ?? '变更关闭失败',
+          execution.failure_reason ?? 'unknown',
+        ),
+        resolved.ref.platform,
+      )
+    let snapshot: PullRequestSnapshot
+    try {
+      snapshot = await resolved.adapter.view(resolved.ref)
+    } catch {
+      throw new RpcError('OutcomeUnknown', '关闭命令已执行，但无法读取平台最新状态', {
+        diagnostic: execution.diagnostic,
+      })
+    }
+    if (snapshot.state !== 'closed')
+      throw new RpcError('OutcomeUnknown', '关闭命令已执行，但平台状态不是 closed', {
+        diagnostic: execution.diagnostic,
+      })
+    return snapshot
+  }
+
+  const executeUpdate = async (
+    resolved: ResolvedPullRequestAdapter,
+    input: PullRequestUpdateInput,
+  ): Promise<PullRequestSnapshot> => {
+    if (input.title === undefined && input.body === undefined)
+      throw new RpcError('InvalidParams', '至少指定标题或描述')
+    let execution: PullRequestCommandResult
+    try {
+      execution = await resolved.adapter.update(resolved.ref, input)
+    } catch (error) {
+      throw executionError('PullRequestUpdateFailed', error, resolved.ref.platform)
+    }
+    if (!execution.succeeded)
+      throw executionError(
+        'PullRequestUpdateFailed',
+        new PullRequestCommandError(
+          execution.diagnostic ?? '变更更新失败',
+          execution.failure_reason ?? 'unknown',
+        ),
+        resolved.ref.platform,
+      )
+    let snapshot: PullRequestSnapshot
+    try {
+      snapshot = await resolved.adapter.view(resolved.ref)
+    } catch {
+      throw new RpcError('OutcomeUnknown', '更新命令已执行，但无法读取平台最新状态', {
+        diagnostic: execution.diagnostic,
+      })
+    }
+    verifyUpdate(snapshot, input)
+    return snapshot
+  }
+
   return {
     async view(sessionId: number, ref: ResolvedPullRequestUrl): Promise<PullRequestSnapshot> {
       const resolved = await resolve(sessionId, ref)
@@ -214,6 +287,18 @@ export function createPullRequestExecutionOperations(
         snapshot,
         diagnostic: execution.diagnostic,
       }
+    },
+    async close(sessionId: number, ref: ResolvedPullRequestUrl): Promise<PullRequestSnapshot> {
+      const resolved = await resolve(sessionId, ref)
+      return executeClose(resolved)
+    },
+    async update(
+      sessionId: number,
+      ref: ResolvedPullRequestUrl,
+      input: PullRequestUpdateInput,
+    ): Promise<PullRequestSnapshot> {
+      const resolved = await resolve(sessionId, ref)
+      return executeUpdate(resolved, input)
     },
     async create(
       sessionId: number,
@@ -292,6 +377,17 @@ export function createPullRequestExecutionOperations(
         throw executionError('PullRequestViewFailed', error, resolved.ref.platform)
       }
     },
+    async closeGlobal(ref: ResolvedPullRequestUrl): Promise<PullRequestSnapshot> {
+      const resolved = await resolveGlobal(ref)
+      return executeClose(resolved)
+    },
+    async updateGlobal(
+      ref: ResolvedPullRequestUrl,
+      input: PullRequestUpdateInput,
+    ): Promise<PullRequestSnapshot> {
+      const resolved = await resolveGlobal(ref)
+      return executeUpdate(resolved, input)
+    },
     async mergeGlobal(ref: ResolvedPullRequestUrl): Promise<PullRequestExecutionMergeResult> {
       const resolved = await resolveGlobal(ref)
       let execution: PullRequestCommandResult
@@ -315,6 +411,25 @@ export function createPullRequestExecutionOperations(
       }
     },
   }
+}
+
+/** Compares a write against the platform's read-back; normalization avoids false negatives. */
+function verifyUpdate(snapshot: PullRequestSnapshot, input: PullRequestUpdateInput): void {
+  if (input.title !== undefined && normalizeTitle(snapshot.title) !== normalizeTitle(input.title))
+    throw new RpcError('PullRequestUpdateFailed', '更新命令已执行，但回读标题与请求不一致')
+  if (input.body === undefined) return
+  if (snapshot.body === null)
+    throw new RpcError('OutcomeUnknown', '更新命令已执行，但无法回读描述，不能确认结果')
+  if (normalizeBody(snapshot.body) !== normalizeBody(input.body))
+    throw new RpcError('PullRequestUpdateFailed', '更新命令已执行，但回读描述与请求不一致')
+}
+
+function normalizeTitle(value: string): string {
+  return value.trim()
+}
+
+function normalizeBody(value: string): string {
+  return value.replace(/\r\n/g, '\n').trimEnd()
 }
 
 /** Keys deleted from the CLI environment so a host-agnostic token cannot reach another host. */
@@ -359,7 +474,9 @@ function executionError(
     | 'PullRequestViewFailed'
     | 'PullRequestMergeFailed'
     | 'PullRequestCreateFailed'
-    | 'PullRequestListFailed',
+    | 'PullRequestListFailed'
+    | 'PullRequestCloseFailed'
+    | 'PullRequestUpdateFailed',
   error: unknown,
   platform?: ResolvedPullRequestUrl['platform'],
 ): RpcError {

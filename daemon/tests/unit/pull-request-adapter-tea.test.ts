@@ -576,6 +576,57 @@ describe('TeaPullRequestAdapter', () => {
     })
   })
 
+  it('maps the pull request body and closes it with a PATCH', async () => {
+    const { adapter, calls } = build({
+      [DETAIL]: ok(detail({ body: 'Gitea body' })),
+      [COMMITS]: ok([]),
+      [FILES]: ok([]),
+      [STATUS]: ok({ state: '', total_count: 0 }),
+    })
+    const snapshot = await adapter.view(ref)
+    expect(snapshot.body).toBe('Gitea body')
+    await expect(adapter.close(ref)).resolves.toMatchObject({ succeeded: true })
+    expect(calls).toContainEqual([
+      'tea',
+      'api',
+      '--include',
+      '--login',
+      'example',
+      '-X',
+      'PATCH',
+      '-d',
+      '{"state":"closed"}',
+      DETAIL,
+    ])
+  })
+
+  it('updates title and body with one PATCH', async () => {
+    const { adapter, calls } = build({ [DETAIL]: ok(detail()) })
+    await expect(adapter.update(ref, { title: 'T', body: 'B' })).resolves.toMatchObject({
+      succeeded: true,
+    })
+    expect(calls).toContainEqual([
+      'tea',
+      'api',
+      '--include',
+      '--login',
+      'example',
+      '-X',
+      'PATCH',
+      '-d',
+      '{"title":"T","body":"B"}',
+      DETAIL,
+    ])
+  })
+
+  it('normalizes an exit-0 HTTP 403 PATCH to unauthenticated', async () => {
+    const { adapter } = build({ [DETAIL]: httpError(403) })
+    await expect(adapter.close(ref)).resolves.toMatchObject({
+      succeeded: false,
+      failure_reason: 'unauthenticated',
+    })
+  })
+
   it('marks commit/file counts as lower bounds when the page is full', async () => {
     const { adapter, calls } = build({
       [DETAIL]: ok(detail({ changed_files: 60 })),

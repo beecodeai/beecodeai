@@ -106,6 +106,61 @@ export function registerPullRequestCommands(program: Command, services: CliComma
       '\n说明：默认在调用方 Session 所属任务的工作区创建变更；指定 --repo-id 时在对应代码库创建变更（需用 --head 指定源分支，--base 默认取该代码库的分支）。源分支必须已 push 到远端，不会自动 push。仅在 Agent Session 中可用。',
     )
 
+  pr.command('close')
+    .description('关闭变更（不合并）')
+    .requiredOption('--url <url>', '变更 URL')
+    .option('--task-id <id>', '目标任务 ID（默认当前任务）', parseTaskId)
+    .action(
+      withErrorHandling(async (opts: { url: string; taskId?: number }) => {
+        const result = await serverApiCall('pullRequest/close', {
+          taskId: opts.taskId ?? requireTaskId(),
+          url: opts.url,
+        })
+        output(result)
+        if ((result as { state?: string }).state !== 'closed') services.runtime.fail()
+      }),
+    )
+    .addHelpText(
+      'after',
+      '\n说明：只关闭变更，不删除源分支；已关闭的变更重复执行按成功返回；已合并的变更不能关闭。',
+    )
+
+  pr.command('update')
+    .description('更新变更标题或描述')
+    .requiredOption('--url <url>', '变更 URL')
+    .option('--title <title>', '新标题')
+    .option('--body <text>', '新描述')
+    .option('--body-file <path>', '从文件读取描述')
+    .option('--task-id <id>', '目标任务 ID（默认当前任务）', parseTaskId)
+    .action(
+      withErrorHandling(
+        async (opts: {
+          url: string
+          title?: string
+          body?: string
+          bodyFile?: string
+          taskId?: number
+        }) => {
+          if (opts.body !== undefined && opts.bodyFile !== undefined)
+            throw invalidParams('--body 与 --body-file 不能同时使用')
+          if (opts.title === undefined && opts.body === undefined && opts.bodyFile === undefined)
+            throw invalidParams('至少指定 --title、--body 或 --body-file 中的一项')
+          const body = opts.bodyFile !== undefined ? readFileSync(opts.bodyFile, 'utf8') : opts.body
+          const result = await serverApiCall('pullRequest/update', {
+            taskId: opts.taskId ?? requireTaskId(),
+            url: opts.url,
+            ...(opts.title === undefined ? {} : { title: opts.title }),
+            ...(body === undefined ? {} : { body }),
+          })
+          output(result)
+        },
+      ),
+    )
+    .addHelpText(
+      'after',
+      '\n说明：至少指定 --title、--body 或 --body-file 中的一项；--body "" 清空描述；更新后会回读校验，回读不到或与请求不一致时命令失败。',
+    )
+
   pr.command('list')
     .description('列出当前任务所属代码库的变更（仓库维度）')
     .option('--repo <owner/repo>', '覆盖代码库路径（同一 host，默认当前任务代码库）')

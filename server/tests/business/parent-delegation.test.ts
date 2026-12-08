@@ -111,6 +111,7 @@ afterEach(async () => {
 function mergeableSnapshot() {
   return {
     title: 'BPR',
+    body: 'BPR body',
     state: 'open',
     author: 'dev',
     isDraft: false,

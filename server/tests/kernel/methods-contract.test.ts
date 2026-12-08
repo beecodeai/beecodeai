@@ -37,6 +37,28 @@ it('keeps a legal and illegal standalone fixture for every Server to Daemon exec
     },
     {
       sessionId: 'session_a',
+      ref: {
+        platform: 'github',
+        host: 'github.com',
+        repositoryPath: 'a/b',
+        number: 1,
+        canonicalUrl: 'https://github.com/a/b/pull/1',
+      },
+    },
+    {
+      sessionId: 'session_a',
+      ref: {
+        platform: 'github',
+        host: 'github.com',
+        repositoryPath: 'a/b',
+        number: 1,
+        canonicalUrl: 'https://github.com/a/b/pull/1',
+      },
+      title: 'New title',
+      body: 'New body',
+    },
+    {
+      sessionId: 'session_a',
       title: 'Add feature',
       body: 'body',
       base: 'main',

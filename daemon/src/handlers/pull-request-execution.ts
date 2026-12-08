@@ -9,7 +9,10 @@ import {
   PullRequestStatusSchema,
 } from '../schemas/wire-outbound/pull-request'
 import type { ResolvedPullRequestUrl } from '../services/pull-request-adapter-types'
-import type { PullRequestListInput } from '../services/pull-request-adapters'
+import type {
+  PullRequestListInput,
+  PullRequestUpdateInput,
+} from '../services/pull-request-adapters'
 import type { PullRequestCreateRequest } from '../services/pull-request-execution'
 
 const sessionId = z.number().int().positive().safe()
@@ -45,6 +48,18 @@ const createParamsSchema = z
       ctx.addIssue({ code: 'custom', path: ['base'], message: '显式目标需要 base' })
   })
 
+const updateParamsSchema = z
+  .object({
+    sessionId: sessionId.optional(),
+    ref: pullRequestRef,
+    title: z.string().trim().min(1).max(2_000).optional(),
+    body: z.string().max(200_000).optional(),
+  })
+  .refine((value) => value.title !== undefined || value.body !== undefined, {
+    message: '至少指定标题或描述',
+    path: ['title'],
+  })
+
 const listParamsSchema = z.object({
   sessionId,
   host: z.string().trim().min(1).max(300),
@@ -64,17 +79,27 @@ export interface PullRequestExecutionOperations {
   view(sessionId: number, ref: ResolvedPullRequestUrl): Promise<unknown>
   status(sessionId: number, ref: ResolvedPullRequestUrl): Promise<unknown>
   merge(sessionId: number, ref: ResolvedPullRequestUrl): Promise<unknown>
+  close(sessionId: number, ref: ResolvedPullRequestUrl): Promise<unknown>
+  update(
+    sessionId: number,
+    ref: ResolvedPullRequestUrl,
+    input: PullRequestUpdateInput,
+  ): Promise<unknown>
   create(sessionId: number, input: PullRequestCreateRequest): Promise<unknown>
   list(sessionId: number, input: PullRequestListInput): Promise<unknown>
   viewGlobal(ref: ResolvedPullRequestUrl): Promise<unknown>
   statusGlobal(ref: ResolvedPullRequestUrl): Promise<unknown>
   mergeGlobal(ref: ResolvedPullRequestUrl): Promise<unknown>
+  closeGlobal(ref: ResolvedPullRequestUrl): Promise<unknown>
+  updateGlobal(ref: ResolvedPullRequestUrl, input: PullRequestUpdateInput): Promise<unknown>
 }
 
 export function createPullRequestExecutionHandlers(operations: PullRequestExecutionOperations): {
   view: RpcHandler
   status: RpcHandler
   merge: RpcHandler
+  close: RpcHandler
+  update: RpcHandler
   create: RpcHandler
   list: RpcHandler
 } {
@@ -98,6 +123,24 @@ export function createPullRequestExecutionHandlers(operations: PullRequestExecut
           await operations.merge(params.sessionId, params.ref),
         )
       return PullRequestMergeResultSchema.parse(await operations.mergeGlobal(params.ref))
+    },
+    close: async (_ctx, raw) => {
+      const params = parseInbound('daemon/pullRequest/close', paramsSchema, raw)
+      if (params.sessionId !== undefined)
+        return PullRequestSnapshotSchema.parse(await operations.close(params.sessionId, params.ref))
+      return PullRequestSnapshotSchema.parse(await operations.closeGlobal(params.ref))
+    },
+    update: async (_ctx, raw) => {
+      const params = parseInbound('daemon/pullRequest/update', updateParamsSchema, raw)
+      const input: PullRequestUpdateInput = {
+        ...(params.title === undefined ? {} : { title: params.title }),
+        ...(params.body === undefined ? {} : { body: params.body }),
+      }
+      if (params.sessionId !== undefined)
+        return PullRequestSnapshotSchema.parse(
+          await operations.update(params.sessionId, params.ref, input),
+        )
+      return PullRequestSnapshotSchema.parse(await operations.updateGlobal(params.ref, input))
     },
     create: async (_ctx, raw) => {
       const params = parseInbound('daemon/pullRequest/create', createParamsSchema, raw)

@@ -17,6 +17,7 @@ import { resolveRealBin } from './real-bin'
 
 export type {
   PullRequestAdapterDependencies,
+  PullRequestBodyReadResult,
   PullRequestCommand,
   PullRequestCommandResult,
   PullRequestFailureReason,
@@ -26,6 +27,7 @@ export type {
   PullRequestPlatformAdapter,
   PullRequestSnapshot,
   PullRequestStatus,
+  PullRequestUpdateInput,
   ResolvedPullRequestAdapter,
   ResolvedPullRequestUrl,
 } from './pull-request-adapter-types'
