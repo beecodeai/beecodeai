@@ -171,7 +171,8 @@ function main() {
 	// 版本以 meilisearch-android/version.txt 为唯一来源：否则升版本时这里会继续沿用旧版本，
 	// 要么把旧版本写回 lock，要么在资产目录里找不到新版本目录而失败。
 	const previousMeili = previous.meilisearch
-	const binary = previousMeili?.binary ?? 'meilisearch-android-aarch64'
+	// 产物是共享库（整条 server 编进 .so），字段名从 binary 改成 artifact。
+	const artifact = previousMeili?.artifact ?? 'libmeilisearch.so'
 	let pinned = ''
 	try {
 		pinned = readFileSync(join(REPO_ROOT, 'deploy/meilisearch-android/version.txt'), 'utf8').trim()
@@ -183,8 +184,8 @@ function main() {
 		console.warn('version.txt 不可用，回退到 lock 里的旧版本：' + version)
 	}
 	if (!version) throw new Error('无法确定 Meilisearch 版本：version.txt 为空且 lock 里也没有')
-	const meili = { ...previousMeili, version, binary }
-	const meiliStat = readSingle(join(assetsDir, 'meilisearch', version), binary)
+	const meili = { ...previousMeili, version, artifact }
+	const meiliStat = readSingle(join(assetsDir, 'meilisearch', version), artifact)
 
 	// vision 模型：固定两个文件名，版本与许可写在 lock 里，便于 build 校验。
 	const visionModels = ['det.onnx', 'rec.onnx'].map((file) => ({

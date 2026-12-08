@@ -62,9 +62,9 @@ function isUnderPrefix(path, prefixRoot) {
  * 链接清单以 Termux prefix 源树为准（assets 树里已经不含链接），文件清单以 assets 树为准。
  * 点路径（如 node_modules/.bin）不打包，生成时也跳过，否则安装器会去取不存在的 asset。
  */
-// 内置 Meilisearch（v1.56.1 裁剪版，见 deploy/meilisearch-android）是原生 aarch64 二进制，
-// 不需要 glibc；它和别的组件一样由本文件按可执行位登记，所以源码树里必须带 +x，
-// 否则 RuntimeInstaller 装出来不可执行（manifest 第二列决定）。
+// 内置 Meilisearch（v1.56.1 裁剪版，见 deploy/meilisearch-android）是 aarch64 共享库，
+// 不需要 glibc，也不需要可执行位：由 :search 进程 System.load 绝对路径加载。
+// 条目照常由本文件按可执行位登记（第二列为 0）。
 // 将来若加入 glibc 动态链接的二进制：随包带 3.6MB glibc，用
 // `ld-linux-aarch64.so.1 --library-path <lib>` 启动；musl 静态构建不需要 loader。
 export function collectManifestEntries({ runtimeRoot, prefixRoot }) {
@@ -160,7 +160,8 @@ function integrityFiles() {
   return [
     'usr/bin/bun',
     'usr/bin/postgres',
-    'usr/bin/meilisearch',
+    // 搜索是共享库：登记进启动必需集，缺了首启就没有搜索，而不是等到用户点搜索才报错。
+    'usr/lib/libmeilisearch.so',
     `usr/lib/libicuuc.so.${version}`,
     `usr/lib/libicui18n.so.${version}`,
     'usr/lib/libcrypto.so.3',

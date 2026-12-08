@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import {
-	BINARY_IN_RUNTIME,
+	ARTIFACT_IN_RUNTIME,
 	ensureManifestEntries,
 	LICENSE_IN_RUNTIME,
 	manifestLine,
@@ -10,7 +10,7 @@ import {
 } from './install.mjs'
 
 test('manifestLine 用 \t 分隔路径与可执行位', () => {
-	assert.equal(manifestLine({ path: BINARY_IN_RUNTIME, executable: true }), 'usr/bin/meilisearch\t1')
+	assert.equal(manifestLine({ path: ARTIFACT_IN_RUNTIME, executable: false }), 'usr/lib/libmeilisearch.so\t0')
 	assert.equal(
 		manifestLine({ path: LICENSE_IN_RUNTIME, executable: false }),
 		'usr/share/licenses/meilisearch/LICENSE.md\t0',
@@ -23,7 +23,7 @@ test('ensureManifestEntries 追加缺失条目且保持已有内容', () => {
 	assert.equal(added.length, 2)
 	assert.ok(text.startsWith('usr/bin/node\t1\nusr/bin/bun\t1\n'))
 	assert.ok(text.endsWith('usr/share/licenses/meilisearch/LICENSE.md\t0\n'))
-	assert.ok(text.includes('usr/bin/meilisearch\t1\n'))
+	assert.ok(text.includes('usr/lib/libmeilisearch.so\t0\n'))
 })
 
 test('ensureManifestEntries 幂等：已登记不重复追加', () => {
@@ -36,7 +36,7 @@ test('ensureManifestEntries 幂等：已登记不重复追加', () => {
 test('ensureManifestEntries 处理空 manifest 与缺少结尾换行', () => {
 	assert.equal(
 		ensureManifestEntries('').text,
-		'usr/bin/meilisearch\t1\nusr/share/licenses/meilisearch/LICENSE.md\t0\n',
+		'usr/lib/libmeilisearch.so\t0\nusr/share/licenses/meilisearch/LICENSE.md\t0\n',
 	)
 	const noNewline = ensureManifestEntries('usr/bin/node\t1')
 	assert.ok(noNewline.text.startsWith('usr/bin/node\t1\n'))

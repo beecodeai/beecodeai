@@ -36,6 +36,13 @@
                 android:value="phone_server_runtime" />
         </service>
 
+        <!-- 搜索：独立 :search 进程加载 libmeilisearch.so，跑完整 Meilisearch。
+             声明进程由 AMS 管理，不计入幽灵进程；单独进程让引擎崩溃不波及 Server/DB。 -->
+        <service
+            android:name=".server.SearchService"
+            android:exported="false"
+            android:process=":search" />
+
         <!-- 隐藏浏览器：独立 :browser 进程跑系统 WebView + 虚拟显示器，CDP 桥只监听 127.0.0.1。
              和 App UI 分进程是为了不把界面暴露给 WebView 的 devtools（任务 44722 的边界）。 -->
         <service

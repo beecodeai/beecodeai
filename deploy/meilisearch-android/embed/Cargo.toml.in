@@ -1,0 +1,24 @@
+# Meilisearch server 的 Android cdylib 入口（构建时生成 Cargo.toml，__MEILI_SRC__ 由 build.mjs 替换）。
+#
+# 这是独立 workspace：构建时必须把上游仓库的 Cargo.lock 复制到本目录，否则依赖解析会漂移，
+# milli 会直接编不过（实测：SmartString 未实现 Serialize）。
+[package]
+name = "meilisearch_embed"
+version = "0.1.0"
+edition = "2021"
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+jni = "0.21"
+clap = { version = "4.6.6", features = ["derive", "env"] }
+tokio = { version = "1.53.1", features = ["rt-multi-thread", "macros", "time"] }
+actix-web = { version = "4.14.1", default-features = false }
+tracing = "0.1.44"
+tracing-subscriber = { version = "0.3.23", features = ["json"] }
+tracing-appender = "0.2"
+futures = "0.3"
+serde_json = "1"
+anyhow = "1"
+meilisearch = { path = "__MEILI_SRC__/crates/meilisearch", default-features = false, features = ["chinese"] }

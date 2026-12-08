@@ -106,8 +106,11 @@ test('verifyArtifactFacts：合格产物没有问题，越界逐条报出', () =
     sizeBytes: 48 * 1024 * 1024,
     version: 'v1.56.1',
     hasVersionString: true,
+    loadAligns: [0x4000, 0x4000, 0x4000],
   }
   assert.deepEqual(verifyArtifactFacts(good), [])
+  // 共享库没有 PT_INTERP（interpreter 为空）同样是合格产物。
+  assert.deepEqual(verifyArtifactFacts({ ...good, interpreter: '' }), [])
 
   const bad = {
     ...good,
@@ -117,6 +120,7 @@ test('verifyArtifactFacts：合格产物没有问题，越界逐条报出', () =
     needed: ['libc.so', 'libgcc_s.so.1'],
     sizeBytes: MAX_STRIPPED_BYTES + 1,
     hasVersionString: false,
+    loadAligns: [0x1000],
   }
   const problems = verifyArtifactFacts(bad).join('\n')
   assert.match(problems, /machine/)
@@ -125,4 +129,5 @@ test('verifyArtifactFacts：合格产物没有问题，越界逐条报出', () =
   assert.match(problems, /libgcc_s\.so\.1/)
   assert.match(problems, /护栏/)
   assert.match(problems, /版本串/)
+  assert.match(problems, /16 KB 对齐/)
 })

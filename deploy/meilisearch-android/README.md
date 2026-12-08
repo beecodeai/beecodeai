@@ -1,6 +1,15 @@
-# Meilisearch 裁剪版（Android 内置）
+# Meilisearch 内嵌版（Android 共享库）
 
-手机服务端内置的 Meilisearch：`aarch64-linux-android`（bionic）原生二进制，不需要 glibc。
+手机服务端内置的 Meilisearch：`aarch64-linux-android`（bionic）**共享库**，由 App 的 `:search`
+受管进程 `System.load`，整条 server（任务队列/批次、settings、swap、dump/restore、HTTP 语义）
+跑在该进程内。
+
+为什么是共享库而不是原生二进制：二进制是 App 拉起的子进程，Android 12+ 的幽灵进程清理会把它
+SIGKILL 掉，杀掉后没人拉起（根因见任务 45590）。`:search` 是声明进程，由 AMS 管理，不计入幽灵
+进程；引擎崩溃也只死这一个进程，不波及 Server/DB。
+
+`embed/` 是 JNI 包装 crate（`cdylib`）：启动 tokio + actix，调用上游公开的
+`setup_meilisearch()` / `create_app()`，**不改上游源码**。
 
 ## 为什么自建
 
@@ -8,7 +17,8 @@
 默认 feature `all-tokenizations` 把它们打进 `.rodata`。我们的内容只有中文，裁掉后约 46 MiB。
 
 **不改上游源码**：只用官方支持的 `--no-default-features --features chinese` 和标准 cargo 参数。
-唯一的构建侧处理是 NDK 没有 libgcc 时的链接垫片（`android-link.sh`）。
+构建侧只有两处处理：NDK 没有 libgcc 时的链接垫片（`android-link.sh`），以及把 `embed/`
+复制到解包源码旁、**复用上游 `Cargo.lock`**（不复用会依赖漂移，milli 直接编不过）。
 
 ## 固定的东西
 
@@ -34,13 +44,13 @@ node deploy/meilisearch-android/build.mjs --output /path/to/dir
 
 ```
 deploy/meilisearch-android/build/<version>/
-  meilisearch-android-aarch64   # strip 过的二进制
-  build-info.json               # signature + 体积、gzip 估算、sha256、构建时间
+  libmeilisearch.so   # strip 过的共享库（整条 server + JNI 入口）
+  build-info.json     # signature + 体积、gzip 估算、sha256、构建时间
 ```
 
-接入 APK 时把产物改名为 `usr/bin/meilisearch` 放进 runtime assets
-（`webapp/android/app/src/server/assets/runtime/usr/bin/meilisearch`），manifest 才会把它
-标成可执行；本脚本不直接写 assets。
+打包时用 `install.mjs` 把产物装进 runtime assets 的 `usr/lib/libmeilisearch.so`（manifest 记
+`executable=0`，它不是可执行文件）；本脚本不直接写 assets。产物目录随云盘同步，打包侧直接复用，
+不需要每次打包重编。
 
 **sha256 只标识单次构建的产物，不能跨构建比对**：同参数全量重建的字节可能不同（实测差约
 37KB，集中在地址表区域，段大小不变）；同一份 target 下没有重编时字节一致。打包侧核对的是
@@ -61,18 +71,18 @@ API level、features。比较时只比 `signature`，不把体积、sha256、构
 
 ## 护栏
 
-1. **体积预算**：strip 后超过 60MB 直接失败。上游哪天把日韩词典加回默认构建，要在构建时
+1. **体积预算**：strip 后超过 70MB 直接失败。上游哪天把日韩词典加回默认构建，要在构建时
    报错，而不是等 APK 大了才发现。
-2. **静态自检**：`llvm-readelf` 校验 AArch64、PIE、interpreter `/system/bin/linker64`、
-   NEEDED 只有 `libdl/libm/libc`；二进制里必须有 `version.txt` 的版本串；sha256 写进
-   `build-info.json` 供打包侧核对。
+2. **静态自检**：`llvm-readelf` 校验 AArch64、DYN、interpreter（共享库没有 PT_INTERP，空才对；
+   可执行文件必须是 `/system/bin/linker64`）、NEEDED 只有 `libdl/libm/libc`、LOAD 段 0x4000
+   对齐；产物里必须有 `version.txt` 的版本串；sha256 写进 `build-info.json` 供打包侧核对。
 3. **失败说人话**：`-lgcc` 报错会提示「NDK 版本或链接参数变了」；下载失败会说明在拉什么；
    校验不通过会打印实际值并删掉半成品。
 
 ## 构建通过 ≠ 能跑
 
-构建机是 x86_64，编完**不能**在本机执行 aarch64 二进制（会得到 exec format error），
-所以脚本的校验只能是静态的。
+构建机是 x86_64，编完**不能**在本机加载 aarch64 共享库，所以脚本的校验只能是静态的；
+真机验证见任务 45621 的验收（装包后 `ps` 看到 `:search`、`/health` 200、搜索可用）。
 
 反例（真实踩过）：Meilisearch **v1.53.1** 在 Android 上编译、链接、strip 全部通过，一上
 真机就段错误：
