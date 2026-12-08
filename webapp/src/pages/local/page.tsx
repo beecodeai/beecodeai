@@ -652,6 +652,7 @@ export function LocalPage({ standalone = false }: { standalone?: boolean }) {
               phantomGuard={status.phantomGuard ?? { enabled: false, writable: false }}
               phantomGuardBusy={busy === 'phantomGuard'}
               adbState={adbState}
+              paired={adb?.paired ?? false}
               // 这张卡只在服务运行中渲染（本页 state === 'running' 才走到这里）。
               serviceRunning
               onOpenGuide={() => setKeepAliveOpen(true)}

@@ -12,6 +12,7 @@ describe('解除后台进程限制的说明', () => {
     turningOn: false,
     writable: true,
     adbState: 'connected' as const,
+    paired: true,
     serviceRunning: true,
   }
 
@@ -44,12 +45,18 @@ describe('解除后台进程限制的说明', () => {
     )
   })
 
-  it('不可写：其余情况归到打开无线调试并配对', () => {
+  it('不可写：配对过只是无线调试没开，只提示打开无线调试', () => {
     expect(phantomGuardText({ ...base, writable: false, adbState: 'off' })).toBe(
-      '打开「无线调试」并配对后才能设置',
+      '打开「无线调试」后才能设置',
     )
     expect(phantomGuardText({ ...base, writable: false, adbState: 'disconnected' })).toBe(
-      '打开「无线调试」并配对后才能设置',
+      '打开「无线调试」后才能设置',
+    )
+  })
+
+  it('不可写：没配对过才要求配对', () => {
+    expect(phantomGuardText({ ...base, writable: false, adbState: 'off', paired: false })).toBe(
+      '需要开启「无线调试」并配对后才能设置',
     )
   })
 

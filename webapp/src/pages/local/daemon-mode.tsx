@@ -477,6 +477,7 @@ export function DaemonModePage({ status, refresh }: DaemonModePageProps) {
           phantomGuard={status.phantomGuard ?? { enabled: false, writable: false }}
           phantomGuardBusy={busy === 'phantomGuard'}
           adbState={adb.state}
+          paired={adb.paired}
           serviceRunning={status.server.state === 'running' || status.daemon.state === 'running'}
           onOpenGuide={() => setKeepAliveOpen(true)}
           onAutoStartChange={setAutoStart}

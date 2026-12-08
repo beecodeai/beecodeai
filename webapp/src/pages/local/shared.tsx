@@ -384,6 +384,7 @@ export function KeepAliveCard({
   phantomGuard,
   phantomGuardBusy,
   adbState,
+  paired,
   serviceRunning,
   onOpenGuide,
   onAutoStartChange,
@@ -397,6 +398,8 @@ export function KeepAliveCard({
   phantomGuardBusy: boolean
   /** 和设备控制卡同一来源的连接状态：needs_pair 表示配对已失效，需要重新配对。 */
   adbState: LocalAdbState
+  /** 是否配对过：配对过只是没开无线调试，不能再让用户重配一次。 */
+  paired: boolean
   /** 本机服务是否在跑：没跑时改不了系统设置，提示也不同。 */
   serviceRunning: boolean
   onOpenGuide: () => void
@@ -485,6 +488,7 @@ export function KeepAliveCard({
               turningOn: !phantomGuard.enabled,
               writable: phantomGuard.writable,
               adbState,
+              paired,
               serviceRunning,
             })}
           </p>
@@ -508,6 +512,7 @@ export function phantomGuardText(state: {
   turningOn: boolean
   writable: boolean
   adbState: LocalAdbState
+  paired: boolean
   serviceRunning: boolean
 }): string {
   if (state.busy) return state.turningOn ? '正在解除…' : '正在恢复…'
@@ -517,7 +522,9 @@ export function phantomGuardText(state: {
   if (!state.serviceRunning) return '启动服务后才能设置'
   // 与设备控制卡同一来源：配对失效就走重新配对，不能只说「打开无线调试」。
   if (state.adbState === 'needs_pair') return '配对已失效，需要重新配对'
-  return '打开「无线调试」并配对后才能设置'
+  // 配对过、只是无线调试没开：只差打开开关，别再让用户重配一次。
+  if (state.paired) return '打开「无线调试」后才能设置'
+  return '需要开启「无线调试」并配对后才能设置'
 }
 
 /**
