@@ -45,6 +45,20 @@ export const DAEMON_CONTRACT_FIXTURES: readonly DaemonContractFixture[] = [
     invalidResponse: null,
   },
   {
+    method: 'pullRequest/close',
+    validRequest: { ...session, ref: pullRequestRef },
+    invalidRequest: { ...session, url: 'https://github.com/a/b/pull/1' },
+    validResponse: {},
+    invalidResponse: null,
+  },
+  {
+    method: 'pullRequest/update',
+    validRequest: { ...session, ref: pullRequestRef, title: 'New title', body: 'New body' },
+    invalidRequest: { ...session, ref: pullRequestRef },
+    validResponse: {},
+    invalidResponse: null,
+  },
+  {
     method: 'pullRequest/create',
     validRequest: {
       sessionId: 'session_a',

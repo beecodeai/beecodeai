@@ -29,6 +29,7 @@ const changeSummary = z.discriminatedUnion('status', [
 ])
 const snapshotBase = inbound({
   title: z.string().min(1),
+  body: z.string().nullable(),
   state: z.enum(['open', 'closed', 'merged']),
   author: z.string().nullable(),
   isDraft: z.boolean(),

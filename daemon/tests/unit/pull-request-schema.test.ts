@@ -3,6 +3,7 @@ import { PullRequestSnapshotSchema } from '../../src/schemas/wire-outbound/pull-
 
 const baseSnapshot = {
   title: 'Snapshot',
+  body: 'Snapshot body',
   state: 'open' as const,
   author: 'code1',
   isDraft: false,

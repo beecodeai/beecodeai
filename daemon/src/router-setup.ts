@@ -143,12 +143,16 @@ export function createRouter(options: RouterSetupOptions = {}): Router {
         view: unavailable('pull request view'),
         status: unavailable('pull request status'),
         merge: unavailable('pull request merge'),
+        close: unavailable('pull request close'),
+        update: unavailable('pull request update'),
         create: unavailable('pull request create'),
         list: unavailable('pull request list'),
       }
   router.register(Methods.pullRequest.view, pullRequest.view)
   router.register(Methods.pullRequest.status, pullRequest.status)
   router.register(Methods.pullRequest.merge, pullRequest.merge)
+  router.register(Methods.pullRequest.close, pullRequest.close)
+  router.register(Methods.pullRequest.update, pullRequest.update)
   router.register(Methods.pullRequest.create, pullRequest.create)
   router.register(Methods.pullRequest.list, pullRequest.list)
 

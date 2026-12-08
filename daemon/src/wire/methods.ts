@@ -31,6 +31,8 @@ export const Methods = {
     view: 'daemon/pullRequest/view',
     status: 'daemon/pullRequest/status',
     merge: 'daemon/pullRequest/merge',
+    close: 'daemon/pullRequest/close',
+    update: 'daemon/pullRequest/update',
     create: 'daemon/pullRequest/create',
     list: 'daemon/pullRequest/list',
   },

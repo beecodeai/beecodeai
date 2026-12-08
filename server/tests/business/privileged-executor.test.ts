@@ -35,6 +35,7 @@ beforeEach(async () => {
     if (req.url === '/api/daemon/pullRequest/view') {
       result = {
         title: 'BPR',
+        body: 'BPR body',
         state: merged ? 'merged' : 'open',
         author: 'dev',
         isDraft: false,
@@ -63,6 +64,7 @@ beforeEach(async () => {
         diagnostic: null,
         snapshot: {
           title: 'BPR',
+          body: 'BPR body',
           state: 'merged',
           author: 'dev',
           isDraft: false,

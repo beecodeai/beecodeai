@@ -14,6 +14,7 @@ import type {
   PullRequestPlatformAdapter,
   PullRequestSnapshot,
   PullRequestStatus,
+  PullRequestUpdateInput,
   ResolvedPullRequestUrl,
 } from './pull-request-adapter-types'
 import { PullRequestCommandError } from './pull-request-adapter-types'
@@ -54,6 +55,7 @@ const LIST_FIELDS = [
 
 const VIEW_FIELDS = [
   'title',
+  'body',
   'state',
   'author',
   'isDraft',
@@ -70,6 +72,7 @@ const VIEW_FIELDS = [
 interface GithubView {
   raw: Record<string, unknown>
   title: string
+  body: string | null
   state: PullRequestSnapshot['state']
   isDraft: boolean
   head: string
@@ -85,6 +88,7 @@ function parseGithubView(raw: Record<string, unknown>): GithubView {
   return {
     raw,
     title: requiredString(raw.title, 'GitHub title'),
+    body: typeof raw.body === 'string' ? raw.body : null,
     state,
     isDraft,
     head: requiredString(raw.headRefName, 'GitHub headRefName'),
@@ -133,7 +137,7 @@ export class GithubPullRequestAdapter implements PullRequestPlatformAdapter {
       isPending: (value) => value.decision.mergeState === 'checking',
       read: () => this.readView(binary, ref),
     })
-    const { title, state, isDraft, head, headSha, base, updatedAt, decision } = github
+    const { title, body, state, isDraft, head, headSha, base, updatedAt, decision } = github
     let behind: number | null = null
     let comparisonAvailable = true
     try {
@@ -152,6 +156,7 @@ export class GithubPullRequestAdapter implements PullRequestPlatformAdapter {
     }
     return {
       title,
+      body,
       state,
       author: objectString(github.raw.author, 'login'),
       isDraft,
@@ -250,6 +255,20 @@ export class GithubPullRequestAdapter implements PullRequestPlatformAdapter {
     if (settings.allow_squash_merge === true) return '--squash'
     if (settings.allow_rebase_merge === true) return '--rebase'
     throw new PullRequestCommandError('仓库未允许任何合并方式', 'rejected')
+  }
+
+  async close(ref: ResolvedPullRequestUrl): Promise<PullRequestCommandResult> {
+    return this.dependencies.command(this.requireBinary(), ['pr', 'close', ref.canonicalUrl])
+  }
+
+  async update(
+    ref: ResolvedPullRequestUrl,
+    input: PullRequestUpdateInput,
+  ): Promise<PullRequestCommandResult> {
+    const args = ['pr', 'edit', ref.canonicalUrl]
+    if (input.title !== undefined) args.push('--title', input.title)
+    if (input.body !== undefined) args.push('--body', input.body)
+    return this.dependencies.command(this.requireBinary(), args)
   }
 
   async create(input: PullRequestCreateInput): Promise<{ canonicalUrl: string }> {

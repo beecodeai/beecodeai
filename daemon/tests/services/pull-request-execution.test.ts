@@ -18,6 +18,7 @@ import { createPullRequestExecutionOperations } from '../../src/services/pull-re
 
 const snapshot = {
   title: 'PR',
+  body: 'PR body',
   state: 'open' as const,
   author: 'dev',
   isDraft: false,
@@ -487,6 +488,118 @@ describe('pull request execution operations', () => {
     })
   })
 })
+describe('pull request close and update execution', () => {
+  const ok = {
+    succeeded: true,
+    exit_code: 0,
+    stdout: '',
+    stderr: '',
+    diagnostic: null,
+  } as const
+
+  function operationsWithAdapter(adapter: Record<string, unknown>) {
+    return createPullRequestExecutionOperations({
+      anchor: async () => ({ envHost: '', tokenHost: 'github.com' }),
+      resolveWorkdir: async () => '/tmp/session-1',
+      command: async () => ok,
+      createRegistry: () => ({
+        resolve: () => ({
+          ref,
+          adapter: { platform: 'github', ...adapter } as never,
+        }),
+      }),
+    })
+  }
+
+  it('closes through the adapter and returns the refreshed closed snapshot', async () => {
+    const close = vi.fn(async () => ok)
+    const view = vi.fn(async () => ({
+      ...snapshot,
+      state: 'closed' as const,
+      mergeable: false,
+      mergeState: 'terminal' as const,
+    }))
+    const operations = operationsWithAdapter({ close, view })
+    await expect(operations.close(191146, ref)).resolves.toMatchObject({ state: 'closed' })
+    expect(close).toHaveBeenCalledWith(ref)
+    expect(view).toHaveBeenCalledWith(ref)
+  })
+
+  it('reports OutcomeUnknown when the close command did not produce a closed state', async () => {
+    const operations = operationsWithAdapter({
+      close: async () => ok,
+      view: async () => snapshot,
+    })
+    await expect(operations.close(191146, ref)).rejects.toMatchObject({ code: 'OutcomeUnknown' })
+  })
+
+  it('updates through the adapter and verifies the read-back title and body', async () => {
+    const update = vi.fn(async () => ok)
+    const view = async () => ({ ...snapshot, title: 'New title', body: 'New body' })
+    const operations = operationsWithAdapter({ update, view })
+    await expect(
+      operations.update(191146, ref, { title: 'New title', body: 'New body' }),
+    ).resolves.toMatchObject({ title: 'New title', body: 'New body' })
+    expect(update).toHaveBeenCalledWith(ref, { title: 'New title', body: 'New body' })
+  })
+
+  it('reports OutcomeUnknown when the description cannot be read back', async () => {
+    const operations = operationsWithAdapter({
+      update: async () => ok,
+      view: async () => ({ ...snapshot, title: 'New title', body: null }),
+    })
+    await expect(
+      operations.update(191146, ref, { title: 'New title', body: 'New body' }),
+    ).rejects.toMatchObject({ code: 'OutcomeUnknown' })
+  })
+
+  it('reports PullRequestUpdateFailed when the read-back body differs', async () => {
+    const operations = operationsWithAdapter({
+      update: async () => ok,
+      view: async () => ({ ...snapshot, body: 'other body' }),
+    })
+    await expect(operations.update(191146, ref, { body: 'New body' })).rejects.toMatchObject({
+      code: 'PullRequestUpdateFailed',
+    })
+  })
+
+  it('reports PullRequestUpdateFailed when the read-back title differs', async () => {
+    const operations = operationsWithAdapter({
+      update: async () => ok,
+      view: async () => ({ ...snapshot, title: 'Other title' }),
+    })
+    await expect(operations.update(191146, ref, { title: 'New title' })).rejects.toMatchObject({
+      code: 'PullRequestUpdateFailed',
+    })
+  })
+
+  it('maps a definite update command failure to PullRequestUpdateFailed', async () => {
+    const operations = operationsWithAdapter({
+      update: async () => ({
+        succeeded: false,
+        exit_code: 1,
+        stdout: '',
+        stderr: '',
+        diagnostic: 'not logged in',
+        failure_reason: 'unauthenticated',
+      }),
+      view: async () => snapshot,
+    })
+    await expect(operations.update(191146, ref, { title: 'New title' })).rejects.toMatchObject({
+      code: 'PullRequestUpdateFailed',
+    })
+  })
+
+  it('rejects an update without a field before running the adapter', async () => {
+    const update = vi.fn()
+    const operations = operationsWithAdapter({ update, view: async () => snapshot })
+    await expect(operations.update(191146, ref, {})).rejects.toMatchObject({
+      code: 'InvalidParams',
+    })
+    expect(update).not.toHaveBeenCalled()
+  })
+})
+
 describe('pull request token anchor', () => {
   const gitlabRef: ResolvedPullRequestUrl = {
     platform: 'gitlab',

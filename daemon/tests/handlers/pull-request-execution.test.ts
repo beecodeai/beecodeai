@@ -14,6 +14,7 @@ const ref: ResolvedPullRequestUrl = {
 function snapshot() {
   return {
     title: 'PR',
+    body: 'PR body',
     state: 'open' as const,
     author: null,
     isDraft: false,

@@ -29,6 +29,7 @@ const ChangeSummarySchema = z.discriminatedUnion('status', [
 
 const PullRequestSnapshotBaseSchema = z.object({
   title: z.string().min(1),
+  body: z.string().nullable(),
   state: z.enum(['open', 'closed', 'merged']),
   author: z.string().nullable(),
   isDraft: z.boolean(),

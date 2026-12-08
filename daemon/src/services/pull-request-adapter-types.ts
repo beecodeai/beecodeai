@@ -62,6 +62,8 @@ export type PullRequestFailureReason =
 
 export interface PullRequestSnapshot {
   title: string
+  /** PR description; null means it could not be read, never "the description is empty". */
+  body: string | null
   state: 'open' | 'closed' | 'merged'
   author: string | null
   isDraft: boolean
@@ -78,6 +80,21 @@ export interface PullRequestSnapshot {
 export interface PullRequestStatus {
   state: PullRequestSnapshot['state']
   base: { label: string }
+}
+
+/**
+ * Description read-back result. `unavailable` carries a classified failure and
+ * the user-facing detail, so an update that cannot verify the write never
+ * reports success.
+ */
+export type PullRequestBodyReadResult =
+  | { status: 'available'; text: string }
+  | { status: 'unavailable'; reason: PullRequestFailureReason; detail: string }
+
+/** Fields `pr update` may change. At least one must be present. */
+export interface PullRequestUpdateInput {
+  title?: string
+  body?: string
 }
 
 export type PullRequestPlatform = ResolvedPullRequestUrl['platform']
@@ -165,6 +182,13 @@ export interface PullRequestPlatformAdapter {
   view(ref: ResolvedPullRequestUrl): Promise<PullRequestSnapshot>
   status(ref: ResolvedPullRequestUrl): Promise<PullRequestStatus>
   merge(ref: ResolvedPullRequestUrl): Promise<PullRequestCommandResult>
+  /** Close without merging. */
+  close(ref: ResolvedPullRequestUrl): Promise<PullRequestCommandResult>
+  /** Update title and/or description; at least one field is set. */
+  update(
+    ref: ResolvedPullRequestUrl,
+    input: PullRequestUpdateInput,
+  ): Promise<PullRequestCommandResult>
   create(input: PullRequestCreateInput): Promise<{ canonicalUrl: string }>
   list(input: PullRequestListInput): Promise<PullRequestListResult>
   /** Filter dimensions this platform can express (checked before running a command). */
@@ -184,6 +208,8 @@ export interface PullRequestAdapterDependencies {
   teaLogin?: (host: string) => Promise<string | null>
   /** Working directory for the Gitea CLI (tea requires a git repository). */
   teaCwd?: () => Promise<string>
+  /** Gitee description read-back over the official REST API; token stays inside. */
+  giteeBody?: (ref: ResolvedPullRequestUrl) => Promise<PullRequestBodyReadResult>
 }
 
 export class PullRequestCommandError extends Error {

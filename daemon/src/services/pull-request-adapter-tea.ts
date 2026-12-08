@@ -15,6 +15,7 @@ import type {
   PullRequestPlatformAdapter,
   PullRequestSnapshot,
   PullRequestStatus,
+  PullRequestUpdateInput,
   ResolvedPullRequestUrl,
 } from './pull-request-adapter-types'
 import { PullRequestCommandError } from './pull-request-adapter-types'
@@ -63,6 +64,7 @@ const GITEA_MERGE_STYLES = new Set([
 interface TeaView {
   raw: Record<string, unknown>
   title: string
+  body: string | null
   state: PullRequestSnapshot['state']
   isDraft: boolean
   headLabel: string
@@ -84,6 +86,7 @@ function parseTeaView(raw: Record<string, unknown>): TeaView {
   return {
     raw,
     title: requiredString(raw.title, 'Gitea title'),
+    body: typeof raw.body === 'string' ? raw.body : null,
     state,
     isDraft,
     // 源分支删除后 head.ref 变成内部引用 refs/pull/N/head，head.label 始终保留原分支名。
@@ -133,6 +136,7 @@ export class TeaPullRequestAdapter implements PullRequestPlatformAdapter {
     ])
     return {
       title: detail.title,
+      body: detail.body,
       state: detail.state,
       author: objectString(detail.raw.user, 'login') ?? objectString(detail.raw.user, 'full_name'),
       isDraft: detail.isDraft,
@@ -257,6 +261,41 @@ export class TeaPullRequestAdapter implements PullRequestPlatformAdapter {
     }
   }
 
+  async close(ref: ResolvedPullRequestUrl): Promise<PullRequestCommandResult> {
+    return this.runWrite(ref, { state: 'closed' })
+  }
+
+  async update(
+    ref: ResolvedPullRequestUrl,
+    input: PullRequestUpdateInput,
+  ): Promise<PullRequestCommandResult> {
+    const payload: Record<string, unknown> = {}
+    if (input.title !== undefined) payload.title = input.title
+    if (input.body !== undefined) payload.body = input.body
+    return this.runWrite(ref, payload)
+  }
+
+  /** PATCH returns an HTTP status even when tea exits 0; normalize it to a command result. */
+  private async runWrite(
+    ref: ResolvedPullRequestUrl,
+    payload: Record<string, unknown>,
+  ): Promise<PullRequestCommandResult> {
+    const endpoint = `/repos/${repositoryPath(ref)}/pulls/${ref.number}`
+    const result = await this.run(ref.host, endpoint, {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    })
+    const status = httpStatus(result)
+    if (result.succeeded && (status === null || status < 400)) return result
+    return {
+      ...result,
+      succeeded: false,
+      diagnostic: diagnosticText(result) ?? result.diagnostic ?? 'tea 命令执行失败',
+      failure_reason:
+        status !== null ? giteaFailureReason(status) : (result.failure_reason ?? 'unknown'),
+    }
+  }
+
   async create(input: PullRequestCreateInput): Promise<{ canonicalUrl: string }> {
     // Gitea's CreatePullRequestOption has no draft field: tea/Gitea model a draft
     // as a "WIP: " title prefix. Apply it idempotently.
@@ -292,7 +331,7 @@ export class TeaPullRequestAdapter implements PullRequestPlatformAdapter {
   private async run(
     host: string,
     endpoint: string,
-    options?: { method?: 'POST'; body?: string },
+    options?: { method?: 'POST' | 'PATCH'; body?: string },
   ): Promise<PullRequestCommandResult> {
     const login = (await this.dependencies.teaLogin?.(host)) ?? null
     if (!login)
@@ -301,8 +340,8 @@ export class TeaPullRequestAdapter implements PullRequestPlatformAdapter {
         'unauthenticated',
       )
     const args = ['api', '--include', '--login', login]
-    if (options?.method === 'POST') {
-      args.push('-X', 'POST')
+    if (options?.method !== undefined) {
+      args.push('-X', options.method)
       if (options.body !== undefined) args.push('-d', options.body)
     }
     args.push(endpoint)

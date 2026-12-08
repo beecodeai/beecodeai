@@ -349,6 +349,7 @@ function withExecutionComputer(error: RpcError, executionComputer: ExecutionComp
 function snapshotDto(snapshot: z.infer<typeof pullRequestSnapshot>, lastRefreshedAt: number) {
   return {
     title: snapshot.title,
+    body: snapshot.body,
     state: snapshot.state,
     author: snapshot.author,
     isDraft: snapshot.isDraft,
@@ -846,6 +847,86 @@ function isDefiniteMergeFailure(reason: z.infer<typeof mergeResult>['cliFailureR
   return reason === 'not_installed' || reason === 'unauthenticated' || reason === 'rejected'
 }
 
+const close: RpcHandler = async (ctx, raw) => {
+  const p = parse(
+    z.object({
+      taskId: z.number().int().positive(),
+      url: z.url(),
+      computerId: z.number().int().positive().optional(),
+    }),
+    raw,
+  )
+  const ref = requirePullRequestUrl(p.url)
+  const current = await operationTarget(ctx, p.taskId, p.computerId)
+  const session = current.sessionId === undefined ? {} : { sessionId: current.sessionId }
+  const status = await daemonCall(
+    ctx,
+    current,
+    'pullRequest/status',
+    { ...session, ref },
+    pullRequestStatus,
+  )
+  if (status.state === 'closed') {
+    const snapshot = await daemonCall(
+      ctx,
+      current,
+      'pullRequest/view',
+      { ...session, ref },
+      pullRequestSnapshot,
+    )
+    const stored = await upsert(ctx, ref, snapshot)
+    return { ...stored, executionComputer: current.executionComputer }
+  }
+  const snapshot = await daemonCall(
+    ctx,
+    current,
+    'pullRequest/close',
+    { ...session, ref },
+    pullRequestSnapshot,
+  )
+  if (snapshot.state !== 'closed')
+    throw withExecutionComputer(
+      new RpcError('OutcomeUnknown', '未能通过平台最新状态确认关闭结果'),
+      current.executionComputer,
+    )
+  const stored = await upsert(ctx, ref, snapshot)
+  return { ...stored, executionComputer: current.executionComputer }
+}
+
+const update: RpcHandler = async (ctx, raw) => {
+  const p = parse(
+    z
+      .object({
+        taskId: z.number().int().positive(),
+        url: z.url(),
+        computerId: z.number().int().positive().optional(),
+        title: z.string().trim().min(1).max(2_000).optional(),
+        body: z.string().max(200_000).optional(),
+      })
+      .refine((value) => value.title !== undefined || value.body !== undefined, {
+        message: '至少指定标题或描述',
+        path: ['title'],
+      }),
+    raw,
+  )
+  const ref = requirePullRequestUrl(p.url)
+  const current = await operationTarget(ctx, p.taskId, p.computerId)
+  const snapshot = await daemonCall(
+    ctx,
+    current,
+    'pullRequest/update',
+    {
+      ...(current.sessionId === undefined ? {} : { sessionId: current.sessionId }),
+      ref,
+      ...(p.title === undefined ? {} : { title: p.title }),
+      ...(p.body === undefined ? {} : { body: p.body }),
+    },
+    pullRequestSnapshot,
+  )
+  const stored = await upsert(ctx, ref, snapshot)
+  return { ...stored, executionComputer: current.executionComputer }
+}
+
 const listComputers: RpcHandler = async (ctx, raw) => {
   const p = parse(z.object({ taskId: z.number().int().positive() }), raw)
   await taskContext(ctx, p.taskId)
@@ -883,5 +964,7 @@ export function registerPullRequestRoutes(register: Register) {
   register('pullRequest/list', list)
   register('pullRequest/create', create)
   register('pullRequest/merge', merge)
+  register('pullRequest/close', close)
+  register('pullRequest/update', update)
   register('pullRequest/listComputers', listComputers)
 }

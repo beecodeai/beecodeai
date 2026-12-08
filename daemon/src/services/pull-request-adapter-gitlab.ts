@@ -13,6 +13,7 @@ import type {
   PullRequestPlatformAdapter,
   PullRequestSnapshot,
   PullRequestStatus,
+  PullRequestUpdateInput,
   ResolvedPullRequestUrl,
 } from './pull-request-adapter-types'
 import {
@@ -56,6 +57,7 @@ query($fullPath: ID!, $iid: String!) {
 interface GitlabView {
   raw: Record<string, unknown>
   title: string
+  body: string | null
   state: PullRequestSnapshot['state']
   isDraft: boolean
   hasConflicts: boolean
@@ -74,6 +76,7 @@ function parseGitlabView(raw: Record<string, unknown>): GitlabView {
   return {
     raw,
     title: requiredString(raw.title, 'GitLab title'),
+    body: typeof raw.description === 'string' ? raw.description : null,
     state,
     isDraft,
     hasConflicts,
@@ -113,10 +116,12 @@ export class GitlabPullRequestAdapter implements PullRequestPlatformAdapter {
       isPending: (value) => value.decision.mergeState === 'checking',
       read: () => this.readView(binary, ref, options),
     })
-    const { title, state, isDraft, hasConflicts, sourceBranch, sourceSha, targetBranch } = gitlab
+    const { title, body, state, isDraft, hasConflicts, sourceBranch, sourceSha, targetBranch } =
+      gitlab
     const childPipelines = await this.childPipelines(binary, ref, gitlab.raw.pipeline, options)
     return {
       title,
+      body,
       state,
       author:
         objectString(gitlab.raw.author, 'username') ?? objectString(gitlab.raw.author, 'name'),
@@ -189,6 +194,26 @@ export class GitlabPullRequestAdapter implements PullRequestPlatformAdapter {
       ],
       { env: { GITLAB_HOST: ref.host, NO_COLOR: '1' } },
     )
+  }
+
+  async close(ref: ResolvedPullRequestUrl): Promise<PullRequestCommandResult> {
+    return this.dependencies.command(
+      this.requireBinary(),
+      ['mr', 'close', String(ref.number), '--repo', ref.repositoryPath],
+      { env: { GITLAB_HOST: ref.host, NO_COLOR: '1' } },
+    )
+  }
+
+  async update(
+    ref: ResolvedPullRequestUrl,
+    input: PullRequestUpdateInput,
+  ): Promise<PullRequestCommandResult> {
+    const args = ['mr', 'update', String(ref.number), '--repo', ref.repositoryPath, '--yes']
+    if (input.title !== undefined) args.push('--title', input.title)
+    if (input.body !== undefined) args.push('--description', input.body)
+    return this.dependencies.command(this.requireBinary(), args, {
+      env: { GITLAB_HOST: ref.host, NO_COLOR: '1' },
+    })
   }
 
   async create(input: PullRequestCreateInput): Promise<{ canonicalUrl: string }> {

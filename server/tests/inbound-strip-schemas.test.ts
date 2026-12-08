@@ -68,6 +68,7 @@ describe('跨版本入站 schema 宽进', () => {
   it('pullRequestSnapshot 丢弃顶层与嵌套未知字段', () => {
     const parsed = pullRequestSnapshot.parse({
       title: 'PR',
+      body: 'PR body',
       state: 'open',
       author: null,
       isDraft: false,

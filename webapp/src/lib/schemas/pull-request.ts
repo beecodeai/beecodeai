@@ -61,6 +61,7 @@ export interface PullRequestComputerList {
 
 export interface PullRequestSnapshot {
   title: string
+  body: string | null
   state: 'open' | 'closed' | 'merged'
   author: string | null
   isDraft: boolean
