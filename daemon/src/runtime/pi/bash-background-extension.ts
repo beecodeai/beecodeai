@@ -139,7 +139,7 @@ export default function (pi) {
               kind: 'bash_background_finished',
               status: job.timedOut ? 'timed_out' : killed ? 'killed' : 'finished',
               ...(typeof job.exitCode === 'number' ? { exitCode: job.exitCode } : {}),
-              command: job.command,
+              command,
               outputPath: job.logPath,
             },
           },

@@ -211,6 +211,18 @@ export function piEventToRuntimeMessages(event: PiEvent): RuntimeMessage[] {
 
 // ─── helpers ──────────────────────────────────────────────────────
 
+/** pi 扩展 sendMessage 的 custom message（role=custom）→ 后台任务结束的系统消息。 */
+function convertCustomMessageEnd(event: PiMessageEndEvent): RuntimeMessage[] | undefined {
+  const message = (event as { message?: { role?: string; customType?: string; details?: unknown } })
+    .message
+  if (message?.role !== 'custom' || message.customType !== 'pi-bash-background') return undefined
+  const details =
+    message.details && typeof message.details === 'object'
+      ? (message.details as Record<string, unknown>)
+      : {}
+  return [{ type: 'system', subtype: 'bash_background_finished', data: details }]
+}
+
 /**
  * message_end → 完整消息（对齐 claude 完整消息范式）。
  *
@@ -223,22 +235,6 @@ export function piEventToRuntimeMessages(event: PiEvent): RuntimeMessage[] {
  * toolCall 跳过：实测 toolCall 与 tool_execution_start 一一对应，tool_use 已由
  * tool_execution_start 投影，这里再投影会重复。
  */
-/**
- * pi 的 custom message（扩展 sendMessage）会走 message_end，role 是 'custom'，
- * 携带 customType 与 details。这里只投影我们自己的后台任务结束通知，
- * 其余 custom message 保持原来的"不投影"行为。
- */
-function convertCustomMessageEnd(event: PiMessageEndEvent): RuntimeMessage[] | undefined {
-  const message = (event as { message?: { role?: string; customType?: string; details?: unknown } })
-    .message
-  if (message?.role !== 'custom' || message.customType !== 'pi-bash-background') return undefined
-  const details =
-    message.details && typeof message.details === 'object'
-      ? (message.details as Record<string, unknown>)
-      : {}
-  return [{ type: 'system', subtype: 'bash_background_finished', data: details }]
-}
-
 function convertMessageEnd(event: PiMessageEndEvent): RuntimeMessage[] {
   if (event.message?.role !== 'assistant') return []
   const blocks = event.message?.content

@@ -101,8 +101,6 @@ export function handleSystemMessage(
     return
   }
 
-  // 上下文压缩完成：所有 runtime 归一后的稳定标记，给用户可读文案。
-  // 每次完成的压缩只落一条；start/summary/prune、失败/取消不产此标记。
   // 转后台的命令结束时，daemon 把扩展的 custom message 投影成系统消息。
   // 卡片本身是静态的，这里不更新卡片，只在会话里追加一条结束记录。
   if (subtype === 'bash_background_finished') {
@@ -130,6 +128,8 @@ export function handleSystemMessage(
     return
   }
 
+  // 上下文压缩完成：所有 runtime 归一后的稳定标记，给用户可读文案。
+  // 每次完成的压缩只落一条；start/summary/prune、失败/取消不产此标记。
   if (subtype === 'context_compaction') {
     session.compactionCount += 1
     session.blocks.push({
