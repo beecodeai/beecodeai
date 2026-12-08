@@ -383,7 +383,8 @@ export function KeepAliveCard({
   busy,
   phantomGuard,
   phantomGuardBusy,
-  paired,
+  adbState,
+  serviceRunning,
   onOpenGuide,
   onAutoStartChange,
   onPhantomGuardChange,
@@ -394,8 +395,10 @@ export function KeepAliveCard({
   busy: boolean
   phantomGuard: { enabled: boolean; writable: boolean }
   phantomGuardBusy: boolean
-  /** 无线调试是否配对过：没配对引导配对，配对了只是通道没开。 */
-  paired: boolean
+  /** 和设备控制卡同一来源的连接状态：needs_pair 表示配对已失效，需要重新配对。 */
+  adbState: LocalAdbState
+  /** 本机服务是否在跑：没跑时改不了系统设置，提示也不同。 */
+  serviceRunning: boolean
   onOpenGuide: () => void
   onAutoStartChange: (enabled: boolean) => void
   onPhantomGuardChange: (enabled: boolean) => void
@@ -481,7 +484,8 @@ export function KeepAliveCard({
               busy: phantomGuardBusy,
               turningOn: !phantomGuard.enabled,
               writable: phantomGuard.writable,
-              paired,
+              adbState,
+              serviceRunning,
             })}
           </p>
         </div>
@@ -495,20 +499,25 @@ export function KeepAliveCard({
  *
  * 关的时候把因果说全（数量限制 → 结束子进程 → 本机服务掉线），用户才知道这行跟掉线有关；
  * 开的时候用「不会因此被结束」限定在数量限制这一条，不说成「再也不会被杀」。
- * 不可写时按是否配对分两种：没配对引导配对，配对过只是无线调试没开。
+ * 不可写时先看服务在不在跑，再看配对是否失效，最后才归到「打开无线调试并配对」：
+ * 三个原因对应三种用户动作，不能混成一句。
  */
 export function phantomGuardText(state: {
   enabled: boolean
   busy: boolean
   turningOn: boolean
   writable: boolean
-  paired: boolean
+  adbState: LocalAdbState
+  serviceRunning: boolean
 }): string {
   if (state.busy) return state.turningOn ? '正在解除…' : '正在恢复…'
   if (state.enabled) return '限制已解除，本机后台进程不会因此被结束；卸载 App 后仍保持'
   if (state.writable) return '系统限制后台进程数量，超出时会结束它们，本机服务可能掉线'
-  if (state.paired) return '打开「无线调试」后才能设置'
-  return '需要开启「无线调试」并配对后才能设置'
+  // 没在跑服务时写不了系统设置：这个原因和无线调试无关，先说清楚，别让用户去折腾配对。
+  if (!state.serviceRunning) return '启动服务后才能设置'
+  // 与设备控制卡同一来源：配对失效就走重新配对，不能只说「打开无线调试」。
+  if (state.adbState === 'needs_pair') return '配对已失效，需要重新配对'
+  return '打开「无线调试」并配对后才能设置'
 }
 
 /**

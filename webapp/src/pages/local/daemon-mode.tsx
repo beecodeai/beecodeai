@@ -476,7 +476,8 @@ export function DaemonModePage({ status, refresh }: DaemonModePageProps) {
           busy={busy !== null}
           phantomGuard={status.phantomGuard ?? { enabled: false, writable: false }}
           phantomGuardBusy={busy === 'phantomGuard'}
-          paired={adb.paired}
+          adbState={adb.state}
+          serviceRunning={status.server.state === 'running' || status.daemon.state === 'running'}
           onOpenGuide={() => setKeepAliveOpen(true)}
           onAutoStartChange={setAutoStart}
           onPhantomGuardChange={phantomGuard.toggle}
@@ -648,6 +649,8 @@ export function DaemonModePage({ status, refresh }: DaemonModePageProps) {
         adb={adb ? { state: adb.state, detail: adb.detail } : null}
         onClose={() => {
           setDeviceOpen(false)
+          // 引导关掉时通道还没连上：这次切换作废，别等以后连上再替用户执行。
+          if (adb.state !== 'connected') phantomGuard.cancel()
           void refresh()
         }}
       />

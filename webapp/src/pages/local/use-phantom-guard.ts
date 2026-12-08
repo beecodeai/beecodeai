@@ -28,6 +28,11 @@ export function usePhantomGuard(options: {
     [run],
   )
 
+  /** 用户放弃这次引导：清掉待执行，避免之后通道因别的原因连上时替他切换。 */
+  const cancel = useCallback(() => {
+    pending.current = null
+  }, [])
+
   const toggle = useCallback(
     (enabled: boolean) => {
       if (writable) {
@@ -47,5 +52,5 @@ export function usePhantomGuard(options: {
     apply(enabled)
   }, [apply, writable])
 
-  return { toggle }
+  return { toggle, cancel }
 }

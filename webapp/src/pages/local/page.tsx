@@ -651,7 +651,9 @@ export function LocalPage({ standalone = false }: { standalone?: boolean }) {
               busy={busy !== null}
               phantomGuard={status.phantomGuard ?? { enabled: false, writable: false }}
               phantomGuardBusy={busy === 'phantomGuard'}
-              paired={adb?.paired ?? false}
+              adbState={adbState}
+              // 这张卡只在服务运行中渲染（本页 state === 'running' 才走到这里）。
+              serviceRunning
               onOpenGuide={() => setKeepAliveOpen(true)}
               onAutoStartChange={setAutoStart}
               onPhantomGuardChange={phantomGuard.toggle}
@@ -778,6 +780,8 @@ export function LocalPage({ standalone = false }: { standalone?: boolean }) {
             adb={adb ? { state: adb.state, detail: adb.detail } : null}
             onClose={() => {
               setDeviceOpen(false)
+              // 引导关掉时通道还没连上：这次切换作废，别等以后连上再替用户执行。
+              if (adbState !== 'connected') phantomGuard.cancel()
               refresh()
             }}
           />
