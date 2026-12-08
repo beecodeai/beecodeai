@@ -1180,7 +1180,15 @@ public class ServerRuntimeService extends Service {
         searchDown = false;
         bindSearch(root, dataRoot, log);
         writeLog(log, "search service bound");
-        if (!waitForPort("127.0.0.1", ports.meilisearch, 30_000)) {
+        boolean ready;
+        try {
+            ready = waitForPort("127.0.0.1", ports.meilisearch, 30_000);
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+            writeLog(log, "search wait interrupted");
+            return false;
+        }
+        if (!ready) {
             writeLog(log, "search not ready on 127.0.0.1:" + ports.meilisearch + " within 30s");
             return false;
         }
@@ -1215,13 +1223,17 @@ public class ServerRuntimeService extends Service {
                         bindSearch(RuntimeInstaller.runtimeDir(ServerRuntimeService.this),
                                 new File(getFilesDir(), "data"), null);
                         new Thread(() -> {
-                            if (waitForPort("127.0.0.1", ports.meilisearch, 20_000)) {
-                                searchDown = false;
-                                appendRuntimeLog("search service recovered after rebind");
-                                refreshNotification();
-                            } else {
-                                markSearchUnavailable();
+                            try {
+                                if (waitForPort("127.0.0.1", ports.meilisearch, 20_000)) {
+                                    searchDown = false;
+                                    appendRuntimeLog("search service recovered after rebind");
+                                    refreshNotification();
+                                    return;
+                                }
+                            } catch (InterruptedException interrupted) {
+                                Thread.currentThread().interrupt();
                             }
+                            markSearchUnavailable();
                         }, "search-rebind-wait").start();
                     }, 1_000L);
                 }
