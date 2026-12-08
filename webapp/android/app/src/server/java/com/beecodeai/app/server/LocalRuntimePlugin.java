@@ -159,6 +159,13 @@ public class LocalRuntimePlugin extends Plugin {
         PowerManager power = getContext().getSystemService(PowerManager.class);
         JSObject battery = new JSObject();
         battery.put("ignoring", power.isIgnoringBatteryOptimizations(getContext().getPackageName()));
+        // 系统对 App 子进程的数量清理是否已解除：状态直接读系统设置，不依赖无线调试；
+        // writable 只表示「现在能不能直接改」，不能改时页面仍可点（点了走配对/开无线调试）。
+        JSObject phantomGuard = new JSObject();
+        phantomGuard.put("enabled", phantomGuardEnabled());
+        phantomGuard.put("writable", runtimeRunning && "connected".equals(AdbController.state));
+        result.put("phantomGuard", phantomGuard);
+
         result.put("battery", battery);
 
         JSObject storage = new JSObject();
@@ -198,6 +205,49 @@ public class LocalRuntimePlugin extends Plugin {
         result.put("screenState", snapshot.screenState);
         result.put("browserState", snapshot.browserState);
         call.resolve(result);
+    }
+
+    /**
+     * 解除 / 恢复系统对 App 子进程的数量清理。
+     *
+     * <p>写系统设置必须借 shell 身份，走后端已配对的无线调试连接；写成功后回读系统值返回，
+     * 页面用回读值更新开关，不用点击值。失败把 adb 原始输出带回页面。
+     */
+    @PluginMethod
+    public void setPhantomGuard(PluginCall call) {
+        Boolean enabled = call.getBoolean("enabled");
+        if (enabled == null) {
+            call.reject("enabled 必填", "InvalidParams");
+            return;
+        }
+        String output = AdbController.get(getContext()).setPhantomGuard(enabled);
+        if (output == null) {
+            call.reject("无线调试未连接", "PhantomGuardFailed");
+            return;
+        }
+        // 成败只看回读的系统值：settings 命令无论成败都可能打印内容（成功删 key 会打印 Deleted N rows）。
+        boolean applied = phantomGuardEnabled() == enabled;
+        if (!applied) {
+            // adb 原始输出已由 AdbController 写进 adb-control 日志；界面只给一句用户能读的话。
+            call.reject("未能修改，请重试", "PhantomGuardFailed");
+            return;
+        }
+        JSObject result = new JSObject();
+        result.put("enabled", enabled);
+        call.resolve(result);
+    }
+
+    /** 系统「幽灵进程清理」是否已被解除：值为 false 表示解除；未设置表示系统默认（限制生效）。 */
+    private boolean phantomGuardEnabled() {
+        try {
+            String value = Settings.Global.getString(
+                    getContext().getContentResolver(), AdbController.PHANTOM_GUARD_KEY);
+            return "false".equals(value);
+        } catch (Exception error) {
+            // 极少数 ROM 会拦读取：按「未解除」显示，写入仍会走通道并回读真实值。
+            Log.w(TAG, "read phantom guard failed", error);
+            return false;
+        }
     }
 
     /**

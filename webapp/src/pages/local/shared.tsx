@@ -1,4 +1,4 @@
-import { Plug, Power, ShieldCheck } from 'lucide-react'
+import { Loader2, Plug, Power, ShieldCheck } from 'lucide-react'
 import { BrandMark } from '@/components/brand-mark'
 import { Button, Switch } from '@/components/ui'
 import { Modal } from '@/components/ui/modal'
@@ -381,15 +381,24 @@ export function KeepAliveCard({
   batteryIgnoring,
   autoStart,
   busy,
+  phantomGuard,
+  phantomGuardBusy,
+  paired,
   onOpenGuide,
   onAutoStartChange,
+  onPhantomGuardChange,
 }: {
   mode: 'server' | 'daemon'
   batteryIgnoring: boolean
   autoStart: boolean
   busy: boolean
+  phantomGuard: { enabled: boolean; writable: boolean }
+  phantomGuardBusy: boolean
+  /** 无线调试是否配对过：没配对引导配对，配对了只是通道没开。 */
+  paired: boolean
   onOpenGuide: () => void
   onAutoStartChange: (enabled: boolean) => void
+  onPhantomGuardChange: (enabled: boolean) => void
 }) {
   let batteryText: string
   if (batteryIgnoring) {
@@ -452,9 +461,54 @@ export function KeepAliveCard({
             )}
           </p>
         </div>
+
+        <div className="px-4 py-4">
+          <div className="flex items-center gap-3">
+            <p className="text-[17px] leading-6 text-foreground">解除后台进程限制</p>
+            <div className="ml-auto shrink-0">
+              <Switch
+                checked={phantomGuard.enabled}
+                disabled={phantomGuardBusy}
+                aria-label="解除后台进程限制"
+                onCheckedChange={onPhantomGuardChange}
+              />
+            </div>
+          </div>
+          <p className="mt-1 flex items-center gap-1.5 text-[15px] leading-6 text-muted-foreground">
+            {phantomGuardBusy ? <Loader2 className="size-3.5 animate-spin" /> : null}
+            {phantomGuardText({
+              enabled: phantomGuard.enabled,
+              busy: phantomGuardBusy,
+              turningOn: !phantomGuard.enabled,
+              writable: phantomGuard.writable,
+              paired,
+            })}
+          </p>
+        </div>
       </Card>
     </Section>
   )
+}
+
+/**
+ * 「解除后台进程限制」这一行的说明。
+ *
+ * 关的时候把因果说全（数量限制 → 结束子进程 → 本机服务掉线），用户才知道这行跟掉线有关；
+ * 开的时候用「不会因此被结束」限定在数量限制这一条，不说成「再也不会被杀」。
+ * 不可写时按是否配对分两种：没配对引导配对，配对过只是无线调试没开。
+ */
+export function phantomGuardText(state: {
+  enabled: boolean
+  busy: boolean
+  turningOn: boolean
+  writable: boolean
+  paired: boolean
+}): string {
+  if (state.busy) return state.turningOn ? '正在解除…' : '正在恢复…'
+  if (state.enabled) return '限制已解除，本机后台进程不会因此被结束；卸载 App 后仍保持'
+  if (state.writable) return '系统限制后台进程数量，超出时会结束它们，本机服务可能掉线'
+  if (state.paired) return '打开「无线调试」后才能设置'
+  return '需要开启「无线调试」并配对后才能设置'
 }
 
 /**

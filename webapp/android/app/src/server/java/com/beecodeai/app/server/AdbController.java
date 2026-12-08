@@ -59,6 +59,12 @@ final class AdbController {
     private static final String PAIRING_SERVICE = "_adb-tls-pairing._tcp";
     private static final String CONNECT_SERVICE = "_adb-tls-connect._tcp";
     private static final String WIFI_SETTING = "adb_wifi_enabled";
+    /**
+     * 系统按数量结束 App 子进程的开关（幽灵进程清理）。
+     * 写它必须借 shell 身份，读它不需要权限：这个 key 没有定义在 Settings.* 类里，
+     * SettingsProvider 只对已定义的 key 做可读性检查。
+     */
+    static final String PHANTOM_GUARD_KEY = "settings_enable_monitor_phantom_procs";
     private static final long WATCHDOG_CONNECTED_MS = 60_000L;
     private static final long WATCHDOG_DISCONNECTED_MS = 30_000L;
     private static final long WATCHDOG_OFF_MS = 60_000L;
@@ -136,6 +142,27 @@ final class AdbController {
 
     boolean paired() {
         return prefs.getBoolean("paired", false);
+    }
+
+    /**
+     * 解除 / 恢复系统对 App 子进程的数量清理。
+     *
+     * <p>只执行这两条固定命令：入参是布尔，不接受任意 key 或值；写系统设置必须借 shell 身份，
+     * 所以走已配对的无线调试连接。返回 adb 的原始输出，**不靠输出判断成败**：`settings delete`
+     * 成功时会打印 `Deleted 1 rows`，拿非空输出当失败会误报，成败由调用方回读系统值判断。
+     *
+     * @return adb 输出；没连上通道返回 null
+     */
+    String setPhantomGuard(boolean enabled) {
+        String target = connected ? connectedTarget : null;
+        if (target == null) return null;
+        String output = enabled
+                ? exec(20, "-s", target, "shell", "settings", "put", "global", PHANTOM_GUARD_KEY, "false")
+                : exec(20, "-s", target, "shell", "settings", "delete", "global", PHANTOM_GUARD_KEY);
+        String detail = output == null ? "" : output.trim();
+        // 原始输出只进设备控制日志（运行日志里的 adb-control 段），不直接给用户看。
+        controlLog.write("phantom-guard enabled=" + enabled + " out=" + detail);
+        return detail;
     }
 
     /** 打开系统开发者选项；系统没有「无线调试」的公开深链，只能带用户到这里。 */
