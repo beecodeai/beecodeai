@@ -314,10 +314,12 @@ Android 没有 `/etc/resolv.conf`，静态 Go 会回退到 `127.0.0.1:53` 直接
 | `<rootfs>/data/data/com.termux:/data/data/com.termux` | ✓ | ✓ | ✓ | ✓ | 假前缀根：cache/apt、files/home、var/lib/dpkg 落在持久 rootfs 上（本次修复前是临时 glue） |
 | `<core>:/data/data/com.termux/files/usr` | ✓ | ✓ | ✓ | ✓ | Termux 假前缀：旧式 `#!/data/data/com.termux/files/usr/bin/sh`（用户前缀跑法这一项换成用户前缀） |
 | `<BEE_TERMUX_HOME>:/data/data/com.termux/files/home` | ✓ | ✓ | ✓ | ✓ | 假 home 绑到宿主 `data/home`，安装脚本写的配置原生侧可见 |
-| `<BEE_TERMUX_HOME>:<BEE_TERMUX_HOME>` | ✓ | ✓ | ✓ | ✓ | **仅 Termux 根跑法**：真实 home 同路径可见；`$HOME` 派生的产物（软链、pip/npm 配置）记的都是真实路径，rootfs 里没有这些目录 |
-| `<userPrefix>:<userPrefix>` | ✓ | ✓ | ✓ | ✓ | **仅 Termux 根跑法**：真实用户前缀同路径可见；rewrite 过的 shebang 与 rootfs 内的解释器都是宿主路径 |
 | 本次 resolv.conf（源文件不存在则跳过） | ✓ | ✓ | ✓ | ✓ | DNS；用户前缀跑法同样绑这一份 |
 | `<PROOT_TMP_DIR>/guest-tmp:/tmp` | ✓ | ✓ | ✓ | ✓ | 三种 proot 跑法共用：guest 的 `/tmp` 可写；只暴露专用子目录，proot 自己的在途文件留在父目录 |
+
+**仅 Termux 根跑法**另外绑两条同路径别名：`<BEE_TERMUX_HOME>:<BEE_TERMUX_HOME>` 与 `<userPrefix>:<userPrefix>`。
+它让 `$HOME` 派生的产物（软链、pip/npm 配置）与 rewrite 后的 shebang 在 rootfs guest 里可见；
+外部程序跑法绑的是 `<BEE_TERMUX_HOME>:<假 home>`（写死假 home 的程序照常），不需要这两条。
 
 所有绑定对所有外来程序分类生效（44754 真机实测）：静态程序本身不需要 loader，但它会
 spawn 动态子进程——Codex 自带的 `rg` 是 glibc 动态的，只按静态分类绑定时缺
