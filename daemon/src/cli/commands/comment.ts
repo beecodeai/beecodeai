@@ -2,7 +2,7 @@
  * comment 子命令组 — 评论管理
  *
  * beecodeai comment create [--task-id <id>] --content <text>
- * beecodeai comment create --attach <path>[=<链接文字>]
+ * beecodeai comment create --attach <Markdown 链接/图片，地址是本地文件>
  *
  * authorId / authorTaskId 通过 requireAgentId/requireTaskId 注入
  * （优先环境变量，未设置时从 CWD workdir 路径推断）。
@@ -12,7 +12,8 @@ import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { basename, dirname, join, resolve } from 'node:path'
 
 import type { Command } from 'commander'
-import { uploadAttachment } from '../attachment-transfer'
+import { lexer, walkTokens } from 'marked'
+import { assertUploadableAttachment, uploadAttachment } from '../attachment-transfer'
 import { pickFields } from '../formatter'
 import { buildMarkdownReference } from '../markdown-reference'
 import { addPublicCommand } from '../public-command-metadata'
@@ -114,18 +115,37 @@ function collect(value: string, previous: string[]): string[] {
   return [...previous, value]
 }
 
+/** 值不是 Markdown 链接/图片时的唯一提示；示例用单引号，因为 shell 里 value 需要整段加引号。 */
+const ATTACH_VALUE_HINT =
+  "--attach 的值必须是一个 Markdown 链接或图片，地址写本地文件，例如：'[标题](./tmp/file.md)'"
+
+interface AttachmentValue {
+  path: string
+  label: string
+  image: boolean
+}
+
 /**
- * `--attach` 的值：本地路径 + 可选的链接文字。
+ * `--attach` 的值：一个 Markdown 链接或图片，地址是本地文件。
  *
- * 按第一个 `=` 切分：前段是路径，后段是评论里显示的文字。不用 `;` / `:` / `,`
- * 当分隔符：它们在 shell、Windows 盘符或文件名里会带来更大的歧义。
+ * `![]()` 生成图片引用，`[]()` 生成链接引用（不改写用户写的形态）；
+ * 恰好一个链接/图片，前后普通文字忽略；其它情况给一条统一提示。
  */
-function parseAttachmentArg(value: string): { path: string; label?: string } {
-  const separator = value.indexOf('=')
-  if (separator < 0) return { path: value }
-  const path = value.slice(0, separator)
-  const label = value.slice(separator + 1).trim()
-  return label.length > 0 ? { path, label } : { path }
+function parseAttachmentValue(value: string): AttachmentValue {
+  const found: AttachmentValue[] = []
+  walkTokens(lexer(value), (token) => {
+    if (token.type !== 'link' && token.type !== 'image') return
+    const path = typeof token.href === 'string' ? token.href.trim() : ''
+    if (path.length === 0) return
+    found.push({
+      path,
+      label: typeof token.text === 'string' ? token.text.trim() : '',
+      image: token.type === 'image',
+    })
+  })
+  const only = found.length === 1 ? found[0] : undefined
+  if (!only) throw invalidParams(ATTACH_VALUE_HINT)
+  return only
 }
 
 /** 正文末尾追加附件引用；每个附件一行，正文与引用块之间空一行。 */
@@ -167,8 +187,8 @@ export function registerCommentCommands(program: Command, services: CliCommandSe
     )
     .option('--content-file <path>', '从文件读取评论正文')
     .option(
-      '--attach <path>',
-      '上传附件并把引用追加到评论正文（可重复；path=链接文字 可指定显示名称）',
+      '--attach <value>',
+      '上传本地文件并把引用追加到评论正文（可重复；值是 [说明](<本地路径>) 或 ![说明](<本地路径>)；路径含空格时才需要尖括号）',
       collect,
       [],
     )
@@ -221,11 +241,8 @@ export function registerCommentCommands(program: Command, services: CliCommandSe
               ? (opts.content ?? '')
               : readFileSync(opts.contentFile, 'utf8')
           const attachmentArgs = opts.attach ?? []
-          const attachments = attachmentArgs.map(parseAttachmentArg)
-          for (const { path: filePath } of attachments) {
-            if (filePath.length === 0)
-              throw invalidParams('--attach 缺少文件路径（写法：<path>=<链接文字>）')
-          }
+          // 值解析（格式/空值）在回复屏障之前：格式错误先报，不落草稿。
+          const attachments = attachmentArgs.map(parseAttachmentValue)
           const programMode = services.runtime.programMode()
           const params: Record<string, unknown> = {
             taskId,
@@ -312,21 +329,27 @@ export function registerCommentCommands(program: Command, services: CliCommandSe
           }
 
           if (attachments.length > 0) {
+            // 先校验全部目标，全部通过再上传：第 N 个无效时不会留下已上传的附件行。
+            for (const { path: filePath } of attachments) await assertUploadableAttachment(filePath)
             const references: string[] = []
-            for (const { path: filePath, label } of attachments) {
+            for (const { path: filePath, label, image } of attachments) {
               const uploaded = await uploadAttachment(filePath, services, taskId)
               const attachmentRef =
                 typeof uploaded.attachmentRef === 'string' ? uploaded.attachmentRef : ''
               if (attachmentRef.length === 0)
                 throw cliError('InvalidEndpointResponse', `附件上传响应缺少引用：${filePath}`)
-              const filename =
-                label ??
-                (typeof uploaded.filename === 'string' && uploaded.filename.length > 0
+              const uploadedName =
+                typeof uploaded.filename === 'string' && uploaded.filename.length > 0
                   ? uploaded.filename
-                  : basename(filePath))
-              const mediaType = typeof uploaded.mediaType === 'string' ? uploaded.mediaType : ''
+                  : basename(filePath)
+              const filename = label.length > 0 ? label : uploadedName
               references.push(
-                buildMarkdownReference(attachmentRef, filename, mediaType || undefined),
+                buildMarkdownReference(
+                  attachmentRef,
+                  filename,
+                  undefined,
+                  image ? 'image' : 'link',
+                ),
               )
             }
             params.content = appendAttachmentReferences(content, references)
