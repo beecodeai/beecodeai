@@ -166,6 +166,11 @@ Gitea CLI `tea` 不内置（45252）：与桌面端一致，在「配置 Gitea �
 - **DNS**：`RuntimeDns` 是 `resolv.conf` 的唯一写者，写三处（核心 `usr/etc`、用户前缀 `etc`、rootfs `etc`）；没有默认网络是正常状态。
 - **`/tmp`**：三种 proot 跑法共用一个 `guest-tmp`（跨任务可见、不自动清理）。
 - **`HOME`**：绑到宿主 `data/home`，安装脚本写的配置原生侧直接可见。
+  guest 环境里的 `HOME` 也用真实路径（`<App>/data/home`），不是假 home：`$HOME` 会进入工具产出的持久文件
+  （`install.sh` 的 `ln -sf "$INSTALL_ROOT/$CLI"`、pip/npm 配置、postinst 写的绝对路径）。记成
+  `/data/data/com.termux/files/home` 的话，这些文件出了 proot 就解析不到——软链执行表现为 `ENOENT`（127）；
+  设备上装了 Termux（`/data/data/com.termux` 属于别的应用）时是 `EACCES`（126，报 `Permission denied`）。
+  假 home 的 bind 保留，程序里写死假 home 的场景照常。
 
 ### 术语表
 
@@ -229,8 +234,7 @@ APK 内置 Termux 官方 bootstrap（版本固定在 `packages.lock.json` 的 `t
   任一文件缺失时下一次刷新会重写（即使 DNS 内容没变）；没有默认网络是正常状态，只保留旧文件并记日志。
 - **首次配置**：解包后跑 Termux 的 `termux-bootstrap-second-stage.sh`（执行 bootstrap 包的 postinst，
   补 ca-certificates 之类的配置），输出追加到 `data/termux.log`；失败只记日志，不阻断服务。
-- **HOME**：用户环境 `HOME` 是 `data/home`，proot 里把 `data/home` 绑到 guest 的
-  `/data/data/com.termux/files/home`，安装脚本写 `$HOME` 的配置（git/npm/pip）native 侧直接可见。
+- **HOME**：用户环境 `HOME` 是 `data/home`。用户前缀跑法与 Termux 根跑法把 guest `HOME` 显式设成这个真实路径（不是假 home），外部程序跑法继承调用方（本来就是真实路径）；`$HOME` 派生的持久文件（git/npm/pip 配置、软链、postinst 写的路径）原生侧直接可见。三种跑法同时把 `data/home` 绑到 guest 的 `/data/data/com.termux/files/home`，写死假 home 的程序照常。
 - **检查与对齐**：每次启动只做一次检查——版本标记、约 718 个关键条目（命令/库/链接/证书/公钥/
   软件源配置）在不在且非空、54 个没有任何文件的空目录在不在、三个命令（`dpkg`/`apt-get`/`curl`）
   跑不跑得起来。每次启动的自检结果都会带时间戳追加一行到 `data/termux.log`（与首次配置输出同一份）。
@@ -310,6 +314,8 @@ Android 没有 `/etc/resolv.conf`，静态 Go 会回退到 `127.0.0.1:53` 直接
 | `<rootfs>/data/data/com.termux:/data/data/com.termux` | ✓ | ✓ | ✓ | ✓ | 假前缀根：cache/apt、files/home、var/lib/dpkg 落在持久 rootfs 上（本次修复前是临时 glue） |
 | `<core>:/data/data/com.termux/files/usr` | ✓ | ✓ | ✓ | ✓ | Termux 假前缀：旧式 `#!/data/data/com.termux/files/usr/bin/sh`（用户前缀跑法这一项换成用户前缀） |
 | `<BEE_TERMUX_HOME>:/data/data/com.termux/files/home` | ✓ | ✓ | ✓ | ✓ | 假 home 绑到宿主 `data/home`，安装脚本写的配置原生侧可见 |
+| `<BEE_TERMUX_HOME>:<BEE_TERMUX_HOME>` | ✓ | ✓ | ✓ | ✓ | **仅 Termux 根跑法**：真实 home 同路径可见；`$HOME` 派生的产物（软链、pip/npm 配置）记的都是真实路径，rootfs 里没有这些目录 |
+| `<userPrefix>:<userPrefix>` | ✓ | ✓ | ✓ | ✓ | **仅 Termux 根跑法**：真实用户前缀同路径可见；rewrite 过的 shebang 与 rootfs 内的解释器都是宿主路径 |
 | 本次 resolv.conf（源文件不存在则跳过） | ✓ | ✓ | ✓ | ✓ | DNS；用户前缀跑法同样绑这一份 |
 | `<PROOT_TMP_DIR>/guest-tmp:/tmp` | ✓ | ✓ | ✓ | ✓ | 三种 proot 跑法共用：guest 的 `/tmp` 可写；只暴露专用子目录，proot 自己的在途文件留在父目录 |
 
@@ -338,6 +344,26 @@ spawn 动态子进程——Codex 自带的 `rg` 是 glibc 动态的，只按静�
 ELF 都会经过 preload 的 exec 拦截（真机 exit 0）；只有用 `/system/bin/sh` 直接 exec 外来
 程序才会报 `No such file or directory`（exit 126），原因未证实（可能是 bionic 忽略
 `/system` 程序的 `LD_PRELOAD`）。所以兼容层当前不需要补 `posix_spawn` 钩子。
+
+### 假路径软链（`/data/data/com.termux/...` 开头）
+
+proot 里建出来的软链可能把目标记成假路径（`install.sh` 的 `ln -sf "$HOME/..."`；包脚本里编译期写死的 `$PREFIX`）。
+原生面解析不到，`execve`/`access`/`stat` 全都会失败，表现为 `No such file or directory`（127）或
+`Permission denied`（126，设备上装了 Termux 时 `/data/data/com.termux` 属于别的应用）；改前只剩 shell 的原始报错。
+
+预载库在 termux-exec 的 `access(X_OK)` 检查**之前**先映射一次（`beeResolveGuestSymlink`）：软链目标以假 home 或
+假前缀开头、且原生解析不到时，映射成 `BEE_TERMUX_HOME` 或用户前缀里的真实路径。**收敛判据是软链自身的位置**：
+落在 home 或用户前缀下才映射；其他位置只诊断、不映射（宁可失败，也不执行另一个 home 的同名文件）。
+
+映射不了时打印一行原因，带 `errno` 与 `readlink` 目标（这条日志是排障入口，不新增失败路径）：
+
+```text
+bee-exec: 软链目标不可达：<软链> -> <目标>（errno=13: Permission denied）
+```
+
+**限制**：被原生进程「真正打开/读取」时仍然失败——`cat`/`cp`/`grep`/`realpath`/编译器/解释器，以及
+GNU `tar -h`（`-h` 就是解引用；运行时自带 GNU tar 1.35）。`ls`/`ls -l`/`stat`/`readlink`/`find`/`find -L`
+与不带 `-h` 的 `tar` 不失败（toybox 的 `tar -h` 也不解引用），所以从这些命令**看不出**问题。 目标写成 `/data/user/0/com.termux/...` 的软链**不映射**（proot 写出来的是 `/data/data/...` 字面写法）：判断与切片必须同源，归一后再按字面切片会拼出错误路径，所以这种写法只打一行针对性诊断。
 
 ### 兼容层维护
 
