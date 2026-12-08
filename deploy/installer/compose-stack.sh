@@ -141,11 +141,13 @@ DEPS
     image: $SERVER_REF
     container_name: beecodeai-server-$DEPLOYMENT
     restart: $RESTART_POLICY
+    # 日志保留按 prod 实测速率（约 3–4 MB/h）定：100m × 5 = 500 MB，约 105–160 小时，覆盖一天并留 4 倍余量。
+    # podman 旧 conmon 只按 max-size 截断，100m 约 26–32 小时。
     logging:
       driver: json-file
       options:
-        max-size: "10m"
-        max-file: "3"
+        max-size: "100m"
+        max-file: "5"
     deploy:
       resources:
         limits:
