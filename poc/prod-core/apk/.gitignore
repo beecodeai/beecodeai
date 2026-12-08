@@ -1,0 +1,6 @@
+out/
+classes/
+stage/
+assets/
+debug.keystore
+*.apk
