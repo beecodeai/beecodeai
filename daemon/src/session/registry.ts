@@ -13,6 +13,7 @@ import type { PromptDriverHandle } from '../services/runtime-session-factory'
 import { sessionStorePath } from '../services/task-paths'
 import { SessionStreamBufferManager } from './buffer'
 import { SESSION_TERMINATED } from './control-facts'
+import { type InputConsumptionOutcome, SessionWaits } from './session-waits'
 import { IdleTimerManager } from './idle-timer'
 import { ControlFactSchema } from './message-projector'
 import { serializeRawForStore } from './message-store/schema'
@@ -49,17 +50,6 @@ function sessionStatusLabel(status: SessionEntryStatus): string {
   return SESSION_STATUS_LABELS[status]
 }
 
-/**
- * 一条输入的消费等待结果：
- * - `consumed`：runtime 在受理/取队点产出了 `InputConsumed`，可以提交 durable 水位；
- * - `unavailable`：会话在回执前已不可用（close/dead）——不得据此提交，恢复后重投。
- *
- * 没有时间上界：回执只在确定性事实处 settle（受理回执 / 会话不可用）。
- */
-export type InputConsumptionOutcome = 'consumed' | 'unavailable'
-
-type InputConsumptionWaiter = (outcome: InputConsumptionOutcome) => void
-
 export class SessionRegistry {
   private readonly entries = new Map<number, SessionEntry>()
   private readonly promptDrivers = new Map<number, PromptDriverHandle>()
@@ -89,18 +79,8 @@ export class SessionRegistry {
   private readonly projectedLifecycleListeners = new Set<
     (event: ProjectedSessionLifecycleEvent) => void
   >()
-  /**
-   * 会话内已消费的输入 id 集合，以及等待某条输入回执的 waiter。
-   * 由 `InputConsumed` 事实（sink/projector）驱动；worker 与进程内两条路径共用。
-   */
-  private readonly inputConsumedIds = new Map<number, Set<string>>()
-  private readonly inputConsumedWaiters = new Map<
-    number,
-    Map<string, Set<InputConsumptionWaiter>>
-  >()
-  private readonly turnSettledCounts = new Map<number, number>()
-  /** 当前 turn 的起始水位：本轮首条输入对应的事件 id；turn 中途注入的事件都大于它。 */
-  private readonly turnBaselines = new Map<number, number>()
+  /** 输入回执 / turn 终态 / turn 起始水位的等待与计数（状态在协作对象里）。 */
+  private readonly waits: SessionWaits = new SessionWaits((sessionId) => this.entries.has(sessionId))
   /** 由 SessionComposition 注册；未注册时 reply-reminder 为 no-op。 */
   private replyReminderCandidateHandler?: (sessionId: number) => void
   /** 由 SessionComposition 注册；未注册时收口检查为 no-op。 */
@@ -109,11 +89,6 @@ export class SessionRegistry {
     sessionId: number,
     outcome: 'completed' | 'turn-error',
   ) => void
-  private readonly turnSettledWaiters = new Map<
-    number,
-    Set<{ observed: number; resolve: () => void }>
-  >()
-
   constructor(opts: SessionRegistryOptions = {}) {
     this.buffers = new SessionStreamBufferManager()
     this.idleTimers = new IdleTimerManager(opts.idleTimeoutMs ?? getIdleTimeoutMs())
@@ -147,7 +122,7 @@ export class SessionRegistry {
 
   /** 会话内已发生的 `TurnEnded` 事实数（单调，按 sessionId）。 */
   turnSettledCount(sessionId: number): number {
-    return this.turnSettledCounts.get(sessionId) ?? 0
+    return this.waits.turnSettledCount(sessionId)
   }
 
   /**
@@ -201,12 +176,12 @@ export class SessionRegistry {
 
   /** 记录当前 turn 的起始水位（本轮首条输入的事件 id）。由 prompt driver 在新 turn 首条输入时调用。 */
   recordTurnBaseline(sessionId: number, eventId: number): void {
-    this.turnBaselines.set(sessionId, eventId)
+    this.waits.recordTurnBaseline(sessionId, eventId)
   }
 
   /** 当前 turn 起始水位；尚未开始 turn 时返回 undefined。 */
   turnBaseline(sessionId: number): number | undefined {
-    return this.turnBaselines.get(sessionId)
+    return this.waits.turnBaseline(sessionId)
   }
 
   /**
@@ -217,75 +192,30 @@ export class SessionRegistry {
    * 不设时间上界——超时无法判断 runtime 是否健康，且会误杀合法的长 turn。
    */
   waitForInputConsumed(sessionId: number, inputId: string): Promise<InputConsumptionOutcome> {
-    if (this.inputConsumedIds.get(sessionId)?.has(inputId)) return Promise.resolve('consumed')
-    if (!this.entries.has(sessionId)) return Promise.resolve('unavailable')
-    return new Promise<InputConsumptionOutcome>((resolve) => {
-      let settled = false
-      const byInput = this.inputConsumedWaiters.get(sessionId) ?? new Map()
-      const waiters = byInput.get(inputId) ?? new Set<InputConsumptionWaiter>()
-      const settle = (outcome: InputConsumptionOutcome) => {
-        if (settled) return
-        settled = true
-        waiters.delete(settle)
-        if (waiters.size === 0) byInput.delete(inputId)
-        if (byInput.size === 0) this.inputConsumedWaiters.delete(sessionId)
-        resolve(outcome)
-      }
-      waiters.add(settle)
-      byInput.set(inputId, waiters)
-      this.inputConsumedWaiters.set(sessionId, byInput)
-    })
+    return this.waits.waitForInputConsumed(sessionId, inputId)
   }
 
   /** 释放一个不再需要的 input 回执 waiter（例如 prompt 被 dropped/failed）。 */
   abandonInputConsumed(sessionId: number, inputId: string): void {
-    const waiters = this.inputConsumedWaiters.get(sessionId)?.get(inputId)
-    if (!waiters) return
-    for (const settle of [...waiters]) settle('unavailable')
+    this.waits.abandonInputConsumed(sessionId, inputId)
   }
 
   /** 等待该 session 的下一轮 turn 终态（相对 `observed` 计数）；会话不可用时立即返回。 */
   waitForTurnSettled(sessionId: number, observed: number): Promise<void> {
-    if (this.turnSettledCount(sessionId) > observed) return Promise.resolve()
-    if (!this.entries.has(sessionId)) return Promise.resolve()
-    return new Promise<void>((resolve) => {
-      const waiters = this.turnSettledWaiters.get(sessionId) ?? new Set()
-      waiters.add({ observed, resolve })
-      this.turnSettledWaiters.set(sessionId, waiters)
-    })
+    return this.waits.waitForTurnSettled(sessionId, observed)
   }
 
   private recordInputConsumed(sessionId: number, inputId: string): void {
-    const consumed = this.inputConsumedIds.get(sessionId) ?? new Set<string>()
-    consumed.add(inputId)
-    this.inputConsumedIds.set(sessionId, consumed)
-    const waiters = this.inputConsumedWaiters.get(sessionId)?.get(inputId)
-    if (!waiters) return
-    for (const settle of [...waiters]) settle('consumed')
+    this.waits.recordInputConsumed(sessionId, inputId)
   }
 
   private recordTurnSettled(sessionId: number): void {
-    this.turnSettledCounts.set(sessionId, this.turnSettledCount(sessionId) + 1)
-    const waiters = this.turnSettledWaiters.get(sessionId)
-    if (!waiters) return
-    this.turnSettledWaiters.delete(sessionId)
-    for (const waiter of waiters) waiter.resolve()
+    this.waits.recordTurnSettled(sessionId)
   }
 
   /** 会话不可用时释放全部等待者；input 回执用 `unavailable` 明确「未被消费」。 */
   private releaseTurnWaiters(sessionId: number): void {
-    const consumed = this.inputConsumedWaiters.get(sessionId)
-    if (consumed) {
-      for (const waiters of consumed.values()) {
-        for (const settle of [...waiters]) settle('unavailable')
-      }
-      this.inputConsumedWaiters.delete(sessionId)
-    }
-    const settled = this.turnSettledWaiters.get(sessionId)
-    if (settled) {
-      this.turnSettledWaiters.delete(sessionId)
-      for (const waiter of settled) waiter.resolve()
-    }
+    this.waits.releaseTurnWaiters(sessionId)
   }
 
   /**
@@ -1373,7 +1303,7 @@ export class SessionRegistry {
 
   /** Stops all reader-side activity before closing the only writer and releasing its lease. */
   private releaseMessageResources(entry: SessionEntry): void {
-    this.turnBaselines.delete(entry.sessionId)
+    this.waits.clearTurnBaseline(entry.sessionId)
     this.releaseTurnWaiters(entry.sessionId)
     const errors: unknown[] = []
     entry.projector = undefined
