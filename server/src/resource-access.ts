@@ -149,7 +149,7 @@ export async function assertSessionAccess(
 }
 
 /**
- * personal / team 凭证：这个 actor 能不能读（与 credential-routes.assertCanReadCredential 同一规则）。
+ * personal / team 凭证：这个 actor 能不能读（与 credential-policy.assertCanReadCredential 同一规则）。
  * task 凭证创建即并入任务声明，由 judgeCredentialAccess 的 declared 判定，不走这里。
  */
 export async function canActorReadCredential(

@@ -5,7 +5,7 @@
  * 这里按「当前登录用户 + 响应事实」推导按钮/入口是否展示。服务端仍独立拒绝越权请求，
  * 因此本文件只服务于 Human Webapp 的展示，不参与授权；Agent CLI 没有 actor 身份事实，不做推断。
  *
- * 前提（与 server 读门一致，见 server/src/repo-read-scope.ts、credential-routes.ts）：
+ * 前提（与 server 读门一致，见 server/src/repo-read-scope.ts、credential-policy.ts）：
  * - 能拿到团队，说明团队成员或超管；
  * - 能拿到代码库，说明是该库所属团队的成员或超管；
  * - 能拿到凭证，说明个人是本人、团队在当前用户可见团队、任务是本任务。
