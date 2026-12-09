@@ -294,7 +294,7 @@ public class ServerRuntimeService extends Service {
             refreshNotification();
             try {
                 root = RuntimeInstaller.ensureInstalled(
-                        this, gen, (done, total) -> lastProgressAt = System.currentTimeMillis(),
+                        this, gen, done -> lastProgressAt = System.currentTimeMillis(),
                         () -> daemonCancelled);
             } catch (RuntimeInstaller.CancelledException ignored) {
                 daemonState = DAEMON_STOPPED;
@@ -1022,7 +1022,7 @@ public class ServerRuntimeService extends Service {
             File root;
             try {
                 root = RuntimeInstaller.ensureInstalled(this, gen,
-                        (done, total) -> lastProgressAt = System.currentTimeMillis(),
+                        done -> lastProgressAt = System.currentTimeMillis(),
                         () -> cancelled);
             } catch (RuntimeInstaller.CancelledException ignored) {
                 // 用户取消 / 看门狗中止：状态已由 stopRuntime 或看门狗写好。

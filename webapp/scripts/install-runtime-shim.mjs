@@ -1,5 +1,13 @@
 import { createHash } from 'node:crypto'
-import { copyFileSync, existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
+import {
+  copyFileSync,
+  existsSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -10,8 +18,6 @@ import { fileURLToPath } from 'node:url'
  * 为什么需要：Termux 的 PostgreSQL 二进制直接调用 libandroid_shm*；旧库依赖
  * /data/data/com.termux 的 ashmem 路径，在 App 私有目录下起不来。我们的 shim 用
  * memfd 实现，且按 16KB page 对齐。
- *
- * manifest 不用改：这个路径已经在 manifest 里（普通文件、非可执行）。
  */
 const webappRoot = dirname(dirname(fileURLToPath(import.meta.url)))
 // 默认指向 Capacitor 工程的 assets 目录；服务端版打包时由 deploy/android-runtime/build.mjs 显式传入。
@@ -32,13 +38,6 @@ if (!existsSync(shimSource)) {
   process.exit(1)
 }
 
-const manifestPath = join(runtimeRoot, 'manifest.txt')
-let manifest = existsSync(manifestPath) ? readFileSync(manifestPath, 'utf8') : ''
-if (!manifest.split('\n').some((line) => line.startsWith('usr/lib/libandroid-shmem.so\t'))) {
-  console.error('manifest has no usr/lib/libandroid-shmem.so entry; regenerate it before packaging')
-  process.exit(1)
-}
-
 const destination = join(runtimeRoot, 'usr/lib/libandroid-shmem.so')
 copyFileSync(shimSource, destination)
 const sha256 = createHash('sha256').update(readFileSync(destination)).digest('hex')
@@ -46,26 +45,19 @@ console.log(`libandroid-shmem.so -> ${destination}`)
 console.log(`sha256=${sha256}`)
 
 // Pi 入口：runtime/pi 里只有 node_modules、没有 bin，daemon 按 $PREFIX/bin/pi 发现引擎并做版本检查。
-// APK 资产不保存链接，入口写成清单的 LINK 行、安装时创建软链——和 Linux 上 npm i -g 生成的
-// bin 软链同形（pi 的 package.json bin 就是 dist/bundle/cli.js）。
+// 入口建成真实软链（和 Linux 上 npm i -g 生成的 bin 软链同形），随 tar 一起进包。
 const piLinkTarget = '../../pi/node_modules/@earendil-works/pi-coding-agent/dist/bundle/cli.js'
-const piLinkLine = `LINK:usr/bin/pi\t${piLinkTarget}`
-// 两个 manifest 条目一起改、只写一次；否则先后两次写入会互相覆盖（pi 条目曾因此丢失）。
-const manifestLines = manifest.split('\n')
-// 旧包里 usr/bin/pi 是普通文件；换成软链时不能留下文件条目，安装器会把它当资产解包。
-const stalePiLine = manifestLines.some((line) => line === 'usr/bin/pi\t1' || line === 'usr/bin/pi')
-const needsPiLink = !manifestLines.includes(piLinkLine)
-if (needsPiLink || stalePiLine) {
-  const lines = manifestLines.filter((line) => line !== 'usr/bin/pi\t1' && line !== 'usr/bin/pi')
-  if (needsPiLink) {
-    const linkIndex = lines.findIndex((line) => line.startsWith('LINK:'))
-    if (linkIndex >= 0) lines.splice(linkIndex, 0, piLinkLine)
-    else lines.push(piLinkLine)
-  }
-  manifest = lines.join('\n')
-  writeFileSync(manifestPath, manifest)
-  console.log(`manifest: pi-link=${needsPiLink}`)
+const piSource = join(
+  runtimeRoot,
+  'pi/node_modules/@earendil-works/pi-coding-agent/dist/bundle/cli.js',
+)
+if (!existsSync(piSource)) {
+  console.error(`Pi 入口目标不存在：${piSource}`)
+  process.exit(1)
 }
+const piPath = join(runtimeRoot, 'usr/bin/pi')
+rmSync(piPath, { force: true })
+symlinkSync(piLinkTarget, piPath)
 console.log(`pi entry -> ${piLinkTarget}`)
 
 // Termux 的 shell 启动文件写死了 /data/data/com.termux/files/{usr,home}；
