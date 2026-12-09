@@ -80,6 +80,7 @@ psql -h 127.0.0.1 -p <port> -U postgres -d postgres \
 ```
 
 - 恢复基线是**种子 zip 解出来的副本**，不是空目录：dump 带 `--clean --if-exists`，会先删表再建。首启的自动初始化也是解这个 zip（`ServerRuntimeService.ensureDatabaseSeeded`），解完会校验 `PG_VERSION=18` 与 `global/pg_control`，缺任一项就报「种子不完整」而不启动 `:db`。
+- 种子只用于跳过真机 initdb：Server 启动时仍会补齐缺失的迁移（`migrateServerDatabase`），所以改迁移不需要重建种子；旧种子只在它的迁移链是当前链前缀时可用。
 - 目标 PostgreSQL 版本 17/18；psql 需支持 `\restrict`（16.16 / 18.7 实测可用，APK 自带 18.7）。
 - 不要把 `\restrict` / `\unrestrict` 按行过滤：`--inserts` 的文本保留真实换行，数据行可能以它们开头，按行过滤会删数据。
 
