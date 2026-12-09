@@ -13,13 +13,21 @@ import type { PromptDriverHandle } from '../services/runtime-session-factory'
 import { sessionStorePath } from '../services/task-paths'
 import { SessionStreamBufferManager } from './buffer'
 import { SESSION_TERMINATED } from './control-facts'
-import { type InputConsumptionOutcome, SessionWaits } from './session-waits'
 import { IdleTimerManager } from './idle-timer'
+import {
+  failMessageStore,
+  failMessageStream,
+  failProjection,
+  type MessageCommitDeps,
+  projectCommitted,
+  releaseMessageResources,
+  writeUserPrompt,
+} from './message-commit'
 import { ControlFactSchema } from './message-projector'
 import { serializeRawForStore } from './message-store/schema'
 import { SessionMessageReader, SessionMessageWriter } from './message-store/sqlite-store'
-import { normalizedSessionMessageToSequencedEvent } from './normalized-message-event'
 import { terminalNotice } from './restart-continuation'
+import { type InputConsumptionOutcome, SessionWaits } from './session-waits'
 import { attachMessageProjection, createBufferSink, createLongLivedSession } from './sink-factory'
 import { type QueuedTaskEvent, TurnQueue } from './turn-queue'
 import {
@@ -80,7 +88,11 @@ export class SessionRegistry {
     (event: ProjectedSessionLifecycleEvent) => void
   >()
   /** 输入回执 / turn 终态 / turn 起始水位的等待与计数（状态在协作对象里）。 */
-  private readonly waits: SessionWaits = new SessionWaits((sessionId) => this.entries.has(sessionId))
+  private readonly waits: SessionWaits = new SessionWaits((sessionId) =>
+    this.entries.has(sessionId),
+  )
+  /** 消息写入/投影/失败收尾的依赖（构造时组装，随 buffers 一起就绪）。 */
+  private readonly messageCommit: MessageCommitDeps
   /** 由 SessionComposition 注册；未注册时 reply-reminder 为 no-op。 */
   private replyReminderCandidateHandler?: (sessionId: number) => void
   /** 由 SessionComposition 注册；未注册时收口检查为 no-op。 */
@@ -97,6 +109,15 @@ export class SessionRegistry {
     this.onTurnError = opts.onTurnError
     this.onSessionClosed = opts.onSessionClosed
     this.onStatusChange = opts.onStatusChange
+    this.messageCommit = {
+      entries: this.entries,
+      buffers: this.buffers,
+      idleTimers: this.idleTimers,
+      cancelPromptDriver: (sessionId) => this.cancelPromptDriver(sessionId),
+      publishDead: (sessionId, error) => this.publishDead(sessionId, error),
+      clearTurnBaseline: (sessionId) => this.waits.clearTurnBaseline(sessionId),
+      releaseTurnWaiters: (sessionId) => this.waits.releaseTurnWaiters(sessionId),
+    }
   }
 
   get activeCount(): number {
@@ -1049,45 +1070,9 @@ export class SessionRegistry {
   }
 
   /** 将用户输入写入 store + 广播（入 turn 队列前同步完成） */
+  /** 将用户输入写入 store + 广播（入 turn 队列前同步完成） */
   writeUserPrompt(sessionId: number, text: string): void {
-    const entry = this.entries.get(sessionId)
-    if (!entry?.messageWriter) return
-    let result: ReturnType<SessionMessageWriter['append']>
-    try {
-      const rawContent = JSON.stringify({ role: 'user', content: text })
-      const normContent = JSON.stringify({ text })
-      result = entry.messageWriter.append(
-        {
-          runtimeType: entry.runtimeType,
-          kind: 'raw',
-          contentType: 'user_prompt',
-          refSeq: null,
-          content: rawContent,
-        },
-        [
-          {
-            runtimeType: entry.runtimeType,
-            kind: 'normalized',
-            contentType: 'user_prompt',
-            refSeq: null,
-            content: normContent,
-          },
-        ],
-      )
-    } catch (err) {
-      console.error(`[session-registry] writeUserPrompt failed for ${sessionId}:`, err)
-      this.failProjection(entry, err)
-      return
-    }
-    try {
-      this.projectCommitted(entry, result.committedThrough, result.normalizedMessages)
-    } catch (projectionError) {
-      this.failMessageStream(entry, projectionError)
-      console.error(
-        `[session-registry] user prompt projection failed for ${sessionId}:`,
-        projectionError,
-      )
-    }
+    writeUserPrompt(this.messageCommit, sessionId, text)
   }
 
   /** 注册 prompt driver handle，供生命周期管理 */
@@ -1214,54 +1199,22 @@ export class SessionRegistry {
     committedThrough: number | undefined,
     fallbackMessages: import('./message-store/types').NormalizedSessionMessage[],
   ): void {
-    if (entry.projector) {
-      if (committedThrough === undefined) {
-        throw new Error(`missing committedThrough for session ${entry.sessionId}`)
-      }
-      entry.projector.projectThrough(committedThrough)
-      return
-    }
-    for (const message of fallbackMessages) {
-      entry.buffer.broadcast(normalizedSessionMessageToSequencedEvent(message))
-    }
+    projectCommitted(entry, committedThrough, fallbackMessages)
   }
 
   /** Reader/projector faults are local to the message stream; Runtime remains active. */
   private failProjection(entry: SessionEntry, error: unknown): void {
-    if (!this.entries.has(entry.sessionId)) return
-    let message = error instanceof Error ? error.message : String(error)
-    entry.buffer.markCompleted()
-    this.idleTimers.cancel(entry.sessionId)
-    this.cancelPromptDriver(entry.sessionId)
-    entry.turnQueue?.close()
-    try {
-      this.releaseMessageResources(entry)
-    } catch (closeError) {
-      message = `${message}; message resource cleanup failed: ${
-        closeError instanceof Error ? closeError.message : String(closeError)
-      }`
-    }
-    this.entries.delete(entry.sessionId)
-    this.buffers.remove(entry.sessionId)
-    this.publishDead(entry.sessionId, {
-      code: 'MESSAGE_PROJECTION_FAILED',
-      message,
-    })
+    failProjection(this.messageCommit, entry, error)
   }
 
   /** Reader/projector faults terminate only the current message stream. */
   private failMessageStream(entry: SessionEntry, error: unknown): void {
-    if (!this.entries.has(entry.sessionId)) return
-    entry.buffer.fail(error)
+    failMessageStream(this.messageCommit, entry, error)
   }
 
   /** Fails an active session when any readonly projection consumer detects a store fault. */
   failMessageStore(sessionId: number, error: unknown): void {
-    const entry = this.entries.get(sessionId)
-    if (entry) {
-      entry.buffer.fail(error)
-      console.error(`[session-registry] message store read failed for ${sessionId}:`, error)
-    }
+    failMessageStore(this.messageCommit, sessionId, error)
   }
 
   /** 构建 createBufferSink 所需的 cleanup 对象 */
@@ -1303,24 +1256,7 @@ export class SessionRegistry {
 
   /** Stops all reader-side activity before closing the only writer and releasing its lease. */
   private releaseMessageResources(entry: SessionEntry): void {
-    this.waits.clearTurnBaseline(entry.sessionId)
-    this.releaseTurnWaiters(entry.sessionId)
-    const errors: unknown[] = []
-    entry.projector = undefined
-    try {
-      entry.messageReader?.close()
-    } catch (error) {
-      errors.push(error)
-    }
-    entry.messageReader = undefined
-    try {
-      entry.messageWriter?.close()
-    } catch (error) {
-      errors.push(error)
-    }
-    entry.messageWriter = undefined
-    entry.messageStorePath = undefined
-    if (errors.length > 0) throw new AggregateError(errors, 'failed to release message resources')
+    releaseMessageResources(this.messageCommit, entry)
   }
 
   private scheduleIdleCheck(sessionId: number): void {
