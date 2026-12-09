@@ -546,26 +546,28 @@ release 即可。
 
 ## 构建时的校验（防复发）
 
-- `server/drizzle` 下每个 `.sql` 与 `meta/_journal.json` 必须在清单里（否则新迁移漏登记，
-  要等真机首启才炸）；
-- 清单里标可执行的文件在盘上必须带 `+x`；
-- 清单里每条 `LINK:` 的目标必须能解析（断链在打包阶段就失败，不留到真机）；
-- `usr/bin/{node,bun,adb,pi,screen}` 必须存在，且 `adb` 的动态依赖库在 `usr/lib`
-  或清单链接里（44540 只补了 adb 一个文件、缺 6 个依赖库，真机执行才失败）；
+- `server/drizzle` 必须存在（缺迁移目录直接失败）；
+- 运行树里每条相对链接都必须能解析到目标（断链在打包前就失败，不留到真机）；
+- `usr/bin/{node,bun,adb,pi,screen}` 等必需可执行必须存在且带 `+x`；
+- `adb` 的动态依赖库必须在 `usr/lib` 里，或以软链存在（44540 只补了 adb 一个文件、缺 6 个依赖库，
+  真机执行才失败）；
 - `usr/lib/libmeilisearch.so` 必须存在且非空（搜索是共享库，由 `:search` 进程 `System.load`）；
 - `usr/lib/libbun.so`、`usr/lib/libbunhost.so` 必须存在且非空（Bun 运行时与 ART 宿主，
   由 `:daemon` 进程 `System.load`）；`usr/bin/bun` 是 launcher，**小于 2 MiB**
   （Termux 的 88.8 MB bun 没被替换掉会直接失败）；
-- `LINK:usr/bin/bunx` 必须指向 `usr/bin/bun`（Bun 按 argv[0] 结尾判断 bunx）；
+- `usr/bin/bunx` 必须是指向 `usr/bin/bun` 的软链（Bun 按 argv[0] 结尾判断 bunx）；
+  `usr/bin/env` 必须能解析到可执行文件；
 - Termux bootstrap 官方 ZIP 和 `.zip.zst` 都必须在资产目录里，大小/sha256 对得上；官方 ZIP 的必需条目
   （`bin/bash`、`bin/apt`、`bin/dpkg`）与可执行位也对（缺件或不符直接失败，避免打出首启解包就失败的包）；
-- 最终 APK 必须带 `assets/termux-bootstrap.zip.zst` 且是 Stored（`noCompress` 失效时运行时 `openFd`
-  会直接失败，只有首启才暴露）。
+- 打包后 `verifyPackedArchive` 比对归档与运行树：条目集合 + 文件/目录/链接数量必须一致（漏打、多打直接失败）；
+- 最终 APK 里 `assets/runtime.tar.zst` 必须是 Stored，且 `integrity.json` 登记的文件/链接都能在归档里找到
+  （`check-apk-runtime-assets`；AGP 二次压缩会让运行时 `openFd` 直接失败，只有首启才暴露）。
 
-## 为什么清单只生成一次
+## 为什么归档只在构建末尾打一次
 
-清单第二列（可执行位）读的是磁盘 mode。`usr/` 来自 deb 解包、`pi/` 来自 tar，两者都保留
-原始 mode；清单在全部内容就位后生成一次，之后只做 append（shim 的 cli 链接、Meilisearch 条目）。
+tar 条目自带权限位与链接。`usr/` 来自 deb 解包、`pi/` 来自 tar，两者都保留原始 mode；运行树在全部内容
+就位（shim 的 pi 链接、Meilisearch、libbun 的 bunx）后才打成一个包，`integrity.json` 也在同一时点生成，
+两者必须来自同一棵树。
 
-**不要**从 APK 解包出来的树重生成清单：APK 里的 assets 统一是 644（aapt 不保留可执行位），
-重生成会把 node/bun 写成 0，装出来 `error=13, Permission denied`。
+**不要**手改 APK 里的 `runtime.tar.zst`，或用解包后的树重打包：条目与 `integrity.json` 会脱节，
+`check-apk-runtime-assets` 与启动自愈都会对不上。
