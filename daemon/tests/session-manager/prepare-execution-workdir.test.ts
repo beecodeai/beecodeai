@@ -3,7 +3,7 @@ import { taskWorkdir } from '../../src/services/task-paths'
 import {
   prepareExecutionWorkdir,
   repoPreparationWarning,
-} from '../../src/session-manager/session-composition'
+} from '../../src/session-manager/session-workdir'
 
 const TASK_ID = 11
 const AGENT_ID = 22

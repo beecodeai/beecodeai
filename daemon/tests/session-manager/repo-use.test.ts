@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { materializeRepoUse } from '../../src/session-manager/session-composition'
+import { materializeRepoUse } from '../../src/session-manager/session-workdir'
 import type { RepoUseParams } from '../../src/session-manager/session-manager-contract'
 
 const localPathParams: RepoUseParams = {

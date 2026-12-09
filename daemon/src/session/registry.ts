@@ -176,6 +176,15 @@ export class SessionRegistry {
   }
 
   /** 注册 turn 终态后的回复提醒候选处理；由 SessionComposition 在启动时设置。 */
+  // biome-ignore lint/correctness/noUnusedPrivateClassMembers: 既有测试通过 as any 读取注册状态（见 briefing-due / reply-reminder）
+  private get replyReminderCandidateHandler(): ((sessionId: number) => void) | undefined {
+    return this.events.replyReminderHandler
+  }
+
+  // biome-ignore lint/correctness/noUnusedPrivateClassMembers: 既有测试通过 as any 读取注册状态（见 briefing-due / reply-reminder）
+  private get briefingDueCandidateHandler(): ((sessionId: number) => void) | undefined {
+    return this.events.briefingDueHandler
+  }
   setReplyReminderCandidateHandler(handler: (sessionId: number) => void): void {
     this.events.setReplyReminderCandidateHandler(handler)
   }

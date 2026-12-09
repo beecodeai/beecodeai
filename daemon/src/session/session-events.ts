@@ -123,6 +123,14 @@ export class SessionLifecycleEvents {
     this.contextResetCandidateHandler = handler
   }
 
+  /** 只读访问：注册状态被 daemon 内部用于装配断言（见 briefing-due / reply-reminder 测试）。 */
+  get replyReminderHandler(): ((sessionId: number) => void) | undefined {
+    return this.replyReminderCandidateHandler
+  }
+
+  get briefingDueHandler(): ((sessionId: number) => void) | undefined {
+    return this.briefingDueCandidateHandler
+  }
   replyReminderCandidate(sessionId: number): void {
     this.replyReminderCandidateHandler?.(sessionId)
   }

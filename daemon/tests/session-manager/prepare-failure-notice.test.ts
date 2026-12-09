@@ -11,8 +11,8 @@ import { ResourceMaterializationError } from '../../src/session-manager/resource
 import {
   persistPrepareFailureNotice,
   persistRepoPreparationNotice,
-  repoPreparationWarning,
-} from '../../src/session-manager/session-composition'
+} from '../../src/session-manager/session-prepare-notices'
+import { repoPreparationWarning } from '../../src/session-manager/session-workdir'
 import { SessionManager } from '../../src/session-manager/session-manager'
 
 const dirs: string[] = []

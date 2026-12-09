@@ -21,7 +21,7 @@ const ORIGINAL_ENV = vi.hoisted(() => {
   return original
 })
 
-import { materializeRepoUse } from '../../src/session-manager/session-composition'
+import { materializeRepoUse } from '../../src/session-manager/session-workdir'
 
 afterAll(() => {
   rmSync(process.env.BEECODEAI_DIR ?? '', { recursive: true, force: true })
