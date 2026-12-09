@@ -32,7 +32,7 @@ pub(crate) fn daemon_task_state() -> Option<String> {
 
 /// daemon CLI 的工作目录：Windows 用稳定 daemon 目录（Velopack current 不可推导），
 /// 其他平台保持发布布局（app_root）——windows_daemon_dir 在非 Windows 会拼出不存在的路径。
-fn daemon_cli_working_directory() -> std::path::PathBuf {
+pub(crate) fn daemon_cli_working_directory() -> std::path::PathBuf {
     #[cfg(windows)]
     {
         return deployment()
@@ -47,7 +47,7 @@ fn daemon_cli_working_directory() -> std::path::PathBuf {
 }
 
 #[cfg(windows)]
-fn current_data_root() -> Result<std::path::PathBuf, String> {
+pub(crate) fn current_data_root() -> Result<std::path::PathBuf, String> {
     let code = deployment()?;
     data_root_for(&code).ok_or_else(|| format!("找不到部署 {code} 的数据目录"))
 }
@@ -74,7 +74,7 @@ pub(crate) fn resolved_run_as_admin() -> Result<bool, String> {
 
 /// 管理员切换/修复前确认已安装 daemon 与桌面端同一 commit，避免旧 daemon 写回旧任务定义。
 #[cfg(windows)]
-fn ensure_daemon_build_matches() -> Result<(), String> {
+pub(crate) fn ensure_daemon_build_matches() -> Result<(), String> {
     let version = run_daemon_cli_with_timeout(&["--version"], Duration::from_secs(10))?;
     if !crate::windows_desktop::same_build_commit(version.trim(), crate::desktop::BUILD_ID) {
         return Err("接入器正在升级，请稍后再试".to_owned());
@@ -113,7 +113,7 @@ pub(crate) fn run_daemon_lifecycle(arguments: &[&str], action: &str) -> Result<S
 
 /// 以 runas / 系统授权执行 daemon 命令：提权后的进程无法回传 stdout，用结果文件拿结果。
 #[cfg(any(windows, target_os = "macos"))]
-fn run_daemon_cli_elevated(arguments: &[String], action: &str) -> Result<String, String> {
+pub(crate) fn run_daemon_cli_elevated(arguments: &[String], action: &str) -> Result<String, String> {
     let output = crate::platform::elevate::run_elevated(
         &adjacent_daemon(),
         arguments,
@@ -129,7 +129,7 @@ fn run_daemon_cli_elevated(arguments: &[String], action: &str) -> Result<String,
 
 /// 以 runas / 系统授权执行 daemon install：提权后的进程无法回传 stdout，用 --result-file 拿结果。
 #[cfg(any(windows, target_os = "macos"))]
-fn run_daemon_install_elevated(config: Option<&str>) -> Result<String, String> {
+pub(crate) fn run_daemon_install_elevated(config: Option<&str>) -> Result<String, String> {
     let code = deployment()?;
     let host_executable = std::env::current_exe().map_err(|error| error.to_string())?;
     let mut args = vec![
@@ -348,6 +348,7 @@ pub fn uninstall_hook() {
         ])
         .status();
     // 卸载时清掉局域网共享规则（提权执行），否则这台机器会继续对外开着端口。
+    #[cfg(windows)]
     match sharing::purge_elevated() {
         Ok(()) => hook_log("sharing rules cleaned"),
         Err(error) => hook_log(&format!("sharing cleanup failed: {error}")),

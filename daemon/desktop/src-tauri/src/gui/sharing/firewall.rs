@@ -4,7 +4,8 @@
 
 use std::ffi::OsStr;
 
-
+use super::records::{Listener, PortEnvironment, PortOwner};
+use super::server_host_port;
 use super::*;
 
 /// 跑一条命令，保留原始字节（`wsl -l -v` 是 UTF-16LE，不能先按 UTF-8 解）。

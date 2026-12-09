@@ -4,7 +4,29 @@
 
 #[cfg(windows)]
 use std::ffi::OsStr;
+use std::path::PathBuf;
+use std::time::Duration;
 
+use crate::lan_sharing::{
+    in_sharing_range, is_relay_process, service_contains, sharing_candidates, sharing_range,
+    PROXY_ADDRESS, PROXY_SERVICE, RELAY_ADDRESS,
+};
+
+#[cfg(windows)]
+use super::firewall::{
+    delete_firewall_rules, firewall_rule_ports, iphlpsvc_running, listeners_for, proxy_listen_ports,
+    read_status, remove_firewall_rule, remove_proxy, run_hidden, FirewallFacts,
+};
+#[cfg(windows)]
+use super::records::{
+    read_port_choice, read_record, remove_port_choice, remove_record, write_port_choice,
+    write_record, PortEnvironment, PortOwner,
+};
+#[cfg(windows)]
+use crate::lan_sharing::SharingRecord;
+#[cfg(windows)]
+use super::{deployment, elevate_sharing, rule_name, server_host_port};
+use super::*;
 
 /// 提权助手：建规则。显式端口严格只用它；省略时在共享段内自动选。
 #[cfg(windows)]

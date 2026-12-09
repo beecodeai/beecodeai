@@ -6,6 +6,8 @@ use std::path::PathBuf;
 
 use crate::lan_sharing::{SharingPortChoice, SharingRecord};
 
+#[cfg(windows)]
+use super::firewall::{run_capture, run_hidden};
 use super::*;
 
 /// 转发监听的一条：地址、持有进程、该进程承载的服务（svchost 会有多个）。

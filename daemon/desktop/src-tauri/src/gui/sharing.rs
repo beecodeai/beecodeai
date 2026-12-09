@@ -1,5 +1,6 @@
 
 
+use std::path::PathBuf;
 use std::time::Duration;
 
 
@@ -141,5 +142,9 @@ pub fn run_helper(action: crate::cli::SharingAction, result_file: Option<PathBuf
 }
 
 // 拆到子模块后，其他模块仍按 sharing::<名字> 引用（cli.rs、gui/mod.rs 与 tests）：在根上重导出。
+#[cfg(windows)]
+pub(crate) use helper::{
+    helper_disable, helper_enable, helper_purge, helper_start_iphlpsvc, purge_elevated,
+};
 pub(crate) use firewall::*;
 pub(crate) use records::*;

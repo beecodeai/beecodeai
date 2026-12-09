@@ -11,6 +11,11 @@ use std::time::{Duration, Instant};
 
 use super::*;
 
+use super::detect::detect;
+#[cfg(windows)]
+use super::detect::windows_lan_ip;
+use super::script::{emit_line, install_script};
+use super::status::{deploy_port, deploy_port_from, env_present, first_value, health, parse_env, read_env_text, read_status};
 /// WSL 端口查询最多等多久：冷启动或发行版异常时不能把整条安装挂住。
 #[cfg(windows)]
 pub(crate) const WSL_SS_TIMEOUT: Duration = Duration::from_secs(5);

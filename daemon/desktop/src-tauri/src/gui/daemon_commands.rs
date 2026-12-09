@@ -10,7 +10,15 @@ use crate::desktop::paths::{data_root_for, deployment};
 use crate::desktop::settings;
 
 use super::*;
-use super::daemon_cli::{DAEMON_ACTION_TIMEOUT, resolved_run_as_admin, run_daemon_cli_with_timeout, run_daemon_lifecycle};
+use super::daemon_cli::{
+    daemon_cli_working_directory, daemon_task_state, installed_daemon_build_id,
+    resolved_run_as_admin, run_daemon_cli_with_timeout, run_daemon_lifecycle, DAEMON_ACTION_TIMEOUT,
+};
+#[cfg(windows)]
+use super::daemon_cli::{
+    current_data_root, ensure_daemon_build_matches, run_daemon_cli_elevated,
+    run_daemon_install_elevated,
+};
 #[tauri::command(async)]
 pub(crate) fn status() -> Result<UiStatus, String> {
     let probe = current_probe();

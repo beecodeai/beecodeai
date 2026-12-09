@@ -194,10 +194,18 @@ pub const ENV_UNSUPPORTED_TEXT: &str =
 
 // 子模块拆出后，其他 gui 模块与兄弟子模块仍按 local_server::<名字> 引用：
 // 在根上重导出，模块路径与调用点都不变。
-pub(crate) use detect::{detect, wsl1_status, wsl_stopped_status};
+pub(crate) use detect::{wsl1_status, wsl_stopped_status};
+pub(crate) use detect::detect;
 #[cfg(windows)]
-pub(crate) use detect::{command_label, detect, run_output, windows_lan_ip, wsl, wsl_default, wsl_stopped};
-pub(crate) use status::{deploy_port, deploy_port_from, env_present, first_value, health, parse_env, read_env_text, read_env_text_at_for, read_status};
+pub(crate) use detect::{command_label, run_output, wsl, wsl_default, wsl_stopped};
+#[cfg(windows)]
+pub(crate) use detect::windows_lan_ip;
+pub(crate) use status::{
+    deploy_port, deploy_port_from, env_present, first_value, health, parse_env, read_env_text,
+    read_status,
+};
+#[cfg(not(windows))]
+pub(crate) use status::{read_env_text_at, read_env_text_at_for};
 pub(crate) use script::{emit_line, install_script, is_install_script, resolve_install_script, sidecar_path_for};
 pub(crate) use install::{local_server_install, DETAIL_TAIL_LINES, WINDOWS_INSTALL_WRAPPER, install_args_for, install_args_for_port, output_with_timeout, parse_listening_port, pick_free_port, tail_text, windows_install_args};
 #[cfg(windows)]

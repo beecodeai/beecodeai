@@ -12,6 +12,7 @@ use crate::platform::hidden_command;
 
 use super::*;
 
+use super::status::{deploy_port, deploy_port_from, env_present, first_value, health, is_loopback_url, parse_env, read_env_text, read_status, Health};
 /// 运行一条命令并取 UTF-8 输出（Windows 下不弹控制台窗口）。
 #[cfg(windows)]
 pub(crate) fn run_output(command: &mut Command) -> Result<String, String> {
