@@ -7,7 +7,6 @@ use crate::lan_sharing::{
     // 这几个名字在拆分前就没有调用点（main 上同样产生 unused 警告）；保留原样，不在本次顺手清理。
     decide, enabled_from, in_sharing_range, is_relay_process, sharing_candidates, sharing_range,
     Facts, SharingState,
-    // 这几个名字在拆分前就没有调用点（main 上同样产生 unused 警告）；保留原样，不在本次顺手清理。
     parse_netstat,
     parse_netstat_listeners, parse_port_choice, parse_portproxy, parse_rule_ports,
     parse_tasklist_services, port_choice_path, preferred_sharing_port, record_path,
