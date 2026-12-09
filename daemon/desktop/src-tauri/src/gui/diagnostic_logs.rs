@@ -1,3 +1,7 @@
+//! 诊断日志模块根：快照类型、窗口拼装与三个命令。
+//!
+//! 来源：拆分前的 `gui/diagnostic_logs.rs` 第 1–184、958–1018 行（模块声明与重导出为新增）。
+
 use std::collections::VecDeque;
 
 use std::fs;

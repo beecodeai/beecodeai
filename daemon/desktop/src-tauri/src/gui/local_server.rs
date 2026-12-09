@@ -2,7 +2,8 @@
 //!
 //! Windows 没有原生 Docker 路径：安装脚本在 WSL2 的默认发行版里跑；macOS 直接跑。
 //! 检测口径与安装脚本保持一致（Docker + Compose；当前用户没权限但 sudo 可用也算可用）。
-
+//!
+//! 来源：拆分前的 `gui/local_server.rs` 第 1–126、569–573、1057–1087 行（模块声明与重导出为新增）。
 
 use std::collections::BTreeMap;
 #[cfg(windows)]

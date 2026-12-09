@@ -1,3 +1,7 @@
+//! Windows 计划任务 XML 解析、读取与定义比较。
+//!
+//! 来源：拆分前的 `daemon-service-windows.ts` 第 319–505 行，逐行搬移，未改行为。
+
 import { defaultCommandRunner } from './runtime'
 import type {
   WindowsCommandRunner,

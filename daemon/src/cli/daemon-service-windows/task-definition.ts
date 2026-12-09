@@ -1,3 +1,7 @@
+//! Windows 计划任务的定义与 XML 生成。
+//!
+//! 来源：拆分前的 `daemon-service-windows.ts` 第 16–19、175–198、204–318 行，逐行搬移，未改行为。
+
 import type { WindowsTaskDefinition, WindowsTaskScriptOptions } from './types'
 
 export function windowsTaskName(deployment: string): string {
