@@ -11,7 +11,26 @@ import type { IdleTimerManager } from './idle-timer'
 import type { SessionMessageWriter } from './message-store/sqlite-store'
 import type { NormalizedSessionMessage } from './message-store/types'
 import { normalizedSessionMessageToSequencedEvent } from './normalized-message-event'
-import type { SessionEntry } from './types'
+import type { BufferSinkCleanup } from './sink-factory'
+import type { ProjectedSessionLifecycleEvent, SessionEntry, SessionEntryStatus } from './types'
+
+export interface SinkCleanupDeps {
+  readonly entries: Map<number, SessionEntry>
+  readonly buffers: SessionStreamBufferManager
+  cancelIdleTimer(sessionId: number): void
+  releaseMessageResources(entry: SessionEntry): void
+  failMessageStore(sessionId: number, error: unknown): void
+  publishDead(sessionId: number, error: { code: string; message: string }): void
+  publishTurnError(sessionId: number, error: { code: string; message: string }): void
+  publishStatus(sessionId: number, status: SessionEntryStatus): void
+  recordInputConsumed(sessionId: number, inputId: string): void
+  recordTurnSettled(sessionId: number): void
+  scheduleIdleCheck(sessionId: number): void
+  publishProjectedLifecycle(event: ProjectedSessionLifecycleEvent): void
+  contextResetCandidate(sessionId: number, outcome: 'completed' | 'turn-error'): void
+  replyReminderCandidate(sessionId: number): void
+  briefingDueCandidate(sessionId: number): void
+}
 
 export interface MessageCommitDeps {
   readonly entries: Map<number, SessionEntry>
@@ -139,4 +158,32 @@ export function releaseMessageResources(deps: MessageCommitDeps, entry: SessionE
   entry.messageWriter = undefined
   entry.messageStorePath = undefined
   if (errors.length > 0) throw new AggregateError(errors, 'failed to release message resources')
+}
+
+export function makeSinkCleanup(deps: SinkCleanupDeps): BufferSinkCleanup {
+  return {
+    entries: deps.entries,
+    buffers: deps.buffers,
+    clearIdleTimer: (sessionId: number) => deps.cancelIdleTimer(sessionId),
+    releaseMessageResources: (entry: SessionEntry) => deps.releaseMessageResources(entry),
+    onMessageStoreError: (entry: SessionEntry, error: unknown) =>
+      deps.failMessageStore(entry.sessionId, error),
+    onSessionDead: (sessionId: number, error: { code: string; message: string }) =>
+      deps.publishDead(sessionId, error),
+    onTurnError: (sessionId: number, error: { code: string; message: string }) =>
+      deps.publishTurnError(sessionId, error),
+    onStatusChange: (sessionId: number, status: SessionEntryStatus) =>
+      deps.publishStatus(sessionId, status),
+    onInputConsumed: (sessionId: number, inputId: string) =>
+      deps.recordInputConsumed(sessionId, inputId),
+    onTurnEnded: (sessionId: number, outcome: 'completed' | 'turn-error') => {
+      deps.recordTurnSettled(sessionId)
+      deps.contextResetCandidate(sessionId, outcome)
+    },
+    onReplyReminderCandidate: (sessionId: number) => deps.replyReminderCandidate(sessionId),
+    onBriefingDueCandidate: (sessionId: number) => deps.briefingDueCandidate(sessionId),
+    scheduleIdleTimer: (sessionId: number) => deps.scheduleIdleCheck(sessionId),
+    onProjectedLifecycle: (event: ProjectedSessionLifecycleEvent) =>
+      deps.publishProjectedLifecycle(event),
+  }
 }

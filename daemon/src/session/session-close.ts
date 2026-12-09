@@ -15,7 +15,6 @@ import type { IdleTimerManager } from './idle-timer'
 import {
   failMessageStream,
   failProjection,
-  type MessageCommitDeps,
   projectCommitted,
   releaseMessageResources,
 } from './message-commit'
@@ -26,7 +25,6 @@ import {
   closeRuntimeOnce,
   failWorkerSessionWithCode,
   releaseFailedWorkerSession,
-  type WorkerTerminalDeps,
 } from './worker-terminal'
 
 const SESSION_STATUS_LABELS: Record<SessionEntryStatus, string> = {
@@ -48,9 +46,11 @@ export interface SessionCloseDeps {
   readonly promptDrivers: Map<number, PromptDriverHandle>
   readonly buffers: SessionStreamBufferManager
   readonly idleTimers: IdleTimerManager
-  readonly messageCommit: MessageCommitDeps
-  readonly workerTerminal: WorkerTerminalDeps
   scheduleIdleCheck(sessionId: number): void
+  clearTurnBaseline(sessionId: number): void
+  releaseMessageResources(entry: SessionEntry): void
+  releaseTurnWaiters(sessionId: number): void
+  publishTerminalFallback(sessionId: number, error: { code: string; message: string }): void
   cancelPromptDriver(sessionId: number): void
   publishStatus(sessionId: number, status: SessionEntryStatus): void
   publishClosed(sessionId: number, info: SessionCloseInfo): void
@@ -166,7 +166,7 @@ export async function performClose(
   // 兜底（reconcile + 落库），否则会出现「会话 failed 但一张失败卡片都没有」。
   if (failure !== undefined && runtimeCloseError === undefined) {
     entry.buffer.markCompleted()
-    releaseMessageResources(deps.messageCommit, entry)
+    releaseMessageResources(deps, entry)
     deps.entries.delete(sessionId)
     deps.buffers.remove(sessionId)
     return cleanupOutcome
@@ -183,7 +183,7 @@ export async function performClose(
           runtimeCloseError,
         )
         entry.buffer.markCompleted()
-        releaseMessageResources(deps.messageCommit, entry)
+        releaseMessageResources(deps, entry)
         deps.entries.delete(sessionId)
         deps.buffers.remove(sessionId)
         deps.publishClosed(sessionId, closeInfo)
@@ -193,7 +193,7 @@ export async function performClose(
       // fails. The process is no longer retryable, so release the Registry
       // entry and expose a failed terminal instead of retaining a dead handle.
       failWorkerSessionWithCode(
-        deps.workerTerminal,
+        deps,
         sessionId,
         runtimeCloseError,
         failure === undefined ? 'RUNTIME_WORKER_CLOSE_FAILED' : 'RUNTIME_WORKER_SESSION_FAILED',
@@ -208,7 +208,7 @@ export async function performClose(
       )
       console.error(`[session-registry] ${error.message}`)
       entry.buffer.markCompleted()
-      releaseMessageResources(deps.messageCommit, entry)
+      releaseMessageResources(deps, entry)
       deps.entries.delete(sessionId)
       deps.buffers.remove(sessionId)
       deps.publishClosed(sessionId, closeInfo)
@@ -265,19 +265,19 @@ export async function performClose(
         `[session-registry] store write failed on close ${sessionId}, not broadcasting:`,
         err,
       )
-      failProjection(deps.messageCommit, entry, err)
+      failProjection(deps, entry, err)
       return cleanupOutcome
     }
     try {
       projectCommitted(entry, result.committedThrough, result.normalizedMessages)
     } catch (projectionError) {
-      failMessageStream(deps.messageCommit, entry, projectionError)
+      failMessageStream(deps, entry, projectionError)
       console.error(
         `[session-registry] final message projection failed on close ${sessionId}:`,
         projectionError,
       )
       entry.buffer.markCompleted()
-      releaseMessageResources(deps.messageCommit, entry)
+      releaseMessageResources(deps, entry)
       deps.entries.delete(sessionId)
       deps.buffers.remove(sessionId)
       deps.publishClosed(sessionId, closeInfo)
@@ -290,7 +290,7 @@ export async function performClose(
   // fallback still needs the legacy cleanup because it has no durable effect.
   if (!entry.projector) {
     entry.buffer.markCompleted()
-    releaseMessageResources(deps.messageCommit, entry)
+    releaseMessageResources(deps, entry)
     deps.entries.delete(sessionId)
     deps.buffers.remove(sessionId)
   }
@@ -372,7 +372,7 @@ export function markSessionFailed(
       projectCommitted(entry, result.committedThrough, result.normalizedMessages)
     } catch (err) {
       console.error(`[session-registry] store write failed on markSessionFailed ${sessionId}:`, err)
-      failProjection(deps.messageCommit, entry, err)
+      failProjection(deps, entry, err)
       return true
     }
   } else {
@@ -392,7 +392,7 @@ export function markSessionFailed(
     failure: { code: 'RUNTIME_WORKER_SESSION_FAILED', message: reason },
   }).catch((closeError) => {
     if (deps.isManagedWorker(entry) && !entry.messageWriter) {
-      releaseFailedWorkerSession(deps.workerTerminal, sessionId, closeError)
+      releaseFailedWorkerSession(deps, sessionId, closeError)
     }
   })
 
@@ -417,4 +417,13 @@ export function markSessionFailed(
     `[session-registry] session ${sessionId} marked as failed (prev_status=${prevStatus}): ${reason}`,
   )
   return true
+}
+
+export function listTurnRunningEntries(deps: SessionCloseDeps): SessionEntry[] {
+  const result: SessionEntry[] = []
+  for (const entry of deps.entries.values()) {
+    if (entry.status === 'closing') continue
+    if (entry.turnActive || entry.subagentActive) result.push(entry)
+  }
+  return result
 }
