@@ -298,6 +298,8 @@ async function shellGate() {
     }
     issues.push(...parseShellcheck(scriptsRes.stdout));
   }
+  // 日志与机器结果都用相对仓库根的路径，方便直接点开/比对。
+  for (const issue of issues) issue.file = path.relative(REPO, path.resolve(REPO, issue.file))
   const report = {
     status: issues.length ? 'WARN' : 'OK',
     rendered: path.relative(REPO, renderedFile),
