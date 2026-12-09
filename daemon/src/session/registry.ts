@@ -23,7 +23,6 @@ import {
   releaseMessageResources,
   writeUserPrompt,
 } from './message-commit'
-import { ControlFactSchema } from './message-projector'
 import { serializeRawForStore } from './message-store/schema'
 import { SessionMessageReader, SessionMessageWriter } from './message-store/sqlite-store'
 import { terminalNotice } from './restart-continuation'
@@ -41,6 +40,14 @@ import {
   type SessionEntryStatus,
   type SessionRegistryOptions,
 } from './types'
+import {
+  closeRuntimeOnce,
+  failWorkerSession,
+  failWorkerSessionWithCode,
+  persistWorkerDeadTerminal,
+  releaseFailedWorkerSession,
+  type WorkerTerminalDeps,
+} from './worker-terminal'
 
 export type { SessionRegistryOptions } from './types'
 
@@ -93,6 +100,8 @@ export class SessionRegistry {
   )
   /** 消息写入/投影/失败收尾的依赖（构造时组装，随 buffers 一起就绪）。 */
   private readonly messageCommit: MessageCommitDeps
+  /** worker 死亡终态兜底的依赖。 */
+  private readonly workerTerminal: WorkerTerminalDeps
   /** 由 SessionComposition 注册；未注册时 reply-reminder 为 no-op。 */
   private replyReminderCandidateHandler?: (sessionId: number) => void
   /** 由 SessionComposition 注册；未注册时收口检查为 no-op。 */
@@ -117,6 +126,16 @@ export class SessionRegistry {
       publishDead: (sessionId, error) => this.publishDead(sessionId, error),
       clearTurnBaseline: (sessionId) => this.waits.clearTurnBaseline(sessionId),
       releaseTurnWaiters: (sessionId) => this.waits.releaseTurnWaiters(sessionId),
+    }
+    this.workerTerminal = {
+      entries: this.entries,
+      buffers: this.buffers,
+      idleTimers: this.idleTimers,
+      isManagedWorker: (entry) => this.isManagedWorker(entry),
+      cancelPromptDriver: (sessionId) => this.cancelPromptDriver(sessionId),
+      publishDead: (sessionId, error) => this.publishDead(sessionId, error),
+      publishTerminalFallback: (sessionId, error) => this.publishTerminalFallback(sessionId, error),
+      releaseMessageResources: (entry) => this.releaseMessageResources(entry),
     }
   }
 
@@ -526,7 +545,7 @@ export class SessionRegistry {
 
   /** Reconcile every durable row before exposing an unexpected managed Worker death. */
   failWorkerSession(sessionId: number, error: unknown, workerInstanceId: string): void {
-    this.failWorkerSessionWithCode(sessionId, error, 'RUNTIME_WORKER_EXITED', workerInstanceId)
+    failWorkerSession(this.workerTerminal, sessionId, error, workerInstanceId)
   }
 
   /**
@@ -537,16 +556,7 @@ export class SessionRegistry {
     entry: SessionEntry,
     context: RuntimeSessionCloseContext,
   ): Promise<unknown> {
-    if (entry.runtimeClose === undefined) {
-      const attempt = Promise.resolve(entry.session.close(context))
-      entry.runtimeClose = attempt
-      // 关闭失败要允许重试（registry.close 对失败的 closePromise 也是这么处理的），
-      // 只有成功的那一次才锁住，避免并发/后到的调用重复发 close。
-      void attempt.catch(() => {
-        if (entry.runtimeClose === attempt) entry.runtimeClose = undefined
-      })
-    }
-    return entry.runtimeClose
+    return closeRuntimeOnce(entry, context)
   }
 
   private failWorkerSessionWithCode(
@@ -557,149 +567,24 @@ export class SessionRegistry {
     /** 兜底终态优先写根因（例如受理超时），关闭阶段的报错留在日志里当诊断。 */
     messageOverride?: string,
   ): void {
-    const entry = this.entries.get(sessionId)
-    if (!entry) return
-    let message = messageOverride ?? (error instanceof Error ? error.message : String(error))
-    let terminalCommitted = false
-    if (this.isManagedWorker(entry) && !entry.messageWriter) {
-      const reconciled = this.reconcileWorkerTail(entry, message, code, workerInstanceId)
-      message = reconciled.message
-      terminalCommitted = reconciled.terminalCommitted
-    }
-    if (
-      !terminalCommitted &&
-      this.entries.has(sessionId) &&
-      this.isManagedWorker(entry) &&
-      !entry.messageWriter
-    ) {
-      const persisted = this.persistWorkerDeadTerminal(entry, code, message, workerInstanceId)
-      message = persisted.message
-      terminalCommitted = persisted.committed
-    }
-    const releasedMessage = this.releaseFailedWorkerSession(
+    failWorkerSessionWithCode(
+      this.workerTerminal,
       sessionId,
-      message,
+      error,
+      code,
       workerInstanceId,
-      true,
+      messageOverride,
     )
-    if (releasedMessage !== undefined) message = releasedMessage
-    if (message !== undefined) {
-      this.publishDead(sessionId, { code, message })
-      // 事实已提交时由投影驱动终态；事实缺失（store 不可写）时走回退通道，fail closed。
-      if (!terminalCommitted) this.publishTerminalFallback(sessionId, { code, message })
-    }
   }
 
-  private reconcileWorkerTail(
-    entry: SessionEntry,
-    message: string,
-    code: string,
-    workerInstanceId?: string,
-  ): { message: string; terminalCommitted: boolean } {
-    if (!entry.projector) return { message, terminalCommitted: false }
-    const terminalCommitted =
-      entry.messageReader?.listAfterUnbounded(entry.projector.observedThrough).some((row) => {
-        if (row.kind !== 'raw' || row.contentType !== 'control_fact') return false
-        const fact = ControlFactSchema.safeParse(row.content)
-        if (!fact.success) return false
-        if (fact.data.type !== SESSION_TERMINATED) return false
-        return (
-          fact.data.reason === 'dead' &&
-          fact.data.code === code &&
-          (workerInstanceId === undefined || fact.data.workerInstanceId === workerInstanceId)
-        )
-      }) ?? false
-    try {
-      entry.projector.projectRemaining()
-    } catch (projectionError) {
-      if (workerInstanceId) {
-        console.error('[session-registry] final Worker message projection failed', {
-          sessionId: entry.sessionId,
-          workerInstanceId,
-          operation: 'projectRemaining',
-          observedThrough: entry.projector.observedThrough,
-          committedThrough: null,
-          messageStorePath: entry.messageStorePath,
-          error: errorDetails(projectionError),
-        })
-      }
-      return {
-        message: `${message}; final message reconciliation failed: ${
-          projectionError instanceof Error ? projectionError.message : String(projectionError)
-        }`,
-        terminalCommitted,
-      }
-    }
-    return { message, terminalCommitted }
-  }
-
+  // biome-ignore lint/correctness/noUnusedPrivateClassMembers: registry.test.ts 通过 as any 调用它验证兜底落库
   private persistWorkerDeadTerminal(
     entry: SessionEntry,
     code: string,
     message: string,
     workerInstanceId?: string,
   ): { message: string; committed: boolean } {
-    const storePath = entry.messageStorePath
-    if (!storePath || !entry.projector) return { message, committed: false }
-    const timestamp = Date.now()
-    const notice = entry.closingNotice
-    const closeCause = entry.closingCause
-    let writer: SessionMessageWriter | undefined
-    let committed = false
-    try {
-      writer = new SessionMessageWriter(entry.sessionId, storePath)
-      const result = writer.append(
-        {
-          runtimeType: entry.runtimeType,
-          kind: 'raw',
-          contentType: 'control_fact',
-          refSeq: null,
-          content: JSON.stringify({
-            type: SESSION_TERMINATED,
-            reason: 'dead',
-            code,
-            message,
-            ...(notice ? { notice } : {}),
-            ...(closeCause ? { closeCause } : {}),
-            ...(workerInstanceId ? { workerInstanceId } : {}),
-          }),
-          createdAt: timestamp,
-        },
-        [
-          {
-            runtimeType: entry.runtimeType,
-            kind: 'normalized',
-            contentType: SESSION_TERMINATED,
-            refSeq: null,
-            content: JSON.stringify({
-              reason: 'dead',
-              code,
-              message,
-              ...(closeCause ? { closeCause } : {}),
-              ...(notice ? { notice } : {}),
-            }),
-            createdAt: timestamp,
-          },
-        ],
-      )
-      entry.projector.projectThrough(result.committedThrough)
-      committed = true
-    } catch (error) {
-      if (!(error instanceof Error && error.message.startsWith('message writer lease is held:'))) {
-        message = `${message}; dead terminal persistence failed: ${
-          error instanceof Error ? error.message : String(error)
-        }`
-      }
-    } finally {
-      try {
-        writer?.close()
-      } catch (error) {
-        message = `${message}; dead terminal writer close failed: ${
-          error instanceof Error ? error.message : String(error)
-        }`
-      }
-    }
-    return { message, committed }
+    return persistWorkerDeadTerminal(entry, code, message, workerInstanceId)
   }
 
   private releaseFailedWorkerSession(
@@ -708,36 +593,13 @@ export class SessionRegistry {
     workerInstanceId?: string,
     tailReconciled = false,
   ): string | undefined {
-    const entry = this.entries.get(sessionId)
-    if (!entry) return undefined
-    if (!this.isManagedWorker(entry) || !entry.projector || entry.messageWriter) {
-      throw new RpcError('InvalidParams', `会话 ${sessionId} 不是受管的 Worker 会话`)
-    }
-
-    let message = error instanceof Error ? error.message : String(error)
-    if (!tailReconciled)
-      message = this.reconcileWorkerTail(
-        entry,
-        message,
-        'RUNTIME_WORKER_EXITED',
-        workerInstanceId,
-      ).message
-    if (!this.entries.has(sessionId)) return message
-
-    entry.buffer.markCompleted()
-    this.idleTimers.cancel(sessionId)
-    this.cancelPromptDriver(sessionId)
-    entry.turnQueue?.close()
-    try {
-      this.releaseMessageResources(entry)
-    } catch (closeError) {
-      message = `${message}; message resource cleanup failed: ${
-        closeError instanceof Error ? closeError.message : String(closeError)
-      }`
-    }
-    this.entries.delete(sessionId)
-    this.buffers.remove(sessionId)
-    return message
+    return releaseFailedWorkerSession(
+      this.workerTerminal,
+      sessionId,
+      error,
+      workerInstanceId,
+      tailReconciled,
+    )
   }
 
   /**
@@ -1293,13 +1155,4 @@ export class SessionRegistry {
     if (!entry) throw new RpcError('SessionNotFound', `会话 ${sessionId} 不存在`)
     return entry
   }
-}
-
-function errorDetails(error: unknown): Record<string, unknown> {
-  if (!(error instanceof Error)) return { value: error }
-  const details: Record<string, unknown> = { name: error.name, message: error.message }
-  for (const property of Object.getOwnPropertyNames(error)) {
-    details[property] = Reflect.get(error, property)
-  }
-  return details
 }
