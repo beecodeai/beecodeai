@@ -24,6 +24,8 @@ import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 /**
  * 手机服务端版的控制面桥：WebView 里的「本机」页通过它读取/操作本机服务端与接入器。
@@ -54,6 +56,15 @@ public class LocalRuntimePlugin extends Plugin {
 
     /** 到 {@code :supervisor} 的命令通道；本进程不持有任何服务状态。 */
     private RuntimeIpc ipc;
+    /**
+     * 插件方法在 UI 主线程被调用；IPC 等待不能占主线程，否则 refresh/connect 这类长命令
+     * 会把 WebView 冻住，后面的停止命令也发不出去。每条命令一个短命 worker。
+     */
+    private final ExecutorService workers = Executors.newCachedThreadPool(runnable -> {
+        Thread thread = new Thread(runnable, "BeeLocalRuntimeCall");
+        thread.setDaemon(true);
+        return thread;
+    });
 
     @Override
     public void load() {
@@ -75,6 +86,7 @@ public class LocalRuntimePlugin extends Plugin {
 
     @Override
     protected void handleOnDestroy() {
+        workers.shutdownNow();
         ipc.setListener(null);
         ipc.unbind();
         super.handleOnDestroy();
@@ -97,15 +109,17 @@ public class LocalRuntimePlugin extends Plugin {
      * 「服务未运行」这类失败要能被页面区分，不能都压成一句通用错误。
      */
     private void forward(PluginCall call, String method, JSONObject params) {
-        try {
-            resolve(call, ipc.call(method, params));
-        } catch (RuntimeContract.IpcException error) {
-            // 命令失败要能在日志里定位是哪一条，但不按秒刷屏：「启动中」时页面会轮询状态。
-            Log.w(TAG, "command " + method + " failed: " + error.code + " " + error.getMessage());
-            call.reject(error.getMessage(), error.code);
-        } catch (Exception error) {
-            call.reject(error.getMessage() == null ? "操作失败" : error.getMessage(), "Failed");
-        }
+        workers.execute(() -> {
+            try {
+                resolve(call, ipc.call(method, params));
+            } catch (RuntimeContract.IpcException error) {
+                // 命令失败要能在日志里定位是哪一条，但不按秒刷屏：「启动中」时页面会轮询状态。
+                Log.w(TAG, "command " + method + " failed: " + error.code + " " + error.getMessage());
+                call.reject(error.getMessage(), error.code);
+            } catch (Exception error) {
+                call.reject(error.getMessage() == null ? "操作失败" : error.getMessage(), "Failed");
+            }
+        });
     }
 
     private static JSONObject params() {
@@ -126,18 +140,20 @@ public class LocalRuntimePlugin extends Plugin {
     public void stopRuntime(PluginCall call) {
         // 停止顺序在监护人进程里完成：先回复，再停接入器/PG/Server 并撤通知。
         // 服务可能在回复送达前退出：这种情况说明「已经停了」，按成功返回。
-        try {
-            resolve(call, ipc.call(RuntimeCommands.STOP_RUNTIME, params()));
-        } catch (RuntimeContract.IpcException error) {
-            if (RuntimeContract.SERVICE_UNAVAILABLE.equals(error.code)) {
-                call.resolve(new JSObject());
-                return;
+        workers.execute(() -> {
+            try {
+                resolve(call, ipc.call(RuntimeCommands.STOP_RUNTIME, params()));
+            } catch (RuntimeContract.IpcException error) {
+                if (RuntimeContract.SERVICE_UNAVAILABLE.equals(error.code)) {
+                    call.resolve(new JSObject());
+                    return;
+                }
+                Log.w(TAG, "command stopRuntime failed: " + error.code + " " + error.getMessage());
+                call.reject(error.getMessage(), error.code);
+            } catch (Exception error) {
+                call.reject(error.getMessage() == null ? "操作失败" : error.getMessage(), "Failed");
             }
-            Log.w(TAG, "command stopRuntime failed: " + error.code + " " + error.getMessage());
-            call.reject(error.getMessage(), error.code);
-        } catch (Exception error) {
-            call.reject(error.getMessage() == null ? "操作失败" : error.getMessage(), "Failed");
-        }
+        });
     }
 
     @PluginMethod
