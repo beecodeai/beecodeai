@@ -333,7 +333,7 @@ spawn 动态子进程——Codex 自带的 `rg` 是 glibc 动态的，只按静�
 
 `env` 缺失时构建直接失败：`usr/bin/env` 是 coreutils 的软链，构建期就物化进运行树、随 tar 一起进包；
 `verifyRuntime` 按真实链接查"能解析到可执行文件"，不会带着不完整的兼容层发版。`REQUIRED_EXECUTABLES`
-（`build.mjs`）只放磁盘上的普通文件，不要把软链加进去。
+（`build-verify.mjs`）只放磁盘上的普通文件，不要把软链加进去。
 
 已经在 proot 里（guest 有 `PROOT_LOADER`）就直接 exec，不再套第二层 proot；外部程序跑法与用户前缀跑法都带 sysroot 的 loader（用户前缀里可以跑 glibc 子进程），只有 Termux 根没有，glibc/musl 目标会给出明确错误而不是嵌套。
 
