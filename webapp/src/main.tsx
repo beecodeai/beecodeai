@@ -11,7 +11,7 @@ import App from './App'
 // 页面标题：Web 由 Server 运行期注入 <title>；主机版启动后覆盖为「艺爪编程主机<代号>」。
 if (hasLocalRuntime()) document.title = hostDisplayName(APP_ENV)
 
-// 启用 Immer 的 Map/Set 支持（AgentCoreData 使用 Map/Set 存储状态机上下文）
+// 启用 Immer 的 Map/Set 支持（StateMachineContext 使用 Map 存储路由映射）
 enableMapSet()
 
 // 安装全局错误捕获器（window.onerror / unhandledrejection / console.error 拦截）

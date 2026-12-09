@@ -1,34 +1,14 @@
 /**
- * chat-agent-data.ts — Agent 核心数据模型（唯一的 source of truth）
+ * chat-agent-data.ts — 会话侧数据模型（唯一的 source of truth）
  *
  * SessionData: session-scoped flat block list（不再有 Turn 概念）。
  * StateMachineContext: session-scoped，跨事件保留的路由映射。
- * AgentCoreData: agent-scoped，跨 session 保留（selectedProvider, panels）。
  *
- * Zustand store 持有 Record<agentId, AgentCoreData>。
  * 状态机通过 Immer draft 直接修改 SessionData + StateMachineContext。
  */
 
 import type { SDKMessage } from '@/lib/schemas/messages.js'
 import type { ContentBlock } from '@/types/chat.js'
-
-// ── Panel 状态（简化版，不依赖外部模块） ──
-
-interface PanelState<T = unknown> {
-  open: boolean
-  loading: boolean
-  data: T | null
-}
-
-interface PanelsState {
-  mcp: PanelState
-  slash: PanelState
-  context: PanelState
-  account: PanelState
-  history: PanelState
-  subagent: unknown | null
-  sessionInfo: boolean
-}
 
 // ── Session 数据（session-scoped，切换 session 时替换） ──
 
@@ -51,21 +31,6 @@ export interface StateMachineContext {
   subagentMap: Map<string, number>
 }
 
-// ── Agent 核心数据（agent-scoped + 组合 session 数据） ──
-
-/** 单个 Agent 的全量数据 — Zustand store 的唯一 source of truth */
-export interface AgentCoreData {
-  // ══ Session 数据（session-scoped） ══
-  sessionData: SessionData
-
-  // ══ 状态机上下文（session-scoped） ══
-  smContext: StateMachineContext
-
-  // ══ Agent UI（agent-scoped，跨 session 保留） ══
-  selectedProvider: string | null
-  panels: PanelsState
-}
-
 // ── 工厂函数 ──
 
 export function createInitialSessionData(sessionId: number | null): SessionData {
@@ -84,23 +49,3 @@ export function createInitialSMContext(): StateMachineContext {
     subagentMap: new Map(),
   }
 }
-
-export function createInitialAgentCoreData(): AgentCoreData {
-  return {
-    sessionData: createInitialSessionData(null),
-    smContext: createInitialSMContext(),
-    selectedProvider: null,
-    panels: {
-      mcp: { open: false, loading: false, data: null },
-      slash: { open: false, loading: false, data: null },
-      context: { open: false, loading: false, data: null },
-      account: { open: false, loading: false, data: null },
-      history: { open: false, loading: false, data: null },
-      subagent: null,
-      sessionInfo: false,
-    },
-  }
-}
-
-// 兼容性导出（过渡期）
-export type AgentChatData = AgentCoreData

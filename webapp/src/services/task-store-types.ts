@@ -25,7 +25,7 @@ export interface RefreshTaskMetadataOptions extends StoreRefreshOptions {
 // 乐观更新 ID 计数器（负数，避免与服务端 ID 冲突）
 // ---------------------------------------------------------------------------
 
-export let optimisticIdCounter = -1
+let optimisticIdCounter = -1
 
 export function decrementOptimisticId(): number {
   return optimisticIdCounter--

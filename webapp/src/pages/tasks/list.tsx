@@ -65,7 +65,13 @@ import { useSearchStore } from '@/services/search-store'
 import { useServerHealthStore } from '@/services/server-health-store'
 import { getServerUrl } from '@/services/server-url'
 import { useTaskStore } from '@/services/task-store'
-import { DEFAULT_TEAM_ID, MINE_TEAM_ID, MINE_TEAM_NAME, useTeamStore } from '@/services/team-store'
+import {
+  DEFAULT_TEAM_ID,
+  DEFAULT_TEAM_NAME,
+  MINE_TEAM_ID,
+  MINE_TEAM_NAME,
+  useTeamStore,
+} from '@/services/team-store'
 import { UNREAD_COLOR } from '@/utils/task-status-colors'
 import { getTriggerErrorMessage } from '@/utils/trigger-error.js'
 import { aggregateComputerHealth } from './system-health'
@@ -226,7 +232,7 @@ export function TaskList() {
   const switchableTeams = useMemo(
     () => [
       { id: MINE_TEAM_ID, name: MINE_TEAM_NAME },
-      { id: DEFAULT_TEAM_ID, name: '全部任务' },
+      { id: DEFAULT_TEAM_ID, name: DEFAULT_TEAM_NAME },
       ...sortedTeams,
     ],
     [sortedTeams],

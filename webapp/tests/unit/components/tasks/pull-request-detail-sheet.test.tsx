@@ -5,8 +5,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   buildPullRequestAgentPrompt,
   getPullRequestAction,
-  PullRequestDetailSheet,
-} from '@/components/tasks/pull-request-detail-sheet'
+} from '@/components/tasks/pull-request-detail-actions'
+import { PullRequestDetailSheet } from '@/components/tasks/pull-request-detail-sheet'
 import type { PullRequestSnapshot } from '@/lib/schemas/pull-request'
 import { SdkError } from '@/lib/sdk/errors'
 import { useTaskStore } from '@/services/task-store'
