@@ -333,6 +333,16 @@ public class ServerRuntimeService extends Service {
             } catch (Throwable skillsError) {
                 writeLog(log, "skills copy failed: " + skillsError);
             }
+            // 接入器模式不跑本机服务组件：从本机服务切过来时，正在跑的 Server VM / PG / 搜索
+            // 要一起停掉，否则这台手机在接入器模式下还对外提供着服务（端口被占、界面说不清模式）。
+            if (STATE_RUNNING.equals(state) || STATE_INSTALLING.equals(state)) {
+                markServerStopping("daemon-mode");
+                cancelled = true;
+                killChildren();
+                markStopped();
+                cancelled = false;
+                writeLog(log, "daemon-only: local server stopped for daemon mode");
+            }
             // 和本机服务启动一样先清掉上一轮的运行环境进程：不再有接管，统一「先清干净，再拉起」。
             reclaimRuntime(dataRoot, log);
             // 接入器模式不跑本机服务组件：上一次运行（切换用法前）可能还留着 :search 绑定。
