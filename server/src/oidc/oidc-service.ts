@@ -4,7 +4,7 @@ import type Provider from 'oidc-provider'
 import { accountToEmail } from '../account-email.js'
 import type { ServerOrm } from '../db/database.js'
 import { users } from '../db/schema.js'
-import { getActiveHumanSession } from '../human-auth.js'
+import { getActiveHumanSession } from '../human-session.js'
 import type { SecretBox } from '../secret-box.js'
 import { groupClaims, OIDC_GROUP_CLAIM, preferredUsername } from './oidc-claims.js'
 import {

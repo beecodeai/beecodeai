@@ -1,6 +1,6 @@
 import { attachmentWirePath, parseAttachmentRef } from './attachment-ref.js'
 import type { ServerDependencies } from './dependencies.js'
-import { getActiveHumanSession } from './human-auth.js'
+import { getActiveHumanSession } from './human-session.js'
 import type { RepoReadActor } from './repo-visibility.js'
 import { RpcError } from './rpc.js'
 import { deriveServerKey, resolveServerSecret } from './secret-box.js'

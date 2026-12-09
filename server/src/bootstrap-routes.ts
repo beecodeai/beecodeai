@@ -5,7 +5,7 @@ import { sql as db, stamp as now, parse, type Register } from './business-shared
 import { issueComputerEnrollmentCode } from './computer-enrollment.js'
 import { encodeDaemonInstallConfig } from './daemon-install-config.js'
 import { computers } from './db/schema.js'
-import { BootstrapCodeSchema } from './human-auth.js'
+import { BootstrapCodeSchema } from './human-auth-shared.js'
 import { findClaimableOwner } from './owner-provisioning.js'
 import { resolveInstallOrigin } from './request-origin.js'
 import { RpcError, type RpcHandler } from './rpc.js'

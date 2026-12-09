@@ -1,7 +1,8 @@
 import { fileURLToPath } from 'node:url'
 import { normalizeAccount } from './account.js'
 import { openDatabase, resolveServerDatabaseUrl, type ServerDatabase } from './db/database.js'
-import { HumanAuthService, PasswordSchema } from './human-auth.js'
+import { HumanAuthService } from './human-auth.js'
+import { PasswordSchema } from './human-auth-shared.js'
 import { HumanSessionRevocations } from './human-session-revocations.js'
 import { RpcError } from './rpc.js'
 
