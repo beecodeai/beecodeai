@@ -4,6 +4,8 @@ import android.app.Service;
 import android.content.Intent;
 import android.os.Binder;
 import android.os.IBinder;
+import android.os.Parcel;
+import android.os.RemoteException;
 import android.util.Log;
 
 import java.io.File;
@@ -46,10 +48,28 @@ abstract class LibbunVmService extends Service {
 
     abstract String logTag();
 
-    /** 只有本进程自己用（绑定方只监听连接状态）。 */
+    /** 绑定方读取本进程 pid 的交易码；只传一个 int，不引入 AIDL。 */
+    static final int TRANSACTION_PID = 0x0db1d;
+
+    /**
+     * 只有本进程自己用（绑定方只监听连接状态）。
+     *
+     * <p>pid 必须能跨进程拿到：心跳文件是 Bun 起来后才写的，启动段卡死时文件不存在，
+     * 看护只能靠这里的 pid 才能杀掉重拉。
+     */
     final class LocalBinder extends Binder {
         LibbunVmService service() {
             return LibbunVmService.this;
+        }
+
+        @Override
+        protected boolean onTransact(int code, Parcel data, Parcel reply, int flags)
+                throws RemoteException {
+            if (code == TRANSACTION_PID) {
+                reply.writeInt(android.os.Process.myPid());
+                return true;
+            }
+            return super.onTransact(code, data, reply, flags);
         }
     }
 

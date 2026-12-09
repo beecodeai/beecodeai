@@ -24,6 +24,8 @@ import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStreamReader;
+import android.os.Parcel;
+
 import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.InetSocketAddress;
@@ -1166,7 +1168,9 @@ public class ServerRuntimeService extends Service {
             updateNotification("正在启动数据库…");
             detail = "正在启动数据库…";
             startDatabase(root, dataRoot, log);
-            if (!waitForPort("127.0.0.1", ports.postgres, 60_000)) {
+            // 90s：心跳看护在 60s 判启动卡死并杀进程重拉一次，留 30s 给新进程起来。
+            // 正常启动 <5s，放宽只影响失败路径。
+            if (!waitForPort("127.0.0.1", ports.postgres, 90_000)) {
                 // 同一约定：停止会让 waitForPort 提前返回，别把「未启动」改写成超时失败。
                 if (cancelled) return;
                 fail(log, "database.ready_timeout", "数据库启动超时", "数据库启动超时");
@@ -1377,7 +1381,21 @@ public class ServerRuntimeService extends Service {
         @Override
         public void onServiceConnected(ComponentName name, IBinder binder) {
             databaseDown = false;
-            appendRuntimeLog("db connected");
+            // 绑定后立刻取 pid：启动段（Bun 还没写第一次心跳）也能被看护杀掉重拉。
+            Parcel data = Parcel.obtain();
+            Parcel reply = Parcel.obtain();
+            try {
+                if (binder.transact(LibbunVmService.TRANSACTION_PID, data, reply, 0)) {
+                    int pid = reply.readInt();
+                    if (pid > 0) dbPid = pid;
+                }
+            } catch (Throwable error) {
+                appendRuntimeLog("db pid unavailable: " + error);
+            } finally {
+                reply.recycle();
+                data.recycle();
+            }
+            appendRuntimeLog("db connected pid=" + dbPid);
         }
 
         @Override
@@ -1389,7 +1407,8 @@ public class ServerRuntimeService extends Service {
             databaseDown = true;
             long uptime = Math.max(0, (System.currentTimeMillis() - vm.startedAt) / 1000);
             appendRuntimeLog("db exited uptime=" + uptime + "s");
-            if (vm.intentionalStop || cancelled || serviceDestroyed) return;
+            // 备份/停止/无绑定：看护整体跳过，断开也不重拉（备份用的 :db 由备份流程自己起停）。
+            if (vm.intentionalStop || cancelled || serviceDestroyed || backupActive) return;
             if (dbRebinds >= 1) {
                 // 只重拉一次，再断就停：与 :servervm / :daemon 同一条规则。
                 if (!STATE_RUNNING.equals(state)) return;
@@ -1445,8 +1464,8 @@ public class ServerRuntimeService extends Service {
     }
 
     private void checkDatabaseHeartbeat() {
-        if (backupActive || cancelled) return;
-        if (!STATE_RUNNING.equals(state)) return;
+        // 启动段也要看：Bun 第一次心跳之前卡死时，文件不存在，只能靠启动时刻 + Binder pid。
+        if (backupActive || cancelled || serviceDestroyed) return;
         DbVm vm = dbVm;
         if (vm == null || !vm.isAlive()) return;
         File heartbeat = heartbeatFile();
@@ -1458,6 +1477,7 @@ public class ServerRuntimeService extends Service {
         long reference = exists ? mtime : start;
         if (System.currentTimeMillis() - reference <= 60_000) return;
         int pid = readHeartbeatPid(heartbeat);
+        if (pid <= 0) pid = dbPid;
         if (pid <= 0) {
             appendRuntimeLog("db heartbeat stalled but pid unknown");
             return;
