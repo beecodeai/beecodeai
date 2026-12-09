@@ -10,7 +10,6 @@ import { RpcError } from '../errors'
 import type { ScopeCleanupOutcome } from '../resources/interface'
 import type { RuntimeSessionCloseContext } from '../runtime/interface'
 import type { PromptDriverHandle } from '../services/runtime-session-factory'
-import { sessionStorePath } from '../services/task-paths'
 import { SessionStreamBufferManager } from './buffer'
 import { SESSION_TERMINATED } from './control-facts'
 import { IdleTimerManager } from './idle-timer'
@@ -24,11 +23,20 @@ import {
   writeUserPrompt,
 } from './message-commit'
 import { serializeRawForStore } from './message-store/schema'
-import { SessionMessageReader, SessionMessageWriter } from './message-store/sqlite-store'
+import type { SessionMessageWriter } from './message-store/sqlite-store'
 import { terminalNotice } from './restart-continuation'
+import {
+  attachTurnQueue,
+  discardOpeningSession,
+  discardWorkerSetupSession,
+  openSession,
+  openWorkerSession,
+  projectWorkerMessages,
+  registerPlaceholder,
+  type SessionOpenDeps,
+} from './session-open'
 import { type InputConsumptionOutcome, SessionWaits } from './session-waits'
-import { attachMessageProjection, createBufferSink, createLongLivedSession } from './sink-factory'
-import { type QueuedTaskEvent, TurnQueue } from './turn-queue'
+import type { QueuedTaskEvent, TurnQueue } from './turn-queue'
 import {
   hasActiveWork,
   type OpenSessionArgs,
@@ -102,6 +110,8 @@ export class SessionRegistry {
   private readonly messageCommit: MessageCommitDeps
   /** worker 死亡终态兜底的依赖。 */
   private readonly workerTerminal: WorkerTerminalDeps
+  /** 打开/启动会话的依赖。 */
+  private readonly sessionOpen: SessionOpenDeps
   /** 由 SessionComposition 注册；未注册时 reply-reminder 为 no-op。 */
   private replyReminderCandidateHandler?: (sessionId: number) => void
   /** 由 SessionComposition 注册；未注册时收口检查为 no-op。 */
@@ -136,6 +146,20 @@ export class SessionRegistry {
       publishDead: (sessionId, error) => this.publishDead(sessionId, error),
       publishTerminalFallback: (sessionId, error) => this.publishTerminalFallback(sessionId, error),
       releaseMessageResources: (entry) => this.releaseMessageResources(entry),
+    }
+    this.sessionOpen = {
+      entries: this.entries,
+      buffers: this.buffers,
+      idleTimers: this.idleTimers,
+      now: () => this.now(),
+      scheduleIdleCheck: (sessionId) => this.scheduleIdleCheck(sessionId),
+      cancelPromptDriver: (sessionId) => this.cancelPromptDriver(sessionId),
+      releaseMessageResources: (entry) => this.releaseMessageResources(entry),
+      makeSinkCleanup: () => this.makeSinkCleanup(),
+      publishStatus: (sessionId, status) => this.publishStatus(sessionId, status),
+      isManagedWorker: (entry) => this.isManagedWorker(entry),
+      failMessageStream: (entry, error) => this.failMessageStream(entry, error),
+      requireEntry: (sessionId) => this.requireEntry(sessionId),
     }
   }
 
@@ -355,30 +379,7 @@ export class SessionRegistry {
     sessionId: number,
     identity: { taskId: number; agentId: number; runtimeType: string },
   ): SessionEntry {
-    if (this.entries.has(sessionId)) {
-      throw new RpcError('InvalidParams', `会话 ${sessionId} 已存在`)
-    }
-    const buffer = this.buffers.create(sessionId)
-    const entry: SessionEntry = {
-      sessionId,
-      agentId: identity.agentId,
-      taskId: identity.taskId,
-      runtimeType: identity.runtimeType,
-      session: null as never,
-      turnQueue: null as never,
-      buffer,
-      status: 'preparing',
-      turnActive: false,
-      subagentActive: false,
-      jobActive: false,
-      lastActiveAt: this.now(),
-      lastRuntimeOutputAt: 0,
-      runtimeOutputCount: 0,
-      batchesDrained: 0,
-    }
-    this.entries.set(sessionId, entry)
-    this.scheduleIdleCheck(sessionId)
-    return entry
+    return registerPlaceholder(this.sessionOpen, sessionId, identity)
   }
 
   /**
@@ -390,157 +391,32 @@ export class SessionRegistry {
    *  - turnQueue 已挂载 → InvalidParams（防重复挂载）
    */
   attachTurnQueue(sessionId: number): TurnQueue<QueuedTaskEvent> {
-    const entry = this.entries.get(sessionId)
-    if (!entry) {
-      throw new RpcError('SessionNotFound', `会话 ${sessionId} 不存在`)
-    }
-    if (entry.turnQueue) {
-      throw new RpcError('InvalidParams', `会话 ${sessionId} 的输入队列已挂载`)
-    }
-    const turnQueue = new TurnQueue<QueuedTaskEvent>()
-    entry.turnQueue = turnQueue
-    return turnQueue
+    return attachTurnQueue(this.sessionOpen, sessionId)
   }
 
   /** Remove an opening placeholder after runtime creation failed before an active handle existed. */
   discardOpeningSession(sessionId: number): void {
-    const entry = this.entries.get(sessionId)
-    if (!entry) return
-    if (entry.status !== 'preparing' && entry.status !== 'opening') {
-      throw new RpcError('InvalidParams', `会话 ${sessionId} 已处于活动状态`)
-    }
-    this.idleTimers.cancel(sessionId)
-    this.cancelPromptDriver(sessionId)
-    entry.turnQueue?.close()
-    this.releaseMessageResources(entry)
-    entry.buffer.markCompleted()
-    this.entries.delete(sessionId)
-    this.buffers.remove(sessionId)
+    discardOpeningSession(this.sessionOpen, sessionId)
   }
 
   /** Remove a managed Worker entry whose setup failed after Registry publication. */
   discardWorkerSetupSession(sessionId: number): void {
-    const entry = this.entries.get(sessionId)
-    if (!entry) return
-    if (!this.isManagedWorker(entry)) {
-      throw new RpcError('InvalidParams', `会话 ${sessionId} 不是受管的 Worker 会话`)
-    }
-    this.idleTimers.cancel(sessionId)
-    this.cancelPromptDriver(sessionId)
-    entry.turnQueue?.close()
-    this.releaseMessageResources(entry)
-    entry.buffer.markCompleted()
-    this.entries.delete(sessionId)
-    this.buffers.remove(sessionId)
+    discardWorkerSetupSession(this.sessionOpen, sessionId)
   }
 
   /** 创建并启动一个新 session（复用占位 entry 或新建）。 */
   openSession(args: OpenSessionArgs): SessionEntry {
-    const existing = this.entries.get(args.sessionId)
-    // 如果有占位 entry（status 为 preparing / opening / turn_running），复用它。
-    // turnQueue 必须已由 attachTurnQueue 挂载 —— startSession 会断言，未挂载则抛错。
-    // turn_running 状态：SDK 在 runtime.createSession 期间已开始消费 prompt（reopen 场景竞态）。
-    if (
-      existing &&
-      (existing.status === 'preparing' ||
-        existing.status === 'opening' ||
-        existing.status === 'turn_running')
-    ) {
-      existing.agentId = args.agentId
-      existing.taskId = args.taskId
-      existing.runtimeType = args.runtimeType ?? ''
-      return this.startSession(existing, args)
-    } else if (existing) {
-      if (existing.status === 'closing') {
-        throw new RpcError('InvalidParams', `会话 ${args.sessionId} 正在关闭`)
-      }
-      throw new RpcError('InvalidParams', `会话 ${args.sessionId} 已存在`)
-    }
-
-    // 新建路径：先创建 preparing entry，再用 attachTurnQueue（统一入口）挂载 turnQueue，
-    // 最后 startSession。不直接 new TurnQueue —— 保证 turnQueue 创建/挂载只有一个入口。
-    const buffer = this.buffers.create(args.sessionId)
-    const entry: SessionEntry = {
-      sessionId: args.sessionId,
-      agentId: args.agentId,
-      taskId: args.taskId,
-      runtimeType: args.runtimeType ?? '',
-      session: null as never,
-      turnQueue: null as never,
-      buffer,
-      status: 'preparing',
-      turnActive: false,
-      subagentActive: false,
-      jobActive: false,
-      lastActiveAt: this.now(),
-      lastRuntimeOutputAt: 0,
-      runtimeOutputCount: 0,
-      batchesDrained: 0,
-    }
-    this.entries.set(args.sessionId, entry)
-    this.attachTurnQueue(args.sessionId)
-    return this.startSession(entry, args)
+    return openSession(this.sessionOpen, args)
   }
 
   /** Open a session whose sole message writer lives in the managed Worker process. */
   openWorkerSession(args: OpenWorkerSessionArgs): SessionEntry {
-    const entry = this.entries.get(args.sessionId)
-    if (!entry) {
-      throw new RpcError('SessionNotFound', `会话 ${args.sessionId} 不存在`)
-    }
-    if (entry.status !== 'preparing' && entry.status !== 'opening') {
-      throw new RpcError('InvalidParams', `会话 ${args.sessionId} 已处于活动状态`)
-    }
-    if (!entry.turnQueue) {
-      throw new RpcError('InvalidParams', `会话 ${entry.sessionId} 的输入队列未挂载`)
-    }
-    if (entry.messageWriter || entry.messageReader || entry.projector) {
-      throw new RpcError('InvalidParams', `会话 ${entry.sessionId} 的消息资源已打开`)
-    }
-
-    entry.agentId = args.agentId
-    entry.taskId = args.taskId
-    entry.runtimeType = args.runtimeType
-    entry.managedWorker = true
-    entry.workerInstanceId = args.workerInstanceId
-    entry.session = args.runtimeSession
-    entry.messageStorePath = args.messageStorePath
-    try {
-      entry.messageReader = new SessionMessageReader(entry.sessionId, args.messageStorePath)
-      entry.compactionCount = entry.messageReader.countCompactions()
-      attachMessageProjection(entry, this.makeSinkCleanup())
-    } catch (error) {
-      try {
-        entry.messageReader?.close()
-      } finally {
-        entry.messageReader = undefined
-        entry.messageStorePath = undefined
-      }
-      throw error
-    }
-    entry.status = 'idle'
-    this.scheduleIdleCheck(entry.sessionId)
-    this.publishStatus(entry.sessionId, entry.status)
-    return entry
+    return openWorkerSession(this.sessionOpen, args)
   }
 
   /** Project a committed Worker watermark through the daemon's readonly reader. */
   projectWorkerMessages(sessionId: number, committedThrough: number): void {
-    const entry = this.requireEntry(sessionId)
-    if (!this.isManagedWorker(entry) || !entry.projector || entry.messageWriter) {
-      throw new RpcError('InvalidParams', `会话 ${sessionId} 不是受管的 Worker 会话`)
-    }
-    try {
-      entry.projector.projectThrough(committedThrough)
-    } catch (error) {
-      this.failMessageStream(entry, error)
-      console.error(`[session-registry] message projection failed for ${sessionId}:`, error)
-      throw new RpcError(
-        'MessageProjectionFailed',
-        `会话 ${sessionId} 的消息投影失败：${error instanceof Error ? error.message : String(error)}`,
-        { sessionId, committedThrough },
-      )
-    }
+    projectWorkerMessages(this.sessionOpen, sessionId, committedThrough)
   }
 
   /** Reconcile every durable row before exposing an unexpected managed Worker death. */
@@ -607,41 +483,6 @@ export class SessionRegistry {
    * turnQueue 必须已由 attachTurnQueue 挂载（含历史事件）；这里只负责构建 prompt 流、
    * 创建 session + sink 并启动。不再创建/填充 turnQueue —— 强制单一入口，防延迟挂载回归。
    */
-  private startSession(entry: SessionEntry, args: OpenSessionArgs): SessionEntry {
-    if (!entry.turnQueue) {
-      throw new RpcError('InvalidParams', `会话 ${entry.sessionId} 的输入队列未挂载`)
-    }
-    // 创建 per-session message store
-    if (entry.taskId && !entry.messageWriter) {
-      const storePath = sessionStorePath(entry.taskId, entry.sessionId)
-      const writer = new SessionMessageWriter(entry.sessionId, storePath)
-      try {
-        entry.messageReader = new SessionMessageReader(entry.sessionId, storePath)
-        entry.messageWriter = writer
-        entry.messageStorePath = storePath
-        // 压缩计数以 store 为准重建（daemon 重启/resume 后不丢）。
-        entry.compactionCount = entry.messageReader.countCompactions()
-      } catch (error) {
-        writer.close()
-        throw error
-      }
-    }
-
-    const sink = createBufferSink(entry, this.makeSinkCleanup())
-    const session = createLongLivedSession(
-      { sessionId: args.sessionId, runtimeSession: args.runtimeSession! },
-      sink,
-    )
-    entry.session = session
-    // 如果 Runtime 在 createSession 期间已经宣告 turn 开始（reopen 竞态），不要覆盖为 idle。
-    if (entry.status !== 'turn_running') {
-      entry.status = 'idle'
-    }
-    this.scheduleIdleCheck(args.sessionId)
-    this.publishStatus(args.sessionId, entry.status)
-    return entry
-  }
-
   async interrupt(sessionId: number): Promise<void> {
     const entry = this.requireEntry(sessionId)
     if (entry.status === 'preparing' || entry.status === 'opening') {
