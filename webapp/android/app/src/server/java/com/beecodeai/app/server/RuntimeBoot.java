@@ -126,10 +126,20 @@ final class RuntimeBoot {
             String health = server.waitForReady(RuntimePorts.current().server, 30_000, cancel);
             if (cancelled(cancel)) return abort();
             boolean ready = ServerRuntime.isReady(health);
-            if (daemon != null && daemon.ensureConfigured(dataRoot, log, true)) {
-                RuntimeState.setDaemon(RuntimeState.DAEMON_STARTING, "正在接入服务器…");
-                callbacks.onStateChanged();
-                daemon.launch(root, dataRoot, log);
+            // 接入器是附加连接：它起不来只影响接入器状态，不能把已经起来的 Server 判成失败。
+            if (daemon != null) {
+                try {
+                    if (daemon.ensureConfigured(dataRoot, log, true)) {
+                        RuntimeState.setDaemon(RuntimeState.DAEMON_STARTING, "正在接入服务器…");
+                        callbacks.onStateChanged();
+                        daemon.launch(root, dataRoot, log);
+                    }
+                } catch (Exception daemonError) {
+                    RuntimeLog.write(log, "daemon start failed: " + daemonError);
+                    RuntimeState.setDaemon(RuntimeState.DAEMON_STOPPED,
+                            "接入器启动失败：" + daemonError);
+                    callbacks.onStateChanged();
+                }
             }
             BackupJob.onServerRunning(context);
             RuntimeState.setServer(RuntimeState.SERVER_RUNNING, RuntimeState.runningDetail());
