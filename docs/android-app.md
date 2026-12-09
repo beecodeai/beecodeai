@@ -26,7 +26,7 @@
 - `ports.json` 不在备份白名单里；恢复备份后没有这个文件，走首选。写失败只记日志，本次仍用选中端口。
 - `dev` 不是可用部署代号；开发构建用稳定的有效代号（例如 `debug`）就会得到稳定的 Server 槽位。
 - adb server 端口通过 `ANDROID_ADB_SERVER_PORT` 注入运行环境，daemon 和 Agent shell 共用；端口只在 `:main` 里解析一次（`RuntimePorts.current()`）。接入器不再由 App 拉起进程：`:main` 把算好的 env 随 Intent 交给 `:daemon`，所以不存在「接入器拿着旧端口」的第二份推导。
-- 受管进程：`:server`（前台服务 + 通知 + 看护 + PostgreSQL 原生子进程 + 备份编排）、`:servervm`（libbun 跑 Server bundle）、`:search`（Meilisearch）、`:daemon`（接入器，libbun 跑 daemon bundle）、`:browser`（隐藏 WebView）都是清单里声明的 `android:process`，由 AMS 管理，不计入 Android 12+ 的幽灵进程名额。`:main` 用 `bindService` + 前台服务优先级托管它们；`:server` 再 `bindService` 绑 `:servervm`（只 bind 不 start，绑定即生命周期边：`:server` 被杀时 VM 一起销毁，不留孤儿），`:daemon` 断开后只重绑一次（与 `:search` 的 `searchRebinds` 同一套语义），第二次断开就停下并在本机页显示「接入器异常退出」。`runtime.pids` 只用于清理真正由 App 拉起的原生子进程（只剩 PostgreSQL，Server 已改为 `:servervm` 里的 libbun VM），不含这些受管进程。
+- 受管进程：`:server`（前台服务 + 通知 + 看护 + 备份编排）、`:servervm`（libbun 跑 Server bundle）、`:db`（libbun 跑 PGlite + 官方 PG wire，只监听 127.0.0.1）、`:search`（Meilisearch）、`:daemon`（接入器，libbun 跑 daemon bundle）、`:browser`（隐藏 WebView）都是清单里声明的 `android:process`，由 AMS 管理，不计入 Android 12+ 的幽灵进程名额。`:main` 用 `bindService` + 前台服务优先级托管它们；`:server` 再 `bindService` 绑 `:servervm` 和 `:db`（只 bind 不 start，绑定即生命周期边：`:server` 被杀时两个进程一起销毁，不留孤儿）。`:servervm` / `:db` 断开后各只重拉一次（与 `:search` 的 `searchRebinds` 同一套语义），第二次断开就停下并在本机页显示失败；`:db` 另有心跳看护：Bun 每 2 秒写一次 `data/tmp/pglite.heartbeat`，`:server` 每 5 秒 stat 一次，60 秒没有新写入就杀掉 `:db`，再由绑定断开触发同一次重拉。`runtime.pids` 只用于清理 App 真正拉起的原生子进程；这些受管进程不在其中。
 - 本机页地址、PUBLIC_URL、健康检查、接入器配置都跟随 Server 端口；Web 侧从原生状态的 `server.loopbackUrl` 读取，不写死 9630。
 - 设备级边界：adbd / 无线调试目标是设备共享的，多个构建各自配对；物理屏幕同一时刻只有一个 App 在前台；同一 App 在工作资料/多用户里会算到同一段，不支持两个用户同时运行同一主机版。
 - 代码：`RuntimePorts`（区间/选定端口/内部扫描）、`LocalAddresses`（带端口的地址）、`LocalRuntimePlugin`（`loopbackUrl`/端口提示）、`ServerRuntimeService.runtimeEnvironment`（adb 端口）、`daemon/src/services/login-shell.ts`（Agent shell 透传）、`webapp/src/services/local-runtime.ts`（动态回环地址）。
@@ -52,14 +52,14 @@
 
 ## 主机版：数据存在哪、怎么备份
 
-主机版的全部数据都在 App 私有目录 `/data/user/0/<包名>/files/data` 下：PostgreSQL 数据目录 `home/pgdata`、附件 `attachments`、会话与接入器 `daemon/`、服务端身份与密钥（`server-secret`、`server-id`、`bootstrap-code`、`host-mode`）。**卸载 App 或清除数据会把这些全部删掉**，系统没有卸载前提醒的钩子。
+主机版的全部数据都在 App 私有目录 `/data/user/0/<包名>/files/data` 下：数据库目录 `home/pglite`（PGlite）、附件 `attachments`、会话与接入器 `daemon/`、服务端身份与密钥（`server-secret`、`server-id`、`bootstrap-code`、`host-mode`）。旧版本的 `home/pgdata` 保留、不读、不删。**卸载 App 或清除数据会把这些全部删掉**，系统没有卸载前提醒的钩子。
 
 「本机」页的「数据备份」卡提供一键导出：
 
-- 备份包含：`pg_dump` 逻辑备份、附件、会话消息（`daemon/beecodeai-dev.db` 与 `session-stores/`）、服务端密钥、`home/.ssh`。
+- 备份包含：`pg_dump` 导出的纯 SQL（归档内 `postgres.sql`，可恢复到 PGlite 与 PostgreSQL 17/18）、附件、会话消息（`daemon/beecodeai-dev.db` 与 `session-stores/`）、服务端密钥、`home/.ssh`。
 - 不包含：运行环境、搜索索引、构建缓存、日志、任务工作区（代码 clone）和任务级凭证文件；恢复后工作区需要重新拉取。
 - 文件写到手机公共下载目录 `下载/BeecodeAI/backup-<yyyyMMdd-HHmm>.enc`，用 OpenSSL 兼容的 AES-256-CBC（PBKDF2-HMAC-SHA256，200000 次）加密；密码不保存。
-- 导出会先停本机服务与接入器，导出结束后恢复；正在运行的任务会被中断。
+- 导出会先停本机服务与接入器，导出结束后恢复；正在运行的任务会被中断。每次导出都新起一个 `:db`，导出结束进程销毁，不把 pg_dump 的会话副作用（prepared statement、被清空的 `search_path`）留给业务连接。
 - 卸载 App 不会删除公共下载目录里的备份文件。
 
 恢复不在产品内：App 读不到公共下载目录里的文件。需要恢复时由内部工具或测试/调试包按下面的命令处理（只证明备份内容完整，不代表正式包有用户可自助恢复的入口）：
@@ -68,8 +68,21 @@
 openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -md sha256 \
   -in backup-20261126-1500.enc -out backup.tar.gz
 tar xzf backup.tar.gz
-# 停 App 后恢复 postgres.dump 与文件，再启动 App
+# 停 App 后：
+# 1. 解包 runtime/db/seed.zip（构建期种子，27 张表已建）成一份新的数据目录；
+#    用 unzip 解即可，目录条目要保留（pg_wal/archive_status 等空目录是启动必需的）：
+#    unzip -q runtime/db/seed.zip -d <新数据目录>
+# 2. 用 :db 打开这份副本（不要用空目录：空目录会跑 initdb，真机峰值 ~900MiB）
+# 3. 灌入未过滤的 postgres.sql
+psql -h 127.0.0.1 -p <port> -U postgres -d postgres \
+  -v ON_ERROR_STOP=1 -f postgres.sql
+# 4. 停掉恢复用的 :db，再启动 App（新进程会话干净）
 ```
+
+- 恢复基线是**种子 zip 解出来的副本**，不是空目录：dump 带 `--clean --if-exists`，会先删表再建。首启的自动初始化也是解这个 zip（`ServerRuntimeService.ensureDatabaseSeeded`），解完会校验 `PG_VERSION=18` 与 `global/pg_control`，缺任一项就报「种子不完整」而不启动 `:db`。
+- 种子只用于跳过真机 initdb：Server 启动时仍会补齐缺失的迁移（`migrateServerDatabase`），所以改迁移不需要重建种子；旧种子只在它的迁移链是当前链前缀时可用。
+- 目标 PostgreSQL 版本 17/18；psql 需支持 `\restrict`（16.16 / 18.7 实测可用，APK 自带 18.7）。
+- 不要把 `\restrict` / `\unrestrict` 按行过滤：`--inserts` 的文本保留真实换行，数据行可能以它们开头，按行过滤会删数据。
 
 代码位置：`webapp/android/app/src/server/java/com/beecodeai/app/server/BackupJob.java`（导出与加密）、`LocalRuntimePlugin.java`（`backupExport` / `backupStatus` / `backupCancel`）、`ServerRuntimeService.java`（导出期间的前台通知与 `START_STICKY` 空 intent 分支）、`webapp/src/pages/local/data-backup.tsx`（界面）。
 

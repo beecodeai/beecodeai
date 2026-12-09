@@ -38,7 +38,7 @@ final class ServiceLogRotation {
     private static final String TAG = "BeeLogRotation";
     private static final String RUNTIME_LOG = "runtime-spike.log";
     private static final String[] DATA_LOGS = {
-            "server.log", "daemon.log", "pg.log", "meilisearch.log", "termux.log", "backup.log",
+            "server.log", "daemon.log", "pglite.log", "meilisearch.log", "termux.log", "backup.log",
     };
     private static final int ADB_KEEP_FILES = 2;
 
