@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
-import { deploymentFromInstallRoot, windowsDeployment } from '../../src/cli/commands/daemon'
+import { deploymentFromInstallRoot, windowsDeployment } from '../../src/cli/daemon-platform-windows'
 
 const temporaryDirectories: string[] = []
 

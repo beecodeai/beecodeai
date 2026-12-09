@@ -7,9 +7,9 @@ import {
   enrichWindowsDaemonStatus,
   humanizeLinuxDaemonStatus,
   humanizeWindowsDaemonStatus,
-  macosDaemonLogFiles,
-  resolveDesktopExecutable,
-} from '../../src/cli/commands/daemon'
+} from '../../src/cli/commands/daemon-status-command'
+import { resolveDesktopExecutable } from '../../src/cli/daemon-install-artifacts'
+import { macosDaemonLogFiles } from '../../src/cli/daemon-platform-macos'
 import { runWithJsonResponse } from './run-cli-test-helpers'
 
 const desktopStatus = vi.hoisted(() => ({
