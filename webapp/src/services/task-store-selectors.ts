@@ -111,13 +111,18 @@ export function createSelectorActions(set: SetFn, get: GetFn) {
         }
       }
 
-      // 置顶 / 进行中：按已读水位升序，水位越低（越久没读 / 从没读过）越靠前；水位相同按创建时间、编号。
+      // 置顶 / 进行中：未读直接 @ 我的任务排最前；其余按已读水位升序，水位越低（越久没读 / 从没读过）越靠前。
+      //   @ 区内也是已读水位升序（读过的往后退），水位相同按创建时间、编号。普通未读点（过程消息）不参与排序。
       //   置顶只决定进哪个组，组内不分状态，和进行中同一把尺子。
       // 待办 / 已关闭：按最后活动时间倒序，新建的和最近有动静的在前。
       //   待办是「还没开始」的清单，看的是最近有没有被碰过（新建、补充、改描述），不是读没读过。
       const readWatermark = (task: TaskConfig) => state.lastReadEventId[task.id] ?? 0
+      const isMentioned = (task: TaskConfig) => hasUnreadMention(task, readWatermark(task))
       const byRead = (a: TaskConfig, b: TaskConfig) =>
-        readWatermark(a) - readWatermark(b) || a.createdAt - b.createdAt || a.id - b.id
+        Number(isMentioned(b)) - Number(isMentioned(a)) ||
+        readWatermark(a) - readWatermark(b) ||
+        a.createdAt - b.createdAt ||
+        a.id - b.id
       const byActivity = (a: TaskConfig, b: TaskConfig) => b.updatedAt - a.updatedAt || b.id - a.id
       pinned.sort(byRead)
       inProgress.sort(byRead)

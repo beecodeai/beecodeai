@@ -98,6 +98,7 @@ export function TaskGroup({
                 <RecurringTaskCard
                   task={task}
                   isUnread={isUnread(task)}
+                  isMentioned={isMentioned ? isMentioned(task) : false}
                   isActive={task.id === activeTaskId}
                   onTrigger={onTrigger}
                   onClickTask={onClickTask}

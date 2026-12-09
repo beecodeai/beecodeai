@@ -87,6 +87,40 @@ describe('getGroupedTasks: pinned 分组', () => {
         .pinned.map((task) => task.id),
     ).toEqual([2, 3, 1])
   })
+
+  it('置顶组里未读 @ 排最前，已关闭任务的 @ 不生效', () => {
+    useTaskStore.setState({
+      lastReadEventId: { 1: 800, 2: 100, 3: 0 },
+      lastReadEventAt: { 1: 8100, 2: 1100, 3: 0 },
+      taskById: {
+        1: makeTask({
+          id: 1,
+          pinnedAt: 2000,
+          createdAt: 3000,
+          lastEventId: 900,
+          lastMentionEventId: 900,
+        }),
+        2: makeTask({ id: 2, pinnedAt: 1000, createdAt: 1000, lastEventId: 500 }),
+        3: makeTask({
+          id: 3,
+          pinnedAt: 3000,
+          status: 'closed',
+          closedAt: 5000,
+          createdAt: 2000,
+          lastEventId: 900,
+          lastMentionEventId: 900,
+        }),
+      },
+    })
+
+    // 1 有未读 @ 排最前；3 已关闭（@ 不生效）、水位 0 排第二；2 水位 100 排最后。
+    expect(
+      useTaskStore
+        .getState()
+        .getGroupedTasks()
+        .pinned.map((task) => task.id),
+    ).toEqual([1, 3, 2])
+  })
 })
 
 describe('getGroupedTasks: recurring 回归状态分组', () => {
@@ -180,7 +214,7 @@ describe('getGroupedTasks: 进行中按已读水位', () => {
     expect(inProgressIds()).toEqual([2, 1])
   })
 
-  it('Agent 新事件和 @ 不改变位置（只改活动时间和 mention）', () => {
+  it('Agent 新事件不改变位置（只改活动时间）', () => {
     useTaskStore.setState({
       lastReadEventId: { 1: 100, 2: 0 },
       lastReadEventAt: { 1: 1000 },
@@ -192,8 +226,8 @@ describe('getGroupedTasks: 进行中按已读水位', () => {
 
     expect(inProgressIds()).toEqual([2, 1])
 
-    // 任务 1 来了一条新 Agent 事件 / @：lastEventId/updatedAt/lastMentionEventId 变了，
-    // 但 lastReadEventId 没变，位置不能动。
+    // 任务 1 来了一条新 Agent 事件：lastEventId / updatedAt 变了，但已读水位没变，
+    // 也没有越过已读水位的 @，位置不能动。
     useTaskStore.setState({
       taskById: {
         1: makeTask({
@@ -202,11 +236,52 @@ describe('getGroupedTasks: 进行中按已读水位', () => {
           createdAt: 1000,
           updatedAt: 9000,
           lastEventId: 900,
-          lastMentionEventId: 900,
+          lastMentionEventId: 50,
         }),
         2: makeTask({ id: 2, agentIds: [1], createdAt: 2000, updatedAt: 2000, lastEventId: 200 }),
       },
     })
+    expect(inProgressIds()).toEqual([2, 1])
+  })
+
+  it('未读 @ 排最前，即使已读水位比普通任务更靠后', () => {
+    useTaskStore.setState({
+      lastReadEventId: { 1: 800, 2: 100 },
+      lastReadEventAt: { 1: 8100, 2: 1100 },
+      taskById: {
+        1: makeTask({
+          id: 1,
+          agentIds: [1],
+          createdAt: 3000,
+          updatedAt: 9000,
+          lastEventId: 900,
+          lastMentionEventId: 900,
+        }),
+        2: makeTask({ id: 2, agentIds: [1], createdAt: 1000, updatedAt: 2000, lastEventId: 500 }),
+      },
+    })
+
+    // 只看已读水位是 [2, 1]；任务 1 有未读 @，所以排到最前。
+    expect(inProgressIds()).toEqual([1, 2])
+
+    // 读掉 @：水位推进到 900，@ 消失，落回队尾。
+    useTaskStore.setState({
+      lastReadEventId: { 1: 900, 2: 100 },
+      lastReadEventAt: { 1: 9100, 2: 1100 },
+    })
+    expect(inProgressIds()).toEqual([2, 1])
+  })
+
+  it('多个未读 @ 之间按已读水位排（读过的往后退）', () => {
+    useTaskStore.setState({
+      lastReadEventId: { 1: 500, 2: 200 },
+      lastReadEventAt: { 1: 5000, 2: 2000 },
+      taskById: {
+        1: makeTask({ id: 1, agentIds: [1], lastEventId: 900, lastMentionEventId: 900 }),
+        2: makeTask({ id: 2, agentIds: [1], lastEventId: 800, lastMentionEventId: 800 }),
+      },
+    })
+
     expect(inProgressIds()).toEqual([2, 1])
   })
 })
@@ -250,6 +325,25 @@ describe('getGroupedTasks: 待办按最后活动时间', () => {
     })
 
     expect(backlogIds()).toEqual([1, 2])
+  })
+
+  it('待办里的未读 @ 不影响位置（仍按最后活动时间）', () => {
+    useTaskStore.setState({
+      lastReadEventId: {},
+      lastReadEventAt: {},
+      taskById: {
+        1: makeTask({
+          id: 1,
+          createdAt: 1000,
+          updatedAt: 1000,
+          lastEventId: 900,
+          lastMentionEventId: 900,
+        }),
+        2: makeTask({ id: 2, createdAt: 2000, updatedAt: 2000, lastEventId: 200 }),
+      },
+    })
+
+    expect(backlogIds()).toEqual([2, 1])
   })
 
   it('相同最后活动时间按编号倒序兜底', () => {
