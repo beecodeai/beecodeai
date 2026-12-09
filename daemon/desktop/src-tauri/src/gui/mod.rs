@@ -17,8 +17,6 @@ use std::sync::{Arc, Mutex, OnceLock};
 use tauri::Manager;
 
 use crate::desktop::http::{Transport, UreqTransport};
-#[cfg(windows)]
-use crate::desktop::paths::windows_daemon_dir;
 use crate::desktop::paths::{
     data_root_for, deployment, quit_marker_path,
 };
