@@ -19,8 +19,10 @@ import android.os.Looper;
 import android.os.PowerManager;
 import android.util.Log;
 
+import java.io.BufferedInputStream;
 import java.io.BufferedReader;
 import java.io.File;
+import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStreamReader;
@@ -34,6 +36,8 @@ import java.net.URL;
 
 import org.json.JSONObject;
 import java.nio.charset.StandardCharsets;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipInputStream;
 import java.nio.file.Files;
 import java.nio.file.StandardCopyOption;
 import java.text.SimpleDateFormat;
@@ -1278,6 +1282,8 @@ public class ServerRuntimeService extends Service {
     private void startDatabase(File root, File dataRoot, FileOutputStream log, boolean heartbeat)
             throws Exception {
         File dataDir = new File(dataRoot, "home/pglite");
+        // 解包放启动线程（run() 本来就在后台线程），不压主线程；首启约 1s。
+        ensureDatabaseSeeded(root, dataDir);
         File heartbeatFile = heartbeatFile();
         if (heartbeat) {
             // 绑定前删掉上一次的心跳：看护只认 dbStartedAt 之后的写入。
@@ -1318,6 +1324,96 @@ public class ServerRuntimeService extends Service {
         bindDbVm(vm, intent);
         startDbWatchdog();
         writeLog(log, "pglite started (libbun), data=" + dataDir.getAbsolutePath());
+    }
+
+    /**
+     * 首启把 `db/seed.zip` 解到 `home/pglite`：zip 的目录条目保证空目录齐全，
+     * 不用旁路清单；解完先校验再原子 rename，坏包不会变成「每次启动重解包又打不开」的循环。
+     */
+    private void ensureDatabaseSeeded(File root, File dataDir) throws IOException {
+        if (new File(dataDir, "PG_VERSION").isFile()) return;
+        File archive = new File(root, "db/seed.zip");
+        if (!archive.isFile()) throw new IOException("数据库种子缺失：" + archive);
+        File parent = dataDir.getParentFile();
+        if (parent != null && !parent.isDirectory() && !parent.mkdirs()) {
+            throw new IOException("无法创建目录：" + parent);
+        }
+        cleanStaleSeedDirs(parent, dataDir.getName());
+        File staging = new File(parent, dataDir.getName() + ".seed-" + System.currentTimeMillis());
+        long started = System.currentTimeMillis();
+        try {
+            if (!staging.mkdirs() && !staging.isDirectory()) throw new IOException("无法创建目录：" + staging);
+            String stagingPrefix = staging.getCanonicalPath() + File.separator;
+            try (ZipInputStream zip = new ZipInputStream(
+                    new BufferedInputStream(new FileInputStream(archive)))) {
+                for (ZipEntry entry; (entry = zip.getNextEntry()) != null; ) {
+                    String name = entry.getName();
+                    if (name.isEmpty()) {
+                        zip.closeEntry();
+                        continue;
+                    }
+                    File target = new File(staging, name);
+                    if (!target.getCanonicalPath().startsWith(stagingPrefix)) {
+                        throw new IOException("种子包含越界路径：" + name);
+                    }
+                    if (name.endsWith("/")) {
+                        if (!target.isDirectory() && !target.mkdirs()) {
+                            throw new IOException("无法创建目录：" + target);
+                        }
+                        zip.closeEntry();
+                        continue;
+                    }
+                    File dir = target.getParentFile();
+                    if (dir != null && !dir.isDirectory() && !dir.mkdirs()) {
+                        throw new IOException("无法创建目录：" + dir);
+                    }
+                    try (OutputStream out = new FileOutputStream(target)) {
+                        zip.transferTo(out);
+                    }
+                    zip.closeEntry();
+                }
+            }
+            // 校验放 rename 之前：坏包只留错误，不留半成品数据目录。
+            String version = readTrimmed(new File(staging, "PG_VERSION"));
+            if (!"18".equals(version)) {
+                throw new IOException("种子不完整：PG_VERSION=" + version);
+            }
+            File control = new File(staging, "global/pg_control");
+            if (!control.isFile() || control.length() < 8192) {
+                throw new IOException("种子不完整：global/pg_control 缺失或过小");
+            }
+            deleteRecursively(dataDir);
+            if (!staging.renameTo(dataDir)) throw new IOException("无法启用数据目录：" + dataDir);
+            appendRuntimeLog("db seeded from seed.zip in " + (System.currentTimeMillis() - started) + "ms");
+        } catch (IOException error) {
+            deleteRecursively(staging);
+            throw error;
+        }
+    }
+
+    /** 清掉上次启动留下的孤儿临时目录（进程被杀时 rename 没来得及做）。 */
+    private static void cleanStaleSeedDirs(File parent, String dataName) {
+        File[] children = parent == null ? null : parent.listFiles();
+        if (children == null) return;
+        for (File child : children) {
+            String name = child.getName();
+            if (name.startsWith(dataName + ".seed-") || name.startsWith(dataName + ".tmp-")) {
+                deleteRecursively(child);
+            }
+        }
+    }
+
+    private static String readTrimmed(File file) throws IOException {
+        if (!file.isFile()) return "";
+        byte[] bytes = java.nio.file.Files.readAllBytes(file.toPath());
+        return new String(bytes, StandardCharsets.UTF_8).trim();
+    }
+
+    private static void deleteRecursively(File file) {
+        File[] children = file.listFiles();
+        if (children != null) for (File child : children) deleteRecursively(child);
+        //noinspection ResultOfMethodCallIgnored
+        file.delete();
     }
 
     /** 绑定 :db（只 bind，不 startService）：绑定方是前台服务，:db 获得前台优先级。 */

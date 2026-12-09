@@ -165,7 +165,6 @@ async function buildPgliteDb(outDir) {
   const { PGLiteSocketServer } = await import('@electric-sql/pglite-socket')
   const { Client } = await import('pg')
   const { migrateServerDatabase } = await import('../src/db/migrations.ts')
-  const { writeSeedDirectories } = await import('../src/db/pglite-seed.ts')
   const temp = join(outDir, '.seed-tmp')
   rmSync(temp, { recursive: true, force: true })
   const db = new PGlite(temp)
@@ -186,11 +185,13 @@ async function buildPgliteDb(outDir) {
     await socket.stop()
     await db.close()
   }
-  cpSync(temp, join(outDir, 'seed'), { recursive: true })
-  // 记下目录树：APK 只带文件，空目录（pg_wal/archive_status 等）由 :db 首启按清单重建。
-  writeSeedDirectories(join(outDir, 'seed'), join(outDir, 'seed-dirs.txt'))
+  // 种子打包成单个 zip：zip 的目录条目能完整保留空目录（pg_wal/archive_status 等），
+  // 首启由 :server 用现成的 ZipInputStream 解到 home/pglite，不再逐文件进安装清单。
+  const seedZip = join(outDir, 'seed.zip')
+  rmSync(seedZip, { force: true })
+  execFileSync('zip', ['-q', '-r', seedZip, '.'], { cwd: temp })
+  const seedPg = readFileSync(join(temp, 'PG_VERSION'), 'utf8').trim()
   rmSync(temp, { recursive: true, force: true })
-  const seedPg = readFileSync(join(outDir, 'seed/PG_VERSION'), 'utf8').trim()
   console.log('pglite db', outDir, 'seed pg=' + seedPg)
 }
 

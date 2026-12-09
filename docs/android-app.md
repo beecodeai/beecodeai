@@ -69,15 +69,17 @@ openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -md sha256 \
   -in backup-20261126-1500.enc -out backup.tar.gz
 tar xzf backup.tar.gz
 # 停 App 后：
-# 1. 把 runtime/db/seed（构建期种子，27 张表已建）复制成一份新的数据目录
-# 2. 用 :db 打开这份副本（不要用空目录：空目录会跑 initdb，真机峰值 943MiB）
+# 1. 解包 runtime/db/seed.zip（构建期种子，27 张表已建）成一份新的数据目录；
+#    用 unzip 解即可，目录条目要保留（pg_wal/archive_status 等空目录是启动必需的）：
+#    unzip -q runtime/db/seed.zip -d <新数据目录>
+# 2. 用 :db 打开这份副本（不要用空目录：空目录会跑 initdb，真机峰值 ~900MiB）
 # 3. 灌入未过滤的 postgres.sql
 psql -h 127.0.0.1 -p <port> -U postgres -d postgres \
   -v ON_ERROR_STOP=1 -f postgres.sql
 # 4. 停掉恢复用的 :db，再启动 App（新进程会话干净）
 ```
 
-- 恢复基线是**种子目录副本**，不是空目录：dump 带 `--clean --if-exists`，会先删表再建。
+- 恢复基线是**种子 zip 解出来的副本**，不是空目录：dump 带 `--clean --if-exists`，会先删表再建。首启的自动初始化也是解这个 zip（`ServerRuntimeService.ensureDatabaseSeeded`），解完会校验 `PG_VERSION=18` 与 `global/pg_control`，缺任一项就报「种子不完整」而不启动 `:db`。
 - 目标 PostgreSQL 版本 17/18；psql 需支持 `\restrict`（16.16 / 18.7 实测可用，APK 自带 18.7）。
 - 不要把 `\restrict` / `\unrestrict` 按行过滤：`--inserts` 的文本保留真实换行，数据行可能以它们开头，按行过滤会删数据。
 

@@ -89,8 +89,7 @@ const REQUIRED_RUNTIME_FILES = [
 	'db/pglite.wasm',
 	'db/pglite.data',
 	'db/initdb.wasm',
-	'db/seed/PG_VERSION',
-	'db/seed-dirs.txt',
+	'db/seed.zip',
 ]
 
 /** usr/bin/bun 现在是 launcher；Termux 的 88.8 MB bun 没被替换掉时用体积兜住。 */
@@ -1672,6 +1671,27 @@ export function verifyRuntime({ runtimeRoot, lock }) {
 		const absolute = join(runtimeRoot, path)
 		if (!existsSync(absolute)) problems.push(`缺少运行时文件：${path}`)
 		else if (statSync(absolute).size === 0) problems.push(`运行时文件为空：${path}`)
+	}
+
+	/*
+	 * 种子 zip 必须自带 PG_VERSION 与 global/pg_control：首启解包后先校验这两项再 rename，
+	 * 包里缺了会在设备上报「种子不完整」。在构建期先拦，别让坏包流到设备。
+	 */
+	const seedZip = join(runtimeRoot, 'db/seed.zip')
+	if (existsSync(seedZip)) {
+		const version = spawnSync('unzip', ['-p', seedZip, 'PG_VERSION'], { encoding: 'utf8' })
+		const versionText = (version.stdout ?? '').trim()
+		if (version.status !== 0 || versionText !== '18') {
+			problems.push('db/seed.zip 的 PG_VERSION 缺失或不是 18：' + versionText)
+		}
+		const listing = spawnSync('unzip', ['-l', seedZip, 'global/pg_control'], { encoding: 'utf8' })
+		const controlLine = (listing.stdout ?? '')
+			.split('\n')
+			.find((item) => item.includes('global/pg_control'))
+		const controlSize = controlLine === undefined ? 0 : Number(controlLine.trim().split(/\s+/)[0])
+		if (listing.status !== 0 || !Number.isFinite(controlSize) || controlSize < 8192) {
+			problems.push('db/seed.zip 的 global/pg_control 缺失或过小')
+		}
 	}
 
 	/*

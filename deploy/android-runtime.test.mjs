@@ -656,11 +656,25 @@ test('verifyRuntime 通过：迁移齐全、可执行位一致、链接可解析
 
 test('verifyRuntime 要求 :db 的 bundle、资源与种子齐全', (t) => {
 	const missingSeed = makeRuntime(t, (root) => {
-		rmSync(join(root, 'db/seed/PG_VERSION'))
+		rmSync(join(root, 'db/seed.zip'))
 	})
 	assert.throws(
 		() => verifyRuntime({ runtimeRoot: missingSeed.runtimeRoot, lock: EMPTY_VISION_LOCK }),
-		/缺少运行时文件：db\/seed\/PG_VERSION/,
+		/缺少运行时文件：db\/seed\.zip/,
+	)
+
+	// 坏包：zip 在、但缺 global/pg_control —— 构建期就要拦住，不能等设备首启。
+	const brokenSeed = makeRuntime(t, (root) => {
+		const stage = join(root, 'broken-seed')
+		mkdirSync(stage, { recursive: true })
+		writeFileSync(join(stage, 'PG_VERSION'), '18\n')
+		// zip 是「更新归档」语义：不先删会把 fixture 里已有的 pg_control 留在包里。
+		rmSync(join(root, 'db/seed.zip'))
+		spawnSync('zip', ['-q', '-r', join(root, 'db/seed.zip'), '.'], { cwd: stage })
+	})
+	assert.throws(
+		() => verifyRuntime({ runtimeRoot: brokenSeed.runtimeRoot, lock: EMPTY_VISION_LOCK }),
+		/global\/pg_control 缺失或过小/,
 	)
 
 	const missingBundle = makeRuntime(t, (root) => {
@@ -774,8 +788,12 @@ function makeRuntime(t, mutate) {
 	write(join(runtimeRoot, 'db/pglite.wasm'), 'wasm')
 	write(join(runtimeRoot, 'db/pglite.data'), 'data')
 	write(join(runtimeRoot, 'db/initdb.wasm'), 'wasm')
-	write(join(runtimeRoot, 'db/seed/PG_VERSION'), '18\n')
-	write(join(runtimeRoot, 'db/seed-dirs.txt'), 'pg_wal\npg_wal/archive_status\n')
+	// 种子是单个 zip：带目录条目（空目录也必须在），首启由 :server 解包。
+	const seedStage = join(root, 'seed-stage')
+	mkdirSync(join(seedStage, 'pg_wal', 'archive_status'), { recursive: true })
+	write(join(seedStage, 'PG_VERSION'), '18\n')
+	write(join(seedStage, 'global/pg_control'), 'x'.repeat(8192))
+	spawnSync('zip', ['-q', '-r', join(runtimeRoot, 'db/seed.zip'), '.'], { cwd: seedStage })
 	write(join(runtimeRoot, 'skills/android-device-control/SKILL.md'), '---\nname: android-device-control\n---\n')
 	write(join(runtimeRoot, 'skills/android-device-control/references/device-control.md'), '# 设备控制\n')
 	write(join(runtimeRoot, 'skills/android-device-control/scripts/adb-device.sh'), '#!/bin/sh\nexit 1\n')

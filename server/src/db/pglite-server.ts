@@ -1,8 +1,7 @@
-import { cpSync, existsSync, mkdirSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { PGlite } from '@electric-sql/pglite'
 import { PGLiteSocketServer } from '@electric-sql/pglite-socket'
-import { restoreSeedDirectories } from './pglite-seed.js'
 
 /**
  * :db 受管进程入口：在独立进程里跑 PGlite，并通过官方 PG wire 暴露给 :servervm。
@@ -30,21 +29,13 @@ function requiredEnv(name: string): string {
   return value
 }
 
-/** 首启把构建期种子复制过来，避免在设备上跑 initdb（真机峰值 943MiB，会触发 LMK）。 */
-function ensureDataDir(dataDir: string, seedDir: string): void {
+/**
+ * 数据目录由 :server 在绑定 :db 之前用 `db/seed.zip` 解好（见 ServerRuntimeService）。
+ * 这里只做存在性检查：不播种、也不在设备上跑 initdb（真机 initdb 峰值 ~900MiB，会触发 LMK）。
+ */
+function requireDataDir(dataDir: string): void {
   if (existsSync(join(dataDir, 'PG_VERSION'))) return
-  if (!existsSync(join(seedDir, 'PG_VERSION'))) {
-    fail('data dir and seed both missing: ' + dataDir + ', ' + seedDir)
-  }
-  const staging = dataDir + '.tmp-' + process.pid
-  rmSync(staging, { recursive: true, force: true })
-  mkdirSync(dirname(dataDir), { recursive: true })
-  console.log('[db] seeding ' + dataDir + ' from ' + seedDir)
-  cpSync(seedDir, staging, { recursive: true })
-  // 打包只保留文件：种子里 PostgreSQL 启动必需的空目录要按清单重建。
-  restoreSeedDirectories(staging, join(import.meta.dirname, 'seed-dirs.txt'))
-  rmSync(dataDir, { recursive: true, force: true })
-  renameSync(staging, dataDir)
+  fail('data dir is not initialized (missing PG_VERSION): ' + dataDir)
 }
 
 function writeHeartbeat(file: string): void {
@@ -60,9 +51,8 @@ async function main(): Promise<void> {
   if (!Number.isSafeInteger(port) || port <= 0 || port > 65535)
     fail('invalid BEECODEAI_DB_PORT: ' + port)
   const heartbeat = process.env.BEECODEAI_DB_HEARTBEAT ?? ''
-  const seedDir = join(import.meta.dirname, 'seed')
 
-  ensureDataDir(dataDir, seedDir)
+  requireDataDir(dataDir)
   // :server 在绑定前也会删一次；这里再删一次，保证「启动时刻之后的心跳」才是有效心跳。
   if (heartbeat) rmSync(heartbeat, { force: true })
 
