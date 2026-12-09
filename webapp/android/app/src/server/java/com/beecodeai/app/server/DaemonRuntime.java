@@ -314,8 +314,9 @@ final class DaemonRuntime {
     }
 
     /** 退出服务器：停接入器 + 删配置码与 daemon-config.json；本机服务器继续跑。 */
-    void uninstall() {
-        controller.forceStopDaemon();
+    void uninstall() throws RuntimeContract.IpcException {
+        // 合同：connect 配置事务在飞时组件命令返回 Busy，卸载也不能被事务静默覆盖。
+        controller.stopDaemon();
         stop();
         DaemonConfig.clear(context);
         HostMode.clear(context);

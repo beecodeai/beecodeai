@@ -175,12 +175,6 @@ final class RuntimeController {
         post();
     }
 
-    /** 卸载配置时使用：配置事务在飞也必须能停。 */
-    void forceStopDaemon() {
-        desiredDaemon = false;
-        post();
-    }
-
     void restoreDesired(boolean server, boolean daemon) {
         desiredServer = server;
         desiredDaemon = daemon;

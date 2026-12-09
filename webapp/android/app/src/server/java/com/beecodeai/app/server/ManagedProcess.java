@@ -58,11 +58,18 @@ final class ManagedProcess {
 
     /** 绑定子进程；Intent 记住用于断开重拉与停止。 */
     boolean bind(Intent next) {
+        cancelPendingRebind();
         this.intent = next;
         intentionalStop = false;
         destroyed = false;
         rebinds = 0;
         return bindInternal();
+    }
+
+    /** 取消排队中的重绑并清掉「等待重连」标记；显式 bind/stop 都走这一条。 */
+    private void cancelPendingRebind() {
+        mainHandler.removeCallbacksAndMessages(null);
+        rebinding = false;
     }
 
     private boolean bindInternal() {
@@ -72,6 +79,7 @@ final class ManagedProcess {
                     Context.BIND_AUTO_CREATE | Context.BIND_ABOVE_CLIENT);
         } catch (Throwable error) {
             bound = false;
+            rebinding = false;
             Log.w(TAG, "bind " + name + " failed", error);
         }
         return bound;
@@ -79,6 +87,7 @@ final class ManagedProcess {
 
     /** 主动停止：解绑并 stopService；断开是预期内的，不重拉、不报失败。 */
     void stop() {
+        cancelPendingRebind();
         intentionalStop = true;
         alive = false;
         unbind();
@@ -163,8 +172,11 @@ final class ManagedProcess {
             rebinds += 1;
             rebinding = true;
             mainHandler.postDelayed(() -> {
-                if (intentionalStop || destroyed || alive) return;
-                bindInternal();
+                if (intentionalStop || destroyed || alive) {
+                    rebinding = false;
+                    return;
+                }
+                if (!bindInternal()) rebinding = false;
             }, REBIND_DELAY_MS);
         }
 
@@ -184,8 +196,11 @@ final class ManagedProcess {
             rebinds += 1;
             rebinding = true;
             mainHandler.postDelayed(() -> {
-                if (intentionalStop || destroyed || alive) return;
-                bindInternal();
+                if (intentionalStop || destroyed || alive) {
+                    rebinding = false;
+                    return;
+                }
+                if (!bindInternal()) rebinding = false;
             }, REBIND_DELAY_MS);
         }
     };
