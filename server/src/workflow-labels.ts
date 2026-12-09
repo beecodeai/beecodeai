@@ -22,10 +22,6 @@ export const LEGACY_WORKFLOW_STAGES = ['reviewing'] as const
 export type LegacyWorkflowStage = (typeof LEGACY_WORKFLOW_STAGES)[number]
 export type AnyWorkflowStage = WorkflowStage | LegacyWorkflowStage
 
-/** 呈报动作：executor 提交的、带正文的给用户的呈报。 */
-export const CARD_ACTIONS = ['proposal', 'acceptance'] as const
-export type CardAction = (typeof CARD_ACTIONS)[number]
-
 /** 单形态动作的事件形状；reject 不入表（reviewer=comment、owner=workflow_action，由 applyWorkflow 选）。 */
 export const WORKFLOW_EVENT_TYPE: Readonly<
   Record<Exclude<WorkflowAction, 'reject'>, 'comment' | 'reaction' | 'workflow_action'>
@@ -86,16 +82,6 @@ export function workflowActionLabel(action: string, stage?: string | null): stri
 /** 未知阶段原样返回，避免系统事件 content 里出现 undefined。 */
 export function workflowStageLabel(stage: string): string {
   return WORKFLOW_STAGE_LABELS[stage as AnyWorkflowStage] ?? stage
-}
-
-/** 新写入仅允许 4 阶段；legacy reviewing 只读。 */
-export function isWorkflowStage(value: string): value is WorkflowStage {
-  return (WORKFLOW_STAGES as readonly string[]).includes(value)
-}
-
-/** 读取（历史回放）允许 4 阶段 + legacy reviewing。 */
-export function isAnyWorkflowStage(value: string): value is AnyWorkflowStage {
-  return isWorkflowStage(value) || (LEGACY_WORKFLOW_STAGES as readonly string[]).includes(value)
 }
 
 /**

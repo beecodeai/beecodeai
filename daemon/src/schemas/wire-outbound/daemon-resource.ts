@@ -197,4 +197,3 @@ export const DaemonResourceSchema = z.object({
 
 export type DaemonResourceOut = z.infer<typeof DaemonResourceSchema>
 export type HeavyWorkloadOut = z.infer<typeof HeavyWorkloadSchema>
-export type TaskCleanupOut = z.infer<typeof TaskCleanupSchema>

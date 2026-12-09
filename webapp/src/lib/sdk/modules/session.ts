@@ -14,17 +14,6 @@ import {
 } from '../../schemas/sessions.js'
 import type { HttpClient } from '../http-transport.js'
 
-// ─── Context Usage ────────────────────────────────────────────────
-
-export interface ContextUsagePayload {
-  contextWindow: number
-  tokensUsed: number
-  tokensLeft: number
-  usagePercent: number
-  model?: string
-  source?: string
-}
-
 export type RuntimeFact<T> =
   | { status: 'available'; value: T; source: string; observedAt: number }
   | {

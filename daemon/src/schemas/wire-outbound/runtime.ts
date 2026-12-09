@@ -30,7 +30,6 @@ export const ContextCompactionCapabilitySchema = z.discriminatedUnion('supported
   }),
   z.object({ supported: z.literal(false) }),
 ])
-export type ContextCompactionCapabilityOut = z.infer<typeof ContextCompactionCapabilitySchema>
 
 /** agent/modelOptions 响应中的内置模型部分 */
 export const BuiltinModelsSchema = z.object({
@@ -152,7 +151,6 @@ export const ProviderSelfTestErrorSchema = z
     rawResponse: z.string().optional(),
   })
   .strict()
-export type ProviderSelfTestError = z.infer<typeof ProviderSelfTestErrorSchema>
 
 export const ProviderSelfTestResultSchema = z
   .object({
@@ -164,9 +162,7 @@ export const ProviderSelfTestResultSchema = z
     error: ProviderSelfTestErrorSchema.optional(),
   })
   .strict()
-export type ProviderSelfTestResult = z.infer<typeof ProviderSelfTestResultSchema>
 
 export const ProviderSelfTestResponseSchema = z
   .object({ results: z.array(ProviderSelfTestResultSchema) })
   .strict()
-export type ProviderSelfTestResponse = z.infer<typeof ProviderSelfTestResponseSchema>

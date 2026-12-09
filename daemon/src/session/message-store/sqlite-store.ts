@@ -19,7 +19,7 @@ import type {
   NormalizedAppendEntry,
 } from './interface'
 import { readProcessIdentity, readSystemBootIdentity } from './process-identity'
-import { MESSAGES_INDEXES_DDL, MESSAGES_TABLE_DDL } from './schema'
+import { MESSAGES_INDEXES_DDL, MESSAGES_TABLE_DDL, WAL_PRAGMAS } from './schema'
 import type { NormalizedSessionMessage, SessionMessage } from './types'
 
 // ─── Store 行类型 ─────────────────────────────────────────────────────
@@ -85,7 +85,7 @@ export function openSessionDatabase(dbPath: string, busyTimeoutMs: number): Data
       db = new Database(dbPath, { strict: true })
       // 单次等待不超过总预算剩余量，保证真实上界是 BUSY_OPEN_TOTAL_BUDGET_MS。
       db.exec(`PRAGMA busy_timeout = ${Math.min(busyTimeoutMs, remaining)};`)
-      db.exec('PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL;')
+      db.exec(WAL_PRAGMAS)
       return db
     } catch (error) {
       try {

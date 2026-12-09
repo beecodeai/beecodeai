@@ -1,12 +1,5 @@
 import { createHash } from 'node:crypto'
-import {
-  lstatSync,
-  readdirSync,
-  readFileSync,
-  readlinkSync,
-  statSync,
-  writeFileSync,
-} from 'node:fs'
+import { lstatSync, readdirSync, readFileSync, readlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -98,7 +91,7 @@ export function writeRuntimeIntegrity({ runtimeRoot, lockPath = defaultLockPath(
   const links = integrityLinks(lockPath).map((path) => {
     const absolute = join(runtimeRoot, path)
     const info = lstatSync(absolute, { throwIfNoEntry: false })
-    if (!info || !info.isSymbolicLink()) {
+    if (!info?.isSymbolicLink()) {
       throw new Error(`integrity 清单里的链接在运行树里不存在：${path}`)
     }
     return { path, target: readlinkSync(absolute) }

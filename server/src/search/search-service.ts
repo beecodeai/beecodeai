@@ -574,7 +574,7 @@ export class SearchService implements SearchSystem {
         await this.runPhase('ensureIndexSchema', () => this.ensureIndexSchema())
         if (this.worker)
           await this.runPhase('worker', async () => {
-            worked = (await this.worker?.processOnce()) ? true : false
+            worked = !!(await this.worker?.processOnce())
           })
       }
       await this.runPhase('refreshHealth', () => this.refreshHealth())

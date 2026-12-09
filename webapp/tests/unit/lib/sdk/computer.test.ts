@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { createClient, isSdkError } from '@/lib/sdk'
+import { isSdkError } from '@/lib/sdk'
+import { createClient } from '@/lib/sdk/client'
 
 function jsonResponse(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {

@@ -239,7 +239,7 @@ export function TaskDetail() {
     },
     [expandedProcess, lastItemId],
   )
-  // 高度预估只在「展示项集合 / focus 定位」变化时重建（即新事件、切任务、跳转定位）。
+  // 高度预估只在「展示项集合」变化时重建（即新事件、切任务）；focus 定位不重建。
   // 展开、收起不能重建：虚拟列表会把新数组当成一组新尺寸重新初始化，把滚动位置重置成 0
   // （实测：过程行收起时 scrollTop 2202 → 1286 → 0）。展开收起后由 ResizeObserver 实测修正。
   // 展开状态与 Agent 名单用 ref 读最新值，不进依赖，避免它们变化时顺手重建数组。
@@ -254,7 +254,7 @@ export function TaskDetail() {
         (agentId) => getAgentNameRef.current(agentId),
         (item) => isProcessRowNowRef.current(item),
       ),
-    [displayItems, focusIndex],
+    [displayItems],
   )
   const imageGallery = useMemo(() => buildTaskImageGallery(displayItems), [displayItems])
   // 预览层自带的图库（如 Markdown 附件正文内图片）优先于任务级图库。
@@ -342,7 +342,7 @@ export function TaskDetail() {
     setFocusedKey(taskDisplayItemKey(item))
     window.clearTimeout(focusTimerRef.current)
     focusTimerRef.current = window.setTimeout(() => setFocusedKey(null), 2400)
-  }, [eventsLoaded, focus, focusIndex, displayItems, location.key])
+  }, [eventsLoaded, focus, focusIndex, displayItems, location.key, lastItemId])
 
   useEffect(() => () => window.clearTimeout(focusTimerRef.current), [])
 

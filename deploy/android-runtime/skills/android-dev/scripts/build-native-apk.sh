@@ -47,10 +47,12 @@ find src gen -name '*.java' > build/sources.txt
 "$JAVAC" -source 8 -target 8 -bootclasspath "$ANDROID_JAR" -d build/classes @build/sources.txt
 if find src -name '*.kt' | grep -q .; then
   # Kotlin 源码：需要 pkg install kotlin
+  # shellcheck disable=SC2046  # find 输出按空白分词，作为多个源文件参数
   kotlinc -classpath "$ANDROID_JAR:build/classes" -d build/classes $(find src -name '*.kt')
 fi
 
 echo "== 4/6 打 dex"
+# shellcheck disable=SC2046  # find 输出按空白分词，作为多个 class 参数
 D8 --lib "$ANDROID_JAR" --min-api 24 --output build/dex $(find build/classes -name '*.class')
 cp build/dex/classes.dex build/classes.dex
 cp build/base.apk build/unsigned.apk

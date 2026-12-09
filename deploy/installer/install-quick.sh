@@ -102,8 +102,6 @@ COMPOSE_VERSION=""
 ENGINE_USABLE=false
 DISK_FREE_GB=""
 PUBLIC_URL_SOURCE=""
-LAST_CODE=""
-LAST_ERROR=""
 RAW_ERROR=""
 
 log() { printf '%s\n' "$*"; }

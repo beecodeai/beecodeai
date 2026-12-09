@@ -173,9 +173,6 @@ export const SDKResultErrorSchema = z.object({
   sessionId: z.string(),
 })
 
-// 6. SDKResultMessage = SDKResultSuccess | SDKResultError
-export const SDKResultMessageSchema = z.union([SDKResultSuccessSchema, SDKResultErrorSchema])
-
 // 7. SDKSystemMessage
 export const SDKSystemMessageSchema = z
   .object({

@@ -1,5 +1,3 @@
-export { createClient } from './client.js'
-
 // ─── 模块类型 ──────────────────────────────────────────────────────────
 
 export type { SelfTestResult } from './modules/agent.js'

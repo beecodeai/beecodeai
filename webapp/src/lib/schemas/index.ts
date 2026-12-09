@@ -30,11 +30,8 @@ export type {
   ProvisionRepoParams,
   ProvisionRepoResult,
   RepoListResponse,
-  RepoPushMirror,
   RepoPushMirrorAddParams,
   RepoPushMirrorDeleteParams,
-  RepoPushMirrorError,
-  RepoPushMirrorStatus,
   RepoPushMirrorSyncResult,
   RepoPushMirrorView,
   RepoResponse,
@@ -42,7 +39,6 @@ export type {
   SetRepoArchivedParams,
   SetRepoArchivedResult,
   UpdateRepoParams,
-  UpdateRepoResult,
 } from './repos-api'
 export type { AgentModelOptions } from './runtime-api'
 export type {
@@ -55,17 +51,3 @@ export type {
   TaskUserPreferenceResponse,
   UpdateTaskParams,
 } from './tasks-api'
-export type {
-  AddTeamAgentParams,
-  AddTeamMemberParams,
-  CreateTeamParams,
-  RemoveTeamAgentParams,
-  RemoveTeamMemberParams,
-  TeamAgent,
-  TeamBase,
-  TeamListResponse,
-  TeamMember,
-  TeamOwner,
-  TeamResponse,
-  UpdateTeamParams,
-} from './teams-api'

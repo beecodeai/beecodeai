@@ -13,8 +13,6 @@ import { ensureRepoCached, withRepoLock } from './git-cache'
 import { runGitCommand } from './git-command'
 import { hydrateWorkdirCache, prepareWorkdirCache } from './workdir-cache'
 
-export { detectCoWSupport } from './cow-support'
-
 function isErrnoException(e: unknown): e is NodeJS.ErrnoException {
   return e instanceof Error && 'code' in e
 }

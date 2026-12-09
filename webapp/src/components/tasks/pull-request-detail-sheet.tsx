@@ -42,11 +42,6 @@ import {
   type PullRequestErrorPresentation,
 } from './pull-request-detail-utils'
 
-export {
-  buildPullRequestAgentPrompt,
-  getPullRequestAction,
-} from './pull-request-detail-actions'
-
 interface PullRequestDetailSheetProps {
   taskId: number
   onAgentAction: (content: string) => Promise<boolean>

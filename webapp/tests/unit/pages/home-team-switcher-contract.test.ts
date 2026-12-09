@@ -15,7 +15,8 @@ describe('首页团队切换契约', () => {
 
   it('抽屉包含我的/全部任务/创建团队，且没有清单文案', () => {
     expect(source).toContain('{ id: MINE_TEAM_ID, name: MINE_TEAM_NAME }')
-    expect(source).toContain("{ id: DEFAULT_TEAM_ID, name: '全部任务' }")
+    // 名称走 team-store 的常量，不再写死「全部任务」
+    expect(source).toContain('{ id: DEFAULT_TEAM_ID, name: DEFAULT_TEAM_NAME }')
     expect(source).toContain('创建团队')
     expect(source).not.toContain('创建清单')
     expect(source).not.toContain('切换清单')

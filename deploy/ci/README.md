@@ -89,9 +89,9 @@ sudo systemctl daemon-reload && sudo systemctl enable --now beecodeai-ci-runner
 - **PG 连不上**：这台机器的 PostgreSQL 只监听 `127.0.0.1`（`docker port pg18dev` 可见）。workflow 里会把 `PG_DATABASE_URL` / `PG_APP_DATABASE_URL` 的 host 换成本机回环再用。
 - **`Cannot find package 'ws'`**：`deploy/acceptance` 有自己的 `package.json`（声明了 `ws`），装依赖时要在那里跑 `npm ci`。不要用软链接、也不要在仓库根加 `node_modules` / `package.json` 来绕过——那是把局部问题变成全局约定。
 - **改限额**：CPU/内存/nice 都在 `beecodeai-ci-runner.service` 里，改完 `daemon-reload` + `restart`。
-## 质量门禁（死代码 / 克隆 / 结构重复 / 行数）
+## 质量门禁（死代码 / 克隆 / 结构重复 / 行数 / Shell）
 
-挂在 `ci-host.yml` 的 `full-gate` 之后，每天 03:00（北京时间）随夜间任务执行，各个步骤互相独立（`if: always()`）。其中死代码门禁和行数门禁在 PR 门禁里也跑同一条命令（各自约 1–3 秒），重复代码与冗余测试只在夜间报告。
+挂在 `ci-host.yml` 的 `full-gate` 之后，每天 03:00（北京时间）随夜间任务执行，各个步骤互相独立（`if: always()`）。其中死代码门禁和行数门禁在 PR 门禁里也跑同一条命令（各自约 1–3 秒），重复代码、冗余测试与 shell 检查只在夜间报告。
 
 | 步骤 | 命令 | 失败条件 |
 | --- | --- | --- |
@@ -100,9 +100,11 @@ sudo systemctl daemon-reload && sudo systemctl enable --now beecodeai-ci-runner
 | 冗余测试候选报告 | `node deploy/quality/run-quality-gate.mjs --repo . --report-only-tests` | 扫描目录缺失、测试文件语法错误、读取失败（退出 2）；有候选不算失败 |
 | 行数门禁（PR） | `node deploy/quality/run-quality-gate.mjs --repo . --report-only-length --base-ref "origin/${BASE_REF}"` | 本次改动让产品代码文件越过 500 行、或让已超限文件单次净增超过 100 行（退出 1）；git 基准不可用等（退出 2） |
 | 行数清点（夜间） | `node deploy/quality/run-quality-gate.mjs --repo . --report-only-length` | 只列存量超限文件，不阻断（退出 0） |
+| Shell 静态检查（shellcheck） | `node deploy/quality/run-quality-gate.mjs --repo . --report-only-shell` | 渲染后的安装器或独立脚本有 warning（退出 1）；shellcheck 缺失、渲染失败、扫描失败（退出 2，不静默当通过） |
 
-- 工具固定版本：`knip@6.44.2`、`jscpd@5.4.2`，装在 `webapp` devDependencies，随 `npm ci` 落地；脚本统一从 `webapp/node_modules/.bin` 调用，不走 npx。
-- 机器结果：`tmp/quality/{death,duplication,redundant-tests,length}.json`（runner 本地，全量，不截断）；面向人的日志默认最多 10 组并给出 `omitted` 数（行数清点同样按 `--limit` 截断，默认 10 个），失败时现有"失败时输出各阶段日志"步骤会打印日志尾部。
+- 工具固定版本：`knip@6.44.2`、`jscpd@5.4.2`，装在 `webapp` devDependencies，随 `npm ci` 落地；脚本统一从 `webapp/node_modules/.bin` 调用，不走 npx。shellcheck 用 runner 的系统包（0.9.0）。
+- **安装器为什么必须渲染后再查**：`deploy/installer/*.sh` 是构建时内联进 `install-quick.sh` 的分片，不是可执行脚本；单独查会把「在别的分片/主模板里使用」的变量误报成未使用（实测 39 条里 31 条是这种假阳性）。门禁只查两处：用 `deploy/build-install-script.mjs` 渲染出的完整安装脚本，和其余独立脚本；`poc/` 不在范围。
+- 机器结果：`tmp/quality/{death,duplication,redundant-tests,length,shell}.json`（runner 本地，全量，不截断）；面向人的日志默认最多 10 组并给出 `omitted` 数（行数清点同样按 `--limit` 截断，默认 10 个），失败时现有"失败时输出各阶段日志"步骤会打印日志尾部。
 - 手工执行：在仓库根运行上表命令即可（`--repo .` 内部会 resolve 成绝对路径）；加 `--limit N` 可调人读日志条数。
 
 构建依赖一致性检查同样只在夜间跑：`node deploy/ci/check-cloud-assets.mjs`——按 `deploy/android-runtime/packages.lock.json` 从团队云盘同步运行时资产，逐文件核对大小与 sha256，不一致即失败（约 30 秒）。deploy 单测与 RPC 契约检查也在夜间（`deploy/test-metrics.mjs` 的 deploy 阶段）。
@@ -123,3 +125,4 @@ sudo systemctl daemon-reload && sudo systemctl enable --now beecodeai-ci-runner
 - 门禁只对**基线之外**的命中报失败；基线内的条目表示"暂不阻断"，不代表已确认无害。
 - 新增条目：在清理/接受决议后运行 `node deploy/quality/run-quality-gate.mjs --repo . --report-only-death --write-baseline deploy/quality/baseline.json`，随 PR 提交并说明理由。任一模块扫描失败时脚本拒绝写基线。
 - 删除条目：代码删除后同步删基线条目；若基线里有、现状没有，门禁输出 `STALE-BASELINE` 并退出 1，提示在 PR 中删除。
+- **新增独立 bundle 入口**（`Bun.build` 的 `entrypoints`、`vite` 的 `input` 等）必须同时登记对应模块 `knip.production.json` 的 `entry`：knip 的生产视图看不到它，会当成新死文件（`NEW-DEAD-FILE`），门禁红。门禁输出里也带了同一条 HINT。

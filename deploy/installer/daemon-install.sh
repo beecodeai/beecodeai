@@ -59,6 +59,7 @@ fetch_daemon_config() {
 # SELinux enforcing（RHEL 系默认）时，systemd 不能执行用户主目录下的 user_home_t。
 # 先把接入器的 bin 目录标成 bin_t：之后写入的二进制会继承目录标签，升级替换也不用再标。
 # $1 = SELinux 状态文件（默认 /sys/fs/selinux/enforce，测试可传临时文件）
+# shellcheck disable=SC2120  # 生产调用用默认值，测试会传临时文件路径
 label_daemon_bin_dir() {
   local dir="$HOME/.beecodeai-$DEPLOYMENT/bin" enforce_file="${1:-/sys/fs/selinux/enforce}"
   [ -r "$enforce_file" ] && [ "$(cat "$enforce_file" 2>/dev/null)" = "1" ] || return 0

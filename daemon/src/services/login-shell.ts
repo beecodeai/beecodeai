@@ -39,6 +39,7 @@ function systemLoginPath(platform: NodeJS.Platform): string {
  * 核心程序在被 exec 时由预载库切回核心环境。
  */
 const COMMAND_PREFIX_EXPORT =
+  // biome-ignore lint/suspicious/noTemplateCurlyInString: 这是 bash 片段，变量占位符必须留给 bash 展开
   'if [ -n "${BEE_TERMUX_USER_PREFIX:-}" ]; then PREFIX=$BEE_TERMUX_USER_PREFIX; export PREFIX; fi; '
 export const BASH_LOGIN_EXEC_SCRIPT =
   'case "$1" in --stdout-stderr-fd3-fd4) shift; ' +

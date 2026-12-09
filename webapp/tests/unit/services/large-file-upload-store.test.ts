@@ -102,7 +102,7 @@ describe('大文件上传队列', () => {
     const source = {
       name: 'flaky.bin',
       size: 10,
-      read: async (offset: number, length: number) => {
+      read: async (_offset: number, length: number) => {
         reads += 1
         if (reads === 1) throw new Error('boom')
         return new Uint8Array(length)

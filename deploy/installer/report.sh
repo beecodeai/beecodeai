@@ -137,8 +137,6 @@ report_failure() {
     *) msg=$(printf '%s' "$msg" | sed -e "s|$HOME|~|g") ;;
   esac
   msg=$(printf '%s' "$msg" | cut -c1-300)
-  LAST_CODE="$code"
-  LAST_ERROR="$msg"
   if [ -z "$BEECODEAI_SERVER_ID" ] || [ "$STARTED" -eq 0 ]; then
     # start 之前就失败了：只给本地联系行。
     REPORTED=1
@@ -146,7 +144,6 @@ report_failure() {
     return 0
   fi
   valid_error_code "$code" || code=internal.missing_code
-  LAST_CODE="$code"
   REPORTED=1
   # message 只放 code 表达不了的信息：原始错误，或服务端没就绪时的 health 摘要；其余固定码不带。
   case "$code" in

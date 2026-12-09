@@ -71,4 +71,3 @@ export const SystemDependencySchema = z.object({
     .optional(),
   errorDetail: z.string().optional(),
 })
-export type SystemDependencyOut = z.infer<typeof SystemDependencySchema>

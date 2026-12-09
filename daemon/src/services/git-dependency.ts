@@ -638,10 +638,6 @@ export function getGitDependency(): GitDependency {
   return instance
 }
 
-export function setGitDependency(value: GitDependency | undefined): void {
-  instance = value
-}
-
 function createDefaultGitDependency(): GitDependency {
   return new GitDependency({
     platform: process.platform,

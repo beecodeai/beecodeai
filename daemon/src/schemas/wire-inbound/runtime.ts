@@ -80,5 +80,3 @@ export const ProviderSelfTestParamsSchema = z.object({
   isSupportResponsesApi: z.boolean(),
   modelId: z.string().min(1),
 })
-export type ProviderSelfTestParams = z.infer<typeof ProviderSelfTestParamsSchema>
-export type AgentModelOptionsParams = z.infer<typeof AgentModelOptionsParamsSchema>

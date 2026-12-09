@@ -94,6 +94,11 @@ jobs:
         if: always()
         run: node deploy/quality/run-quality-gate.mjs --repo . --report-only-length
 
+      - name: Shell 静态检查（shellcheck）
+        if: always()
+        # 只查渲染后的安装器 + 独立脚本；安装器分片与 poc/ 不在范围（原因见 deploy/ci/README.md）。
+        run: node deploy/quality/run-quality-gate.mjs --repo . --report-only-shell
+
       - name: 构建依赖一致性
         if: always()
         run: |
