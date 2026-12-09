@@ -68,6 +68,7 @@ sudo systemctl daemon-reload && sudo systemctl enable --now beecodeai-ci-runner
   - **Kingfisher 的 `--skip-regex` 匹配的是「命中值」**，用两条并用：`(?i)test_?only_?fake`（非 URI 假值，标记在任意位置——这样 32 位十六进制开头、点后再接标记的厂商格式样本也能放行）+ `(?i)://[^\s:@/]+:[^\s@/]*test_?only_?fake[^\s@/]*@`（URI 假值，锚定口令位）。注意：URI 命中值包含用户名，若把标记写在**用户名位**，Kingfisher 会放过该 URI，这种情形由 gitleaks 的 `secretGroup` 兜住（实测它只取口令段）。同一行的其它 URI 不受影响。
 - **PR 门禁**：只跑 gitleaks（离线，`--log-opts=origin/<base>..HEAD`）。
 - **夜间**：gitleaks 与 Kingfisher **拆成两个独立步骤**（各自 `if: always()`），任一报红不影响另一个执行。Kingfisher 的两条跳过规则见上一条。
+- **扫描范围是全部 ref**：夜间 checkout 用 `fetch-depth: 0`，refspec 是 `+refs/heads/*:refs/remotes/origin/*`，所以扫的是 main + 所有分支头，不只是 main。任何存活分支上的命中都会让夜间红——修历史时只改 main 不够，还要处理带着该值的分支。
 - **全历史零命中**：gitleaks 与 Kingfisher 全历史扫描均为 0 命中（2026-11-23 实测），没有 baseline。
 - **Kingfisher 必须带 `--redact`**：实测不加时，SARIF 产物里是**明文密钥**（同一合成值出现 2 次）；加了才是哈希，日志与 SARIF 均 0 明文。SARIF 写到 runner 临时目录后立即删除，不上传制品、不进仓库。
 - 安装（CI 主机，版本固定）：`gitleaks 8.30.1` 用官方 `checksums.txt` 校验；`kingfisher 2.16.0` **没有 CHECKSUM.txt**，用 GitHub API 的 `digest` 字段校验（`sha256:97cdbe77…`）。
