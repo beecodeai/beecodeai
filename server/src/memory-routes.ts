@@ -3,16 +3,11 @@ import { IdSchema, parse, type Register, sql } from './business-shared.js'
 import { requireRepoReadActor } from './repo-visibility.js'
 import { resolveRequestAuthor } from './request-author-context.js'
 import type { RpcHandler } from './rpc.js'
-import {
-  deleteMemoryEntry,
-  getMemoryEntry,
-  listMemoryEntries,
-  type MemoryKind,
-  type MemoryStatus,
-  recordMemoryEntry,
-  restoreMemoryEntry,
-  reviewMemoryEntry,
-} from './services/memory-entries.js'
+import { deleteMemoryEntry, restoreMemoryEntry } from './services/memory-entry-manage.js'
+import type { MemoryKind, MemoryStatus } from './services/memory-entry-model.js'
+import { getMemoryEntry, listMemoryEntries } from './services/memory-entry-read.js'
+import { recordMemoryEntry } from './services/memory-entry-record.js'
+import { reviewMemoryEntry } from './services/memory-entry-review.js'
 
 const statusSchema = z.enum(['draft', 'unverified', 'verified', 'forgotten', 'active'])
 const kindSchema = z.enum(['quote', 'reinforce', 'forgot', 'all'])

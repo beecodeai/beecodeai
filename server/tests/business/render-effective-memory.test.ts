@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { renderEffectiveMemory } from '../../src/services/memory-entries.js'
+import { renderEffectiveMemory } from '../../src/services/memory-entry-read.js'
 
 describe('renderEffectiveMemory', () => {
   it('renders content and exposition tags for memories and reinforces', () => {

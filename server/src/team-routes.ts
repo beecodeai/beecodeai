@@ -51,7 +51,7 @@ import {
 } from './repo-visibility.js'
 import { requireResourceActor } from './resource-access.js'
 import { RpcError, type RpcHandler } from './rpc.js'
-import { teamMemoryCount } from './services/memory-entries.js'
+import { teamMemoryCount } from './services/memory-entry-store.js'
 import { softDeleteCredentials } from './task-credentials.js'
 import { taskRepoNotDeleted } from './task-visibility.js'
 import { revokeUserFromOpenTasks } from './user-revocation.js'
