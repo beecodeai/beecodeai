@@ -140,6 +140,9 @@ export function LocalPage({ standalone = false }: { standalone?: boolean }) {
   const daemon = status?.daemon
   const adb = status?.adb
   const adbState = adb?.state ?? 'not_ready'
+  const adbPresent = adb !== undefined
+  const serverState = server?.state
+  const daemonState = daemon?.state
   // 读不到本机状态（IPC 的 ServiceUnavailable）说明宿主进程已经不在，上一次读到的 state 只是旧值。
   // 这时按「未运行」展示：还给用户启动入口，也不再断言「服务在运行」——服务进程被杀掉时那句话是假的。
   const state: LocalServerState = error ? 'idle' : (server?.state ?? 'idle')
@@ -191,15 +194,15 @@ export function LocalPage({ standalone = false }: { standalone?: boolean }) {
    * getStatus 只读，轮询不会驱动 checkState；后台连上后卡片自己更新。
    */
   useEffect(() => {
-    if (!local || status?.server.state === 'installing') return
-    const running = status?.server.state === 'running' || status?.daemon?.state === 'running'
-    if (!running || !status?.adb) return
-    const delay = status.adb.state === 'connected' ? 30_000 : 2_000
+    if (!local || serverState === 'installing') return
+    const running = serverState === 'running' || daemonState === 'running'
+    if (!running || !adbPresent) return
+    const delay = adbState === 'connected' ? 30_000 : 2_000
     const timer = setInterval(() => {
       if (!document.hidden) void refresh()
     }, delay)
     return () => clearInterval(timer)
-  }, [local, status?.adb?.state, status?.server.state, status?.daemon?.state, refresh])
+  }, [local, adbPresent, adbState, serverState, daemonState, refresh])
 
   const runAction = useCallback(
     async (name: string, action: () => Promise<void>) => {

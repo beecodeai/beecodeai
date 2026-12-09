@@ -156,6 +156,7 @@ export function CreateTaskDialog() {
 
   // 草稿里已有的 @ 必须在打开时就同步进来：上面那个 effect 只在 open 变化时跑一次，
   // 那一刻编辑器还没拿到草稿正文，@ 提醒态会在带 @ 的草稿上误亮，直到用户再输入。
+  // biome-ignore lint/correctness/useExhaustiveDependencies: text 是触发条件：草稿正文到位后要重新同步 @ 提醒态
   useEffect(() => {
     if (!open || !hydrated) return
     const next = editorRef.current?.getMentionedAgentIds() ?? []

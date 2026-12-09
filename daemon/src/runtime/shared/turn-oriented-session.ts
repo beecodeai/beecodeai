@@ -54,6 +54,7 @@ export abstract class TurnOrientedSession implements IRuntimeSession {
 
   protected abstract launchTurn(text: string): Promise<void>
   protected abstract steer(text: string): Promise<boolean>
+  // biome-ignore lint/suspicious/noConfusingVoidType: 子类可以返回 void（无结果），void 在联合类型里是刻意的
   protected abstract doInterrupt(options?: InterruptOptions): Promise<InterruptOutcome | void>
   protected abstract doClose(): Promise<void>
 

@@ -136,6 +136,7 @@ export class CodeBuddyRuntimeSession extends TurnOrientedSession {
     return true
   }
 
+  // biome-ignore lint/suspicious/noConfusingVoidType: 子类可以返回 void（无结果），void 在联合类型里是刻意的
   protected async doInterrupt(options?: InterruptOptions): Promise<InterruptOutcome | void> {
     const turn = this.activeTurn
     if (turn === 0 || this.interruptedTurn === turn) return
