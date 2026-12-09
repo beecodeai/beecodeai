@@ -1,33 +1,32 @@
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
+import { execFileSync } from 'node:child_process'
+import { lstatSync, mkdtempSync, mkdirSync, readFileSync, readlinkSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
 import {
-	ensureManifestEntries,
-	MANIFEST_ENTRIES,
-	MANIFEST_LINKS,
-	manifestLine,
-	manifestLinkLine,
+	installArtifacts,
 	parseArgs,
 	readManifest,
 } from './install.mjs'
 
 const sha256 = (buffer) => createHash('sha256').update(buffer).digest('hex')
 
-/** 造一份合法的分发目录：MANIFEST.json + 三个文件。 */
+/** 造一份合法的分发目录：MANIFEST.json + 三个文件（libbun.so 用真实 zstd 压缩）。 */
 function makeArtifactDir(t) {
 	const dir = mkdtempSync(join(tmpdir(), 'libbun-install-'))
 	t.after(() => rmSync(dir, { recursive: true, force: true }))
-	const files = {
-		'libbun.so.zst': 'libbun-zst',
-		bun: 'bun-launcher',
-		'libbunhost.so': 'libbun-host',
-	}
-	for (const [name, content] of Object.entries(files)) {
-		writeFileSync(join(dir, name), content)
-	}
+	const plain = join(dir, 'libbun.so.plain')
+	writeFileSync(plain, 'libbun-shared')
+	execFileSync('zstd', ['-q', '-19', plain, '-o', join(dir, 'libbun.so.zst')])
+	rmSync(plain)
+	writeFileSync(join(dir, 'bun'), 'bun-launcher')
+	writeFileSync(join(dir, 'libbunhost.so'), 'libbun-host')
+	const files = ['libbun.so.zst', 'bun', 'libbunhost.so'].map((file) => {
+		const content = readFileSync(join(dir, file))
+		return { file, size: content.length, sha256: sha256(content) }
+	})
 	writeFileSync(
 		join(dir, 'MANIFEST.json'),
 		JSON.stringify({
@@ -35,35 +34,11 @@ function makeArtifactDir(t) {
 			target: 'aarch64-linux-android28',
 			buildId: 'aaaaaaaaaaaa',
 			canary: false,
-			files: Object.entries(files).map(([file, content]) => ({
-				file,
-				size: Buffer.byteLength(content),
-				sha256: sha256(content),
-			})),
+			files,
 		}),
 	)
 	return dir
 }
-
-test('manifest 行：文件用 \t 分隔可执行位，链接用 LINK: 前缀', () => {
-	assert.equal(manifestLine({ path: 'usr/bin/bun', executable: true }), 'usr/bin/bun\t1')
-	assert.equal(manifestLine({ path: 'usr/lib/libbun.so', executable: false }), 'usr/lib/libbun.so\t0')
-	assert.equal(manifestLinkLine({ path: 'usr/bin/bunx', target: 'bun' }), 'LINK:usr/bin/bunx\tbun')
-})
-
-test('ensureManifestEntries 一次补三件 + bunx 链接，且幂等', () => {
-	const before = 'usr/bin/node\t1\n'
-	const once = ensureManifestEntries(before)
-	assert.equal(once.added.length, MANIFEST_ENTRIES.length + MANIFEST_LINKS.length)
-	assert.ok(once.text.startsWith('usr/bin/node\t1\n'))
-	assert.ok(once.text.includes('usr/bin/bun\t1\n'))
-	assert.ok(once.text.includes('usr/lib/libbun.so\t0\n'))
-	assert.ok(once.text.includes('LINK:usr/bin/bunx\tbun\n'))
-
-	const twice = ensureManifestEntries(once.text)
-	assert.deepEqual(twice.added, [])
-	assert.equal(twice.text, once.text)
-})
 
 test('readManifest 只接受 canary=false 且三件 sha256 与清单一致', (t) => {
 	const dir = makeArtifactDir(t)
@@ -86,6 +61,22 @@ test('readManifest 拒绝 canary 构建', (t) => {
 	manifest.canary = true
 	writeFileSync(path, JSON.stringify(manifest))
 	assert.throws(() => readManifest(dir), /canary 应为 false/)
+})
+
+test('installArtifacts 落三件产物，并把 bunx 建成指向 bun 的软链', (t) => {
+	const dir = makeArtifactDir(t)
+	const runtime = join(dir, 'runtime')
+	mkdirSync(runtime, { recursive: true })
+	installArtifacts({ runtime, artifactDir: dir })
+
+	assert.equal(readFileSync(join(runtime, 'usr/bin/bun'), 'utf8'), 'bun-launcher')
+	assert.equal(statSync(join(runtime, 'usr/bin/bun')).mode & 0o777, 0o755)
+	assert.equal(readFileSync(join(runtime, 'usr/lib/libbun.so'), 'utf8'), 'libbun-shared')
+	assert.equal(statSync(join(runtime, 'usr/lib/libbun.so')).mode & 0o777, 0o644)
+	assert.equal(readFileSync(join(runtime, 'usr/lib/libbunhost.so'), 'utf8'), 'libbun-host')
+	const bunx = join(runtime, 'usr/bin/bunx')
+	assert.ok(lstatSync(bunx).isSymbolicLink(), 'bunx 必须是软链')
+	assert.equal(readlinkSync(bunx), 'bun')
 })
 
 test('parseArgs 要求 --runtime 与 --artifact-dir', () => {

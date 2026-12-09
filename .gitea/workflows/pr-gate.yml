@@ -65,6 +65,15 @@ jobs:
       - name: 死代码门禁（knip）
         run: node deploy/quality/run-quality-gate.mjs --repo . --report-only-death --baseline deploy/quality/baseline.json
 
+      # 文件行数：新文件不得超 500 行；已有文件不得跨过 500 行；已超限文件单次最多 +100 行。
+      # 规则与口径见 deploy/ci/README.md「质量门禁」。
+      - name: 行数门禁
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          test -n "${BASE_REF:-}" || { echo "FAIL: 缺少 base_ref，无法确定本次改动范围"; exit 1; }
+          node deploy/quality/run-quality-gate.mjs --repo . --report-only-length --base-ref "origin/${BASE_REF}"
+
       - name: 开源检查
         env:
           BASE_REF: ${{ github.base_ref }}

@@ -115,12 +115,17 @@ repositories {
 
 dependencies {
     serverImplementation 'com.github.luben:zstd-jni:1.5.7-12@aar'
+    // 运行时归档是 tar.zst：zstd 用现有 zstd-jni，tar 条目元数据由 commons-compress 读。
+    // 只挂 server 源集，standard 通道不背这份依赖。
+    serverImplementation 'org.apache.commons:commons-compress:1.27.1'
     implementation fileTree(include: ['*.jar'], dir: 'libs')
     implementation "androidx.appcompat:appcompat:$androidxAppCompatVersion"
     implementation "androidx.coordinatorlayout:coordinatorlayout:$androidxCoordinatorLayoutVersion"
     implementation "androidx.core:core-splashscreen:$coreSplashScreenVersion"
     implementation project(':capacitor-android')
     testImplementation "junit:junit:$junitVersion"
+    // RuntimeArchiveTest 用 TarArchiveOutputStream 构造 tar 夹具（server 源集用同一版本）。
+    testImplementation 'org.apache.commons:commons-compress:1.27.1'
     // 单元测试里的 org.json 是 android.jar 的桩（调用即抛），换成真实实现才能测 health 摘要。
     testImplementation "org.json:json:$jsonVersion"
     androidTestImplementation "androidx.test.ext:junit:$androidxJunitVersion"
