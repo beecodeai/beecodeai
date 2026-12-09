@@ -12,7 +12,7 @@
 
 ## 主机版：本机服务器，继续常驻
 
-主机版启动本机 Server 与 Daemon，需要前台服务、通知与唤醒锁；这部分见 `ServerRuntimeService` 与「本机服务器」页的「后台运行」卡。两版差异由 edition 决定，不是用户设置。
+主机版启动本机 Server 与 Daemon，需要前台服务、通知与唤醒锁；这部分见 `RuntimeSupervisorService` 与「本机服务器」页的「后台运行」卡。两版差异由 edition 决定，不是用户设置。
 
 ## 主机版：多个构建并存
 
@@ -22,14 +22,14 @@
 - qa：Server 9730–9829；其它 deployment：Server 9830–10829（部署代号哈希到 1000 个槽位，9830+slot）。
 - 非 prod 内部端口统一在 prod 之上：PG 5532–5631、Meili 7800–7899、adb 5137–5236；每次启动从 5532 / 7800 / 5137 往后找空闲，不落盘。
 - 只有 Server 会持久化：首次启动在区间内选一个空闲端口；选定值与首选不同时写 `files/data/ports.json`（内容只有 deployment + server，原子替换）。之后优先沿用选定值，**即使首选空闲也不搬回**；选定端口被别人占时删掉文件，从首选重新选。
-- 端口只在服务启动时解析一次，运行中不重新绑定。地址变化时本机页显示「端口 X 被占用，已改用 Y」，接入器配置同步；地址变化可能需要重登一次（会话 token 未迁移）。
+- 端口只在服务启动时解析一次（监护人进程里），运行中不重新绑定。地址变化时本机页显示「端口 X 被占用，已改用 Y」，接入器配置同步；地址变化可能需要重登一次（会话 token 未迁移）。
 - `ports.json` 不在备份白名单里；恢复备份后没有这个文件，走首选。写失败只记日志，本次仍用选中端口。
 - `dev` 不是可用部署代号；开发构建用稳定的有效代号（例如 `debug`）就会得到稳定的 Server 槽位。
-- adb server 端口通过 `ANDROID_ADB_SERVER_PORT` 注入运行环境，daemon 和 Agent shell 共用；端口只在 `:main` 里解析一次（`RuntimePorts.current()`）。接入器不再由 App 拉起进程：`:main` 把算好的 env 随 Intent 交给 `:daemon`，所以不存在「接入器拿着旧端口」的第二份推导。
-- 受管进程：`:server`（前台服务 + 通知 + 看护 + 备份编排）、`:servervm`（libbun 跑 Server bundle）、`:db`（libbun 跑 PGlite + 官方 PG wire，只监听 127.0.0.1）、`:search`（Meilisearch）、`:daemon`（接入器，libbun 跑 daemon bundle）、`:browser`（隐藏 WebView）都是清单里声明的 `android:process`，由 AMS 管理，不计入 Android 12+ 的幽灵进程名额。`:main` 用 `bindService` + 前台服务优先级托管它们；`:server` 再 `bindService` 绑 `:servervm` 和 `:db`（只 bind 不 start，绑定即生命周期边：`:server` 被杀时两个进程一起销毁，不留孤儿）。`:servervm` / `:db` 断开后各只重拉一次（与 `:search` 的 `searchRebinds` 同一套语义），第二次断开就停下并在本机页显示失败；`:db` 另有心跳看护：Bun 每 2 秒写一次 `data/tmp/pglite.heartbeat`，`:server` 每 5 秒 stat 一次，60 秒没有新写入就杀掉 `:db`，再由绑定断开触发同一次重拉。`runtime.pids` 只用于清理 App 真正拉起的原生子进程；这些受管进程不在其中。
+- adb server 端口通过 `ANDROID_ADB_SERVER_PORT` 注入运行环境，daemon 和 Agent shell 共用；端口只在监护人进程 `:supervisor` 里解析一次（`RuntimePorts.current()`）。接入器不再由 App 拉起进程：`:supervisor` 把算好的 env 随 Intent 交给 `:daemon`，所以不存在「接入器拿着旧端口」的第二份推导。
+- 受管进程：`:supervisor`（监护人：前台服务 + 通知 + 命令端点 + 备份编排）、`:server`（libbun 跑 Server bundle）、`:database`（libbun 跑 PGlite + 官方 PG wire，只监听 127.0.0.1）、`:search`（Meilisearch）、`:daemon`（接入器，libbun 跑 daemon bundle）、`:browser`（隐藏 WebView）都是清单里声明的 `android:process`，由 AMS 管理，不计入 Android 12+ 的幽灵进程名额。`:main` 只持有 UI 与命令通道；`:supervisor` 用 `bindService` 绑五个子进程（只 bind 不 start，绑定即生命周期边：`:supervisor` 被杀时子进程一起销毁，不留孤儿）。五个子进程共用同一套受管连接（`ManagedProcess`）：断开后只重拉一次，第二次断开就停下；失败语义按组件区分——`:server` 失败置服务失败并停接入器，`:database` 失败只标「数据库不可用」（服务仍运行、接入器不停），`:search` 失败只降级。`:database` 另有心跳看护：Bun 每 2 秒写一次 `data/tmp/pglite.heartbeat`，`:supervisor` 每 5 秒 stat 一次，60 秒没有新写入就杀掉 `:database`，再由绑定断开触发同一次重拉。`runtime.pids` 只用于清理 App 真正拉起的原生子进程；这些受管进程不在其中。
 - 本机页地址、PUBLIC_URL、健康检查、接入器配置都跟随 Server 端口；Web 侧从原生状态的 `server.loopbackUrl` 读取，不写死 9630。
 - 设备级边界：adbd / 无线调试目标是设备共享的，多个构建各自配对；物理屏幕同一时刻只有一个 App 在前台；同一 App 在工作资料/多用户里会算到同一段，不支持两个用户同时运行同一主机版。
-- 代码：`RuntimePorts`（区间/选定端口/内部扫描）、`LocalAddresses`（带端口的地址）、`LocalRuntimePlugin`（`loopbackUrl`/端口提示）、`ServerRuntimeService.runtimeEnvironment`（adb 端口）、`daemon/src/services/login-shell.ts`（Agent shell 透传）、`webapp/src/services/local-runtime.ts`（动态回环地址）。
+- 代码：`RuntimePorts`（区间/选定端口/内部扫描）、`LocalAddresses`（带端口的地址）、`LocalRuntimePlugin`（`loopbackUrl`/端口提示）、`RuntimeEnvironment.build`（adb 端口）、`daemon/src/services/login-shell.ts`（Agent shell 透传）、`webapp/src/services/local-runtime.ts`（动态回环地址）。
 
 ## 主机版：开机自启
 
@@ -38,7 +38,7 @@
 - 系统可能拦自启动：MIUI 等机型的开关在系统「应用信息」里；华为在「手机管家 → 应用启动管理」里（关闭自动管理后允许「自启动」和「后台活动」）。开关打开时，界面按平台把用户带到对应入口：华为打开手机管家，其余打开应用信息；只在 EMUI 13 实测，其他版本可能不同。
 - 用户点「停止」或「退出当前服务器」会同时关闭开关；失败页的「重启服务」和备份导出不会。
 - 边界：非 direct-boot 应用在解锁后才收到开机广播；强行停止（应用信息 → 结束运行）后系统不再投递，直到再次打开 App。
-- 代码：`BootReceiver`（开机/更新广播）、`AutoStart`（开关存储）、`ServerRuntimeService.hasUsableDaemonConfig`（接入配置判据）、`LocalRuntimePlugin`（`autoStart` / `setAutoStart` / `autoStartPlatform` / `openAutoStartSettings`）。
+- 代码：`BootReceiver`（开机/更新广播）、`AutoStart`（开关存储）、`RuntimeSupervisorService.hasUsableDaemonConfig`（接入配置判据）、`LocalRuntimePlugin`（`autoStart` / `setAutoStart` / `autoStartPlatform` / `openAutoStartSettings`）。
 
 ## 主机版：接入器版本与更新
 
@@ -59,7 +59,7 @@
 - 备份包含：`pg_dump` 导出的纯 SQL（归档内 `postgres.sql`，可恢复到 PGlite 与 PostgreSQL 17/18）、附件、会话消息（`daemon/beecodeai-dev.db` 与 `session-stores/`）、服务端密钥、`home/.ssh`。
 - 不包含：运行环境、搜索索引、构建缓存、日志、任务工作区（代码 clone）和任务级凭证文件；恢复后工作区需要重新拉取。
 - 文件写到手机公共下载目录 `下载/BeecodeAI/backup-<yyyyMMdd-HHmm>.enc`，用 OpenSSL 兼容的 AES-256-CBC（PBKDF2-HMAC-SHA256，200000 次）加密；密码不保存。
-- 导出会先停本机服务与接入器，导出结束后恢复；正在运行的任务会被中断。每次导出都新起一个 `:db`，导出结束进程销毁，不把 pg_dump 的会话副作用（prepared statement、被清空的 `search_path`）留给业务连接。
+- 导出会先停本机服务与接入器，导出结束后恢复；正在运行的任务会被中断。每次导出都新起一个 `:database`，导出结束进程销毁，不把 pg_dump 的会话副作用（prepared statement、被清空的 `search_path`）留给业务连接。
 - 卸载 App 不会删除公共下载目录里的备份文件。
 
 恢复不在产品内：App 读不到公共下载目录里的文件。需要恢复时由内部工具或测试/调试包按下面的命令处理（只证明备份内容完整，不代表正式包有用户可自助恢复的入口）：
@@ -72,18 +72,18 @@ tar xzf backup.tar.gz
 # 1. 解包 runtime/db/seed.zip（构建期种子，27 张表已建）成一份新的数据目录；
 #    用 unzip 解即可，目录条目要保留（pg_wal/archive_status 等空目录是启动必需的）：
 #    unzip -q runtime/db/seed.zip -d <新数据目录>
-# 2. 用 :db 打开这份副本（不要用空目录：空目录会跑 initdb，真机峰值 ~900MiB）
+# 2. 用 :database 打开这份副本（不要用空目录：空目录会跑 initdb，真机峰值 ~900MiB）
 # 3. 灌入未过滤的 postgres.sql
 psql -h 127.0.0.1 -p <port> -U postgres -d postgres \
   -v ON_ERROR_STOP=1 -f postgres.sql
-# 4. 停掉恢复用的 :db，再启动 App（新进程会话干净）
+# 4. 停掉恢复用的 :database，再启动 App（新进程会话干净）
 ```
 
-- 恢复基线是**种子 zip 解出来的副本**，不是空目录：dump 带 `--clean --if-exists`，会先删表再建。首启的自动初始化也是解这个 zip（`ServerRuntimeService.ensureDatabaseSeeded`），解完会校验 `PG_VERSION=18` 与 `global/pg_control`，缺任一项就报「种子不完整」而不启动 `:db`。
+- 恢复基线是**种子 zip 解出来的副本**，不是空目录：dump 带 `--clean --if-exists`，会先删表再建。首启的自动初始化也是解这个 zip（`DatabaseRuntime.ensureSeeded`），解完会校验 `PG_VERSION=18` 与 `global/pg_control`，缺任一项就报「种子不完整」而不启动 `:database`。
 - 目标 PostgreSQL 版本 17/18；psql 需支持 `\restrict`（16.16 / 18.7 实测可用，APK 自带 18.7）。
 - 不要把 `\restrict` / `\unrestrict` 按行过滤：`--inserts` 的文本保留真实换行，数据行可能以它们开头，按行过滤会删数据。
 
-代码位置：`webapp/android/app/src/server/java/com/beecodeai/app/server/BackupJob.java`（导出与加密）、`LocalRuntimePlugin.java`（`backupExport` / `backupStatus` / `backupCancel`）、`ServerRuntimeService.java`（导出期间的前台通知与 `START_STICKY` 空 intent 分支）、`webapp/src/pages/local/data-backup.tsx`（界面）。
+代码位置：`webapp/android/app/src/server/java/com/beecodeai/app/server/BackupJob.java`（导出与加密）、`LocalRuntimePlugin.java`（`exportBackup` / `getBackupStatus` / `cancelBackup`）、`RuntimeSupervisorService.java`（导出期间的前台通知与 `START_STICKY` 空 intent 分支）、`webapp/src/pages/local/data-backup.tsx`（界面）。
 
 ## Tailscale 网络
 
@@ -201,8 +201,8 @@ App 不自动发评论。
 - 标准版生命周期与重连：`webapp/src/services/app-lifecycle.ts`、`webapp/src/services/agent-client.ts`
 - WebSocket 建连超时/退避：`webapp/src/lib/sdk/ws-transport.ts`
 - 标准版原生入口（无前台服务）：`webapp/android/app/src/main/java/com/beecodeai/app/MainActivity.java`
-- 前台服务（主机版、接入器模式都跑它）：`webapp/android/app/src/server/java/com/beecodeai/app/server/ServerRuntimeService.java`
+- 前台服务 / 监护人进程（主机版、接入器模式都跑它）：`webapp/android/app/src/server/java/com/beecodeai/app/server/RuntimeSupervisorService.java`
 - 隐藏浏览器服务（控制 API、CDP 桥、虚拟显示器）：`webapp/android/app/src/server/java/com/beecodeai/app/server/AgentBrowserService.java`
 - 隐藏浏览器命令：`deploy/android-runtime/browser/browser.mjs`；技能：`deploy/android-runtime/skills/android-browser/SKILL.md`
 - 虚拟屏幕服务与 vtree 源码：`deploy/android-runtime/screen/`、`deploy/android-runtime/vision/vtree/`；命令：`deploy/android-runtime/screen/screen.mjs`
-- 本机控制面：App 主进程 `LocalControlServer`（新建，唯一对环境的控制端口）；技能：`deploy/android-runtime/skills/android-device-control/SKILL.md`
+- 本机控制面：监护人进程 `LocalControlServer`（唯一对环境的控制端口）；技能：`deploy/android-runtime/skills/android-device-control/SKILL.md`

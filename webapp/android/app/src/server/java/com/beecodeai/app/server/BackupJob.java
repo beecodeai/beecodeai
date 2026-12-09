@@ -49,7 +49,7 @@ import javax.crypto.spec.SecretKeySpec;
  * 卸载 App 会连数据目录一起删掉，这里把数据库、附件、会话、服务端密钥打成一份
  * OpenSSL 兼容的加密文件，落到手机的公共下载目录；恢复不在产品内（见 docs/android-app.md）。
  *
- * 跑在 ServerRuntimeService 的前台服务里：导出期间服务还在，只是 PG / Server / 接入器停掉，
+ * 跑在监护人进程里：导出期间服务还在，只是 PG / Server / 接入器停掉，
  * 通知复用同一条前台通知。phase 持久化到本地偏好，进程被杀后据此区分「没写完」和「已写完」。
  */
 final class BackupJob {
@@ -104,6 +104,10 @@ final class BackupJob {
     private BackupJob() {
     }
 
+    static boolean isRunning() {
+        return running;
+    }
+
     static void setListener(Listener next) {
         listener = next;
     }
@@ -123,7 +127,7 @@ final class BackupJob {
         if (password == null || password.length() < 8) {
             throw new Failure("BACKUP_PASSWORD_INVALID", "备份密码至少 8 位");
         }
-        if (!ServerRuntimeService.STATE_RUNNING.equals(ServerRuntimeService.state)) {
+        if (!RuntimeState.SERVER_RUNNING.equals(RuntimeState.serverState())) {
             throw new Failure("BACKUP_RUNTIME_BUSY", "本机服务没有运行，无法导出");
         }
         Context app = context.getApplicationContext();
@@ -236,14 +240,14 @@ final class BackupJob {
         boolean written = false;
         try {
             updatePhase(context, PHASE_STOPPING);
-            ServerRuntimeService.prepareForBackup();
-            waitPortClosed(RuntimePorts.current().postgres, 15_000);
+            BackupHost.prepareForBackup();
+            waitPortClosed(RuntimePorts.current().database, 15_000);
 
             updatePhase(context, PHASE_DUMPING);
-            ServerRuntimeService.startDatabaseForBackup();
+            BackupHost.startDatabaseForBackup();
             dumpDatabase(context, dump);
-            ServerRuntimeService.stopDatabaseForBackup();
-            waitPortClosed(RuntimePorts.current().postgres, 15_000);
+            BackupHost.stopDatabaseForBackup();
+            waitPortClosed(RuntimePorts.current().database, 15_000);
 
             buildStage(dataRoot, stage);
             updatePhase(context, PHASE_WRITING);
@@ -273,14 +277,14 @@ final class BackupJob {
                 displayPath = target.displayPath();
             }
         } catch (Cancelled cancelled) {
-            ServerRuntimeService.stopDatabaseForBackup();
+            BackupHost.stopDatabaseForBackup();
             if (target != null) target.abort();
             output = null;
             state = STATE_CANCELLED;
             error = null;
             lastResult = null;
         } catch (Failure failure) {
-            ServerRuntimeService.stopDatabaseForBackup();
+            BackupHost.stopDatabaseForBackup();
             if (target != null) target.abort();
             output = null;
             state = STATE_FAILED;
@@ -290,7 +294,7 @@ final class BackupJob {
             written = false;
         } catch (Throwable failure) {
             Log.e(TAG, "backup failed", failure);
-            ServerRuntimeService.stopDatabaseForBackup();
+            BackupHost.stopDatabaseForBackup();
             if (target != null) target.abort();
             output = null;
             state = STATE_FAILED;
@@ -304,8 +308,8 @@ final class BackupJob {
             running = false;
             cancelRequested = false;
             // 备份结束（成功/失败/取消）都恢复心跳看护；备份期间它是整体跳过的。
-            ServerRuntimeService.endBackup();
-            ServerRuntimeService.setBackupRestoring(false);
+            BackupHost.endBackup();
+            BackupHost.setRestoring(false);
             if (state == STATE_CANCELLED) restoreQuiet(context);
             persistNow(context);
             finishNotification();
@@ -322,11 +326,11 @@ final class BackupJob {
                 new File(root, "usr/bin/pg_dump").getAbsolutePath(),
                 "-Fp", "--inserts", "--clean", "--if-exists", "--no-owner", "--no-privileges",
                 "-w", "-h", "127.0.0.1",
-                "-p", String.valueOf(RuntimePorts.current().postgres),
+                "-p", String.valueOf(RuntimePorts.current().database),
                 "-U", "postgres", "-d", "postgres");
         ProcessBuilder builder = new ProcessBuilder(command);
         builder.directory(root);
-        builder.environment().putAll(ServerRuntimeService.runtimeEnvironment(root, dataRoot));
+        builder.environment().putAll(RuntimeEnvironment.build(root, dataRoot));
         Process process = null;
         try {
             process = builder.start();
@@ -422,7 +426,7 @@ final class BackupJob {
         command.add(dump.getName());
         ProcessBuilder builder = new ProcessBuilder(command);
         builder.directory(root);
-        builder.environment().putAll(ServerRuntimeService.runtimeEnvironment(root, dataRoot));
+        builder.environment().putAll(RuntimeEnvironment.build(root, dataRoot));
         Process tar = null;
         try {
             tar = builder.start();
@@ -484,12 +488,12 @@ final class BackupJob {
     }
 
     private static boolean restoreServer(Context context) {
-        ServerRuntimeService.start(context);
+        BackupHost.startService(context);
         long deadline = System.currentTimeMillis() + 180_000;
         while (System.currentTimeMillis() < deadline) {
-            String current = ServerRuntimeService.state;
-            if (ServerRuntimeService.STATE_RUNNING.equals(current)) return true;
-            if (ServerRuntimeService.STATE_FAILED.equals(current)) return false;
+            String current = RuntimeState.serverState();
+            if (RuntimeState.SERVER_RUNNING.equals(current)) return true;
+            if (RuntimeState.SERVER_FAILED.equals(current)) return false;
             if (cancelRequested) return false;
             try {
                 Thread.sleep(500);
@@ -503,9 +507,9 @@ final class BackupJob {
 
     private static void restoreQuiet(Context context) {
         try {
-            if (!ServerRuntimeService.STATE_RUNNING.equals(ServerRuntimeService.state)
-                    && !ServerRuntimeService.STATE_INSTALLING.equals(ServerRuntimeService.state)) {
-                ServerRuntimeService.start(context);
+            if (!RuntimeState.SERVER_RUNNING.equals(RuntimeState.serverState())
+                    && !RuntimeState.SERVER_INSTALLING.equals(RuntimeState.serverState())) {
+                BackupHost.startService(context);
             }
         } catch (Throwable failure) {
             Log.w(TAG, "restore after backup failed", failure);
@@ -515,20 +519,20 @@ final class BackupJob {
     private static void finishNotification() {
         // 直接用文字刷新，不走 refreshNotification：导出收尾时服务可能刚好在 running/installing
         // 之间切换，靠状态分支容易把导出文案留在通知栏里。
-        String normal = ServerRuntimeService.normalNotificationText();
-        Log.i(TAG, "finish notification: server=" + ServerRuntimeService.state + ", normal=" + normal);
+        String normal = BackupHost.normalNotificationText();
+        Log.i(TAG, "finish notification: server=" + RuntimeState.serverState() + ", normal=" + normal);
         if (normal != null) {
-            ServerRuntimeService.setBackupNotification(normal);
+            BackupHost.setNotification(normal);
             return;
         }
         if (lastResult != null && LAST_SERVICE_DOWN.equals(lastResult)) {
-            ServerRuntimeService.setBackupNotification("备份已保存，服务未启动");
+            BackupHost.setNotification("备份已保存，服务未启动");
         } else if (STATE_DONE.equals(state)) {
-            ServerRuntimeService.setBackupNotification("备份已保存");
+            BackupHost.setNotification("备份已保存");
         } else if (STATE_CANCELLED.equals(state)) {
-            ServerRuntimeService.setBackupNotification("已取消导出");
+            BackupHost.setNotification("已取消导出");
         } else if (STATE_FAILED.equals(state)) {
-            ServerRuntimeService.setBackupNotification("导出失败");
+            BackupHost.setNotification("导出失败");
         }
     }
 
@@ -539,10 +543,10 @@ final class BackupJob {
         if (PHASE_DUMPING.equals(next)) text = "正在导出备份 · 打包数据";
         if (PHASE_WRITING.equals(next)) text = "正在导出备份 · 写入文件";
         if (PHASE_RESTORING.equals(next)) {
-            ServerRuntimeService.setBackupRestoring(true);
+            BackupHost.setRestoring(true);
             text = "正在导出备份 · 恢复服务";
         }
-        ServerRuntimeService.setBackupNotification(text);
+        BackupHost.setNotification(text);
         notifyListener(false);
     }
 

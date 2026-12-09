@@ -609,8 +609,8 @@ final class AdbController {
     }
 
     private boolean runtimeActive() {
-        return ServerRuntimeService.STATE_RUNNING.equals(ServerRuntimeService.state)
-                || ServerRuntimeService.DAEMON_RUNNING.equals(ServerRuntimeService.daemonState);
+        return RuntimeState.SERVER_RUNNING.equals(RuntimeState.serverState())
+                || RuntimeState.DAEMON_RUNNING.equals(RuntimeState.daemonState());
     }
 
     private void registerWirelessObserver() {
@@ -817,7 +817,7 @@ final class AdbController {
             builder.directory(runtimeRoot);
             builder.redirectErrorStream(true);
             Map<String, String> env = builder.environment();
-            env.putAll(ServerRuntimeService.runtimeEnvironment(runtimeRoot, dataRoot));
+            env.putAll(RuntimeEnvironment.build(runtimeRoot, dataRoot));
             process = builder.start();
             final Process running = process;
             final ByteArrayOutputStream output = new ByteArrayOutputStream();

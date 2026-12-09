@@ -84,7 +84,7 @@ const REQUIRED_RUNTIME_FILES = [
 	'usr/lib/libmeilisearch.so',
 	'usr/lib/libbun.so',
 	'usr/lib/libbunhost.so',
-	// :db 的 bundle、wasm/data 资源与构建期种子。缺一个首启就起不来，构建阶段直接失败。
+	// :database 的 bundle、wasm/data 资源与构建期种子。缺一个首启就起不来，构建阶段直接失败。
 	'db/pglite-server.js',
 	'db/pglite.wasm',
 	'db/pglite.data',
@@ -1872,7 +1872,7 @@ function installCcusage({ runtimeRoot, archivePath }) {
  * Android 只有 /system/usr/share/zoneinfo/{tzdata,tz_version}（自有紧凑格式），没有 IANA 区域文件；
  * ccusage（Rust + jiff）解析 --timezone 时读 TZDIR 指向的目录，缺文件就报
  * "Invalid value for --timezone 'Asia/Shanghai'"。所以把 Debian 的 tzdata 解进运行时，
- * 并在 App 运行时环境里设 TZDIR（见 ServerRuntimeService.runtimeEnvironment）。
+ * 并在 App 运行时环境里设 TZDIR（见 RuntimeEnvironment.build）。
  */
 function installTimezone({ runtimeRoot, debPath }) {
 	const temp = mkdtempSync(join(tmpdir(), 'bee-tzdata-'))
@@ -1956,7 +1956,7 @@ export function assemble({
 	// Server 的静态目录（runtime/web）由安装器在首装时从同一份 assets/public 复制出来，
 	// WEB_ROOT 仍指向 runtime/web（省一份 APK 副本，解包后的磁盘占用不变）。
 
-	// 内置技能随 runtime 一起进 APK；ServerRuntimeService 在 data/home 建好后复制到 ~/.agents/skills。
+	// 内置技能随 runtime 一起进 APK；RuntimeProvisioner 在 data/home 建好后复制到 ~/.agents/skills。
 	log('复制内置技能')
 	cpSync(join(REPO_ROOT, 'deploy/android-runtime/skills'), join(runtimeRoot, 'skills'), { recursive: true })
 

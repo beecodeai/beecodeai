@@ -26,7 +26,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 /**
  * 安卓主机版的安装上报。
  *
- * 只在"需要解压/替换运行时"（首装、APK 升级、失败重试）时由 ServerRuntimeService 调用：
+ * 只在"需要解压/替换运行时"（首装、APK 升级、失败重试）时由 RuntimeProvisioner 调用：
  * 开始一条 /api/install/start，结束时一条 /api/install/end。协议与安装器一致（44818/44839）：
  * 13 个开始字段、成功 code=success、失败用 阶段.原因，10 秒单次请求预算、不重试。
  *

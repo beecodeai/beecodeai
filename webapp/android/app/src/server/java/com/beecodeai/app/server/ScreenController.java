@@ -69,7 +69,7 @@ public final class ScreenController {
         }
     }
 
-    /** 全局唯一：ServerRuntimeService.onCreate 初始化，插件和 CLI 都读这一份。 */
+    /** 全局唯一：DeviceRuntime 初始化，插件和 CLI 都读这一份。 */
     public static void init(Context context, File adbBinary, File runtimeRoot, File dataRoot) {
         if (instance == null) {
             synchronized (ScreenController.class) {
@@ -377,7 +377,7 @@ public final class ScreenController {
     private Process adb(List<String> args) throws Exception {
         ProcessBuilder builder = new ProcessBuilder(args);
         builder.redirectErrorStream(true);
-        builder.environment().putAll(ServerRuntimeService.runtimeEnvironment(runtimeRoot, dataRoot));
+        builder.environment().putAll(RuntimeEnvironment.build(runtimeRoot, dataRoot));
         return builder.start();
     }
 

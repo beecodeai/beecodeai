@@ -380,7 +380,7 @@ static int beeExecNativeInternal(const char *path, char *const argv[], char *con
 	 * https 握手没有 CA。GIT_EXEC_PATH 不在这里补：核心 `bin/git` 是安装期生成的包装脚本，
 	 * 自己按核心前缀给（见 RuntimeInstaller.ensureGitShim），补在这里会变成第二个来源，
 	 * 并且会盖掉包装里的值。
-	 * 路径模板与 App 的 ServerRuntimeService.runtimeEnvironment 同一套（核心前缀 + 固定子路径）。
+	 * 路径模板与 App 的 RuntimeEnvironment.build 同一套（核心前缀 + 固定子路径）。
 	 */
 	if (!userTarget) {
 		static const char *coreEnvEntries[] = {

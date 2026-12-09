@@ -5,7 +5,7 @@ import { Client } from 'pg'
 import { afterEach, describe, expect, it } from 'vitest'
 
 /**
- * :db 的通道合同（任务 45637）。三条都跑在官方 pglite-socket 上，靠仓库里的
+ * :database 的通道合同（任务 45637）。三条都跑在官方 pglite-socket 上，靠仓库里的
  * patchedDependencies 让它们成立；补丁被上游覆盖或打不上时，用例会直接挂。
  */
 const handles: Array<{ close: () => Promise<void> }> = []

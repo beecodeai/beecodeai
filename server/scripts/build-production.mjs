@@ -20,7 +20,7 @@ const output = outputIndex >= 0 ? process.argv[outputIndex + 1] : 'dist'
 // 显式环境变量优先，验收包用它指向 QA/本地；不新开运行期配置。
 const deploymentIndex = process.argv.indexOf('--deployment')
 const deployment = deploymentIndex >= 0 ? process.argv[deploymentIndex + 1] : 'prod'
-// APK 运行时需要 :db 的独立 bundle、wasm 资源与构建期种子；桌面/容器构建不传这个参数。
+// APK 运行时需要 :database 的独立 bundle、wasm 资源与构建期种子；桌面/容器构建不传这个参数。
 const pgliteDbIndex = process.argv.indexOf('--pglite-db')
 const pgliteDbDir = pgliteDbIndex >= 0 ? resolve(process.argv[pgliteDbIndex + 1]) : null
 const siteApiOrigin = (
@@ -138,7 +138,7 @@ writeFileSync(
 )
 
 /**
- * :db 的独立产物：单文件 bundle + PGlite 的 wasm/data 资源 + 构建期种子。
+ * :database 的独立产物：单文件 bundle + PGlite 的 wasm/data 资源 + 构建期种子。
  *
  * 资源必须与 bundle 同目录：PGlite 用 import.meta.url 找它们，打进 APK 后没有 node_modules。
  * 种子用与 Server 完全同一套 migrateServerDatabase 生成，设备首启只复制目录、不跑 initdb

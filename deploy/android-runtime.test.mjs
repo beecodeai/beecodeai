@@ -654,7 +654,7 @@ test('verifyRuntime 通过：迁移齐全、可执行位一致、链接可解析
 	assert.doesNotThrow(() => verifyRuntime({ runtimeRoot, lock: EMPTY_VISION_LOCK }))
 })
 
-test('verifyRuntime 要求 :db 的 bundle、资源与种子齐全', (t) => {
+test('verifyRuntime 要求 :database 的 bundle、资源与种子齐全', (t) => {
 	const missingSeed = makeRuntime(t, (root) => {
 		rmSync(join(root, 'db/seed.zip'))
 	})
@@ -783,7 +783,7 @@ function makeRuntime(t, mutate) {
 	write(join(runtimeRoot, 'usr/share/zoneinfo/Asia/Shanghai'), 'TZif')
 	write(join(runtimeRoot, 'daemon/index.js'), 'daemon')
 	write(join(runtimeRoot, 'server/drizzle/0014_brave_legion.sql'), '-- sql')
-	// :db 的 bundle、wasm/data 资源与构建期种子（任务 45637）。
+	// :database 的 bundle、wasm/data 资源与构建期种子（任务 45637）。
 	write(join(runtimeRoot, 'db/pglite-server.js'), 'bundle')
 	write(join(runtimeRoot, 'db/pglite.wasm'), 'wasm')
 	write(join(runtimeRoot, 'db/pglite.data'), 'data')

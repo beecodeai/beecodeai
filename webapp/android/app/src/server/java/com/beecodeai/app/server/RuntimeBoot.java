@@ -1,0 +1,224 @@
+package com.beecodeai.app.server;
+
+import android.content.Context;
+import android.util.Log;
+
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.security.SecureRandom;
+
+/**
+ * 本机服务启动流水线：准备运行环境 → 自检 → Database → Search → Server → 接入器。
+ *
+ * <p>为什么单独一个类：启动顺序和失败收口是独立职责，不该和「期望状态收敛」混在控制器里。
+ * 每一步之前检查取消信号；用户停止后不再把「未启动」改写成失败。失败时收掉本轮拉起的组件，
+ * desired 由控制器保留/清除，等待重试。
+ */
+final class RuntimeBoot {
+    interface Callbacks {
+        void onStateChanged();
+
+        /** 取消收口：控制器清 desired 并决定是否结束前台服务。 */
+        void onStopped();
+
+        /** 失败收口：控制器清 desired。 */
+        void onFailed();
+    }
+
+    private final Context context;
+    private final RuntimeProvisioner provisioner;
+    private final DatabaseRuntime database;
+    private final SearchRuntime search;
+    private final ServerRuntime server;
+    private final DaemonRuntime daemon;
+    private final DeviceRuntime device;
+    private final Callbacks callbacks;
+
+    RuntimeBoot(Context context, RuntimeProvisioner provisioner, DatabaseRuntime database,
+                SearchRuntime search, ServerRuntime server, DaemonRuntime daemon,
+                DeviceRuntime device, Callbacks callbacks) {
+        this.context = context;
+        this.provisioner = provisioner;
+        this.database = database;
+        this.search = search;
+        this.server = server;
+        this.daemon = daemon;
+        this.device = device;
+        this.callbacks = callbacks;
+    }
+
+    /** 跑完整条流水线；返回 false 表示取消或失败，状态已写好。 */
+    boolean start(RuntimeExec.Cancel cancel) {
+        RuntimeState.setServer(RuntimeState.SERVER_INSTALLING, "正在准备运行环境…");
+        callbacks.onStateChanged();
+        // CPU/WiFi 唤醒锁：这是运行时保活的产品语义，只在真正启动本机服务时获取。
+        device.ensureInfrastructure();
+        String phase = "runtime";
+        FileOutputStream log = null;
+        try {
+            log = RuntimeLog.open(context);
+            RuntimeLog.write(log, "\n===== start " + RuntimeLog.now() + " =====");
+            File root = provisioner.prepare(cancel, true, log);
+            RuntimeProvisioner.Failed portFailure = provisioner.checkPorts(server);
+            if (portFailure != null) throw portFailure;
+            if (cancelled(cancel)) return abort();
+            // 自检命令用相对 runtime 根的短路径，日志里只出现一次完整路径。
+            RuntimeState.setServer(RuntimeState.SERVER_INSTALLING, "运行环境已就绪，正在自检…");
+            callbacks.onStateChanged();
+            RuntimeSelfCheck.run(context, root, log);
+            if (cancelled(cancel)) return abort();
+
+            File dataRoot = RuntimeExec.dataRoot(context);
+            phase = "database";
+            RuntimeState.setServerDetail("正在启动数据库…");
+            callbacks.onStateChanged();
+            try {
+                database.start(root, true, log);
+            } catch (IOException seedError) {
+                // 种子缺失/不完整：说清是哪一种，别落到通用的「启动时出现异常」。
+                String reason = String.valueOf(seedError.getMessage());
+                throw new RuntimeProvisioner.Failed("database.start_failed", reason, reason);
+            }
+            database.startWatchdog();
+            // 90s：心跳看护在 60s 判启动卡死并杀进程重拉一次，留 30s 给新进程起来。
+            if (!RuntimeExec.waitForPort("127.0.0.1", RuntimePorts.current().database,
+                    90_000, cancel)) {
+                if (cancelled(cancel)) return abort();
+                throw new RuntimeProvisioner.Failed("database.ready_timeout",
+                        "数据库启动超时", "数据库启动超时");
+            }
+            if (cancelled(cancel)) return abort();
+            RuntimeLog.write(log, "database ready on 127.0.0.1:" + RuntimePorts.current().database);
+
+            phase = "search";
+            RuntimeState.setServerDetail("正在启动搜索…");
+            callbacks.onStateChanged();
+            // 搜索是可选能力：Meilisearch 起不来只降级，不阻断 Server。
+            if (!search.start(root, dataRoot, log)) {
+                RuntimeState.markSearchUnavailable();
+                RuntimeLog.write(log, "meilisearch unavailable, search degraded");
+            }
+            if (cancelled(cancel)) return abort();
+
+            phase = "server";
+            RuntimeState.setServerDetail("正在启动服务…");
+            callbacks.onStateChanged();
+            RuntimeState.bootstrapCode = ensureBootstrapCode(dataRoot);
+            server.start(root, dataRoot, RuntimeState.bootstrapCode,
+                    InstallReporter.ensureServerId(dataRoot), log);
+            if (!server.waitForHealth(RuntimePorts.current().server, 90_000, cancel)) {
+                if (cancelled(cancel)) return abort();
+                boolean alive = server.isAlive();
+                throw new RuntimeProvisioner.Failed(
+                        alive ? "server.ready_timeout" : "server.start_failed",
+                        alive ? "服务启动超时" : "服务启动后退出",
+                        alive ? "服务启动超时" : "服务进程已退出");
+            }
+            if (cancelled(cancel)) return abort();
+            // HTTP 已经能答：先让本机页看到「运行中」和五星卡，再去等数据库/初始化就绪。
+            RuntimeState.setServer(RuntimeState.SERVER_RUNNING, "服务启动中");
+            callbacks.onStateChanged();
+            // 端口段可能从首选段切到后备段：host=server 模式下 daemon 配置的 serverUrl 要跟着
+            // 当前 PUBLIC_URL 走，否则接入器连的是旧端口。
+            daemon.syncServerUrl(dataRoot, log);
+            String health = server.waitForReady(RuntimePorts.current().server, 30_000, cancel);
+            if (cancelled(cancel)) return abort();
+            boolean ready = ServerRuntime.isReady(health);
+            if (daemon != null && daemon.ensureConfigured(dataRoot, log, true)) {
+                RuntimeState.setDaemon(RuntimeState.DAEMON_STARTING, "正在接入服务器…");
+                callbacks.onStateChanged();
+                daemon.launch(root, dataRoot, log);
+            }
+            BackupJob.onServerRunning(context);
+            RuntimeState.setServer(RuntimeState.SERVER_RUNNING, RuntimeState.runningDetail());
+            RuntimeLog.write(log, "server ready on 127.0.0.1:" + RuntimePorts.current().server
+                    + " (ready=" + ready + "), bootstrap code " + RuntimeState.bootstrapCode);
+            callbacks.onStateChanged();
+            if (ready) {
+                provisioner.reportSuccess();
+            } else {
+                provisioner.reportNotReady(health);
+            }
+            // adb 随运行时一起解压，运行环境就绪后才可能可用。
+            AdbController adb = AdbController.get(context);
+            adb.startDiscovery();
+            adb.refresh(true);
+            adb.startWatchdog();
+            return true;
+        } catch (RuntimeProvisioner.Cancelled cancelled) {
+            return abort();
+        } catch (RuntimeProvisioner.Failed failure) {
+            fail(failure);
+            return false;
+        } catch (Throwable error) {
+            if (cancelled(cancel)) return abort();
+            Log.e("BeeRuntimeBoot", "runtime failed", error);
+            RuntimeLog.append(context, "FATAL 启动时出现异常 " + error);
+            fail(new RuntimeProvisioner.Failed(RuntimeProvisioner.phaseCode(phase),
+                    "启动时出现异常", "运行环境启动失败，请查看日志"));
+            return false;
+        } finally {
+            closeQuietly(log);
+        }
+    }
+
+    private boolean cancelled(RuntimeExec.Cancel cancel) {
+        return cancel.cancelled() || provisioner.isAborted();
+    }
+
+    private boolean abort() {
+        if (!provisioner.isAborted()) {
+            provisioner.reportInterrupted();
+            RuntimeState.markServerStopped();
+        }
+        stopStartedComponents();
+        callbacks.onStopped();
+        return false;
+    }
+
+    private void fail(RuntimeProvisioner.Failed failure) {
+        RuntimeLog.append(context, "FATAL " + failure.getMessage());
+        RuntimeState.setServer(RuntimeState.SERVER_FAILED, failure.getMessage());
+        provisioner.reportFailure(failure.code);
+        stopStartedComponents();
+        callbacks.onFailed();
+    }
+
+    /** 失败/取消都收掉本轮拉起（或已在跑）的组件：不留半启动的运行时。 */
+    private void stopStartedComponents() {
+        if (server.isAlive() || server.isBound()) server.stop();
+        if (search.isAlive()) search.stop();
+        if (database.isAlive()) database.stop();
+        if (device != null) device.stopBrowser();
+        if (daemon != null && (daemon.isAlive() || daemon.isBound())) daemon.stopForReconcile();
+        RuntimeExec.killChildren();
+    }
+
+    /** 首次登录码：生成一次后落盘，后续启动复用。 */
+    private static String ensureBootstrapCode(File dataRoot) throws Exception {
+        File file = new File(dataRoot, "bootstrap-code");
+        if (file.isFile()) {
+            String existing = new String(java.nio.file.Files.readAllBytes(file.toPath()),
+                    StandardCharsets.UTF_8).trim();
+            if (existing.length() == 8) return existing;
+        }
+        String alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+        StringBuilder code = new StringBuilder();
+        SecureRandom random = new SecureRandom();
+        for (int i = 0; i < 8; i++) code.append(alphabet.charAt(random.nextInt(alphabet.length())));
+        java.nio.file.Files.write(file.toPath(), code.toString().getBytes(StandardCharsets.UTF_8));
+        file.setReadable(true, true);
+        file.setWritable(true, true);
+        return code.toString();
+    }
+
+    private static void closeQuietly(FileOutputStream log) {
+        if (log == null) return;
+        try {
+            log.close();
+        } catch (Exception ignored) {
+        }
+    }
+}

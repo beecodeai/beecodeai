@@ -66,7 +66,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
  *
  * <p>为什么是独立进程：WebView 的 devtools 调试是进程级开关，和 App UI 同进程会把界面也暴露给 CDP
  * （任务 44722 的边界）。{@code :browser} 用 {@link WebView#setDataDirectorySuffix} 和数据目录隔离，
- * 由 {@link ServerRuntimeService} 用 {@code BIND_ABOVE_CLIENT} 绑定，拿到前台服务优先级。
+ * 由 {@link DeviceRuntime} 用 {@code BIND_ABOVE_CLIENT} 绑定，拿到前台服务优先级。
  *
  * <p>控制 API 和 CDP 桥都只监听 127.0.0.1：控制 API 用 App 内部文件
  * {@code getFilesDir()/browser-internal.json} 里的 controlToken 鉴权（不是发现文件，环境里的 CLI 不读它，
@@ -203,7 +203,7 @@ public class AgentBrowserService extends Service {
 
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
-        // 进程被杀后由 ServerRuntimeService 的 ServiceConnection 重新拉起；这里不主动重建实例，
+        // 进程被杀后由 DeviceRuntime 的受管连接重新拉起；这里不主动重建实例，
         // 实例按需创建（start/acquire 才建），空转只占控制面。
         return START_NOT_STICKY;
     }

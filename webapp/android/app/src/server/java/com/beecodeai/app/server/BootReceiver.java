@@ -26,11 +26,11 @@ public class BootReceiver extends BroadcastReceiver {
         try {
             if (HostMode.DAEMON.equals(HostMode.read(context))) {
                 // 接入模式没有可用配置时不要拉起一个马上停掉的前台服务。
-                if (!ServerRuntimeService.hasUsableDaemonConfig(context)) return;
-                ServerRuntimeService.startDaemonOnly(context);
+                if (!RuntimeSupervisorService.hasUsableDaemonConfig(context)) return;
+                RuntimeSupervisorService.startDaemonOnly(context);
                 return;
             }
-            ServerRuntimeService.start(context);
+            RuntimeSupervisorService.start(context);
         } catch (Throwable error) {
             Log.w(TAG, "start on " + action + " failed", error);
         }

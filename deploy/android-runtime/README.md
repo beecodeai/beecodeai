@@ -286,7 +286,7 @@ Android 没有 `/etc/resolv.conf`，静态 Go 会回退到 `127.0.0.1:53` 直接
 
 ### DNS 契约（按跑法区分）
 
-`resolv.conf` 的唯一写者是 `ServerRuntimeService` 里的 `RuntimeDns`：网络回调只投递刷新任务，
+`resolv.conf` 的唯一写者是 `RuntimeProvisioner` 持有的 `RuntimeDns`：网络回调只投递刷新任务，
 所有写入走同一个串行执行器（实时读状态 → 临时文件 + rename）。刷新触发有三个：网络回调（权威来源）、
 服务启动（兜底）、兼容层 exec 前的 `snap`（补充确认，1 秒超时）。socket 名是
 `bee-dns.<包名>.<userId>`（同一用户内稳定），由 App 写在 `$PREFIX/var/bee-dns.name`。

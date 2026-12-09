@@ -23,7 +23,7 @@ interface ServerHealthStore {
  * 全局唯一的服务端健康轮询结果（SSOT）。
  *
  * 只做界面展示：首屏告警、本机页、启动分流都读它；它不触发任何原生启动动作
- * （接入器的启动在原生 runRuntime 里，见 ServerRuntimeService）。
+ * （接入器的启动由监护人进程按期望状态拉起，见 RuntimeController）。
  */
 export const useServerHealthStore = create<ServerHealthStore>()((set) => ({
   health: null,

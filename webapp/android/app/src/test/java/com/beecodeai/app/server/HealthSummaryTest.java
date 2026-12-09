@@ -13,26 +13,26 @@ public class HealthSummaryTest {
     @Test
     public void includesStateAndError() {
         assertEquals("state=database_unavailable error=connection_refused",
-                ServerRuntimeService.healthSummary(
+                ServerRuntime.healthSummary(
                         "{\"state\":\"database_unavailable\",\"error\":\"connection_refused\",\"ready\":false}"));
     }
 
     @Test
     public void omitsNullError() {
         assertEquals("state=database_initializing",
-                ServerRuntimeService.healthSummary(
+                ServerRuntime.healthSummary(
                         "{\"state\":\"database_initializing\",\"error\":null,\"ready\":false}"));
     }
 
     @Test
     public void unreachableWhenNoUsableResponse() {
-        assertEquals("state=unreachable", ServerRuntimeService.healthSummary(null));
-        assertEquals("state=unreachable", ServerRuntimeService.healthSummary(""));
-        assertEquals("state=unreachable", ServerRuntimeService.healthSummary("not json"));
+        assertEquals("state=unreachable", ServerRuntime.healthSummary(null));
+        assertEquals("state=unreachable", ServerRuntime.healthSummary(""));
+        assertEquals("state=unreachable", ServerRuntime.healthSummary("not json"));
     }
 
     @Test
     public void emptyWhenOldServerHasNoState() {
-        assertNull(ServerRuntimeService.healthSummary("{\"ready\":true}"));
+        assertNull(ServerRuntime.healthSummary("{\"ready\":true}"));
     }
 }

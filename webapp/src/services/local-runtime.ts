@@ -175,15 +175,16 @@ export interface LocalLogPreviewSegment extends LocalLogSegment {
 }
 
 export interface LocalRuntimePlugin {
-  getStatus(): Promise<LocalRuntimeStatus>
+  /** 运行时状态快照；只读，不启动运行时。 */
+  getRuntimeStatus(): Promise<LocalRuntimeStatus>
   /** 虚拟屏幕 / 浏览器状态；原生侧 1.5 秒超时后按不可用返回。 */
-  status(): Promise<LocalViewerStatus>
+  getViewerStatus(): Promise<LocalViewerStatus>
   /** 只读：没画面时返回 null，不创建屏幕、不启动浏览器；原生侧 2 秒超时。 */
   startViewer(options: { source: LocalViewerSource }): Promise<{ streamUrl: string | null }>
   /** 停止编码、释放查看器；原生侧 2 秒超时。 */
   stopViewer(options: { source: LocalViewerSource }): Promise<void>
-  startServer(): Promise<void>
-  stopServer(): Promise<void>
+  startRuntime(): Promise<void>
+  stopRuntime(): Promise<void>
   /**
    * 配置码接入：预校验 + enroll 成功后写配置并拉起接入器。
    * host=server 时只为本机服务器写接入器配置，不切接入模式。
@@ -193,7 +194,7 @@ export interface LocalRuntimePlugin {
     name?: string
   }>
   /** 刷新电脑名称与连接结论；checked=false 表示服务端这次没查到（网络失败）。 */
-  refreshComputerInfo(): Promise<{
+  refreshDaemonInfo(): Promise<{
     computerId: number
     name: string
     link: LocalDaemonLink
@@ -241,9 +242,9 @@ export interface LocalRuntimePlugin {
     bytes: number
     format: string
   }>
-  backupExport(options: { password: string }): Promise<void>
-  backupStatus(): Promise<LocalBackupStatus>
-  backupCancel(): Promise<void>
+  exportBackup(options: { password: string }): Promise<void>
+  getBackupStatus(): Promise<LocalBackupStatus>
+  cancelBackup(): Promise<void>
   openAppSettings(): Promise<void>
 }
 
@@ -297,14 +298,14 @@ function ensureAvailable(): void {
 export const localRuntime = {
   status: async (): Promise<LocalRuntimeStatus> => {
     ensureAvailable()
-    const status = await LocalRuntime.getStatus()
+    const status = await LocalRuntime.getRuntimeStatus()
     knownLocalServerUrl = resolveLocalServerUrl(status.server)
     return status
   },
   /** 两个画面入口的状态；读不到时页面按未打开 / 不可用展示。 */
   viewerStatus: async (): Promise<LocalViewerStatus> => {
     ensureAvailable()
-    return LocalRuntime.status()
+    return LocalRuntime.getViewerStatus()
   },
   /** 拿查看器的流地址；null = 现在没有画面（未打开 / 不可用 / 不支持）。 */
   startViewer: async (source: LocalViewerSource): Promise<string | null> => {
@@ -318,11 +319,11 @@ export const localRuntime = {
   },
   startServer: async (): Promise<void> => {
     ensureAvailable()
-    await LocalRuntime.startServer()
+    await LocalRuntime.startRuntime()
   },
   stopServer: async (): Promise<void> => {
     ensureAvailable()
-    await LocalRuntime.stopServer()
+    await LocalRuntime.stopRuntime()
   },
   connectDaemon: async (code: string, host: 'server' | 'daemon' = 'daemon') => {
     ensureAvailable()
@@ -330,7 +331,7 @@ export const localRuntime = {
   },
   refreshComputerInfo: async () => {
     ensureAvailable()
-    return LocalRuntime.refreshComputerInfo()
+    return LocalRuntime.refreshDaemonInfo()
   },
   startDaemon: async (): Promise<void> => {
     ensureAvailable()
@@ -408,15 +409,15 @@ export const localRuntime = {
   },
   backupExport: async (password: string): Promise<void> => {
     ensureAvailable()
-    await LocalRuntime.backupExport({ password })
+    await LocalRuntime.exportBackup({ password })
   },
   backupStatus: async (): Promise<LocalBackupStatus> => {
     ensureAvailable()
-    return LocalRuntime.backupStatus()
+    return LocalRuntime.getBackupStatus()
   },
   backupCancel: async (): Promise<void> => {
     ensureAvailable()
-    await LocalRuntime.backupCancel()
+    await LocalRuntime.cancelBackup()
   },
   openAppSettings: async (): Promise<void> => {
     ensureAvailable()
