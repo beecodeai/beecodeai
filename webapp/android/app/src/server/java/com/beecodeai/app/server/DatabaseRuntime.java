@@ -238,7 +238,12 @@ final class DatabaseRuntime {
                         throw new IOException("无法创建目录：" + dir);
                     }
                     try (OutputStream out = new FileOutputStream(target)) {
-                        zip.transferTo(out);
+                        // InputStream.transferTo 是 Java 9/Android 33+；Android 10 没有，手写拷贝。
+                        byte[] buffer = new byte[64 * 1024];
+                        int read;
+                        while ((read = zip.read(buffer)) >= 0) {
+                            out.write(buffer, 0, read);
+                        }
                     }
                     zip.closeEntry();
                 }
