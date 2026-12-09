@@ -2,17 +2,16 @@
 /**
  * 把内置 Meilisearch 装进 Android runtime assets 树。
  *
- * 产物由 deploy/meilisearch-android/build.mjs 生成；这里只做三件事：
+ * 产物由 deploy/meilisearch-android/build.mjs 生成；这里只做两件事：
  * 1. 拷贝共享库到 <runtime>/usr/lib/libmeilisearch.so（不需要可执行位）；
- * 2. 拷贝 MIT 许可到 <runtime>/usr/share/licenses/meilisearch/LICENSE.md；
- * 3. 确保 manifest.txt 登记这两个文件——RuntimeInstaller 只安装 manifest 里有的条目，
- *    漏登记等于没打包（这一步最容易漏，本地手工验证时 manifest 可能是旧的、恰好还能用）。
+ * 2. 拷贝 MIT 许可到 <runtime>/usr/share/licenses/meilisearch/LICENSE.md。
+ * 运行树随后由 android-runtime/build.mjs 打成一个 tar.zst，不再需要单独的安装清单。
  *
  * 用法：node deploy/meilisearch-android/install.mjs --runtime <assets/runtime> [--artifact <path>]
  */
 
 import { createHash } from 'node:crypto'
-import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 
@@ -23,35 +22,10 @@ export const ARTIFACT_NAME = 'libmeilisearch.so'
 export const ARTIFACT_IN_RUNTIME = 'usr/lib/libmeilisearch.so'
 export const LICENSE_IN_RUNTIME = 'usr/share/licenses/meilisearch/LICENSE.md'
 
-/** manifest 行：路径 + 是否可执行（1/0）。 */
-export const MANIFEST_ENTRIES = [
-	{ path: ARTIFACT_IN_RUNTIME, executable: false },
-	{ path: LICENSE_IN_RUNTIME, executable: false },
-]
-
 export class InstallError extends Error {}
 
 function fail(message) {
 	throw new InstallError(message)
-}
-
-export function manifestLine(entry) {
-	return `${entry.path}\t${entry.executable ? '1' : '0'}`
-}
-
-/** 幂等地补 manifest 条目：已有的不动，缺的追加；返回新文本与新增条目。 */
-export function ensureManifestEntries(text, entries = MANIFEST_ENTRIES) {
-	const lines = text.length === 0 ? [] : text.replace(/\n$/, '').split('\n')
-	const existing = new Set(lines)
-	const added = []
-	for (const entry of entries) {
-		const line = manifestLine(entry)
-		if (existing.has(line)) continue
-		lines.push(line)
-		existing.add(line)
-		added.push(line)
-	}
-	return { text: `${lines.join('\n')}\n`, added }
 }
 
 export function sha256(buffer) {
@@ -113,13 +87,6 @@ function main() {
 		fail(`产物 sha256 与 build-info.json 不一致：${artifactSha} != ${buildInfo.sha256}`)
 	}
 
-	if (!existsSync(join(options.runtime, 'manifest.txt'))) {
-		fail(
-			`${options.runtime} 里没有 manifest.txt。先把 runtime 树准备好并生成 manifest` +
-				'（node webapp/scripts/build-runtime-manifest.mjs --runtime <runtime> --prefix <termux prefix>）',
-		)
-	}
-
 	const artifactTarget = join(options.runtime, ARTIFACT_IN_RUNTIME)
 	mkdirSync(dirname(artifactTarget), { recursive: true })
 	copyFileSync(artifact, artifactTarget)
@@ -130,19 +97,9 @@ function main() {
 	mkdirSync(dirname(licenseTarget), { recursive: true })
 	copyFileSync(join(HERE, 'LICENSE.md'), licenseTarget)
 
-	const manifestPath = join(options.runtime, 'manifest.txt')
-	const before = readFileSync(manifestPath, 'utf8')
-	const { text, added } = ensureManifestEntries(before)
-	if (added.length > 0) writeFileSync(manifestPath, text)
-
 	console.log(`[meilisearch-install] 版本 ${version}，sha256 ${artifactSha}`)
 	console.log(`[meilisearch-install] 共享库：${artifactTarget}`)
 	console.log(`[meilisearch-install] 许可：${licenseTarget}`)
-	console.log(
-		added.length > 0
-			? `[meilisearch-install] manifest 新增 ${added.length} 条：${added.join(', ')}`
-			: '[meilisearch-install] manifest 已登记，无改动',
-	)
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {

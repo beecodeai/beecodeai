@@ -72,7 +72,7 @@ final class RuntimeProvisioner {
         File root;
         try {
             root = RuntimeInstaller.ensureInstalled(context, gen,
-                    (done, total) -> lastProgressAt = System.currentTimeMillis(),
+                    done -> lastProgressAt = System.currentTimeMillis(),
                     () -> cancel.cancelled() || abort);
         } catch (RuntimeInstaller.CancelledException ignored) {
             throw new Cancelled();

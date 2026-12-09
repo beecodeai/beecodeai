@@ -2,8 +2,8 @@ import { spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { inflateRawSync } from 'node:zlib'
 import { homedir, tmpdir } from 'node:os'
-import { chmodSync, closeSync, copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, readSync, readdirSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
-import { dirname, join, normalize, relative, resolve } from 'node:path'
+import { chmodSync, closeSync, copyFileSync, cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, openSync, readFileSync, readSync, readdirSync, readlinkSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
+import { dirname, join, relative, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { ENGINE_INSTALL_CATALOG } from '../../daemon/src/runtime/engine-install-catalog.js'
 
@@ -25,7 +25,7 @@ import { ENGINE_INSTALL_CATALOG } from '../../daemon/src/runtime/engine-install-
  *
  * 为什么要这个脚本：这份产物以前是手工拼的快照，主干加迁移后不会更新（0014 缺失）、
  * adb 及其依赖从未放进去、清单只能靠手改。现在每次构建都从当次主干产物重新叠加，
- * 并保证清单在全部内容就位后生成一次。
+ * 最后把运行树打成一个 tar.zst（目录/权限/链接随条目走，不再维护安装清单）。
  */
 
 export class RuntimeBuildError extends Error {}
@@ -42,6 +42,9 @@ const NATIVE_SOURCE_DIR = join(HERE, 'native')
 const REPO_ROOT = resolve(HERE, '../..')
 /** App 侧 jar 产物目录：被 webapp/android/.gitignore 忽略，每次构建重新生成，不入库。 */
 const APP_ANDROID_ASSETS_DIR = join(REPO_ROOT, 'webapp/android/app/src/server/assets/android')
+
+/** Termux 包里的链接大量写成这个假前缀；装进 App 私有目录后要改成相对路径。 */
+const TERMUX_PREFIX = '/data/data/com.termux/files/usr/'
 
 /** 中国移动云盘上的固定位置，只用于错误提示与文档对齐。 */
 export const REMOTE_ASSETS_DIR = '/构建依赖/beecodeai/android-runtime'
@@ -62,9 +65,9 @@ const SYSROOT_TEMPLATES = ['nsswitch.conf', 'hosts', 'passwd', 'group']
 /**
  * 必须存在的运行时可执行文件：少一个就说明归档或依赖没准备全。
  *
- * 注意：软链（如 `usr/bin/env` → coreutils）不在这个清单里——APK assets 不保存链接，
- * 它们由 `manifest.txt` 的 `LINK:` 行在安装期重建，磁盘上本来就没有这个文件。这类条目在
- * `verifyRuntime` 里按清单断言（见那里的 `env` 检查）。
+ * 注意：软链（如 `usr/bin/env` → coreutils）不在这个清单里——它由 `materializePrefixLinks`
+ * 在构建期物化进运行树、随 tar 一起进包。这类条目在 `verifyRuntime` 里按真实链接断言
+ * （见那里的 `env` 检查）。
  */
 const REQUIRED_EXECUTABLES = [
 	'usr/bin/node',
@@ -1177,7 +1180,7 @@ export function installAndroidJars({
 	log('vtree.jar: 装进 usr/share/vision（vision 命令从这里推给设备）')
 }
 
-/** 把 prefix 里的普通文件按原 mode 复制进 assets 树；符号链接不进 assets（改由清单的 LINK 行重建）。 */
+/** 把 prefix 里的普通文件按原 mode 复制进 assets 树；符号链接由 {@link materializePrefixLinks} 单独物化。 */
 export function copyPrefixFiles({ prefixRoot, runtimeRoot, skipFiles = new Set() }) {
 	let files = 0
 	let links = 0
@@ -1208,13 +1211,105 @@ export function copyPrefixFiles({ prefixRoot, runtimeRoot, skipFiles = new Set()
 			const destination = join(runtimeRoot, 'usr', relativePath)
 			mkdirSync(dirname(destination), { recursive: true })
 			cpSync(absolute, destination, { preserveTimestamps: true })
-			// cpSync 不保留 mode，显式对齐 deb 里的可执行位（清单 exec 列的唯一来源）。
+			// cpSync 不保留 mode，显式对齐 deb 里的可执行位（tar 条目权限位的唯一来源）。
 			chmodSync(destination, statSync(absolute).mode & 0o7777)
 			files += 1
 		}
 	}
 	walk(prefixRoot, '')
-	log(`usr/: ${files} 个文件（${links} 个符号链接改由清单重建，${skipped} 个文件不进包）`)
+	log(`usr/: ${files} 个文件（${links} 个符号链接稍后物化，${skipped} 个文件不进包）`)
+}
+
+/**
+ * 在 prefix 源树里解析链接的最终落点（不依赖磁盘上是否存在 Termux 绝对路径）。
+ *
+ * Termux 包里的链接大量写成 /data/data/com.termux/files/usr/... 绝对路径，构建机上不存在，
+ * 不能直接用 realpath；这里把绝对前缀映射回 prefixRoot，再逐层跟随链接。解析不到返回 null。
+ */
+function resolvePrefixLink(absolute, prefixRoot) {
+	let current = absolute
+	const seen = new Set()
+	for (let depth = 0; depth < 16; depth += 1) {
+		if (seen.has(current)) return null
+		seen.add(current)
+		// prefix 外的绝对路径（系统库、/system/bin/sh 等）不归我们管，原样保留。
+		if (current.startsWith('/') && !isUnderPrefix(current, prefixRoot)) return current
+		const info = lstatSync(current, { throwIfNoEntry: false })
+		if (!info) return null
+		if (!info.isSymbolicLink()) {
+			try {
+				// 中间路径可能经过目录链接（如 lib/icu/current → 78.3），取真实落点再比较。
+				return realpathSync(current)
+			} catch {
+				return current
+			}
+		}
+		let target = readlinkSync(current)
+		if (target.startsWith(TERMUX_PREFIX)) {
+			target = join(prefixRoot, target.slice(TERMUX_PREFIX.length))
+		} else if (!target.startsWith('/')) {
+			target = resolve(dirname(current), target)
+		}
+		current = target
+	}
+	return null
+}
+
+/** prefix 源树内的路径（含 prefixRoot 自身）。 */
+function isUnderPrefix(path, prefixRoot) {
+	return path === prefixRoot || path.startsWith(prefixRoot + sep)
+}
+
+/**
+ * 把 prefix 源树的符号链接物化进运行树：tar 直接携带链接，安装器不再需要单独的 LINK 清单。
+ *
+ * 和原来生成清单时的判定一致：目标被裁剪（不进包）的链接跳过；写死 Termux 假前缀的绝对目标
+ * 改成相对路径，否则装到 App 私有目录后是断链。这一步要在全部内容就位之后做（目标可能由
+ * 后面的安装步骤产生），所以调用点放在拼装末尾、打包之前。
+ */
+export function materializePrefixLinks({ prefixRoot, runtimeRoot }) {
+	let created = 0
+	let skipped = 0
+	const walk = (dir, rel) => {
+		for (const entry of readdirSync(dir, { withFileTypes: true })) {
+			const absolute = join(dir, entry.name)
+			const relativePath = rel ? `${rel}/${entry.name}` : entry.name
+			if (entry.isSymbolicLink()) {
+				const installedPath = `usr/${relativePath}`
+				// 父目录没进包的链接本来就不该登记（例如 include/ 下的头文件链接）。
+				if (!existsSync(dirname(join(runtimeRoot, installedPath)))) {
+					skipped += 1
+					continue
+				}
+				const canonical = resolvePrefixLink(absolute, prefixRoot)
+				if (canonical === null) {
+					skipped += 1
+					continue
+				}
+				// 只校验 prefix 内的目标；prefix 外的系统路径原样保留。
+				if (canonical === prefixRoot || canonical.startsWith(prefixRoot + sep)) {
+					if (!existsSync(join(runtimeRoot, `usr/${relative(prefixRoot, canonical)}`))) {
+						skipped += 1
+						continue
+					}
+				}
+				let target = readlinkSync(absolute)
+				// Termux 包里有少量链接写死 $PREFIX 绝对路径，装到我们的 prefix 后要改成相对路径。
+				if (target.startsWith(TERMUX_PREFIX)) {
+					target = relative(dirname(installedPath), `usr/${target.slice(TERMUX_PREFIX.length)}`)
+				}
+				const destination = join(runtimeRoot, installedPath)
+				mkdirSync(dirname(destination), { recursive: true })
+				symlinkSync(target, destination)
+				created += 1
+				continue
+			}
+			if (entry.isDirectory()) walk(absolute, relativePath)
+		}
+	}
+	walk(prefixRoot, '')
+	log(`usr/ 链接：${created} 个已物化，${skipped} 个目标已裁剪跳过`)
+	return created
 }
 
 /** 只读到程序头表为止，避免为了判断类型把几百 MB 的文件整个读进内存。 */
@@ -1567,12 +1662,6 @@ export function patchElfRpaths({ runtimeRoot }) {
 	)
 }
 
-function readManifest(runtimeRoot) {
-	const path = join(runtimeRoot, 'manifest.txt')
-	if (!existsSync(path)) fail(`清单不存在：${path}`)
-	return readFileSync(path, 'utf8').split('\n').filter((line) => line.length > 0)
-}
-
 function listFiles(dir, rel = '') {
 	const output = []
 	for (const entry of readdirSync(dir, { withFileTypes: true })) {
@@ -1586,74 +1675,31 @@ function listFiles(dir, rel = '') {
 }
 
 /**
- * 构建后的守卫。这几条正好覆盖这次任务暴露的三个缺陷：
- * 迁移漏登记、adb/依赖缺失、清单可执行列与磁盘不一致。
+ * 构建后的守卫：缺口文件、断链、可执行位、兼容层与工具链。
  */
-/**
- * 在 runtime 树里解析清单中的符号链接，允许链式（例如 usr/lib/icu/Makefile.inc ->
- * current/Makefile.inc，而 current 本身是清单里的 LINK -> 78.3）。
- *
- * 只用 runtime 树 + 清单判断，不看 prefix：prefix 里有、assets 里被裁掉的目标
- * 装到设备上并不存在，拿 prefix 兜底会让守卫放行真机缺文件的包。
- */
-export function resolveManifestLink({ linkPath, target, entries, runtimeRoot }) {
-	let stack = dirname(linkPath).split('/').filter((part) => part && part !== '.')
-	const remaining = target.split('/')
-	let steps = 0
-	while (remaining.length > 0) {
-		if (steps++ > 64) return { ok: false, resolved: '(解析步数超限)' }
-		const part = remaining.shift()
-		if (part === '' || part === '.') continue
-		if (part === '..') {
-			stack.pop()
-			continue
-		}
-		stack.push(part)
-		const candidate = stack.join('/')
-		const chained = entries.get(`LINK:${candidate}`)
-		if (chained === undefined) continue
-		// 链到新目标：目标是相对链接所在目录的，换算成从根开始的完整路径，再从头继续走。
-		const base = normalize(join(dirname(candidate), chained))
-		stack = []
-		remaining.unshift(...base.split('/'))
-	}
-	const resolved = stack.join('/')
-	return { ok: resolved !== '' && existsSync(join(runtimeRoot, resolved)), resolved }
-}
-
 export function verifyRuntime({ runtimeRoot, lock }) {
 	const problems = []
-	const manifest = readManifest(runtimeRoot)
-	const entries = new Map()
-	for (const line of manifest) {
-		const [path, extra] = line.split('\t')
-		entries.set(path, extra ?? '')
-	}
+	const tree = walkTreeEntries(runtimeRoot)
 
 	const drizzleDir = join(runtimeRoot, 'server/drizzle')
-	if (!existsSync(drizzleDir)) {
-		problems.push('server/drizzle 不存在')
-	} else {
-		for (const file of listFiles(drizzleDir)) {
-			const path = `server/drizzle/${file}`
-			if (!entries.has(path)) problems.push(`清单缺迁移：${path}`)
-		}
-	}
+	if (!existsSync(drizzleDir)) problems.push('server/drizzle 不存在')
 
-	for (const [path, flag] of entries) {
-		if (path.startsWith('LINK:')) continue
-		if (flag !== '1') continue
-		const absolute = join(runtimeRoot, path)
-		if (!existsSync(absolute)) problems.push(`清单登记了不存在的文件：${path}`)
-		else if ((statSync(absolute).mode & 0o111) === 0) problems.push(`清单标了可执行但磁盘没有 +x：${path}`)
-	}
-
-	for (const [path, target] of entries) {
-		if (!path.startsWith('LINK:')) continue
-		const linkPath = path.slice('LINK:'.length)
+	// 归档直接携带链接；逐条解析相对目标，断链在构建期就拦下来（绝对系统路径不归我们管）。
+	for (const entry of tree) {
+		if (entry.kind !== 'l') continue
+		const absolute = join(runtimeRoot, entry.path)
+		const target = readlinkSync(absolute)
 		if (target.startsWith('/')) continue
-		const { ok, resolved } = resolveManifestLink({ linkPath, target, entries, runtimeRoot })
-		if (!ok) problems.push(`清单里的符号链接目标不存在：${linkPath} -> ${target}（解析为 ${resolved}）`)
+		const resolved = resolve(dirname(absolute), target)
+		let ok = existsSync(resolved)
+		if (!ok) {
+			try {
+				ok = existsSync(realpathSync(resolved))
+			} catch {
+				ok = false
+			}
+		}
+		if (!ok) problems.push(`符号链接目标不存在：${entry.path} -> ${target}`)
 	}
 
 	// ccusage 的 --timezone 需要 IANA 区域文件；TZDIR 指向这里，缺了会在报表里变成解析错误。
@@ -1695,42 +1741,34 @@ export function verifyRuntime({ runtimeRoot, lock }) {
 	}
 
 	/*
-	 * usr/bin/env 是 coreutils 的软链：APK assets 不保存链接，所以磁盘上没有这个文件，
-	 * 它靠 manifest 的 LINK 行在安装期重建。这里按清单断言——缺了所有 `#!/usr/bin/env …`
-	 * 脚本都会 bad interpreter，而这正是修复前被 coreutils RUNPATH 问题掩盖掉的一类。
+	 * usr/bin/env 是 coreutils 的软链，安装后必须能从运行树解析到可执行文件；缺了所有
+	 * `#!/usr/bin/env …` 脚本都会 bad interpreter。
 	 */
-	const envTarget = entries.get('LINK:usr/bin/env')
-	if (!entries.has('usr/bin/env') && envTarget === undefined) {
-		problems.push('清单缺 usr/bin/env（#!/usr/bin/env 脚本的解释器）')
-	} else if (envTarget !== undefined) {
-		const { ok, resolved } = resolveManifestLink({
-			linkPath: 'usr/bin/env',
-			target: envTarget,
-			entries,
-			runtimeRoot,
-		})
-		if (!ok) {
-			problems.push(`usr/bin/env 的符号链接目标不存在：${envTarget}（解析为 ${resolved}）`)
-		} else {
-			const absolute = join(runtimeRoot, resolved)
-			if (!existsSync(absolute) || (statSync(absolute).mode & 0o111) === 0) {
-				problems.push(`usr/bin/env 指向的 ${resolved} 不存在或不可执行`)
-			}
-		}
+	const envPath = join(runtimeRoot, 'usr/bin/env')
+	if (!existsSync(envPath)) {
+		problems.push('缺少 usr/bin/env（#!/usr/bin/env 脚本的解释器）')
+	} else if ((statSync(envPath).mode & 0o111) === 0) {
+		problems.push('usr/bin/env 不可执行')
 	}
 
-	// Pi 入口不是文件而是清单里的软链（APK 资产不保存链接），必须解析到 Pi 自带的 cli.js，
-	// 和 Linux 上 npm i -g 生成的 bin 软链同形。
-	const piLink = entries.get('LINK:usr/bin/pi')
-	if (piLink === undefined) {
-		problems.push('清单缺少 LINK:usr/bin/pi（Pi 入口必须是软链）')
+	// Pi 入口是运行树里的软链，必须解析到 Pi 自带的 cli.js。
+	const piPath = join(runtimeRoot, 'usr/bin/pi')
+	const piInfo = lstatSync(piPath, { throwIfNoEntry: false })
+	if (!piInfo || !piInfo.isSymbolicLink()) {
+		problems.push('usr/bin/pi 不是软链（Pi 入口必须是软链）')
 	} else {
-		const { ok, resolved } = resolveManifestLink({ linkPath: 'usr/bin/pi', target: piLink, entries, runtimeRoot })
-		if (!ok) problems.push(`Pi 入口软链目标不存在：usr/bin/pi -> ${piLink}（解析为 ${resolved}）`)
-		else if (!resolved.endsWith('/dist/bundle/cli.js')) {
-			problems.push(`Pi 入口软链没有指向 cli.js：usr/bin/pi -> ${piLink}`)
+		const piTarget = readlinkSync(piPath)
+		const piResolved = resolve(dirname(piPath), piTarget)
+		let canonical = null
+		try {
+			canonical = realpathSync(piResolved)
+		} catch {
+			canonical = null
 		}
-		if (entries.has('usr/bin/pi')) problems.push('usr/bin/pi 同时登记了文件与软链')
+		if (!existsSync(piResolved)) problems.push(`Pi 入口软链目标不存在：usr/bin/pi -> ${piTarget}`)
+		else if (!canonical || !canonical.endsWith('/dist/bundle/cli.js')) {
+			problems.push(`Pi 入口软链没有指向 cli.js：usr/bin/pi -> ${piTarget}`)
+		}
 	}
 
 	// 兼容层：proot + loader、最小 glibc 运行库、补丁版 termux-exec、linux-run。
@@ -1759,7 +1797,7 @@ export function verifyRuntime({ runtimeRoot, lock }) {
 	} else if (!readFileSync(nodeShim, 'utf8').includes("value: 'linux'")) {
 		problems.push('Node 平台 shim 内容不对（没把 platform 改成 linux）')
 	}
-	if (!entries.has('LINK:usr/lib/libtalloc.so.2') && !existsSync(join(runtimeRoot, 'usr/lib/libtalloc.so.2'))) {
+	if (!existsSync(join(runtimeRoot, 'usr/lib/libtalloc.so.2'))) {
 		problems.push('缺少 proot 依赖库：usr/lib/libtalloc.so.2')
 	}
 
@@ -1772,7 +1810,9 @@ export function verifyRuntime({ runtimeRoot, lock }) {
 		else if (statSync(absolute).size !== model.size) problems.push(`模型大小不符：${model.file}`)
 	}
 
-	if (!entries.has('LINK:usr/bin/bunx')) problems.push('清单缺少 LINK:usr/bin/bunx（Bun 按 argv[0] 结尾判断 bunx）')
+	if (!existsSync(join(runtimeRoot, 'usr/bin/bunx'))) {
+		problems.push('缺少 usr/bin/bunx（Bun 按 argv[0] 结尾判断 bunx）')
+	}
 	const bunPath = join(runtimeRoot, 'usr/bin/bun')
 	if (!existsSync(bunPath)) problems.push('缺少 usr/bin/bun（libbun launcher）')
 	else {
@@ -1783,7 +1823,7 @@ export function verifyRuntime({ runtimeRoot, lock }) {
 	}
 
 	// 手机服务端版 Agent 的首批工具链（44613）：缺任何一个，手机上都干不了活。
-	// 符号链接（npm/python3/pip）在清单里是 LINK 行，普通文件是路径行，两种都接受。
+	// 符号链接（npm/python3/pip）现在就在运行树里，existsSync 会跟随链接判目标。
 	// 内置技能：SKILL.md 是入口，参考文档由 Agent 按需加载；缺一个都算打包漏文件。
 	for (const path of [
 		'skills/android-runtime/SKILL.md',
@@ -1813,8 +1853,8 @@ export function verifyRuntime({ runtimeRoot, lock }) {
 		'usr/bin/browser',
 		'usr/bin/screen',
 	]) {
-		if (!entries.has(required) && !entries.has(`LINK:${required}`)) {
-			problems.push(`清单缺少必需工具：${required}`)
+		if (!existsSync(join(runtimeRoot, required))) {
+			problems.push(`缺少必需工具：${required}`)
 		}
 	}
 	const adbVersion = join(runtimeRoot, 'usr/bin/adb')
@@ -1825,8 +1865,8 @@ export function verifyRuntime({ runtimeRoot, lock }) {
 		const systemLibs = new Set(['libc.so', 'liblog.so', 'libdl.so', 'libm.so', 'libz.so', 'libandroid.so', 'libstdc++.so'])
 		for (const name of needed) {
 			if (present.has(name) || systemLibs.has(name)) continue
-			// 版本化 soname 由清单的 LINK 行提供（例如 libz.so.1 -> libz.so.1.3.2）。
-			if (entries.has(`LINK:usr/lib/${name}`)) continue
+			// 版本化 soname 是运行树里的软链（例如 libz.so.1 -> libz.so.1.3.2），existsSync 已跟随。
+			if (existsSync(join(runtimeRoot, 'usr/lib', name))) continue
 			problems.push(`adb 依赖的库不在运行时里：${name}`)
 		}
 	}
@@ -1836,8 +1876,8 @@ export function verifyRuntime({ runtimeRoot, lock }) {
 	if (problems.length > 0) {
 		fail([`运行时产物校验失败：${runtimeRoot}`, ...problems.map((p) => `  - ${p}`)].join('\n'))
 	}
-	log(`校验通过：清单 ${manifest.length} 条，迁移 ${listFiles(drizzleDir).length} 个`)
-	return { entries: manifest.length }
+	log(`校验通过：运行树 ${tree.length} 个条目，迁移 ${listFiles(drizzleDir).length} 个`)
+	return { entries: tree.length }
 }
 
 function readElfNeeded(path) {
@@ -2001,16 +2041,11 @@ export function assemble({
 
 	cpSync(join(dirname(fileURLToPath(import.meta.url)), 'zstd-jni-licenses'),
 		join(runtimeRoot, 'usr/share/licenses/zstd-jni'), { recursive: true })
+	cpSync(join(dirname(fileURLToPath(import.meta.url)), 'commons-compress-licenses'),
+		join(runtimeRoot, 'usr/share/licenses/commons-compress'), { recursive: true })
 
-	log('生成安装清单')
-	const manifestOutput = runCapture(process.execPath, [
-		join(REPO_ROOT, 'webapp/scripts/build-runtime-manifest.mjs'),
-		'--runtime',
-		runtimeRoot,
-		'--prefix',
-		prefixRoot,
-	])
-	log(manifestOutput.trim())
+	log('物化 prefix 符号链接')
+	materializePrefixLinks({ prefixRoot, runtimeRoot })
 
 	// 下面三步只往清单追加条目（shim 的 Pi 入口、Meilisearch、libbun），不会再重生成清单。
 	log('安装 libandroid-shmem 与 Pi 入口')
@@ -2034,15 +2069,12 @@ export function assemble({
 		assets.libbunDir,
 	])
 
-	// 启动自愈清单要在全部资产就位后生成（manifest 生成之后还会追加 shim/Meilisearch）。
+	// 启动自愈清单要在全部资产就位后生成（shim/Meilisearch/libbun 之后）。
 	log('生成启动自愈清单')
 	const integrityOutput = runCapture(process.execPath, [
-		join(REPO_ROOT, 'webapp/scripts/build-runtime-manifest.mjs'),
+		join(REPO_ROOT, 'webapp/scripts/build-runtime-integrity.mjs'),
 		'--runtime',
 		runtimeRoot,
-		'--prefix',
-		prefixRoot,
-		'--integrity-only',
 	])
 	log(integrityOutput.trim())
 	if (!existsSync(join(runtimeRoot, 'integrity.json'))) {
@@ -2053,39 +2085,89 @@ export function assemble({
 	return { runtimeRoot }
 }
 
-/** 清单仍描述解包后的文件；只有安装和修复要读取的内容进入 APK。 */
+/** 把运行树打成一个 tar.zst；安装器和自愈都只认这一个制品。 */
 export function packRuntimeAssets(runtimeRoot) {
 	const assetsRoot = dirname(runtimeRoot)
-	const archiveName = 'runtime-extra.zip.zst'
-	const repairs = new Set(JSON.parse(readFileSync(join(runtimeRoot, 'integrity.json'), 'utf8')).files.map(({ path }) => path))
-	const bundled = readManifest(runtimeRoot)
-		.map((line) => line.trim())
-		.filter((line) => line && !line.startsWith('#') && !line.startsWith('LINK:'))
-		.map((line) => line.split('\t')[0])
-		.filter((path) => !repairs.has(path))
-		.sort()
+	const archiveName = 'runtime.tar.zst'
 	const stage = mkdtempSync(join(assetsRoot, '.runtime-pack-'))
 	try {
 		const packed = join(stage, 'runtime')
 		mkdirSync(packed)
-		for (const name of ['manifest.txt', 'integrity.json']) {
-			copyFileSync(join(runtimeRoot, name), join(packed, name))
-		}
-		const zip = join(stage, 'runtime-extra.zip')
-		run('zip', ['-q0D', zip, '-@'], { cwd: runtimeRoot, input: `${bundled.join('\n')}\n`, stdio: ['pipe', 'inherit', 'inherit'] })
-		run('zstd', ['-q', '-T4', '-19', zip, '-o', join(stage, archiveName)])
-		for (const path of repairs) {
-			const output = join(packed, `${path}.zst`)
-			mkdirSync(dirname(output), { recursive: true })
-			run('zstd', ['-q', '-19', join(runtimeRoot, path), '-o', output])
-		}
+		copyFileSync(join(runtimeRoot, 'integrity.json'), join(packed, 'integrity.json'))
+		const tarPath = join(stage, 'runtime.tar')
+		run('tar', ['-C', runtimeRoot, '--format=gnu', '--sort=name', '--mtime=@0', '--owner=0', '--group=0', '--numeric-owner', '--exclude=integrity.json', '-cf', tarPath, '.'])
+		const entries = verifyPackedArchive({ runtimeRoot, tarPath })
+		run('zstd', ['-q', '-T4', '-19', tarPath, '-o', join(stage, archiveName)])
 		rmSync(runtimeRoot, { recursive: true })
 		renameSync(packed, runtimeRoot)
 		renameSync(join(stage, archiveName), join(assetsRoot, archiveName))
-		log(`运行时 zstd 封包：${bundled.length} 个归档文件，${repairs.size} 个独立修复源`)
+		const size = statSync(join(assetsRoot, archiveName)).size
+		log(`运行时 tar.zst：${entries} 个条目，${Math.round(size / 1024 / 1024)} MB`)
 	} finally {
 		rmSync(stage, { recursive: true, force: true })
 	}
+}
+
+/** 遍历运行树，返回相对路径与条目类型（f 文件 / d 目录 / l 链接）。 */
+function walkTreeEntries(root) {
+	const output = []
+	const walk = (dir, rel) => {
+		for (const entry of readdirSync(dir, { withFileTypes: true })) {
+			const absolute = join(dir, entry.name)
+			const relativePath = rel ? `${rel}/${entry.name}` : entry.name
+			if (entry.isSymbolicLink()) {
+				output.push({ path: relativePath, kind: 'l' })
+			} else if (entry.isDirectory()) {
+				output.push({ path: relativePath, kind: 'd' })
+				walk(absolute, relativePath)
+			} else if (entry.isFile()) {
+				output.push({ path: relativePath, kind: 'f' })
+			}
+		}
+	}
+	walk(root, '')
+	return output
+}
+
+/** 打包后核对归档与运行树：名称集合和条目类型数量都必须一致，防止漏打/多打。 */
+export function verifyPackedArchive({ runtimeRoot, tarPath }) {
+	const env = { ...process.env, LC_ALL: 'C' }
+	const listed = spawnSync('tar', ['-tf', tarPath], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, env })
+	if (listed.status !== 0) fail(`读取 tar 失败：${listed.stderr ?? ''}`)
+	const archived = new Set(
+		listed.stdout
+			.split('\n')
+			.filter((line) => line && line !== '.' && line !== './')
+			.map((line) => line.replace(/^\.\//, '').replace(/\/$/, '')),
+	)
+	// integrity.json 单独作为 APK 资产，不进归档（安装器也不需要它）。
+	const tree = walkTreeEntries(runtimeRoot).filter((entry) => entry.path !== 'integrity.json')
+	const expected = new Set(tree.map((entry) => entry.path))
+	const problems = []
+	const missing = [...expected].filter((path) => !archived.has(path))
+	const extra = [...archived].filter((path) => !expected.has(path))
+	if (missing.length > 0) problems.push(`归档缺 ${missing.length} 个条目：${missing.slice(0, 5).join('、')}`)
+	if (extra.length > 0) problems.push(`归档多 ${extra.length} 个条目：${extra.slice(0, 5).join('、')}`)
+	const detailed = spawnSync('tar', ['-tvf', tarPath], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, env })
+	if (detailed.status !== 0) {
+		problems.push(`读取 tar 详情失败：${detailed.stderr ?? ''}`)
+	} else {
+		const counts = { '-': 0, d: 0, l: 0 }
+		for (const line of detailed.stdout.split('\n')) {
+			// tar 的 "./" 根条目不属于运行树内容，跳过。
+			if (!line || line.endsWith(' ./')) continue
+			if (line[0] in counts) counts[line[0]] += 1
+		}
+		const expectedCounts = { '-': 0, d: 0, l: 0 }
+		for (const entry of tree) expectedCounts[entry.kind === 'f' ? '-' : entry.kind] += 1
+		for (const [kind, label] of [['-', '文件'], ['d', '目录'], ['l', '链接']]) {
+			if (counts[kind] !== expectedCounts[kind]) {
+				problems.push(`归档${label}数 ${counts[kind]} 与运行树 ${expectedCounts[kind]} 不一致`)
+			}
+		}
+	}
+	if (problems.length > 0) fail(['运行时归档与运行树不一致：', ...problems.map((p) => `  - ${p}`)].join('\n'))
+	return tree.length
 }
 
 function arg(argv, name, fallback) {

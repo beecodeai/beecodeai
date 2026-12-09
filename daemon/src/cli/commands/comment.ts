@@ -188,7 +188,7 @@ export function registerCommentCommands(program: Command, services: CliCommandSe
     .option('--content-file <path>', '从文件读取评论正文')
     .option(
       '--attach <value>',
-      '上传本地文件并把引用追加到评论正文（可重复；值是 [说明](<本地路径>) 或 ![说明](<本地路径>)；路径含空格时才需要尖括号）',
+      '上传本地文件并把引用追加到评论正文；正文已有同一附件的引用时不要再传。可重复；值是 [说明](<本地路径>) 或 ![说明](<本地路径>)，说明写读者看得懂的名称，路径含空格时用尖括号。',
       collect,
       [],
     )

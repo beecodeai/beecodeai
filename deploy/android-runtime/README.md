@@ -4,9 +4,9 @@
 `webapp/android/app/src/server/assets/runtime`（被 gitignore 的产物目录），再由
 `webapp/scripts/build-android.mjs --edition server` 打进 APK。
 
-进入 Gradle 前，用 `zip`、`unzip` 和 `zstd` 把安装清单中的普通文件封包：启动自修复的源文件
-各自存成 `runtime/<路径>.zst`，其余文件经无内层压缩的 ZIP 合成 `runtime-extra.zip.zst`。
-App 首装流式解包，单文件修复不打开归档。Termux 初始化包仍独立，不参与此封包。
+进入 Gradle 前，把整棵运行树打成 `runtime.tar.zst`（GNU tar：目录、权限位、符号链接都由条目自带），
+外层 `zstd -19`。App 首装流式解包，启动自愈需要修文件时从同一个归档里按路径取件；
+不再有 `manifest.txt`，也没有逐文件的 `runtime/<路径>.zst`。Termux 初始化包仍独立，不参与此封包。
 
 拼装内容：
 
@@ -25,7 +25,8 @@ App 首装流式解包，单文件修复不打开归档。Termux 初始化包仍
 | `usr/bin/browser` | 隐藏浏览器管理命令（`deploy/android-runtime/browser/`，Node，无依赖） |
 | `usr/bin/screen` | 虚拟屏幕管理命令（`deploy/android-runtime/screen/`，Node，无依赖） |
 | `server-artifacts/<buildId>/metadata.json` | 本 build 的制品清单（只有 JSON，几 KB；二进制按需从 CDN 拉） |
-| `manifest.txt` | 安装清单：文件、可执行位、符号链接 |
+| `runtime.tar.zst` | 运行树整包（放在 assets 根，不进 `runtime/`）：目录、权限位、符号链接随 tar 条目走；安装器与自愈都只读它 |
+| `runtime/integrity.json` | 启动自愈的"必需集"策略表（要检查哪些文件/链接、size/sha256），不是安装成员表 |
 | `termux-bootstrap.zip.zst` / `termux-bootstrap.version` | Termux 官方 bootstrap（逐项 Stored + 整体 zstd）与版本标记（放在 assets 根，不进 `usr/`，由 App 首次安装或对齐时解压到用户前缀） |
 | `termux-bootstrap.exec.txt` / `termux-bootstrap.check.txt` | 构建期从官方 ZIP 导出的可执行位清单和关键条目清单（命令、库、链接、证书、软件源公钥，以及没有任何文件的空目录），安装和对齐时用 |
 
@@ -220,8 +221,9 @@ APK 内置 Termux 官方 bootstrap（版本固定在 `packages.lock.json` 的 `t
   启动自愈还要在 `usr/bin` 里同目录临时文件 + rename）。所以显式把包装进核心其它目录（例如 `--target $PREFIX/bin/x`）
   仍会成功，但升级时随整棵替换丢掉——这属于显式自选，不要宣称"核心前缀整体防写"。
 - **启动自愈**：`runtime/integrity.json` 登记「启动必需集」（bun/postgres/meilisearch + 必需库含 soname 链接 +
-  server/daemon 资产）。服务启动时按校验戳（stat 不变就跳过哈希）校验，文件坏了从 APK 资产恢复、链接坏了重建；
-  恢复失败显式报错、不带着坏文件启动。其余运行时包不逐次校验，坏了走 APK 升级或人工修复。
+  server/daemon 资产）。服务启动时按校验戳（stat 不变就跳过哈希）校验，文件/链接坏了从同一个 `runtime.tar.zst`
+  里按路径取件恢复（只在损坏时扫一遍归档，正常启动不打开它）；恢复失败显式报错、不带着坏文件启动。
+  其余运行时包不逐次校验，坏了走 APK 升级或人工修复。
 - **PATH**：用户前缀 `bin` 在核心 `bin` 之前——核心里有 `pkg` 脚本但没有 `apt`，顺序反了会先命中核心脚本再失败；
   用户装了同名工具就盖住核心同名命令。`PREFIX` 仍指向核心（termux-exec 和核心脚本依赖），用户进程由 exec 入口
   改成用户前缀；`HOME`/`TMPDIR` 仍是 `data/home`、`data/tmp`。
@@ -329,9 +331,8 @@ spawn 动态子进程——Codex 自带的 `rg` 是 glibc 动态的，只按静�
 解释器。假前缀固定绑到核心运行时，所以 proot 内写死假前缀的旧式脚本会跑核心那份；
 走 PATH 绝对路径的用户工具不受影响（已知限制）。
 
-`env` 缺失时构建直接失败：`usr/bin/env` 是 coreutils 的软链，APK assets 不保存链接，
-它由 `manifest.txt` 的 `LINK:usr/bin/env` 在安装期重建，所以断言也按清单做（`verifyRuntime` 查
-清单条目存在、链接目标能解析且可执行），不会带着不完整的兼容层发版。`REQUIRED_EXECUTABLES`
+`env` 缺失时构建直接失败：`usr/bin/env` 是 coreutils 的软链，构建期就物化进运行树、随 tar 一起进包；
+`verifyRuntime` 按真实链接查"能解析到可执行文件"，不会带着不完整的兼容层发版。`REQUIRED_EXECUTABLES`
 （`build.mjs`）只放磁盘上的普通文件，不要把软链加进去。
 
 已经在 proot 里（guest 有 `PROOT_LOADER`）就直接 exec，不再套第二层 proot；外部程序跑法与用户前缀跑法都带 sysroot 的 loader（用户前缀里可以跑 glibc 子进程），只有 Termux 根没有，glibc/musl 目标会给出明确错误而不是嵌套。
@@ -545,26 +546,28 @@ release 即可。
 
 ## 构建时的校验（防复发）
 
-- `server/drizzle` 下每个 `.sql` 与 `meta/_journal.json` 必须在清单里（否则新迁移漏登记，
-  要等真机首启才炸）；
-- 清单里标可执行的文件在盘上必须带 `+x`；
-- 清单里每条 `LINK:` 的目标必须能解析（断链在打包阶段就失败，不留到真机）；
-- `usr/bin/{node,bun,adb,pi,screen}` 必须存在，且 `adb` 的动态依赖库在 `usr/lib`
-  或清单链接里（44540 只补了 adb 一个文件、缺 6 个依赖库，真机执行才失败）；
+- `server/drizzle` 必须存在（缺迁移目录直接失败）；
+- 运行树里每条相对链接都必须能解析到目标（断链在打包前就失败，不留到真机）；
+- `usr/bin/{node,bun,adb,pi,screen}` 等必需可执行必须存在且带 `+x`；
+- `adb` 的动态依赖库必须在 `usr/lib` 里，或以软链存在（44540 只补了 adb 一个文件、缺 6 个依赖库，
+  真机执行才失败）；
 - `usr/lib/libmeilisearch.so` 必须存在且非空（搜索是共享库，由 `:search` 进程 `System.load`）；
 - `usr/lib/libbun.so`、`usr/lib/libbunhost.so` 必须存在且非空（Bun 运行时与 ART 宿主，
   由 `:daemon` 进程 `System.load`）；`usr/bin/bun` 是 launcher，**小于 2 MiB**
   （Termux 的 88.8 MB bun 没被替换掉会直接失败）；
-- `LINK:usr/bin/bunx` 必须指向 `usr/bin/bun`（Bun 按 argv[0] 结尾判断 bunx）；
+- `usr/bin/bunx` 必须是指向 `usr/bin/bun` 的软链（Bun 按 argv[0] 结尾判断 bunx）；
+  `usr/bin/env` 必须能解析到可执行文件；
 - Termux bootstrap 官方 ZIP 和 `.zip.zst` 都必须在资产目录里，大小/sha256 对得上；官方 ZIP 的必需条目
   （`bin/bash`、`bin/apt`、`bin/dpkg`）与可执行位也对（缺件或不符直接失败，避免打出首启解包就失败的包）；
-- 最终 APK 必须带 `assets/termux-bootstrap.zip.zst` 且是 Stored（`noCompress` 失效时运行时 `openFd`
-  会直接失败，只有首启才暴露）。
+- 打包后 `verifyPackedArchive` 比对归档与运行树：条目集合 + 文件/目录/链接数量必须一致（漏打、多打直接失败）；
+- 最终 APK 里 `assets/runtime.tar.zst` 必须是 Stored，且 `integrity.json` 登记的文件/链接都能在归档里找到
+  （`check-apk-runtime-assets`；AGP 二次压缩会让运行时 `openFd` 直接失败，只有首启才暴露）。
 
-## 为什么清单只生成一次
+## 为什么归档只在构建末尾打一次
 
-清单第二列（可执行位）读的是磁盘 mode。`usr/` 来自 deb 解包、`pi/` 来自 tar，两者都保留
-原始 mode；清单在全部内容就位后生成一次，之后只做 append（shim 的 cli 链接、Meilisearch 条目）。
+tar 条目自带权限位与链接。`usr/` 来自 deb 解包、`pi/` 来自 tar，两者都保留原始 mode；运行树在全部内容
+就位（shim 的 pi 链接、Meilisearch、libbun 的 bunx）后才打成一个包，`integrity.json` 也在同一时点生成，
+两者必须来自同一棵树。
 
-**不要**从 APK 解包出来的树重生成清单：APK 里的 assets 统一是 644（aapt 不保留可执行位），
-重生成会把 node/bun 写成 0，装出来 `error=13, Permission denied`。
+**不要**手改 APK 里的 `runtime.tar.zst`，或用解包后的树重打包：条目与 `integrity.json` 会脱节，
+`check-apk-runtime-assets` 与启动自愈都会对不上。
