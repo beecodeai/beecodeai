@@ -14,7 +14,7 @@ Server 与 PGlite 目前仍是原生子进程，接入留待单独任务。
 | `libbun-embed.patch` | 嵌入补丁（基于上游 PR #39362 移植到 1.4.5） |
 | `libbun-shebang.patch` | `#!/usr/bin/env …` 在 ART 进程内不被 termux-exec 改写，在 libbun 的 spawn 处一处修掉 |
 | `embed/` | Rust crate，同一次构建出两件：`bun` launcher 与 `libbunhost.so`（`:daemon` 的 JNI 宿主），共用一段 dlopen/取符号的代码 |
-| `install.mjs` | 把三件产物装进 Android runtime 树并登记 `manifest.txt` |
+| `install.mjs` | 把三件产物装进 Android runtime 树（bunx 建成真实软链） |
 | `manifest.mjs` | 生成云盘分发的 `MANIFEST.json`（版本、buildId、canary 口径、补丁集、每件 size + sha256） |
 | `toolchain.lock.json` | Bun / LLVM / NDK / Zig / Rust 的精确版本 |
 | `verify.mjs` | 产物校验：SONAME、NEEDED、16KB 对齐、导出符号、无 TEXTREL |

@@ -1,9 +1,10 @@
 package com.beecodeai.app.server;
 
 import android.content.Context;
-import android.content.res.AssetManager;
 import android.util.Log;
 
+import org.apache.commons.compress.archivers.tar.TarArchiveEntry;
+import org.apache.commons.compress.archivers.tar.TarArchiveInputStream;
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
@@ -19,12 +20,16 @@ import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.nio.file.StandardCopyOption;
 import java.security.MessageDigest;
-import java.util.LinkedHashSet;
-import java.util.Set;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
 
 /**
  * 启动自愈：只校验/恢复「启动必需集」——bun、postgres、meilisearch、它们依赖的库（含 soname 链接）
- * 以及 server/daemon 的 JS 资产。清单与恢复源都是 APK 资产，构建期生成 runtime/integrity.json。
+ * 以及 server/daemon 的 JS 资产。integrity.json 只是"要检查哪些文件"的策略表，不再是成员表：
+ * 安装成员和条目元数据都由 runtime.tar.zst 自带，恢复时从同一个归档里按路径取件。
  *
  * 其余运行时包不在每次启动时校验：坏了走 APK 升级（全量重装运行时）或人工修复。
  * 校验戳持久化在 runtime/.integrity-stamp.json：文件 stat 没变就跳过哈希，变了才重算 sha256。
@@ -56,7 +61,7 @@ final class RuntimeIntegrity {
         JSONObject nextStamp = new JSONObject();
         JSONArray files = integrity.optJSONArray("files");
         int hashed = 0;
-        int restored = 0;
+        List<JSONObject> brokenFiles = new ArrayList<>();
 
         for (int index = 0; files != null && index < files.length(); index++) {
             JSONObject entry = files.getJSONObject(index);
@@ -77,23 +82,11 @@ final class RuntimeIntegrity {
                     ok = entry.getString("sha256").equals(sha256(target));
                 }
             }
-            if (!ok) {
-                logger.log("integrity: 恢复 " + path);
-                restoreFile(context, root, entry);
-                restored++;
-                // 恢复后必须复核，不能"恢复了但没成功还继续启动"。
-                if (!target.isFile() || target.length() != size
-                        || !entry.getString("sha256").equals(sha256(target))) {
-                    throw new IOException("核心文件修复失败：" + path);
-                }
-            }
-            JSONObject state = new JSONObject();
-            state.put("size", target.length());
-            state.put("mtime", target.lastModified());
-            nextStamp.put(path, state);
+            if (!ok) brokenFiles.add(entry);
         }
 
         JSONArray links = integrity.optJSONArray("links");
+        Map<String, String> brokenLinks = new LinkedHashMap<>();
         for (int index = 0; links != null && index < links.length(); index++) {
             JSONObject entry = links.getJSONObject(index);
             String path = entry.getString("path");
@@ -108,9 +101,36 @@ final class RuntimeIntegrity {
                 }
             }
             if (expected.equals(actual)) continue;
-            logger.log("integrity: 恢复链接 " + path + " -> " + expected);
-            restoreLink(root, path, expected);
-            restored++;
+            brokenLinks.put(path, expected);
+        }
+
+        int restored = brokenFiles.size() + brokenLinks.size();
+        if (restored > 0) {
+            for (JSONObject entry : brokenFiles) logger.log("integrity: 恢复 " + entry.getString("path"));
+            for (Map.Entry<String, String> entry : brokenLinks.entrySet()) {
+                logger.log("integrity: 恢复链接 " + entry.getKey() + " -> " + entry.getValue());
+            }
+            restoreFromArchive(context, root, brokenFiles, brokenLinks);
+            // 恢复后必须复核，不能"恢复了但没成功还继续启动"。
+            for (JSONObject entry : brokenFiles) {
+                String path = entry.getString("path");
+                File target = new File(root, path);
+                long size = entry.getLong("size");
+                if (!target.isFile() || target.length() != size
+                        || !entry.getString("sha256").equals(sha256(target))) {
+                    throw new IOException("核心文件修复失败：" + path);
+                }
+            }
+        }
+
+        for (int index = 0; files != null && index < files.length(); index++) {
+            JSONObject entry = files.getJSONObject(index);
+            String path = entry.getString("path");
+            File target = new File(root, path);
+            JSONObject state = new JSONObject();
+            state.put("size", target.length());
+            state.put("mtime", target.lastModified());
+            nextStamp.put(path, state);
         }
 
         writeStamp(root, nextStamp);
@@ -131,27 +151,47 @@ final class RuntimeIntegrity {
         }
     }
 
-    static Set<String> readRepairPaths(Context context) throws IOException {
-        Set<String> paths = new LinkedHashSet<>();
-        try {
-            JSONArray files = readIntegrity(context).getJSONArray("files");
-            for (int index = 0; index < files.length(); index++) {
-                paths.add(files.getJSONObject(index).getString("path"));
+    /**
+     * 从运行树整包里按路径恢复：一次遍历，命中就写回（文件带可执行位，链接重建）。
+     * 只有检测到损坏时才走这里，正常启动不打开归档。
+     */
+    private static void restoreFromArchive(Context context, File root,
+            List<JSONObject> fileEntries, Map<String, String> linkTargets) throws IOException, JSONException {
+        Map<String, JSONObject> pendingFiles = new LinkedHashMap<>();
+        for (JSONObject entry : fileEntries) pendingFiles.put(entry.getString("path"), entry);
+        Map<String, String> pendingLinks = new HashMap<>(linkTargets);
+        byte[] buffer = new byte[128 * 1024];
+        try (TarArchiveInputStream archive = RuntimeInstaller.openRuntimeArchive(context.getAssets())) {
+            while (!pendingFiles.isEmpty() || !pendingLinks.isEmpty()) {
+                TarArchiveEntry entry = archive.getNextTarEntry();
+                if (entry == null) break;
+                String path = RuntimeInstaller.entryPath(entry.getName());
+                if (path.isEmpty()) continue;
+                if (pendingFiles.remove(path) != null) {
+                    restoreFile(root, path, (entry.getMode() & 0111) != 0, archive, buffer);
+                    continue;
+                }
+                String expected = pendingLinks.remove(path);
+                if (expected != null) {
+                    String target = entry.getLinkName();
+                    if (!expected.equals(target)) {
+                        throw new IOException("运行时归档里的链接与 integrity 不一致："
+                                + path + " -> " + target + "（期望 " + expected + "）");
+                    }
+                    restoreLink(root, path, expected);
+                }
             }
-        } catch (JSONException error) {
-            throw new IOException("integrity 清单格式非法：" + error, error);
         }
-        return paths;
+        if (!pendingFiles.isEmpty()) {
+            throw new IOException("运行时归档缺少文件：" + pendingFiles.keySet().iterator().next());
+        }
+        if (!pendingLinks.isEmpty()) {
+            throw new IOException("运行时归档缺少链接：" + pendingLinks.keySet().iterator().next());
+        }
     }
 
-    // 新装和修复使用同一个独立文件来源；修复不用打开完整运行时归档。
-    static InputStream openRepairAsset(AssetManager assets, String path) throws IOException {
-        return RuntimeInstaller.openZstdAsset(assets, "runtime/" + path + ".zst");
-    }
-
-    private static void restoreFile(Context context, File root, JSONObject entry)
-            throws IOException, JSONException {
-        String path = entry.getString("path");
+    private static void restoreFile(File root, String path, boolean executable, InputStream in, byte[] buffer)
+            throws IOException {
         File target = new File(root, path);
         File parent = target.getParentFile();
         if (parent != null && !parent.mkdirs() && !parent.isDirectory()) {
@@ -159,13 +199,11 @@ final class RuntimeIntegrity {
         }
         File temp = new File(parent, "." + target.getName() + ".restore-" + System.nanoTime());
         try {
-            try (InputStream in = openRepairAsset(context.getAssets(), path);
-                 OutputStream out = new FileOutputStream(temp)) {
-                byte[] buffer = new byte[128 * 1024];
+            try (OutputStream out = new FileOutputStream(temp)) {
                 int count;
                 while ((count = in.read(buffer)) > 0) out.write(buffer, 0, count);
             }
-            if (entry.optInt("exec", 0) == 1) temp.setExecutable(true, false);
+            if (executable) temp.setExecutable(true, false);
             moveReplacing(temp.toPath(), target.toPath());
         } finally {
             if (temp.exists()) Files.deleteIfExists(temp.toPath());

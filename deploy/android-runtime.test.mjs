@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { execFileSync, spawn, spawnSync } from 'node:child_process'
 import test from 'node:test'
 import { checkApkRuntimeAssets } from '../webapp/scripts/check-apk-runtime-assets.mjs'
-import { chmodSync, copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
+import { chmodSync, copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import {
@@ -37,7 +37,9 @@ import {
 	verifyBootstrapZip,
 	verifyElfAlignment,
 	verifyPrebuilt,
+	verifyPackedArchive,
 	verifyRuntime,
+	materializePrefixLinks,
 } from './android-runtime/build.mjs'
 import { buildLock, parseDebs } from './android-runtime/update-lock.mjs'
 
@@ -395,6 +397,30 @@ test('copyPrefixFiles 保留可执行位，符号链接不进 assets 树', (t) =
 	assert.throws(() => statMode(join(runtimeRoot, 'usr/bin/npm')), /ENOENT/)
 })
 
+test('materializePrefixLinks 物化链接并把 Termux 绝对前缀改成相对路径', (t) => {
+	const root = workspace(t)
+	const prefixRoot = join(root, 'prefix')
+	const runtimeRoot = join(root, 'runtime')
+	write(join(prefixRoot, 'bin/coreutils'), 'coreutils', 0o755)
+	write(join(runtimeRoot, 'usr/bin/coreutils'), 'coreutils', 0o755)
+	symlinkSync('coreutils', join(prefixRoot, 'bin/env'))
+	symlinkSync('/data/data/com.termux/files/usr/bin/coreutils', join(prefixRoot, 'bin/absolute'))
+	symlinkSync('/system/bin/sh', join(prefixRoot, 'bin/sh'))
+	symlinkSync('missing-target', join(prefixRoot, 'bin/dangling'))
+
+	const created = materializePrefixLinks({ prefixRoot, runtimeRoot })
+
+	assert.equal(created, 3)
+	// 相对链接原样保留。
+	assert.equal(readlinkSync(join(runtimeRoot, 'usr/bin/env')), 'coreutils')
+	// 写死 Termux 假前缀的绝对目标改成从链接所在目录出发的相对路径。
+	assert.equal(readlinkSync(join(runtimeRoot, 'usr/bin/absolute')), 'coreutils')
+	// prefix 外的系统路径原样保留。
+	assert.equal(readlinkSync(join(runtimeRoot, 'usr/bin/sh')), '/system/bin/sh')
+	// 目标被裁剪的链接跳过，不能进 tar。
+	assert.equal(existsSync(join(runtimeRoot, 'usr/bin/dangling')), false)
+})
+
 test('copyPrefixFiles 跳过开发文件（include、cmake、pkgconfig、*.a/*.h）', (t) => {
 	const root = workspace(t)
 	const prefixRoot = join(root, 'prefix')
@@ -536,36 +562,37 @@ test('installScreen 装命令：usr/bin/screen 可执行，模块落在 usr/lib/
 	assert.equal(readFileSync(launcher, 'utf8'), readFileSync(source, 'utf8'))
 })
 
-test('verifyRuntime 拦下漏登记的迁移、可执行位不一致与断链', (t) => {
-	const { runtimeRoot } = makeRuntime(t, (root) => {
-		// 迁移没登记
-		write(join(root, 'server/drizzle/0014_brave_legion.sql'), '-- sql')
-		write(join(root, 'manifest.txt'), manifestLines(root, { skipDrizzle: true }))
+test('verifyRuntime 拦下缺失的迁移目录、可执行位不一致与断链', (t) => {
+	const missingDrizzle = makeRuntime(t, (root) => {
+		rmSync(join(root, 'server/drizzle'), { recursive: true, force: true })
 	})
-	assert.throws(() => verifyRuntime({ runtimeRoot, lock: EMPTY_VISION_LOCK }), /清单缺迁移：server\/drizzle\/0014_brave_legion\.sql/)
+	assert.throws(
+		() => verifyRuntime({ runtimeRoot: missingDrizzle.runtimeRoot, lock: EMPTY_VISION_LOCK }),
+		/server\/drizzle 不存在/,
+	)
 
 	const badMode = makeRuntime(t, (root) => {
 		chmodSync(join(root, 'usr/bin/bun'), 0o644)
 	})
-	assert.throws(() => verifyRuntime({ runtimeRoot: badMode.runtimeRoot, lock: EMPTY_VISION_LOCK }), /清单标了可执行但磁盘没有 \+x：usr\/bin\/bun/)
+	assert.throws(
+		() => verifyRuntime({ runtimeRoot: badMode.runtimeRoot, lock: EMPTY_VISION_LOCK }),
+		/文件不可执行：usr\/bin\/bun/,
+	)
 
 	const brokenLink = makeRuntime(t, (root) => {
 		rmSync(join(root, 'pi/node_modules/@earendil-works/pi-coding-agent/dist/bundle/cli.js'))
 	})
 	assert.throws(
 		() => verifyRuntime({ runtimeRoot: brokenLink.runtimeRoot, lock: EMPTY_VISION_LOCK }),
-		/清单里的符号链接目标不存在：usr\/bin\/pi/,
+		/符号链接目标不存在：usr\/bin\/pi/,
 	)
 })
 
-test('verifyRuntime 支持链式解析：链接指向的目录本身也是清单 LINK', (t) => {
+test('verifyRuntime 支持链式解析：链接指向的目录本身也是软链', (t) => {
 	const { runtimeRoot } = makeRuntime(t, (root) => {
 		write(join(root, 'usr/lib/icu/78.3/Makefile.inc'), 'inc')
-		writeFileSync(
-			join(root, 'manifest.txt'),
-			manifestLines(root) +
-				'usr/lib/icu/Makefile.inc\t0\nLINK:usr/lib/icu/current\t78.3\nLINK:usr/lib/icu/Makefile.inc\tcurrent/Makefile.inc\n',
-		)
+		symlinkSync('78.3', join(root, 'usr/lib/icu/current'))
+		symlinkSync('current/Makefile.inc', join(root, 'usr/lib/icu/Makefile.inc'))
 	})
 	assert.doesNotThrow(() => verifyRuntime({ runtimeRoot, lock: EMPTY_VISION_LOCK }))
 })
@@ -608,40 +635,30 @@ test('verifyRuntime 拦下缺失的 linux-run', (t) => {
 	)
 })
 
-test('verifyRuntime 不受 prefix 影响：目标被裁掉就失败', (t) => {
+test('verifyRuntime 拦下运行树里的断链', (t) => {
 	const { runtimeRoot } = makeRuntime(t, (root) => {
-		writeFileSync(
-			join(root, 'manifest.txt'),
-			manifestLines(root) + 'LINK:usr/bin/doc-link\t../share/doc/attr/copyright\n',
-		)
+		symlinkSync('../share/doc/attr/copyright', join(root, 'usr/bin/doc-link'))
 	})
 	assert.throws(
 		() => verifyRuntime({ runtimeRoot, lock: EMPTY_VISION_LOCK }),
-		/清单里的符号链接目标不存在：usr\/bin\/doc-link/,
+		/符号链接目标不存在：usr\/bin\/doc-link/,
 	)
 })
 
-test('verifyRuntime 要求 Pi 入口是清单里的软链', (t) => {
+test('verifyRuntime 要求 Pi 入口是软链', (t) => {
 	const { runtimeRoot } = makeRuntime(t, (root) => {
-		const manifest = readFileSync(join(root, 'manifest.txt'), 'utf8')
-		writeFileSync(join(root, 'manifest.txt'), manifest.replace(/^LINK:usr\/bin\/pi.*\n/m, ''))
+		rmSync(join(root, 'usr/bin/pi'))
 	})
 	assert.throws(
 		() => verifyRuntime({ runtimeRoot, lock: EMPTY_VISION_LOCK }),
-		/清单缺少 LINK:usr\/bin\/pi/,
+		/usr\/bin\/pi 不是软链/,
 	)
 })
 
 test('verifyRuntime 要求 Pi 入口软链指向 cli.js', (t) => {
 	const { runtimeRoot } = makeRuntime(t, (root) => {
-		const manifest = readFileSync(join(root, 'manifest.txt'), 'utf8')
-		writeFileSync(
-			join(root, 'manifest.txt'),
-			manifest.replace(
-				'LINK:usr/bin/pi\t../../pi/node_modules/@earendil-works/pi-coding-agent/dist/bundle/cli.js',
-				'LINK:usr/bin/pi\t../bin/node',
-			),
-		)
+		rmSync(join(root, 'usr/bin/pi'))
+		symlinkSync('../bin/node', join(root, 'usr/bin/pi'))
 	})
 	assert.throws(
 		() => verifyRuntime({ runtimeRoot, lock: EMPTY_VISION_LOCK }),
@@ -805,7 +822,16 @@ function makeRuntime(t, mutate) {
 	write(join(runtimeRoot, 'skills/android-dev/scripts/build-capacitor-apk.sh'), '#!/system/bin/sh\n', 0o755)
 	write(join(runtimeRoot, 'skills/rust-dev/SKILL.md'), '---\nname: rust-dev\n---\n')
 	write(join(runtimeRoot, 'skills/go-dev/SKILL.md'), '---\nname: go-dev\n---\n')
-	write(join(runtimeRoot, 'manifest.txt'), manifestLines(runtimeRoot))
+	// 运行树里的链接就是真链：安装器不再从清单重建。
+	for (const [link, target] of [
+		['usr/bin/bunx', 'bun'],
+		['usr/bin/pi', '../../pi/node_modules/@earendil-works/pi-coding-agent/dist/bundle/cli.js'],
+		['usr/bin/python3', 'python3.14'],
+		['usr/bin/env', 'coreutils'],
+		['usr/bin/npm', '../lib/node_modules/npm/bin/npm-cli.js'],
+	]) {
+		symlinkSync(target, join(runtimeRoot, link))
+	}
 	mutate?.(runtimeRoot)
 	return { root, runtimeRoot }
 }
@@ -882,36 +908,6 @@ test('verifyRuntime 校验 vision 模型：缺失或大小不符都失败', (t) 
 	assert.throws(() => verifyRuntime({ runtimeRoot, lock }), /模型大小不符：det\.onnx/)
 })
 
-function manifestLines(root, options = {}) {
-	const lines = [
-		'usr/bin/node\t1',
-		'usr/bin/bun\t1',
-		'usr/bin/adb\t1',
-		'usr/lib/libmeilisearch.so\t0',
-		'usr/lib/libbun.so\t0',
-		'usr/lib/libbunhost.so\t0',
-		'LINK:usr/bin/bunx\tbun',
-		'LINK:usr/bin/pi\t../../pi/node_modules/@earendil-works/pi-coding-agent/dist/bundle/cli.js',
-		'usr/bin/ccusage\t1',
-		'usr/bin/vision\t1',
-		'usr/bin/browser\t1',
-		'usr/bin/screen\t1',
-		'usr/bin/linux-run\t1',
-		'usr/bin/proot\t1',
-		'usr/bin/ssh\t1',
-		'usr/bin/gh\t1',
-		'usr/bin/dig\t1',
-		'LINK:usr/bin/python3\tpython3.14',
-		'usr/bin/pip\t1',
-		'usr/bin/coreutils\t1',
-		// usr/bin/env 是 coreutils 的软链：assets 不保存链接，靠清单在安装期重建。
-		'LINK:usr/bin/env\tcoreutils',
-		'LINK:usr/bin/npm\t../lib/node_modules/npm/bin/npm-cli.js',
-		'usr/lib/libc++_shared.so\t0',
-	]
-	if (!options.skipDrizzle) lines.push('server/drizzle/0014_brave_legion.sql\t0')
-	return `${lines.join('\n')}\n`
-}
 test('sysroot 缓存键包含仓库内模板内容', () => {
 	const templates = mkdtempSync(join(tmpdir(), 'sysroot-templates-'))
 	try {
@@ -1084,36 +1080,69 @@ test('同键 prefix 已发布后不会被删，发布时 nc 已可用', (t) => {
 	`])
 })
 
-test('packs only installable files; repair sources are independently decodable', (t) => {
+test('packRuntimeAssets 打成一个 tar.zst：目录、链接、隐藏文件都在，清单不再出现', (t) => {
 	const dir = mkdtempSync(join(tmpdir(), 'bee-android-pack-test-'))
 	t.after(() => rmSync(dir, { recursive: true, force: true }))
 	const assets = join(dir, 'assets')
 	const runtime = join(assets, 'runtime')
-	mkdirSync(join(runtime, 'bin'), { recursive: true })
+	mkdirSync(join(runtime, 'usr/bin'), { recursive: true })
+	mkdirSync(join(runtime, 'usr/share/empty'), { recursive: true })
 	writeFileSync(join(assets, 'termux-bootstrap.zip'), 'bootstrap unchanged')
 	writeFileSync(join(assets, 'termux-bootstrap.zip.zst'), 'bootstrap zstd')
-	writeFileSync(join(runtime, 'manifest.txt'), 'bin/node\t1\nlib.txt\t0\nLINK:bin/alias\tnode\n')
-	writeFileSync(join(runtime, 'integrity.json'), JSON.stringify({ files: [{ path: 'bin/node' }] }))
-	writeFileSync(join(runtime, 'bin/node'), 'critical binary')
-	writeFileSync(join(runtime, 'lib.txt'), 'other content')
-	writeFileSync(join(runtime, 'unused.txt'), 'not in install manifest')
+	writeFileSync(join(runtime, 'usr/bin/node'), 'critical binary')
+	chmodSync(join(runtime, 'usr/bin/node'), 0o755)
+	writeFileSync(join(runtime, 'usr/bin/env'), 'env-wrapper')
+	symlinkSync('node', join(runtime, 'usr/bin/node-link'))
+	writeFileSync(join(runtime, '.hidden.json'), 'dot-file')
+	writeFileSync(join(runtime, 'integrity.json'), JSON.stringify({
+		version: 1,
+		files: [{ path: 'usr/bin/node', size: 15, sha256: 'x' }],
+		links: [],
+	}))
 
 	packRuntimeAssets(runtime)
 
 	assert.equal(readFileSync(join(assets, 'termux-bootstrap.zip'), 'utf8'), 'bootstrap unchanged')
-	for (const file of ['bin/node', 'lib.txt', 'unused.txt']) assert.equal(existsSync(join(runtime, file)), false)
-	const decoded = execFileSync('zstd', ['-dc', join(runtime, 'bin/node.zst')], { encoding: 'utf8' })
-	assert.equal(decoded, 'critical binary')
-	const zip = join(dir, 'extra.zip')
-	execFileSync('zstd', ['-dq', '-o', zip, join(assets, 'runtime-extra.zip.zst')])
-	assert.equal(execFileSync('unzip', ['-Z1', zip], { encoding: 'utf8' }), 'lib.txt\n')
-	assert.equal(execFileSync('unzip', ['-p', zip, 'lib.txt'], { encoding: 'utf8' }), 'other content')
+	// 运行树被收进一个归档；assets/runtime 里只留 integrity.json。
+	assert.equal(existsSync(join(runtime, 'usr/bin/node')), false)
+	assert.equal(existsSync(join(runtime, 'manifest.txt')), false)
+	assert.ok(existsSync(join(runtime, 'integrity.json')))
+	const archive = join(assets, 'runtime.tar.zst')
+	assert.ok(existsSync(archive))
+
+	const listing = execFileSync('bash', ['-o', 'pipefail', '-c', 'zstd -dc "$1" | tar -tf -', 'list', archive], {
+		encoding: 'utf8',
+	})
+	assert.ok(listing.includes('./usr/bin/node'))
+	assert.ok(listing.includes('./usr/bin/node-link'))
+	assert.ok(listing.includes('./usr/share/empty/'))
+	assert.ok(listing.includes('./.hidden.json'))
+
+	const details = execFileSync('bash', ['-o', 'pipefail', '-c', 'zstd -dc "$1" | tar -tvf -', 'list', archive], {
+		encoding: 'utf8',
+		env: { ...process.env, LC_ALL: 'C' },
+	})
+	assert.match(details, /^l.*usr\/bin\/node-link -> node$/m)
+	assert.match(details, /^d.*usr\/share\/empty\/$/m)
 
 	const apk = join(dir, 'fixture.apk')
 	execFileSync('zip', ['-qr0', apk, 'assets'], { cwd: dir })
-	assert.deepEqual(checkApkRuntimeAssets(apk), { checked: 2, missing: [] })
-	execFileSync('zip', ['-qd', apk, 'assets/runtime/bin/node.zst'])
-	assert.deepEqual(checkApkRuntimeAssets(apk), { checked: 2, missing: ['bin/node'] })
+	assert.deepEqual(checkApkRuntimeAssets(apk), { checked: 1, missing: [] })
+	execFileSync('zip', ['-qd', apk, 'assets/runtime.tar.zst'])
+	assert.deepEqual(checkApkRuntimeAssets(apk), { checked: 0, missing: ['assets/runtime.tar.zst'] })
+})
+
+test('verifyPackedArchive 拦下与运行树不一致的归档', (t) => {
+	const dir = mkdtempSync(join(tmpdir(), 'bee-android-tar-guard-'))
+	t.after(() => rmSync(dir, { recursive: true, force: true }))
+	const runtime = join(dir, 'runtime')
+	mkdirSync(join(runtime, 'usr/bin'), { recursive: true })
+	writeFileSync(join(runtime, 'usr/bin/node'), 'node')
+	const tarPath = join(dir, 'bad.tar')
+	execFileSync('tar', ['-cf', tarPath, '-C', runtime, '.'])
+	rmSync(join(runtime, 'usr/bin/node'))
+	writeFileSync(join(runtime, 'usr/bin/extra'), 'extra')
+	assert.throws(() => verifyPackedArchive({ runtimeRoot: runtime, tarPath }), /归档多 1 个条目：usr\/bin\/node/)
 })
 
 test('update-lock 以 lock 为准：带旧副本的缓存不会把已下线的包写回', (t) => {

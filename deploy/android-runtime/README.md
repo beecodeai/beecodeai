@@ -4,9 +4,9 @@
 `webapp/android/app/src/server/assets/runtime`（被 gitignore 的产物目录），再由
 `webapp/scripts/build-android.mjs --edition server` 打进 APK。
 
-进入 Gradle 前，用 `zip`、`unzip` 和 `zstd` 把安装清单中的普通文件封包：启动自修复的源文件
-各自存成 `runtime/<路径>.zst`，其余文件经无内层压缩的 ZIP 合成 `runtime-extra.zip.zst`。
-App 首装流式解包，单文件修复不打开归档。Termux 初始化包仍独立，不参与此封包。
+进入 Gradle 前，把整棵运行树打成 `runtime.tar.zst`（GNU tar：目录、权限位、符号链接都由条目自带），
+外层 `zstd -19`。App 首装流式解包，启动自愈需要修文件时从同一个归档里按路径取件；
+不再有 `manifest.txt`，也没有逐文件的 `runtime/<路径>.zst`。Termux 初始化包仍独立，不参与此封包。
 
 拼装内容：
 
@@ -25,7 +25,8 @@ App 首装流式解包，单文件修复不打开归档。Termux 初始化包仍
 | `usr/bin/browser` | 隐藏浏览器管理命令（`deploy/android-runtime/browser/`，Node，无依赖） |
 | `usr/bin/screen` | 虚拟屏幕管理命令（`deploy/android-runtime/screen/`，Node，无依赖） |
 | `server-artifacts/<buildId>/metadata.json` | 本 build 的制品清单（只有 JSON，几 KB；二进制按需从 CDN 拉） |
-| `manifest.txt` | 安装清单：文件、可执行位、符号链接 |
+| `runtime.tar.zst` | 运行树整包（放在 assets 根，不进 `runtime/`）：目录、权限位、符号链接随 tar 条目走；安装器与自愈都只读它 |
+| `runtime/integrity.json` | 启动自愈的"必需集"策略表（要检查哪些文件/链接、size/sha256），不是安装成员表 |
 | `termux-bootstrap.zip.zst` / `termux-bootstrap.version` | Termux 官方 bootstrap（逐项 Stored + 整体 zstd）与版本标记（放在 assets 根，不进 `usr/`，由 App 首次安装或对齐时解压到用户前缀） |
 | `termux-bootstrap.exec.txt` / `termux-bootstrap.check.txt` | 构建期从官方 ZIP 导出的可执行位清单和关键条目清单（命令、库、链接、证书、软件源公钥，以及没有任何文件的空目录），安装和对齐时用 |
 
@@ -220,8 +221,9 @@ APK 内置 Termux 官方 bootstrap（版本固定在 `packages.lock.json` 的 `t
   启动自愈还要在 `usr/bin` 里同目录临时文件 + rename）。所以显式把包装进核心其它目录（例如 `--target $PREFIX/bin/x`）
   仍会成功，但升级时随整棵替换丢掉——这属于显式自选，不要宣称"核心前缀整体防写"。
 - **启动自愈**：`runtime/integrity.json` 登记「启动必需集」（bun/postgres/meilisearch + 必需库含 soname 链接 +
-  server/daemon 资产）。服务启动时按校验戳（stat 不变就跳过哈希）校验，文件坏了从 APK 资产恢复、链接坏了重建；
-  恢复失败显式报错、不带着坏文件启动。其余运行时包不逐次校验，坏了走 APK 升级或人工修复。
+  server/daemon 资产）。服务启动时按校验戳（stat 不变就跳过哈希）校验，文件/链接坏了从同一个 `runtime.tar.zst`
+  里按路径取件恢复（只在损坏时扫一遍归档，正常启动不打开它）；恢复失败显式报错、不带着坏文件启动。
+  其余运行时包不逐次校验，坏了走 APK 升级或人工修复。
 - **PATH**：用户前缀 `bin` 在核心 `bin` 之前——核心里有 `pkg` 脚本但没有 `apt`，顺序反了会先命中核心脚本再失败；
   用户装了同名工具就盖住核心同名命令。`PREFIX` 仍指向核心（termux-exec 和核心脚本依赖），用户进程由 exec 入口
   改成用户前缀；`HOME`/`TMPDIR` 仍是 `data/home`、`data/tmp`。
@@ -329,9 +331,8 @@ spawn 动态子进程——Codex 自带的 `rg` 是 glibc 动态的，只按静�
 解释器。假前缀固定绑到核心运行时，所以 proot 内写死假前缀的旧式脚本会跑核心那份；
 走 PATH 绝对路径的用户工具不受影响（已知限制）。
 
-`env` 缺失时构建直接失败：`usr/bin/env` 是 coreutils 的软链，APK assets 不保存链接，
-它由 `manifest.txt` 的 `LINK:usr/bin/env` 在安装期重建，所以断言也按清单做（`verifyRuntime` 查
-清单条目存在、链接目标能解析且可执行），不会带着不完整的兼容层发版。`REQUIRED_EXECUTABLES`
+`env` 缺失时构建直接失败：`usr/bin/env` 是 coreutils 的软链，构建期就物化进运行树、随 tar 一起进包；
+`verifyRuntime` 按真实链接查"能解析到可执行文件"，不会带着不完整的兼容层发版。`REQUIRED_EXECUTABLES`
 （`build.mjs`）只放磁盘上的普通文件，不要把软链加进去。
 
 已经在 proot 里（guest 有 `PROOT_LOADER`）就直接 exec，不再套第二层 proot；外部程序跑法与用户前缀跑法都带 sysroot 的 loader（用户前缀里可以跑 glibc 子进程），只有 Termux 根没有，glibc/musl 目标会给出明确错误而不是嵌套。
