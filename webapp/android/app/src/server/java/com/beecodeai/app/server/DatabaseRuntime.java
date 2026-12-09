@@ -82,6 +82,9 @@ final class DatabaseRuntime {
 
     /** 启动主数据库；heartbeat=false 时用于备份（不写心跳，不污染主看护）。 */
     boolean start(File root, boolean heartbeat, FileOutputStream log) throws IOException {
+        // 上一轮组件可能还活着（Server 失败时按设计保留数据库进程）：先收掉再绑，
+        // 否则旧进程继续占着旧端口，而本次 resolve 已经选了新端口，waitForPort 会一直等不到。
+        if (process.isAlive() || process.isBound()) stop();
         File dataDir = new File(dataRoot, "home/pglite");
         ensureSeeded(root, dataDir);
         File heartbeatFile = heartbeatFile();

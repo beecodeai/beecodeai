@@ -56,6 +56,8 @@ final class SearchRuntime {
 
     /** 绑定 :search 并等端口就绪；失败只记日志并返回 false，由调用方把搜索标成降级。 */
     boolean start(File root, File dataRoot, FileOutputStream log) {
+        // 同数据库：上一轮进程可能还在，先收掉再按本次端口重新绑定。
+        if (process.isAlive() || process.isBound()) process.stop();
         File library = new File(root, "usr/lib/libmeilisearch.so");
         if (!library.isFile()) {
             RuntimeLog.write(log, "search library missing: " + library);
