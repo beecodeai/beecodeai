@@ -1,6 +1,7 @@
 import { execFileSync } from 'node:child_process'
 import {
   copyFileSync,
+  cpSync,
   existsSync,
   mkdirSync,
   readdirSync,
@@ -19,6 +20,9 @@ const output = outputIndex >= 0 ? process.argv[outputIndex + 1] : 'dist'
 // 显式环境变量优先，验收包用它指向 QA/本地；不新开运行期配置。
 const deploymentIndex = process.argv.indexOf('--deployment')
 const deployment = deploymentIndex >= 0 ? process.argv[deploymentIndex + 1] : 'prod'
+// APK 运行时需要 :db 的独立 bundle、wasm 资源与构建期种子；桌面/容器构建不传这个参数。
+const pgliteDbIndex = process.argv.indexOf('--pglite-db')
+const pgliteDbDir = pgliteDbIndex >= 0 ? resolve(process.argv[pgliteDbIndex + 1]) : null
 const siteApiOrigin = (
   process.env.BEECODEAI_SITE_API_ORIGIN ??
   (deployment === 'prod'
@@ -132,5 +136,62 @@ writeFileSync(
     '',
   ].join('\n'),
 )
+
+/**
+ * :db 的独立产物：单文件 bundle + PGlite 的 wasm/data 资源 + 构建期种子。
+ *
+ * 资源必须与 bundle 同目录：PGlite 用 import.meta.url 找它们，打进 APK 后没有 node_modules。
+ * 种子用与 Server 完全同一套 migrateServerDatabase 生成，设备首启只复制目录、不跑 initdb
+ * （initdb 真机峰值 943MiB，会触发 LMK）。
+ */
+async function buildPgliteDb(outDir) {
+  rmSync(outDir, { recursive: true, force: true })
+  mkdirSync(outDir, { recursive: true })
+  const bundle = await Bun.build({
+    entrypoints: ['src/db/pglite-server.ts'],
+    outdir: outDir,
+    target: 'bun',
+    naming: 'pglite-server.js',
+  })
+  if (!bundle.success) {
+    for (const log of bundle.logs) console.error(log)
+    process.exit(1)
+  }
+  for (const file of ['pglite.wasm', 'pglite.data', 'initdb.wasm']) {
+    copyFileSync(join('node_modules/@electric-sql/pglite/dist', file), join(outDir, file))
+  }
+
+  const { PGlite } = await import('@electric-sql/pglite')
+  const { PGLiteSocketServer } = await import('@electric-sql/pglite-socket')
+  const { Client } = await import('pg')
+  const { migrateServerDatabase } = await import('../src/db/migrations.ts')
+  const temp = join(outDir, '.seed-tmp')
+  rmSync(temp, { recursive: true, force: true })
+  const db = new PGlite(temp)
+  await db.waitReady
+  const socket = new PGLiteSocketServer({ db, port: 0, host: '127.0.0.1', maxConnections: 1 })
+  await socket.start()
+  const client = new Client({
+    connectionString: 'postgresql://postgres@127.0.0.1:' + socket.port + '/postgres',
+  })
+  await client.connect()
+  try {
+    await migrateServerDatabase(client)
+    // 种子只需要 schema 与迁移记录，不需要数据；CHECKPOINT 让 WAL 落进数据目录。
+    await client.query('VACUUM')
+    await client.query('CHECKPOINT')
+  } finally {
+    await client.end()
+    await socket.stop()
+    await db.close()
+  }
+  cpSync(temp, join(outDir, 'seed'), { recursive: true })
+  rmSync(temp, { recursive: true, force: true })
+  const seedPg = readFileSync(join(outDir, 'seed/PG_VERSION'), 'utf8').trim()
+  console.log('pglite db', outDir, 'seed pg=' + seedPg)
+}
+
+if (pgliteDbDir) await buildPgliteDb(pgliteDbDir)
+
 console.log('built', result.outputs.map((item) => item.path).join(', '))
 console.log('licenses', entries.length)

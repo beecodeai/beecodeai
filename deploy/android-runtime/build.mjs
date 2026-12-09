@@ -74,6 +74,9 @@ const REQUIRED_EXECUTABLES = [
 	'usr/bin/screen',
 	'usr/bin/linux-run',
 	'usr/bin/ccusage',
+	// 备份导出用：保留 pg_dump/psql（来自 postgresql 包），只删「起 postgres 服务端」的路径。
+	'usr/bin/pg_dump',
+	'usr/bin/psql',
 ]
 
 /** 必须存在、但不需要可执行位的运行时文件（搜索/Bun/宿主都是共享库，由受管进程 System.load）。 */
@@ -81,6 +84,12 @@ const REQUIRED_RUNTIME_FILES = [
 	'usr/lib/libmeilisearch.so',
 	'usr/lib/libbun.so',
 	'usr/lib/libbunhost.so',
+	// :db 的 bundle、wasm/data 资源与构建期种子。缺一个首启就起不来，构建阶段直接失败。
+	'db/pglite-server.js',
+	'db/pglite.wasm',
+	'db/pglite.data',
+	'db/initdb.wasm',
+	'db/seed/PG_VERSION',
 ]
 
 /** usr/bin/bun 现在是 launcher；Termux 的 88.8 MB bun 没被替换掉时用体积兜住。 */
@@ -1892,7 +1901,7 @@ export function assemble({
 	mkdirSync(runtimeRoot, { recursive: true })
 
 	log('构建 server（bun bundle）')
-	run('bun', ['scripts/build-production.mjs', '--output', join(runtimeRoot, 'server/dist'), '--deployment', deployment], {
+	run('bun', ['scripts/build-production.mjs', '--output', join(runtimeRoot, 'server/dist'), '--deployment', deployment, '--pglite-db', join(runtimeRoot, 'db')], {
 		cwd: join(REPO_ROOT, 'server'),
 		env: { ...process.env, BEECODEAI_BUILD_ID: buildId },
 	})

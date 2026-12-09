@@ -472,7 +472,7 @@ public class LocalRuntimePlugin extends Plugin {
         segments.add(new LogSegment("runtime", "启动日志", new File(files, "runtime-spike.log")));
         segments.add(new LogSegment("server", "Server 日志", new File(dataRoot, "server.log")));
         segments.add(new LogSegment("daemon", "接入器日志", new File(dataRoot, "daemon.log")));
-        segments.add(new LogSegment("pg", "数据库日志", new File(dataRoot, "pg.log")));
+        segments.add(new LogSegment("db", "数据库日志", new File(dataRoot, "pglite.log")));
         segments.add(new LogSegment("meili", "搜索日志", new File(dataRoot, "meilisearch.log")));
         segments.add(new LogSegment("termux", "运行环境日志", new File(dataRoot, "termux.log")));
         segments.add(new LogSegment("adb", "adb 日志", newestAdbLog(new File(dataRoot, "tmp"))));

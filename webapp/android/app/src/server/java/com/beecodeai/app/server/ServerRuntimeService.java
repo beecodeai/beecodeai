@@ -139,6 +139,7 @@ public class ServerRuntimeService extends Service {
         databaseStarted = false;
         databaseDown = false;
         databaseExitCode = -1;
+        dbPid = -1;
     }
 
     /** 安装成功：先摘下 Attempt，再发结束，避免随后 watcher 的失败把成功覆盖成失败。 */
@@ -398,6 +399,20 @@ public class ServerRuntimeService extends Service {
     private ServerConnection serverConnection;
     /** 本轮已重拉次数：与 :daemon / :search 同一条规则，只重拉一次。 */
     private int serverRebinds;
+    /** 当前 :db 进程（PGlite + PG wire）；数据库不再是的原生子进程。 */
+    private static volatile DbVm dbVm;
+    /** 最近一次启动 :db 的 Intent：断开重拉时复用（端口不能重算）。 */
+    private Intent dbIntent;
+    private DbConnection dbConnection;
+    /** 本轮 :db 重拉次数：与 :servervm 同一条规则，只重拉一次。 */
+    private int dbRebinds;
+    /** :db 的 pid 从心跳文件读（跨进程拿不到 Binder 以外的 pid）。 */
+    private static volatile int dbPid = -1;
+    /** 本次（重新）绑定 :db 的时刻：心跳残留判定用。 */
+    private static volatile long dbStartedAt;
+    /** 备份中：心跳看护整体跳过（不 kill、不重拉、不置失败）。 */
+    private static volatile boolean backupActive;
+    private static volatile boolean dbWatchdogStarted;
     /** 主动停止的原因；进程自己退出时保持 null，按 unexpected 记。 */
     private static volatile String serverStopReason;
     private static volatile String daemonStopReason;
@@ -426,6 +441,8 @@ public class ServerRuntimeService extends Service {
      * 也不调 stopRuntime() 之后依赖 refreshNotification——idle 时它不比原来更好。
      */
     static void prepareForBackup() {
+        // 从这里到备份结束，心跳看护整体跳过：按计划停库不能被当成卡死。
+        backupActive = true;
         markServerStopping("backup");
         markDaemonStopping("backup");
         cancelled = true;
@@ -438,18 +455,24 @@ public class ServerRuntimeService extends Service {
         setBackupNotification("正在导出备份 · 停止服务");
     }
 
-    /** 导出期间给单独起的 PostgreSQL 用；停库时连同其它子进程一起收。 */
+    /** 备份结束：恢复心跳看护。由 BackupJob 的 finally 调用。 */
+    static void endBackup() {
+        backupActive = false;
+    }
+
+    /** 导出期间起一个全新的 :db：导出不污染主进程会话（prepared statement / search_path）。 */
     static void startDatabaseForBackup() throws Exception {
         ServerRuntimeService service = instance;
         if (service == null) throw new IllegalStateException("本机服务没有运行");
-        // 先把上一次导出可能残留的 PG 收掉，等端口真空出来再起，避免两个 postmaster 抢同一个端口。
+        // 先把上一次导出残留的 :db 收掉，等端口真空出来再起，避免两个进程抢同一个端口。
         killChildren();
         service.waitForPortClosed(service.ports.postgres, 10_000);
         File root = RuntimeInstaller.runtimeDir(service);
         File dataRoot = new File(service.getFilesDir(), "data");
         try (FileOutputStream log = new FileOutputStream(new File(dataRoot, "backup.log"), true)) {
-            writeLog(log, "$ postgres for backup");
-            service.startPostgres(root, dataRoot, log);
+            writeLog(log, "$ pglite for backup");
+            // 备份进程不写心跳：不能污染主看护。
+            service.startDatabase(root, dataRoot, log, false);
         }
         if (!service.waitForPort("127.0.0.1", service.ports.postgres, 60_000)) {
             throw new java.io.IOException("数据库启动超时");
@@ -457,9 +480,11 @@ public class ServerRuntimeService extends Service {
     }
 
     static void stopDatabaseForBackup() {
-        killChildren();
         ServerRuntimeService service = instance;
-        if (service != null) service.waitForPortClosed(service.ports.postgres, 10_000);
+        if (service != null) {
+            service.stopDatabase();
+            service.waitForPortClosed(service.ports.postgres, 10_000);
+        }
     }
 
     /** 导出中把前台通知换成导出文案；渠道和 ID 与正常运行时相同。 */
@@ -631,8 +656,9 @@ public class ServerRuntimeService extends Service {
         // 搜索不再是子进程，而是 :search 受管进程：停止时必须解绑并 stopService。
         ServerRuntimeService service = instance;
         if (service != null) service.stopSearch();
-        // Server 跑在 :server-vm 受管进程里：子进程表里没有它，必须单独停。
+        // Server / 数据库跑在受管进程里：子进程表里没有它们，必须单独停。
         if (service != null) service.stopServerVm();
+        if (service != null) service.stopDatabase();
         List<Process> children;
         synchronized (CHILDREN) {
             // 接入器不在这里：它跑在 :daemon 受管进程里，停服务器不能把它一起停掉。
@@ -1036,7 +1062,7 @@ public class ServerRuntimeService extends Service {
             // App 进程被系统回收后，上一轮的运行环境进程不会跟着退出：不清掉的话，遗留 server
             // 会替我们应答 health，新进程明明死于 EADDRINUSE，界面却报「服务已启动 · 运行中」。
             if (!reclaimRuntime(dataRoot, log)) {
-                // 上一轮的进程不肯退出时，新的 postgres 会在同一份 pgdata 上起不来，
+                // 上一轮的进程不肯退出时，新进程会在同一个端口/数据目录上起不来，
                 // 只会在 60 秒后变成一句「数据库启动超时」。这里立刻说清楚。
                 if (cancelled) return;
                 fail(log, "runtime.stale_processes", "上一轮服务没有退出",
@@ -1083,7 +1109,6 @@ public class ServerRuntimeService extends Service {
             String[][] checks = {
                     {"usr/bin/node", "-v"},
                     {"usr/bin/bun", "--version"},
-                    {"usr/bin/postgres", "--version"},
                     {"usr/bin/bash", "-c", "echo \"bash $BASH_VERSION\""},
                     {"usr/bin/git", "--version"},
                     // npm 是 symlink → lib/node_modules/npm/bin/npm-cli.js（#!/usr/bin/env node），
@@ -1138,27 +1163,10 @@ public class ServerRuntimeService extends Service {
                 writeLog(log, "marker=missing linux-run or bee-selfcheck");
             }
             phase = "database";
-            File pgData = new File(dataRoot, "home/pgdata");
-            if (!new File(pgData, "PG_VERSION").isFile()) {
-                String[] initdb = {
-                        new File(root, "usr/bin/initdb").getAbsolutePath(),
-                        "-D", pgData.getAbsolutePath(), "-U", "bee", "--auth=trust",
-                        "-L", new File(root, "usr/share/postgresql").getAbsolutePath(),
-                        "--no-locale", "--no-sync"
-                };
-                writeLog(log, "\n$ " + String.join(" ", initdb));
-                int code = run(initdb, root, log);
-                writeLog(log, "initdb exit=" + code);
-                if (cancelled) return;
-                if (code != 0) {
-                    fail(log, "database.start_failed", "数据库初始化失败", "数据库启动失败");
-                    return;
-                }
-            }
             if (cancelled) return;
             updateNotification("正在启动数据库…");
             detail = "正在启动数据库…";
-            startPostgres(root, dataRoot, log);
+            startDatabase(root, dataRoot, log);
             if (!waitForPort("127.0.0.1", ports.postgres, 60_000)) {
                 // 同一约定：停止会让 waitForPort 提前返回，别把「未启动」改写成超时失败。
                 if (cancelled) return;
@@ -1254,40 +1262,196 @@ public class ServerRuntimeService extends Service {
         }
     }
 
-    /** 启动 PostgreSQL；进程常驻，日志写入 data/pg.log。 */
-    private void startPostgres(File root, File dataRoot, FileOutputStream log) throws Exception {
-        File pgData = new File(dataRoot, "home/pgdata");
-        ProcessBuilder builder = new ProcessBuilder(recorded(dataRoot, root,
-                new File(root, "usr/bin/postgres").getAbsolutePath(),
-                "-D", pgData.getAbsolutePath(),
-                "-p", String.valueOf(ports.postgres),
-                "-c", "listen_addresses=127.0.0.1",
-                "-c", "unix_socket_directories="));
-        builder.directory(root);
-        builder.redirectErrorStream(true);
-        builder.redirectOutput(ProcessBuilder.Redirect.appendTo(new File(dataRoot, "pg.log")));
-        builder.environment().putAll(runtimeEnvironment(root, dataRoot));
-        Process process = builder.start();
-        CHILDREN.add(process);
+    /**
+     * 启动数据库：绑定 :db 受管进程（libbun 跑 PGlite + 官方 PG wire）。
+     *
+     * <p>不在这里跑 initdb：首启由 :db 的入口从构建期种子复制数据目录
+     * （真机 initdb 峰值 943MiB，会触发 LMK）。
+     */
+    private void startDatabase(File root, File dataRoot, FileOutputStream log) throws Exception {
+        startDatabase(root, dataRoot, log, true);
+    }
+
+    private void startDatabase(File root, File dataRoot, FileOutputStream log, boolean heartbeat)
+            throws Exception {
+        File dataDir = new File(dataRoot, "home/pglite");
+        File heartbeatFile = heartbeatFile();
+        if (heartbeat) {
+            // 绑定前删掉上一次的心跳：看护只认 dbStartedAt 之后的写入。
+            //noinspection ResultOfMethodCallIgnored
+            heartbeatFile.delete();
+        }
+        dbStartedAt = System.currentTimeMillis();
+        dbPid = -1;
+        dbRebinds = 0;
+        java.util.Map<String, String> env = runtimeEnvironment(root, dataRoot);
+        env.put("BEECODEAI_DB_DATA_DIR", dataDir.getAbsolutePath());
+        env.put("BEECODEAI_DB_PORT", String.valueOf(ports.postgres));
+        if (heartbeat) {
+            env.put("BEECODEAI_DB_HEARTBEAT", heartbeatFile.getAbsolutePath());
+        }
+        String[] envp = new String[env.size()];
+        int index = 0;
+        for (java.util.Map.Entry<String, String> item : env.entrySet()) {
+            envp[index++] = item.getKey() + "=" + item.getValue();
+        }
+        File bun = new File(root, "usr/bin/bun");
+        File entry = new File(root, "db/pglite-server.js");
+        Intent intent = new Intent(this, DbService.class)
+                .putExtra(LibbunVmService.EXTRA_ARGV,
+                        new String[]{bun.getAbsolutePath(), "--no-env-file", entry.getAbsolutePath()})
+                .putExtra(LibbunVmService.EXTRA_ENVP, envp)
+                .putExtra(LibbunVmService.EXTRA_LOG, new File(dataRoot, "pglite.log").getAbsolutePath())
+                .putExtra(LibbunVmService.EXTRA_CWD, root.getAbsolutePath())
+                .putExtra(LibbunVmService.EXTRA_HOST,
+                        new File(root, "usr/lib/libbunhost.so").getAbsolutePath())
+                .putExtra(LibbunVmService.EXTRA_LIB, new File(root, "usr/lib/libbun.so").getAbsolutePath());
+        DbVm vm = new DbVm();
+        dbVm = vm;
+        dbIntent = intent;
         databaseStarted = true;
         databaseDown = false;
         databaseExitCode = -1;
-        // 数据库是本机服务的硬依赖：进程退出后要让界面直接看到退出码，
-        // 而不是等服务端报「数据库连不上」——那时已经分不清谁先死的。
-        Thread watcher = new Thread(() -> {
+        bindDbVm(vm, intent);
+        startDbWatchdog();
+        writeLog(log, "pglite started (libbun), data=" + dataDir.getAbsolutePath());
+    }
+
+    /** 绑定 :db（只 bind，不 startService）：绑定方是前台服务，:db 获得前台优先级。 */
+    private void bindDbVm(DbVm vm, Intent intent) {
+        if (dbConnection == null) dbConnection = new DbConnection();
+        try {
+            bindService(intent, dbConnection, BIND_AUTO_CREATE | BIND_ABOVE_CLIENT);
+        } catch (Throwable error) {
+            vm.alive = false;
+            appendRuntimeLog("db vm bind failed " + error);
+        }
+    }
+
+    /** 停掉 :db；killChildren 是唯一入口（停止、备份、销毁都经过它）。 */
+    private void stopDatabase() {
+        DbVm vm = dbVm;
+        dbVm = null;
+        if (vm != null) vm.intentionalStop = true;
+        if (dbConnection != null) {
             try {
-                process.waitFor();
-            } catch (InterruptedException ignored) {
+                unbindService(dbConnection);
+            } catch (Throwable error) {
+                appendRuntimeLog("unbind db vm failed: " + error);
+            }
+        }
+        try {
+            stopService(new Intent(this, DbService.class));
+        } catch (Throwable error) {
+            appendRuntimeLog("stop db vm failed: " + error);
+        }
+        dbPid = -1;
+    }
+
+    /** :db 的连接状态：绑定断开即视为数据库进程退出。 */
+    private final class DbConnection implements ServiceConnection {
+        @Override
+        public void onServiceConnected(ComponentName name, IBinder binder) {
+            databaseDown = false;
+            appendRuntimeLog("db connected");
+        }
+
+        @Override
+        public void onServiceDisconnected(ComponentName name) {
+            DbVm vm = dbVm;
+            if (vm == null) return;
+            vm.alive = false;
+            dbPid = -1;
+            databaseDown = true;
+            long uptime = Math.max(0, (System.currentTimeMillis() - vm.startedAt) / 1000);
+            appendRuntimeLog("db exited uptime=" + uptime + "s");
+            if (vm.intentionalStop || cancelled || serviceDestroyed) return;
+            if (dbRebinds >= 1) {
+                // 只重拉一次，再断就停：与 :servervm / :daemon 同一条规则。
+                if (!STATE_RUNNING.equals(state)) return;
+                fail(null, "database.start_failed", "数据库进程退出", "数据库进程已退出");
                 return;
             }
-            if (cancelled) return;
-            databaseDown = true;
-            databaseExitCode = process.exitValue();
-            writeLog(log, "postgres exited code=" + databaseExitCode);
-        }, "postgres-watch");
-        watcher.setDaemon(true);
-        watcher.start();
-        writeLog(log, "postgres started");
+            dbRebinds += 1;
+            final DbVm current = vm;
+            final Intent retry = dbIntent;
+            appendRuntimeLog("db rebind");
+            mainHandler.postDelayed(() -> {
+                if (cancelled || serviceDestroyed || dbVm != current || retry == null) return;
+                // 旧心跳不能留给新进程，否则看护会把上一轮的 mtime 当成这次停滞。
+                //noinspection ResultOfMethodCallIgnored
+                heartbeatFile().delete();
+                dbStartedAt = System.currentTimeMillis();
+                current.alive = true;
+                current.startedAt = System.currentTimeMillis();
+                databaseDown = false;
+                bindDbVm(current, retry);
+            }, 1_000L);
+        }
+    }
+
+    /** 心跳文件：Bun 每 2s 写一次 mtime + pid；:server 只 stat，不连库。 */
+    private File heartbeatFile() {
+        return new File(new File(getFilesDir(), "data"), "tmp/pglite.heartbeat");
+    }
+
+    /**
+     * 心跳看护：每 5s 读一次 mtime。
+     *
+     * <p>只认 dbStartedAt 之后的写入；文件不存在时只给启动宽限 60s。停滞 >60s 只做一件事：
+     * kill :db。随后由「绑定断开」触发同一条重拉分支，不新增第二套重启逻辑。
+     */
+    private void startDbWatchdog() {
+        if (dbWatchdogStarted) return;
+        dbWatchdogStarted = true;
+        Thread watchdog = new Thread(() -> {
+            while (!serviceDestroyed) {
+                try {
+                    Thread.sleep(5_000);
+                } catch (InterruptedException interrupted) {
+                    Thread.currentThread().interrupt();
+                    return;
+                }
+                if (serviceDestroyed) return;
+                checkDatabaseHeartbeat();
+            }
+        }, "pglite-heartbeat-watch");
+        watchdog.setDaemon(true);
+        watchdog.start();
+    }
+
+    private void checkDatabaseHeartbeat() {
+        if (backupActive || cancelled) return;
+        if (!STATE_RUNNING.equals(state)) return;
+        DbVm vm = dbVm;
+        if (vm == null || !vm.isAlive()) return;
+        File heartbeat = heartbeatFile();
+        boolean exists = heartbeat.isFile();
+        long mtime = exists ? heartbeat.lastModified() : 0L;
+        long start = dbStartedAt;
+        // 上一次进程留下的旧写入落在启动时刻之前，不算停滞。
+        if (exists && mtime > 0 && mtime <= start) return;
+        long reference = exists ? mtime : start;
+        if (System.currentTimeMillis() - reference <= 60_000) return;
+        int pid = readHeartbeatPid(heartbeat);
+        if (pid <= 0) {
+            appendRuntimeLog("db heartbeat stalled but pid unknown");
+            return;
+        }
+        appendRuntimeLog("db heartbeat stalled, killing pid=" + pid);
+        dbPid = -1;
+        databaseDown = true;
+        android.os.Process.killProcess(pid);
+    }
+
+    private static int readHeartbeatPid(File heartbeat) {
+        if (!heartbeat.isFile()) return -1;
+        try {
+            String text = new String(java.nio.file.Files.readAllBytes(heartbeat.toPath()), StandardCharsets.UTF_8);
+            return new JSONObject(text).optInt("pid", -1);
+        } catch (Exception error) {
+            return -1;
+        }
     }
 
     /**
@@ -1426,7 +1590,9 @@ public class ServerRuntimeService extends Service {
         attachments.mkdirs();
         // 44518 之后 Server 跑在 Bun 上（Bun.password、bun build 产物），入口是 dist/bin/index.js。
         java.util.Map<String, String> env = runtimeEnvironment(root, dataRoot);
-        env.put("BEECODEAI_SERVER_DATABASE_URL", "postgresql://bee@127.0.0.1:" + ports.postgres + "/postgres");
+        // PGlite 的 socket 无认证，用户名只是协议字段；单连接由 :db 的 MAX_CONNECTIONS 钉死。
+        env.put("BEECODEAI_SERVER_DATABASE_URL", "postgresql://postgres@127.0.0.1:" + ports.postgres + "/postgres");
+        env.put("BEECODEAI_SERVER_DATABASE_POOL_MAX", "1");
         env.put("BEECODEAI_SERVER_HOST", "0.0.0.0");
         env.put("BEECODEAI_SERVER_PORT", String.valueOf(ports.server));
         env.put("BEECODEAI_SERVER_PUBLIC_URL", publicUrl());
@@ -2137,9 +2303,8 @@ public class ServerRuntimeService extends Service {
             if (pid == self) continue;
             android.os.Process.killProcess(pid);
         }
-        // 只等 Server 端口不够：旧 postmaster 还活着时会握着 pgdata 的目录锁，新的 postgres
-        // 在同一份数据目录上起不来，表现是 60 秒后的「数据库启动超时」（2026-12-06 那次）。
-        // 所以先等被杀的进程真的退出（pid 记录的就是 PG / Meili / Server 本体），再看端口。
+        // 只等 Server 端口不够：旧进程还活着时会握着数据库目录 / 端口，新进程起不来，
+        // 表现是 60 秒后的「数据库启动超时」。所以先等被杀的进程真的退出，再看端口。
         int previous = RuntimePorts.savedServerPort(dataRoot);
         if (previous <= 0) previous = RuntimePorts.preferred(BuildConfig.DEPLOYMENT).server;
         long deadline = System.currentTimeMillis() + 10_000;
@@ -2174,21 +2339,6 @@ public class ServerRuntimeService extends Service {
     /** 运行环境子进程的 pid 记录，供下一次启动清理遗留进程。 */
     private static File pidFile(File dataRoot) {
         return new File(dataRoot, "runtime.pids");
-    }
-
-    /**
-     * 用运行环境里的 bash 包一层，让子进程自己把 pid 写进记录文件：`$$` 是 shell 的 pid，
-     * exec 之后还是同一个 pid。Android 上从父进程取子进程 pid 没有稳定接口（Process.pid() 不在
-     * 编译基线里，反射在真机上也没拿到），所以由子进程自己记。
-     */
-    private static List<String> recorded(File dataRoot, File root, String... command) {
-        List<String> wrapped = new ArrayList<>();
-        wrapped.add(new File(root, "usr/bin/bash").getAbsolutePath());
-        wrapped.add("-c");
-        wrapped.add("echo $$ >> " + pidFile(dataRoot).getAbsolutePath() + "; exec \"$@\"");
-        wrapped.add("bee-runtime");
-        wrapped.addAll(java.util.Arrays.asList(command));
-        return wrapped;
     }
 
     /** 环回端口上是否已有人在监听。 */
@@ -2248,7 +2398,6 @@ public class ServerRuntimeService extends Service {
         env.put("ANDROID_ADB_SERVER_PORT", String.valueOf(RuntimePorts.current().adb));
         // SysV shim 的 keyed segment 落盘目录；不设会退回 /tmp，App 沙箱里不存在。
         env.put("SYSVSHM_DIR", new File(dataRoot, "tmp").getAbsolutePath());
-        env.put("PGDATA", new File(dataRoot, "home/pgdata").getAbsolutePath());
         env.put("SSL_CERT_FILE", cert);
         env.put("CURL_CA_BUNDLE", cert);
         env.put("GIT_SSL_CAINFO", cert);
@@ -2553,6 +2702,17 @@ public class ServerRuntimeService extends Service {
      * （真机实测 exit(0)）。所以句柄只表达「绑定还在」：断开即退出，重拉一次，再断就停，
      * 与 :daemon / :search / :browser 同一条规则。
      */
+    private static final class DbVm {
+        volatile boolean alive = true;
+        /** 主动停止：断开是预期的，不重拉、不报失败。 */
+        volatile boolean intentionalStop;
+        volatile long startedAt = System.currentTimeMillis();
+
+        boolean isAlive() {
+            return alive;
+        }
+    }
+
     private static final class ServerVm {
         volatile boolean alive = true;
         /** 主动停止：断开是预期的，不重拉、不报失败。 */

@@ -40,14 +40,24 @@
                 android:value="phone_server_runtime" />
         </service>
 
-        <!-- Server VM：独立 :server-vm 进程里由 libbun 跑 Server bundle。
+        <!-- Server VM：独立 :servervm 进程里由 libbun 跑 Server bundle。
              必须独立进程：libbun 一个进程只能起一次 VM，且停止 VM 会结束整个进程（实测 exit(0)）；
-             和 :server 同进程会把前台服务、PG、备份一起带走，备份的「停服务→导出→恢复」也起不来第二个 VM。
-             PGlite 进 Server 后同样放在这个进程里，数据库和 Server 仍然同进程、不跨进程连库。 -->
+             和 :server 同进程会把前台服务、数据库、备份一起带走，备份的「停服务→导出→恢复」
+             也起不来第二个 VM。 -->
         <service
             android:name=".server.ServerService"
             android:exported="false"
             android:process=":servervm" />
+
+        <!-- 数据库：独立 :db 进程里由 libbun 跑 PGlite + 官方 PG wire，只监听 127.0.0.1。
+             必须独立进程：PGlite 的查询在 WASM 里同步执行，和 Server 同进程会把 HTTP/WS/心跳
+             一起冻住，且引擎内没有任何可用的超时。独立后慢查询只占 :db 的线程；卡死由 :server
+             的心跳看护杀掉重拉。只有 :server bind，不 startService：:server 被杀时一起销毁，
+             不留没人看护的库。 -->
+        <service
+            android:name=".server.DbService"
+            android:exported="false"
+            android:process=":db" />
 
         <!-- 搜索：独立 :search 进程加载 libmeilisearch.so，跑完整 Meilisearch。
              声明进程由 AMS 管理，不计入幽灵进程；单独进程让引擎崩溃不波及 Server/DB。 -->
