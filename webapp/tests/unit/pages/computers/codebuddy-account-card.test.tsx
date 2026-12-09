@@ -122,7 +122,10 @@ describe('CodeBuddy 账号行', () => {
     fireEvent.click(await screen.findByRole('button', { name: /国内站/ }))
 
     const dialog = await screen.findByRole('dialog', {}, { timeout: 5000 })
-    await waitFor(() => expect(dialog).toHaveTextContent('CodeBuddy 登录未完成，请重试'))
+    // 失败文案要等状态机的 1s authStatus 轮询；waitFor 默认预算也是 1s，负载下必然竞态。
+    await waitFor(() => expect(dialog).toHaveTextContent('CodeBuddy 登录未完成，请重试'), {
+      timeout: 5000,
+    })
     expect(dialog).toHaveTextContent('Authentication failed')
     // 失败只有一个状态：原始错误就地展开 + 复制图标，没有「查看详情」二级弹层。
     expect(screen.queryByRole('button', { name: '查看详情' })).toBeNull()
@@ -138,7 +141,10 @@ describe('CodeBuddy 账号行', () => {
     fireEvent.click(screen.getByRole('button', { name: 'CodeBuddy 账号' }))
     fireEvent.click(await screen.findByRole('button', { name: /国内站/ }))
     const dialog = await screen.findByRole('dialog', {}, { timeout: 5000 })
-    await waitFor(() => expect(dialog).toHaveTextContent('Authentication failed'))
+    // 同上：文案出现依赖 1s 轮询，不能压默认 1s 预算。
+    await waitFor(() => expect(dialog).toHaveTextContent('Authentication failed'), {
+      timeout: 5000,
+    })
 
     fireEvent.click(screen.getByRole('button', { name: '关闭' }))
 
