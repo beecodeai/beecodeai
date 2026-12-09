@@ -5,10 +5,24 @@
  * - 文件类型图标映射
  * - 文件名截断
  * - 临时凭证引用 Markdown（文件名转义防注入）
+ * - 本地缩略图读取（图片节点 / 临时凭证预览）
  */
 
 import { Archive, Code, File, FileText, Film, Music, Presentation, Table } from 'lucide-react'
 import { sanitizeLinkText } from '@/utils/markdown-link-text'
+
+/** 本地预览图（图片节点缩略图 / 临时凭证预览）的读取上限；超过不读 dataURL，只留文件条。 */
+export const MAX_IMAGE_PREVIEW_BYTES = 8 * 1024 * 1024
+
+/** 读成本地 data URL 预览；失败返回空串（调用方按「没有预览」处理）。 */
+export function readImagePreview(file: File): Promise<string> {
+  return new Promise((resolve) => {
+    const reader = new FileReader()
+    reader.onload = () => resolve(reader.result as string)
+    reader.onerror = () => resolve('')
+    reader.readAsDataURL(file)
+  })
+}
 
 /** 根据文件扩展名返回对应的 lucide 图标组件 */
 export function getFileIcon(name: string): typeof File {
