@@ -63,6 +63,11 @@ public class SearchService extends Service {
             Log.w(TAG, "nativeStop failed", error);
         }
         super.onDestroy();
+        // 这个进程只服务 Meilisearch，而内嵌的全局环境在一个进程里只能打开一次：
+        // 服务销毁后进程被系统留着复用，下一次 nativeStart 会报
+        // "environment already open in this program"（停止服务后再启动、备份导出恢复服务都会命中）。
+        // 让进程随服务一起退出，下次启动拿到的是干净环境；索引在磁盘上，重启照常可读。
+        android.os.Process.killProcess(android.os.Process.myPid());
     }
 
     private void startFromIntent(Intent intent) {

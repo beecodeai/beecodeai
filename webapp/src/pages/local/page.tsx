@@ -140,7 +140,9 @@ export function LocalPage({ standalone = false }: { standalone?: boolean }) {
   const daemon = status?.daemon
   const adb = status?.adb
   const adbState = adb?.state ?? 'not_ready'
-  const state = server?.state ?? 'idle'
+  // 读不到本机状态（IPC 的 ServiceUnavailable）说明宿主进程已经不在，上一次读到的 state 只是旧值。
+  // 这时按「未运行」展示：还给用户启动入口，也不再断言「服务在运行」——服务进程被杀掉时那句话是假的。
+  const state: LocalServerState = error ? 'idle' : (server?.state ?? 'idle')
   const detail = server?.detail ?? ''
   // 数据库行读真实状态：进程级事实（原生 watcher）优先，其次 health 的结论。
   const health = useServerHealthStore((store) => store.health)
