@@ -1,3 +1,4 @@
+import { setTimeout as delay } from 'node:timers/promises'
 import { JSDOM } from 'jsdom'
 import '@testing-library/jest-dom'
 import { enableMapSet } from 'immer'
@@ -125,3 +126,12 @@ if (typeof document !== 'undefined') {
     "[data-vaul-drawer][data-picker][data-state='closed'] { animation-name: none !important; }"
   document.head.appendChild(style)
 }
+
+// Radix 的弹层（FocusScope / Presence）在挂载与卸载时用 0ms 定时器派发事件。测试文件跑完时
+// 这些定时器可能还没执行，而 jsdom 环境已销毁：此时 new CustomEvent(...) 取到的是 Node 的
+// 全局实现，派发到旧文档元素上会抛「parameter 1 is not of type 'Event'」，被 vitest 记成
+// unhandled error 判整轮失败（2026-12-10 夜间全量与 set-parent-picker 用例对得上）。
+// 每个文件收尾时让出一次真实定时器，把这些回调留在还活着的环境里跑完。
+afterAll(async () => {
+  await delay(0)
+})
