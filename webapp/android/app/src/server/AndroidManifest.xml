@@ -43,6 +43,14 @@
             android:exported="false"
             android:process=":search" />
 
+        <!-- 接入器：独立 :daemon 进程里由 libbun 跑 daemon bundle（原先是 App 拉起的原生子进程，
+             会被 Android 12+ 的幽灵进程清理 SIGKILL）。声明进程由 AMS 管理；单独进程让 daemon
+             的重启不波及 Server/DB。 -->
+        <service
+            android:name=".server.DaemonService"
+            android:exported="false"
+            android:process=":daemon" />
+
         <!-- 隐藏浏览器：独立 :browser 进程跑系统 WebView + 虚拟显示器，CDP 桥只监听 127.0.0.1。
              和 App UI 分进程是为了不把界面暴露给 WebView 的 devtools（任务 44722 的边界）。 -->
         <service

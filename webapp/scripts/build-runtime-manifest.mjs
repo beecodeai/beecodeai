@@ -162,6 +162,9 @@ function integrityFiles() {
     'usr/bin/postgres',
     // 搜索是共享库：登记进启动必需集，缺了首启就没有搜索，而不是等到用户点搜索才报错。
     'usr/lib/libmeilisearch.so',
+    // Bun 运行时与 ART 宿主也是共享库：daemon 起不来时首启就该报错，而不是等用户发现平台掉线。
+    'usr/lib/libbun.so',
+    'usr/lib/libbunhost.so',
     `usr/lib/libicuuc.so.${version}`,
     `usr/lib/libicui18n.so.${version}`,
     'usr/lib/libcrypto.so.3',
@@ -181,6 +184,8 @@ function integrityLinks() {
     `usr/lib/libicui18n.so.${major}`,
     'usr/lib/libxml2.so.16',
     'usr/lib/libz.so.1',
+    // Bun 按 argv[0] 结尾判断 bunx（is_bun_x），链接即等价，不需要第二个二进制。
+    'usr/bin/bunx',
   ]
 }
 
