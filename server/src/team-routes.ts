@@ -24,11 +24,8 @@ import {
   teams,
   users,
 } from './db/schema.js'
-import {
-  GITEA_PUSH_MIRROR_BUDGET_MS,
-  pushMirrorRpcError,
-  stopPushMirrorsForTeam,
-} from './gitea-push-mirror.js'
+import { GITEA_PUSH_MIRROR_BUDGET_MS, pushMirrorRpcError } from './gitea-push-mirror-contract.js'
+import { stopPushMirrorsForTeam } from './gitea-push-mirror-stop.js'
 import { enqueueGiteaSync, enqueueTeamRepoRows, settleGiteaSync } from './gitea-sync-outbox.js'
 import {
   enqueueTeamSync,
