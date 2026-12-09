@@ -8,7 +8,6 @@
 import { getIdleTimeoutMs } from '../env-config'
 import { RpcError } from '../errors'
 import type { ScopeCleanupOutcome } from '../resources/interface'
-import type { RuntimeSessionCloseContext } from '../runtime/interface'
 import type { PromptDriverHandle } from '../services/runtime-session-factory'
 import { SessionStreamBufferManager } from './buffer'
 import { SESSION_TERMINATED } from './control-facts'
@@ -16,15 +15,20 @@ import { IdleTimerManager } from './idle-timer'
 import {
   failMessageStore,
   failMessageStream,
-  failProjection,
   type MessageCommitDeps,
-  projectCommitted,
   releaseMessageResources,
   writeUserPrompt,
 } from './message-commit'
-import { serializeRawForStore } from './message-store/schema'
-import type { SessionMessageWriter } from './message-store/sqlite-store'
 import { terminalNotice } from './restart-continuation'
+import {
+  beginClose,
+  close,
+  closeAll,
+  interrupt,
+  markSessionFailed,
+  type SessionCloseDeps,
+  settleBackgroundAfterInterrupt,
+} from './session-close'
 import {
   attachTurnQueue,
   discardOpeningSession,
@@ -49,29 +53,12 @@ import {
   type SessionRegistryOptions,
 } from './types'
 import {
-  closeRuntimeOnce,
   failWorkerSession,
-  failWorkerSessionWithCode,
   persistWorkerDeadTerminal,
-  releaseFailedWorkerSession,
   type WorkerTerminalDeps,
 } from './worker-terminal'
 
 export type { SessionRegistryOptions } from './types'
-
-const SESSION_STATUS_LABELS: Record<SessionEntryStatus, string> = {
-  preparing: '准备中',
-  opening: '启动中',
-  idle: '空闲',
-  turn_running: '轮次执行中',
-  turn_error: '轮次出错',
-  background_running: '后台任务运行中',
-  closing: '关闭中',
-}
-
-function sessionStatusLabel(status: SessionEntryStatus): string {
-  return SESSION_STATUS_LABELS[status]
-}
 
 export class SessionRegistry {
   private readonly entries = new Map<number, SessionEntry>()
@@ -112,6 +99,8 @@ export class SessionRegistry {
   private readonly workerTerminal: WorkerTerminalDeps
   /** 打开/启动会话的依赖。 */
   private readonly sessionOpen: SessionOpenDeps
+  /** 关闭/中断/失败收口的依赖。 */
+  private readonly sessionClose: SessionCloseDeps
   /** 由 SessionComposition 注册；未注册时 reply-reminder 为 no-op。 */
   private replyReminderCandidateHandler?: (sessionId: number) => void
   /** 由 SessionComposition 注册；未注册时收口检查为 no-op。 */
@@ -159,6 +148,22 @@ export class SessionRegistry {
       publishStatus: (sessionId, status) => this.publishStatus(sessionId, status),
       isManagedWorker: (entry) => this.isManagedWorker(entry),
       failMessageStream: (entry, error) => this.failMessageStream(entry, error),
+      requireEntry: (sessionId) => this.requireEntry(sessionId),
+    }
+    this.sessionClose = {
+      entries: this.entries,
+      promptDrivers: this.promptDrivers,
+      buffers: this.buffers,
+      idleTimers: this.idleTimers,
+      messageCommit: this.messageCommit,
+      workerTerminal: this.workerTerminal,
+      scheduleIdleCheck: (sessionId) => this.scheduleIdleCheck(sessionId),
+      cancelPromptDriver: (sessionId) => this.cancelPromptDriver(sessionId),
+      publishStatus: (sessionId, status) => this.publishStatus(sessionId, status),
+      publishClosed: (sessionId, info) => this.publishClosed(sessionId, info),
+      publishDead: (sessionId, error) => this.publishDead(sessionId, error),
+      isManagedWorker: (entry) => this.isManagedWorker(entry),
+      touch: (sessionId) => this.touch(sessionId),
       requireEntry: (sessionId) => this.requireEntry(sessionId),
     }
   }
@@ -342,16 +347,7 @@ export class SessionRegistry {
    * 直接收口后台活动，避免会话永久停在 background_running。
    */
   settleBackgroundAfterInterrupt(sessionId: number): void {
-    const entry = this.entries.get(sessionId)
-    if (!entry) return
-    if (!entry.jobActive && !entry.subagentActive) return
-    entry.jobActive = false
-    entry.subagentActive = false
-    if (entry.status === 'background_running') {
-      entry.status = 'idle'
-      this.publishStatus(sessionId, 'idle')
-    }
-    this.scheduleIdleCheck(sessionId)
+    settleBackgroundAfterInterrupt(this.sessionClose, sessionId)
   }
 
   /**
@@ -424,35 +420,6 @@ export class SessionRegistry {
     failWorkerSession(this.workerTerminal, sessionId, error, workerInstanceId)
   }
 
-  /**
-   * Runtime 只关一次：失败收口先到就由它带着根因发起，正常关闭到就复用同一个 promise。
-   * 两个入口都直接调 entry.session.close，所以不依赖 entry 是否还在 entries 表里。
-   */
-  private closeRuntimeOnce(
-    entry: SessionEntry,
-    context: RuntimeSessionCloseContext,
-  ): Promise<unknown> {
-    return closeRuntimeOnce(entry, context)
-  }
-
-  private failWorkerSessionWithCode(
-    sessionId: number,
-    error: unknown,
-    code: string,
-    workerInstanceId?: string,
-    /** 兜底终态优先写根因（例如受理超时），关闭阶段的报错留在日志里当诊断。 */
-    messageOverride?: string,
-  ): void {
-    failWorkerSessionWithCode(
-      this.workerTerminal,
-      sessionId,
-      error,
-      code,
-      workerInstanceId,
-      messageOverride,
-    )
-  }
-
   // biome-ignore lint/correctness/noUnusedPrivateClassMembers: registry.test.ts 通过 as any 调用它验证兜底落库
   private persistWorkerDeadTerminal(
     entry: SessionEntry,
@@ -463,36 +430,13 @@ export class SessionRegistry {
     return persistWorkerDeadTerminal(entry, code, message, workerInstanceId)
   }
 
-  private releaseFailedWorkerSession(
-    sessionId: number,
-    error: unknown,
-    workerInstanceId?: string,
-    tailReconciled = false,
-  ): string | undefined {
-    return releaseFailedWorkerSession(
-      this.workerTerminal,
-      sessionId,
-      error,
-      workerInstanceId,
-      tailReconciled,
-    )
-  }
-
   /**
    * 共享的 session 启动流程（openSession 内部复用）。
    * turnQueue 必须已由 attachTurnQueue 挂载（含历史事件）；这里只负责构建 prompt 流、
    * 创建 session + sink 并启动。不再创建/填充 turnQueue —— 强制单一入口，防延迟挂载回归。
    */
   async interrupt(sessionId: number): Promise<void> {
-    const entry = this.requireEntry(sessionId)
-    if (entry.status === 'preparing' || entry.status === 'opening') {
-      throw new RpcError(
-        'SessionNotReady',
-        `会话 ${sessionId} 仍处于${sessionStatusLabel(entry.status)}状态`,
-      )
-    }
-    this.touch(sessionId)
-    await entry.session.interrupt()
+    return interrupt(this.sessionClose, sessionId)
   }
 
   /**
@@ -500,233 +444,21 @@ export class SessionRegistry {
    * 此后 Runtime consumer 的 error terminal 不得抢先走 dead cleanup。
    */
   beginClose(sessionId: number): boolean {
-    const entry = this.entries.get(sessionId)
-    if (!entry || entry.status === 'closing') return false
-    entry.status = 'closing'
-    this.publishStatus(sessionId, 'closing')
-    this.idleTimers.cancel(sessionId)
-    this.cancelPromptDriver(sessionId)
-    entry.turnQueue?.close()
-    return true
+    return beginClose(this.sessionClose, sessionId)
   }
 
   close(
     sessionId: number,
     terminalDetails: Record<string, unknown> & { closeCause?: SessionCloseCause } = {},
   ): Promise<ScopeCleanupOutcome | undefined> {
-    const entry = this.entries.get(sessionId)
-    if (!entry) return Promise.resolve(undefined)
-    if (!entry.closePromise) {
-      const attempt = this.performClose(entry, sessionId, terminalDetails)
-      entry.closePromise = attempt
-      void attempt.catch(() => {
-        if (this.entries.get(sessionId) === entry && entry.closePromise === attempt) {
-          entry.closePromise = undefined
-        }
-      })
-    }
-    return entry.closePromise
-  }
-
-  private async performClose(
-    entry: SessionEntry,
-    sessionId: number,
-    terminalDetails: Record<string, unknown> & { closeCause?: SessionCloseCause },
-  ): Promise<ScopeCleanupOutcome | undefined> {
-    const closingNotice =
-      typeof terminalDetails.notice === 'string' && terminalDetails.notice.length > 0
-        ? terminalDetails.notice
-        : undefined
-    // worker close 失败时终态由 Daemon 兜底写；暂存 notice/closeCause 让兜底路径也能带上原因。
-    entry.closingNotice = closingNotice
-    entry.closingCause =
-      typeof terminalDetails.closeCause === 'string' ? terminalDetails.closeCause : undefined
-    if (entry.status === 'preparing' || entry.status === 'opening') {
-      console.log(
-        `[session-registry] closing ${entry.status} session ${sessionId} (SDK not yet started)`,
-      )
-    }
-    const closeInfo: SessionCloseInfo = {
-      closeCause: terminalDetails.closeCause ?? 'manual',
-      status: entry.status,
-      lastActiveAt: entry.lastActiveAt,
-      lastTurnAt: entry.lastTurnAt,
-      lastRuntimeOutputAt: entry.lastRuntimeOutputAt,
-    }
-    this.beginClose(sessionId)
-
-    // Stop the Runtime before persisting the terminal. Closing is an irreversible
-    // output boundary: sink ignores every late output/terminal while closing.
-    let runtimeCloseError: unknown
-    let cleanupOutcome: ScopeCleanupOutcome | undefined
-    const failure = terminalDetails.failure as { code: string; message: string } | undefined
-    if (entry.session) {
-      try {
-        await this.closeRuntimeOnce(entry, {
-          closeInfo,
-          details: terminalDetails,
-          ...(failure === undefined ? {} : { failure }),
-        })
-        cleanupOutcome = entry.session.getCleanupOutcome?.()
-      } catch (error) {
-        runtimeCloseError = error
-      }
-    }
-
-    // 失败收口且关闭本身成功：终态已由 Runtime 按根因写成 dead，这里只释放资源，
-    // 不能再投影一条 closed。关闭抛错时不能早返回——要走下面的 failWorkerSessionWithCode
-    // 兜底（reconcile + 落库），否则会出现「会话 failed 但一张失败卡片都没有」。
-    if (failure !== undefined && runtimeCloseError === undefined) {
-      entry.buffer.markCompleted()
-      this.releaseMessageResources(entry)
-      this.entries.delete(sessionId)
-      this.buffers.remove(sessionId)
-      return cleanupOutcome
-    }
-
-    if (this.isManagedWorker(entry) && !entry.messageWriter) {
-      if (runtimeCloseError !== undefined) {
-        if (
-          runtimeCloseError instanceof RpcError &&
-          runtimeCloseError.code === 'MessageProjectionFailed'
-        ) {
-          console.error(
-            `[session-registry] final Worker message projection failed for ${sessionId}:`,
-            runtimeCloseError,
-          )
-          entry.buffer.markCompleted()
-          this.releaseMessageResources(entry)
-          this.entries.delete(sessionId)
-          this.buffers.remove(sessionId)
-          this.publishClosed(sessionId, closeInfo)
-          return cleanupOutcome
-        }
-        // Worker shutdown owns kill/reap/scope cleanup even when its close RPC
-        // fails. The process is no longer retryable, so release the Registry
-        // entry and expose a failed terminal instead of retaining a dead handle.
-        this.failWorkerSessionWithCode(
-          sessionId,
-          runtimeCloseError,
-          failure === undefined ? 'RUNTIME_WORKER_CLOSE_FAILED' : 'RUNTIME_WORKER_SESSION_FAILED',
-          entry.workerInstanceId,
-          failure?.message,
-        )
-        throw runtimeCloseError
-      }
-      if (this.entries.has(sessionId)) {
-        const error = new Error(
-          `managed Worker close completed without projecting a terminal fact for session ${sessionId}`,
-        )
-        console.error(`[session-registry] ${error.message}`)
-        entry.buffer.markCompleted()
-        this.releaseMessageResources(entry)
-        this.entries.delete(sessionId)
-        this.buffers.remove(sessionId)
-        this.publishClosed(sessionId, closeInfo)
-        return cleanupOutcome
-      }
-      console.log(
-        `[session-registry] closed session=${sessionId} cause=${closeInfo.closeCause} status=${closeInfo.status} lastActiveAt=${closeInfo.lastActiveAt} lastTurnAt=${closeInfo.lastTurnAt ?? 'none'} lastRuntimeOutputAt=${closeInfo.lastRuntimeOutputAt}`,
-      )
-      this.publishClosed(sessionId, closeInfo)
-      return cleanupOutcome
-    }
-
-    if (runtimeCloseError !== undefined) throw runtimeCloseError
-
-    // terminal 是已提交 control fact；projector 负责内部清理与 terminal wire。
-    const timestamp = Date.now()
-    if (entry.messageWriter) {
-      let result: ReturnType<SessionMessageWriter['append']>
-      try {
-        const terminalFact = {
-          type: SESSION_TERMINATED,
-          reason: 'closed' as const,
-          closeInfo,
-          details: terminalDetails,
-          ...(closingNotice ? { notice: closingNotice } : {}),
-        }
-        const terminalContent = JSON.stringify({
-          reason: 'closed',
-          closeCause: closeInfo.closeCause,
-          ...(closingNotice ? { notice: closingNotice } : {}),
-        })
-        result = entry.messageWriter.append(
-          {
-            runtimeType: entry.runtimeType,
-            kind: 'raw',
-            contentType: 'control_fact',
-            refSeq: null,
-            content: JSON.stringify(terminalFact),
-            createdAt: timestamp,
-          },
-          [
-            {
-              runtimeType: entry.runtimeType,
-              kind: 'normalized',
-              contentType: SESSION_TERMINATED,
-              refSeq: null,
-              content: terminalContent,
-              createdAt: timestamp,
-            },
-          ],
-        )
-      } catch (err) {
-        console.error(
-          `[session-registry] store write failed on close ${sessionId}, not broadcasting:`,
-          err,
-        )
-        this.failProjection(entry, err)
-        return cleanupOutcome
-      }
-      try {
-        this.projectCommitted(entry, result.committedThrough, result.normalizedMessages)
-      } catch (projectionError) {
-        this.failMessageStream(entry, projectionError)
-        console.error(
-          `[session-registry] final message projection failed on close ${sessionId}:`,
-          projectionError,
-        )
-        entry.buffer.markCompleted()
-        this.releaseMessageResources(entry)
-        this.entries.delete(sessionId)
-        this.buffers.remove(sessionId)
-        this.publishClosed(sessionId, closeInfo)
-        return cleanupOutcome
-      }
-    } else {
-      console.error(`[session-registry] no store for session ${sessionId} on close`)
-    }
-    // Projector terminal effect owns normal-path cleanup. The no-projector
-    // fallback still needs the legacy cleanup because it has no durable effect.
-    if (!entry.projector) {
-      entry.buffer.markCompleted()
-      this.releaseMessageResources(entry)
-      this.entries.delete(sessionId)
-      this.buffers.remove(sessionId)
-    }
-
-    // 通知上层更新 DB 的 endedAt（与 onSessionDead 互斥）
-    console.log(
-      `[session-registry] closed session=${sessionId} cause=${closeInfo.closeCause} status=${closeInfo.status} lastActiveAt=${closeInfo.lastActiveAt} lastTurnAt=${closeInfo.lastTurnAt ?? 'none'} lastRuntimeOutputAt=${closeInfo.lastRuntimeOutputAt}`,
-    )
-    this.publishClosed(sessionId, closeInfo)
-    return cleanupOutcome
+    return close(this.sessionClose, sessionId, terminalDetails)
   }
 
   /** Close every active runtime and aggregate failures after all cleanup attempts complete. */
   async closeAll(
     terminalDetails: Record<string, unknown> & { closeCause?: SessionCloseCause } = {},
   ): Promise<void> {
-    const errors: unknown[] = []
-    for (const sessionId of [...this.entries.keys()]) {
-      try {
-        await this.close(sessionId, terminalDetails)
-      } catch (error) {
-        errors.push(error)
-      }
-    }
-    if (errors.length > 0) throw new AggregateError(errors, 'failed to close all sessions')
+    return closeAll(this.sessionClose, terminalDetails)
   }
 
   /** 刷新活跃时间戳（任意 RPC / WS 事件都应调用一次） */
@@ -794,120 +526,11 @@ export class SessionRegistry {
 
   /** 标记 session 失败；返回 false 表示已有关闭流程拥有终态。 */
   markSessionFailed(sessionId: number, reason: string, cause?: unknown): boolean {
-    const entry = this.entries.get(sessionId)
-    if (!entry) return false
-    if (entry.status === 'closing') return false
-
-    const prevStatus = entry.status
-    entry.status = 'closing'
-    this.idleTimers.cancel(sessionId)
-    this.cancelPromptDriver(sessionId)
-
-    // Write terminal to store + buffer so subscribers see the failure
-    const timestamp = Date.now()
-    if (entry.messageWriter) {
-      try {
-        const terminalFact = {
-          type: SESSION_TERMINATED,
-          reason: 'dead' as const,
-          code: 'SESSION_FAILED',
-          message: reason,
-          ...(cause === undefined ? {} : { cause: JSON.parse(serializeRawForStore(cause)) }),
-        }
-        const terminalContent = JSON.stringify({
-          reason: 'dead',
-          code: 'SESSION_FAILED',
-          message: reason,
-        })
-        const result = entry.messageWriter.append(
-          {
-            runtimeType: entry.runtimeType,
-            kind: 'raw',
-            contentType: 'control_fact',
-            refSeq: null,
-            content: JSON.stringify(terminalFact),
-            createdAt: timestamp,
-          },
-          [
-            {
-              runtimeType: entry.runtimeType,
-              kind: 'normalized',
-              contentType: SESSION_TERMINATED,
-              refSeq: null,
-              content: terminalContent,
-              createdAt: timestamp,
-            },
-          ],
-        )
-        this.projectCommitted(entry, result.committedThrough, result.normalizedMessages)
-      } catch (err) {
-        console.error(
-          `[session-registry] store write failed on markSessionFailed ${sessionId}:`,
-          err,
-        )
-        this.failProjection(entry, err)
-        return true
-      }
-    } else {
-      console.error(`[session-registry] no store for session ${sessionId} on markSessionFailed`)
-    }
-    if (!entry.projector) {
-      entry.buffer.markCompleted()
-      this.entries.delete(sessionId)
-      this.buffers.remove(sessionId)
-    }
-
-    this.publishStatus(sessionId, 'closing')
-
-    // 失败收口：根因随这一次 close 交给 Runtime；后面的 failRuntime → performClose 会复用
-    // 同一个 promise，worker 只收到一次 close（第二次会被 409 拒掉、顶掉根因终态）。
-    void this.closeRuntimeOnce(entry, {
-      failure: { code: 'RUNTIME_WORKER_SESSION_FAILED', message: reason },
-    }).catch((closeError) => {
-      if (this.isManagedWorker(entry) && !entry.messageWriter) {
-        this.releaseFailedWorkerSession(sessionId, closeError)
-      }
-    })
-
-    // Close turnQueue
-    if (entry.turnQueue) {
-      try {
-        entry.turnQueue.close()
-      } catch {
-        /* best-effort */
-      }
-    }
-
-    this.promptDrivers.delete(sessionId)
-
-    // Notify upper layer — DB cleanup + WS broadcast
-    this.publishDead(sessionId, {
-      code: 'SESSION_FAILED',
-      message: reason,
-    })
-
-    console.error(
-      `[session-registry] session ${sessionId} marked as failed (prev_status=${prevStatus}): ${reason}`,
-    )
-    return true
+    return markSessionFailed(this.sessionClose, sessionId, reason, cause)
   }
 
   private isManagedWorker(entry: SessionEntry): boolean {
     return entry.managedWorker === true
-  }
-
-  /** Active local runs must project the exact committed interval; legacy test entries have no store. */
-  private projectCommitted(
-    entry: SessionEntry,
-    committedThrough: number | undefined,
-    fallbackMessages: import('./message-store/types').NormalizedSessionMessage[],
-  ): void {
-    projectCommitted(entry, committedThrough, fallbackMessages)
-  }
-
-  /** Reader/projector faults are local to the message stream; Runtime remains active. */
-  private failProjection(entry: SessionEntry, error: unknown): void {
-    failProjection(this.messageCommit, entry, error)
   }
 
   /** Reader/projector faults terminate only the current message stream. */
