@@ -124,6 +124,11 @@ final class BackupHost {
     }
 
     static void startService(Context context) {
+        // 导出结束要恢复运行时：先放开备份暂停，否则 reconcile 仍被 backupActive 挡住，
+        // 启动请求会一直排队，restoreServer 永远等不到 running。
+        RuntimeState.backupActive = false;
+        RuntimeState.backupHold = false;
+        if (current != null) current.controller.wake();
         RuntimeSupervisorService.start(context);
     }
 
