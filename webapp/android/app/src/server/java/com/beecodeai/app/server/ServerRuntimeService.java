@@ -1466,11 +1466,17 @@ public class ServerRuntimeService extends Service {
         return vm;
     }
 
-    /** 绑定 :server-vm；先 startService 再 bind，让 VM 进程获得前台优先级。 */
+    /**
+     * 绑定 :server-vm（只 bind，不 startService）。
+     *
+     * <p>绑定方是前台服务，:servervm 进程因此获得前台优先级；反过来，绑定也是生命周期边：
+     * :server 被杀/崩溃时绑定消失，AMS 会把 :servervm 一起销毁，不会留下一个没人看护、
+     * 却还在对外提供服务的孤儿 VM（DAEMON 那边必须反过来用 startService，因为它要在
+     * :main 死后继续跑；Server 没有这个要求）。
+     */
     private void bindServerVm(ServerVm vm, Intent intent) {
         if (serverConnection == null) serverConnection = new ServerConnection();
         try {
-            startService(intent);
             bindService(intent, serverConnection, BIND_AUTO_CREATE | BIND_ABOVE_CLIENT);
         } catch (Throwable error) {
             vm.alive = false;
