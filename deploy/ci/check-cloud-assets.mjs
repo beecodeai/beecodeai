@@ -13,7 +13,7 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { REMOTE_ASSETS_DIR, bootstrapFileNameProblem, readLock, sha256File } from '../android-runtime/build.mjs'
 
-const SYNC_DIRS = ['debs', 'sysroot', 'bootstrap', 'pi', 'vision', 'meilisearch', 'ccusage', 'tzdata']
+const SYNC_DIRS = ['debs', 'sysroot', 'bootstrap', 'pi', 'vision', 'meilisearch', 'libbun', 'ccusage', 'tzdata']
 
 /** 锁里要从云盘获取的条目；prebuilt 由仓库源码在本机构建，不在云盘。 */
 export function expectedAssets(lock) {
@@ -29,6 +29,13 @@ export function expectedAssets(lock) {
 		lock.meilisearch.size,
 		lock.meilisearch.sha256,
 	)
+	for (const artifact of lock.libbun.artifacts) {
+		add(
+			'libbun/' + lock.libbun.version + '/' + lock.libbun.buildId + '/' + artifact.file,
+			artifact.size,
+			artifact.sha256,
+		)
+	}
 	for (const model of lock.vision.models) add('vision/' + model.file, model.size, model.sha256)
 	add('bootstrap/' + lock.termuxBootstrap.file, lock.termuxBootstrap.size, lock.termuxBootstrap.sha256)
 	add('bootstrap/' + lock.termuxBootstrap.zstdFile, lock.termuxBootstrap.zstdSize, lock.termuxBootstrap.zstdSha256)
