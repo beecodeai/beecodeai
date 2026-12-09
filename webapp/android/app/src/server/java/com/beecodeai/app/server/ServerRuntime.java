@@ -136,12 +136,22 @@ final class ServerRuntime {
     /** 等「HTTP 起来了」。只判 200，不判 ready：liveness 不查库，数据库慢也能回答。 */
     boolean waitForHealth(int port, long timeoutMs, RuntimeExec.Cancel cancel) {
         long deadline = System.currentTimeMillis() + timeoutMs;
+        long startedAt = System.currentTimeMillis();
         while (System.currentTimeMillis() < deadline) {
-            if ((cancel != null && cancel.cancelled()) || !process.isAlive()) return false;
+            if (cancel != null && cancel.cancelled()) return false;
+            // bind 是异步的：刚发出绑定请求时 onServiceConnected 还没回来，isAlive 仍是 false。
+            // 只有「绑定也已经消失」才说明进程真的没起来；给 3 秒宽限，慢机不会被误判。
+            if (stoppedTooEarly(startedAt)) return false;
             if (livenessStatusCode(port, 2000, 3000) == 200) return true;
             sleep(1000);
         }
         return false;
+    }
+
+    /** 绑定已经消失、且过了启动宽限：进程没起来或起后立刻退出。 */
+    private boolean stoppedTooEarly(long startedAt) {
+        return System.currentTimeMillis() - startedAt > 3_000
+                && !process.isAlive() && !process.isBound();
     }
 
     /**
@@ -151,9 +161,12 @@ final class ServerRuntime {
      */
     String waitForReady(int port, long timeoutMs, RuntimeExec.Cancel cancel) {
         long deadline = System.currentTimeMillis() + timeoutMs;
+        long startedAt = System.currentTimeMillis();
         String last = null;
         while (System.currentTimeMillis() < deadline) {
-            if ((cancel != null && cancel.cancelled()) || !process.isAlive()) return last;
+            if (cancel != null && cancel.cancelled()) return last;
+            if (!process.isAlive() && !process.isBound()
+                    && System.currentTimeMillis() - startedAt > 3_000) return last;
             String body = readHealthBody(port, "{}", 2000, 10_000);
             if (body != null) last = body;
             if (isReady(body)) return body;
