@@ -10,8 +10,8 @@ import {
 } from '../../src/session-manager/event-admission-coordinator'
 import { EventCatchUpLane } from '../../src/session-manager/event-catch-up-lane'
 import { createSessionComposition } from '../../src/session-manager/session-composition'
-import { createReplyReminderCandidateHandler } from '../../src/session-manager/session-reply-reminder'
 import { SessionManager } from '../../src/session-manager/session-manager'
+import { createReplyReminderCandidateHandler } from '../../src/session-manager/session-reply-reminder'
 
 const SESSION_ID = 44133
 const TASK_ID = 44133
