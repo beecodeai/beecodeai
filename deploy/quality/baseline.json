@@ -37,7 +37,6 @@
    "exports": [
     "src/cli/daemon-service-windows.ts#windowsDaemonReadyForInstall",
     "src/cli/public-command-catalog.ts#PUBLIC_COMMAND_NAMES",
-    "src/resources/resource-monitor.ts#computeIoRate",
     "src/resources/system-info.ts#parseCpuMax",
     "src/runtime/managed-runtime-manifest.js#REQUIRED_MANAGED_RUNTIME_TYPES",
     "src/runtime/manager.ts#DEFAULT_RUNTIME_TYPE",
