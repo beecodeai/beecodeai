@@ -97,7 +97,7 @@ export interface ClaudeCompactionConfig {
  *  - `options.sessionId` ⟺ "创建新 session"（Claude Code CLI `--session-id`）
  *  - `options.resume`   ⟺ "恢复现有 session"（Claude Code CLI `--resume`）
  *  - 两者**互斥**（Claude Code CLI 强制：同时设置会报 "can only be used with ... if --fork-session is also specified"）
- *  - isResume 由上层 computeSdkResume() 计算后传入，必填
+ *  - isResume 由上层按是否已有持久化的 runtime 会话计算后传入，必填
  *
  *  - resume/sessionId 不允许出现在 overrides 里（daemon-internal 字段）
  *  - wire 边界也通过 SessionOpenParamsSchema 拦截，此处为防御性深度
@@ -111,7 +111,7 @@ export interface ClaudeCompactionConfig {
  *  - 设置 env 为 Worker 已完成 finalization 的 session 环境
  *  - 设置 stderr 回调把 SDK 子进程 stderr 流到 daemon 日志
  *  - hooks 参数用于注入 daemon 级别的 PreToolUse/PostToolUse hook
- *  - isResume（必填）由上层 computeSdkResume() 计算后传入，直接决策 resume/sessionId
+ *  - isResume（必填）由上层按是否已有持久化的 runtime 会话计算后传入，直接决策 resume/sessionId
  *  - baseEnv（Worker 注入）作为 CLI 环境基底，保证 session PATH/工具环境隔离
  *  - compaction（Worker 注入）按窗口百分比换算 Claude Code 的 autoCompactWindow
  */
@@ -241,7 +241,7 @@ export async function buildAgentSdkOptions(
     }
   }
 
-  // sessionId/resume 决策：isResume 由上层 computeSdkResume() 计算后传入，必填
+  // sessionId/resume 决策：isResume 由上层按是否已有持久化的 runtime 会话计算后传入，必填
   const useResume: boolean = isResume
 
   const claudePath = await findClaudeCodePath()

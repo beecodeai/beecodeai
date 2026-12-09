@@ -292,7 +292,7 @@ export interface RuntimeSessionOptions {
   modelProviderId?: number
   /** 已持久化的 Runtime 会话 ID，用于恢复。 */
   runtimeSessionId?: string
-  /** SDK resume 信号，由 computeSdkResume() 计算后传入。
+  /** SDK resume 信号，由上层按是否已有持久化的 runtime 会话计算后传入。
    *  true → resume 已有 session；false → 新建。 */
   isResume: boolean
   /** 资源管控 scope（框架注入，Runtime 用 attachPid 挂根进程） */
