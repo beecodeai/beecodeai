@@ -358,6 +358,8 @@ mod tests {
         assert!(!dir.join("daemon-config.json").exists());
         assert!(!dir.join("daemon.runtime.json").exists());
 
+        // 文件已不存在时再调一次也应当成功。
+        super::clear_daemon_state_in(&dir).unwrap();
         let _ = fs::remove_dir_all(&dir);
     }
 }

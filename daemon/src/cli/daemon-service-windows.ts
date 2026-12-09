@@ -9,10 +9,10 @@
 // - task-parse 319–505；runtime 506–637；create-service 644–723；service 724–888、979–1191
 // - sharing-rules 889–978（从类里搬成函数，逻辑逐行不变）
 
-export * from './daemon-service-windows/types'
+export * from './daemon-service-windows/create-service'
+export * from './daemon-service-windows/runtime'
+export * from './daemon-service-windows/service'
 export * from './daemon-service-windows/status'
 export * from './daemon-service-windows/task-definition'
 export * from './daemon-service-windows/task-parse'
-export * from './daemon-service-windows/runtime'
-export * from './daemon-service-windows/create-service'
-export * from './daemon-service-windows/service'
+export * from './daemon-service-windows/types'
