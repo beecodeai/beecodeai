@@ -1,5 +1,5 @@
 /**
- * 记忆条目 API 类型 — 与 server/src/services/memory-entries.ts 的投影一致。
+ * 记忆条目 API 类型 — 与 server/src/services/memory-entry-model.ts 的投影一致。
  *
  * 五阶段状态的取值按 kind 不同：quote = draft | unverified | verified | forgotten；
  * reinforce = draft | active | forgotten；forgot = draft | active。

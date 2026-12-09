@@ -15,7 +15,7 @@ import { canReadTeam, isTaskOwnerCandidate, resolveRepoReadActor } from './repo-
 import { isParentExecutorOf, resolveRequestAuthor } from './request-author-context.js'
 import { assertTaskAccess } from './resource-access.js'
 import { RpcError, type RpcHandler } from './rpc.js'
-import { recordConfirmedProposalCitations } from './services/memory-entries.js'
+import { recordConfirmedProposalCitations } from './services/memory-entry-record.js'
 import { recordMemoryRecallFromAttachments } from './services/memory-recall.js'
 import { estimateTokens } from './services/token-estimator.js'
 import {

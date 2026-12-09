@@ -13,16 +13,14 @@ import {
   teamMembers,
   users,
 } from '../../src/db/schema.js'
+import { deleteMemoryEntry, restoreMemoryEntry } from '../../src/services/memory-entry-manage.js'
+import { MEMORY_SCOPE_CAPACITY_TOKENS } from '../../src/services/memory-entry-model.js'
+import { getMemoryEntry, listMemoryEntries } from '../../src/services/memory-entry-read.js'
 import {
-  deleteMemoryEntry,
-  getMemoryEntry,
-  listMemoryEntries,
-  MEMORY_SCOPE_CAPACITY_TOKENS,
   recordConfirmedProposalCitations,
   recordMemoryEntry,
-  restoreMemoryEntry,
-  reviewMemoryEntry,
-} from '../../src/services/memory-entries.js'
+} from '../../src/services/memory-entry-record.js'
+import { reviewMemoryEntry } from '../../src/services/memory-entry-review.js'
 import {
   recordMemoryRecallFromAttachments,
   recordMemoryRecallIds,

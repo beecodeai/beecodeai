@@ -1,15 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { memoryEntries, repos, taskEvents, tasks, teamMembers, users } from '../../src/db/schema.js'
+import { deleteMemoryEntry, restoreMemoryEntry } from '../../src/services/memory-entry-manage.js'
+import { MEMORY_SCOPE_CAPACITY_TOKENS } from '../../src/services/memory-entry-model.js'
 import {
-  deleteMemoryEntry,
   getMemoryEntry,
   listMemoryEntries,
-  MEMORY_SCOPE_CAPACITY_TOKENS,
-  recordMemoryEntry,
   renderSessionMemory,
-  restoreMemoryEntry,
-  reviewMemoryEntry,
-} from '../../src/services/memory-entries.js'
+} from '../../src/services/memory-entry-read.js'
+import { recordMemoryEntry } from '../../src/services/memory-entry-record.js'
+import { reviewMemoryEntry } from '../../src/services/memory-entry-review.js'
 import { type OpenTestDatabase, openTestDatabase } from '../fixtures/postgres.js'
 
 let target: OpenTestDatabase

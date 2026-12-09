@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { memoryEntries, teams } from '../../src/db/schema.js'
-import { teamMemoryCount } from '../../src/services/memory-entries.js'
+import { teamMemoryCount } from '../../src/services/memory-entry-store.js'
 import { type OpenTestDatabase, openTestDatabase } from '../fixtures/postgres.js'
 
 let target: OpenTestDatabase

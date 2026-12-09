@@ -2,12 +2,9 @@ import { eq } from 'drizzle-orm'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { repos, taskEvents, tasks, teamMembers, teams, users } from '../../src/db/schema.js'
 import { clearRepoVisibilityCache } from '../../src/repo-visibility.js'
-import {
-  getMemoryEntry,
-  listMemoryEntries,
-  recordMemoryEntry,
-  reviewMemoryEntry,
-} from '../../src/services/memory-entries.js'
+import { getMemoryEntry, listMemoryEntries } from '../../src/services/memory-entry-read.js'
+import { recordMemoryEntry } from '../../src/services/memory-entry-record.js'
+import { reviewMemoryEntry } from '../../src/services/memory-entry-review.js'
 import { type OpenTestDatabase, openTestDatabase } from '../fixtures/postgres.js'
 
 let target: OpenTestDatabase
