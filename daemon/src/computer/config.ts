@@ -1,9 +1,6 @@
 import { readFile } from 'node:fs/promises'
 import { z } from 'zod'
-import {
-  parseComputerConfig,
-  writeComputerConfigAtomic as writeCanonicalConfigAtomic,
-} from '../../install-support/config-contract.mjs'
+import { parseComputerConfig } from '../../install-support/config-contract.mjs'
 
 export const ComputerConfigSchema = z
   .object({
@@ -77,8 +74,4 @@ export async function readOptionalComputerConfig(
     }
   }
   return { exists: true, ...parseComputerConfigFile(raw) }
-}
-
-export function writeComputerConfigAtomic(path: string, config: ComputerConfig): Promise<void> {
-  return writeCanonicalConfigAtomic(path, ComputerConfigSchema.parse(config))
 }

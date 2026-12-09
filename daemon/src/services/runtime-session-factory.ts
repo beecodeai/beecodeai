@@ -1,6 +1,4 @@
 import type { RuntimeSessionHandle } from '../runtime/interface'
-import { isManagedRuntimeType } from '../runtime/managed-runtime-manifest'
-import { getRuntimeManager } from '../runtime/manager'
 import type { SessionRegistry } from '../session/registry'
 import type { QueuedTaskEvent, TurnQueue } from '../session/turn-queue'
 import { consumeEvents, type EventBatch } from './event-consumer'
@@ -143,19 +141,4 @@ export function startPromptDriver(
       abort.abort()
     },
   }
-}
-
-/**
- * 按 runtime 类型返回 SDK 真实 resume 信号。
- */
-export async function computeSdkResume(
-  runtimeSessionId: string | null,
-  workdir: string,
-  runtimeType: string,
-  taskId?: number,
-): Promise<boolean> {
-  if (!runtimeSessionId) return false
-  if (isManagedRuntimeType(runtimeType)) return true
-  const runtime = getRuntimeManager().getRuntime(runtimeType)
-  return runtime?.canResume ? runtime.canResume(runtimeSessionId, workdir, taskId) : false
 }

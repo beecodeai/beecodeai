@@ -90,22 +90,3 @@ export const Methods = {
     read: 'daemon/workfile/read',
   },
 } as const
-
-export type MethodPath =
-  | (typeof Methods.computer)[keyof typeof Methods.computer]
-  | (typeof Methods.gitea)[keyof typeof Methods.gitea]
-  | (typeof Methods.gitKey)[keyof typeof Methods.gitKey]
-  | (typeof Methods.skill)[keyof typeof Methods.skill]
-  | (typeof Methods.agent)[keyof typeof Methods.agent]
-  | (typeof Methods.codebuddy)[keyof typeof Methods.codebuddy]
-  | (typeof Methods.acceptance)[keyof typeof Methods.acceptance]
-  | (typeof Methods.pullRequest)[keyof typeof Methods.pullRequest]
-  | (typeof Methods.session)[keyof typeof Methods.session]
-  | (typeof Methods.heavy)[keyof typeof Methods.heavy]
-  | (typeof Methods.dependency)[keyof typeof Methods.dependency]
-  | (typeof Methods.runtime)[keyof typeof Methods.runtime]
-  | (typeof Methods.usage)[keyof typeof Methods.usage]
-  | (typeof Methods.runtimeWorker)[keyof typeof Methods.runtimeWorker]
-  | (typeof Methods.workfile)[keyof typeof Methods.workfile]
-
-export type ModuleName = keyof typeof Methods

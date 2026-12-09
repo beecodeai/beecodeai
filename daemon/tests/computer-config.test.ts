@@ -2,11 +2,8 @@ import { mkdtemp, readFile, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import {
-  ComputerConfigSchema,
-  readComputerConfig,
-  writeComputerConfigAtomic,
-} from '../src/computer/config'
+import { writeComputerConfigAtomic } from '../install-support/config-contract.mjs'
+import { ComputerConfigSchema, readComputerConfig } from '../src/computer/config'
 
 const valid = {
   computerId: 248727,

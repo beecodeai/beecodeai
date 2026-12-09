@@ -5,5 +5,3 @@ export const UsageGenerateParamsSchema = z.object({
 })
 export const CcusageStatusParamsSchema = z.object({})
 export const CcusageInstallParamsSchema = z.object({})
-
-export type UsageGenerateParams = z.infer<typeof UsageGenerateParamsSchema>

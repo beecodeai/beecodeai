@@ -77,10 +77,6 @@ export const PullRequestSnapshotSchema = PullRequestSnapshotBaseSchema.superRefi
   validatePullRequestSnapshot,
 )
 
-export const PullRequestSnapshotResponseSchema = PullRequestSnapshotBaseSchema.extend({
-  lastRefreshedAt: z.number().int(),
-}).superRefine(validatePullRequestSnapshot)
-
 const PullRequestMergeResultFields = {
   outcome: z.enum(['merged', 'not_merged']),
   cliSucceeded: z.boolean(),
@@ -104,14 +100,6 @@ export const PullRequestMergeResultSchema = z.object({
   ...PullRequestMergeResultFields,
   snapshot: PullRequestSnapshotSchema,
 })
-
-export const PullRequestMergeResponseSchema = z.object({
-  ...PullRequestMergeResultFields,
-  snapshot: PullRequestSnapshotResponseSchema,
-})
-
-export type PullRequestSnapshotOut = z.infer<typeof PullRequestSnapshotSchema>
-export type PullRequestMergeResultOut = z.infer<typeof PullRequestMergeResultSchema>
 
 /** pullRequest/status 响应：合并路径所需的最小生命周期事实。 */
 export const PullRequestStatusSchema = z.object({

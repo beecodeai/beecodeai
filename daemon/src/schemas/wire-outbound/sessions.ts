@@ -25,7 +25,6 @@ export const GitStatusResponseSchema = z.discriminatedUnion('status', [
     message: z.string(),
   }),
 ])
-export type GitStatusResponseOut = z.infer<typeof GitStatusResponseSchema>
 
 const RuntimeFactSchema = <T extends z.ZodType>(value: T) =>
   z.discriminatedUnion('status', [

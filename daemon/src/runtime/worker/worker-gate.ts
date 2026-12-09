@@ -1,4 +1,4 @@
-import type { ChildProcess, SpawnOptions } from 'node:child_process'
+import type { SpawnOptions } from 'node:child_process'
 import { accessSync, constants } from 'node:fs'
 
 const FORWARDED_SIGNALS = ['SIGINT', 'SIGTERM', 'SIGHUP'] as const
@@ -130,5 +130,3 @@ function requiredOption(argv: string[], name: string): string {
   if (!value) throw new Error(`missing ${name}`)
   return value
 }
-
-export type { ChildProcess }

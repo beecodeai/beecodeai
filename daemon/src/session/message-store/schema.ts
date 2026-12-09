@@ -132,24 +132,3 @@ function replacer(_key: string, value: unknown): unknown {
 }
 
 // ─── contentType validator ───────────────────────────────────────────
-
-const VALID_CONTENT_TYPES = new Set([
-  'sdk_message',
-  'SessionTerminated',
-  'thread_item',
-  'durable_event',
-  'part',
-  'delta_chunk',
-  'system_prompt',
-  'user_prompt',
-  'aggregated_text',
-  'terminal',
-  'error',
-  'stderr',
-  'control_fact',
-  'unknown',
-])
-
-export function isValidContentType(v: string): boolean {
-  return VALID_CONTENT_TYPES.has(v)
-}

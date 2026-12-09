@@ -7,7 +7,8 @@ import { rename } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, afterEach, describe, expect, it, vi } from 'vitest'
-import { cowCloneArgs, detectCoWSupport, replaceWorkdir } from '../../src/services/clone-strategy'
+import { cowCloneArgs, replaceWorkdir } from '../../src/services/clone-strategy'
+import { detectCoWSupport } from '../../src/services/cow-support'
 
 vi.hoisted(() => {
   process.env.BEECODEAI_ENV = 'dev'

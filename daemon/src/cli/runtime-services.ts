@@ -1,8 +1,8 @@
 import { MANAGED_RUNTIME_TYPES } from '../runtime/managed-runtime-manifest'
 import { encodeOutput } from './formatter'
-import { CliErrorCode, type CliRuntime, cliError, invalidParams, operationFailed } from './runtime'
+import { type CliRuntime, cliError, invalidParams, operationFailed } from './runtime'
 
-export { CliErrorCode, cliError, invalidParams, operationFailed }
+export { cliError, invalidParams, operationFailed }
 
 export interface AttachmentFetchResponse {
   readonly ok: boolean
