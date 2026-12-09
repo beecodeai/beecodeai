@@ -12,6 +12,7 @@
  */
 
 import {
+  AtSign,
   Calendar,
   CalendarDays,
   Circle,
@@ -44,6 +45,8 @@ import { formatTime } from '@/utils/time-format'
 interface RecurringTaskCardProps {
   task: TaskConfig
   isUnread: boolean
+  /** 未读区间里有直接 @ 我（未读 @ 优先于未读点显示，和普通任务卡片同一口径） */
+  isMentioned?: boolean
   onTrigger: (taskId: number) => void
   onClickTask: (task: TaskConfig) => void
   /** 当前选中 */
@@ -102,6 +105,7 @@ const RULE_PILL_META: Record<
 export function RecurringTaskCard({
   task,
   isUnread,
+  isMentioned = false,
   onTrigger,
   onClickTask,
   isActive = false,
@@ -166,14 +170,22 @@ export function RecurringTaskCard({
           >
             {task.title}
           </span>
-          {isUnread && (
+          {isMentioned ? (
+            <AtSign
+              size={14}
+              aria-hidden="true"
+              data-testid="task-mention-mark"
+              className="relative -top-0.5 shrink-0"
+              style={{ color: UNREAD_COLOR }}
+            />
+          ) : isUnread ? (
             <span
               aria-hidden="true"
               data-testid="task-unread-dot"
               className="block h-2 w-2 shrink-0 rounded-full"
               style={{ backgroundColor: UNREAD_COLOR }}
             />
-          )}
+          ) : null}
         </span>
         <span
           className={cn(

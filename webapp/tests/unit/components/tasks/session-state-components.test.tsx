@@ -383,6 +383,21 @@ describe('Session state components', () => {
     expect(container.querySelector('[data-testid="task-unread-dot"]')).not.toBeInTheDocument()
   })
 
+  it('shows the @ mark instead of the unread dot on recurring Tasks', () => {
+    const { container } = render(
+      <RecurringTaskCard
+        timeBasis="read"
+        task={task}
+        isUnread={true}
+        isMentioned={true}
+        onTrigger={vi.fn()}
+        onClickTask={vi.fn()}
+      />,
+    )
+    expect(container.querySelector('[data-testid="task-mention-mark"]')).toBeInTheDocument()
+    expect(container.querySelector('[data-testid="task-unread-dot"]')).not.toBeInTheDocument()
+  })
+
   it('keeps recurring waiting, triggering, and running states distinct', () => {
     const onTrigger = vi.fn()
     const waitingTask = { ...task, agentIds: [] }
