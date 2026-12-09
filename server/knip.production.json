@@ -5,7 +5,9 @@
     "src/auth-recovery.ts!",
     "src/gitea-runner-token.ts!",
     "src/markdown-mermaid-worker.ts!",
-    "src/markdown-mermaid-runner.ts!"
+    "src/markdown-mermaid-runner.ts!",
+    "src/db/pglite-server.ts!",
+    "scripts/build-production.mjs!"
   ],
   "project": ["src/**/*.{ts,js}!"],
   "ignore": ["dist/**", "tmp/**"],
