@@ -15,7 +15,8 @@ final class DaemonCommands {
     static final String STOP_DAEMON = "stopDaemon";
     static final String UNINSTALL_DAEMON = "uninstallDaemon";
 
-    static final long T_CONNECT_DAEMON = 70_000L;
+    /** prepare 与 enroll 各 10s 连接 + 20s 读，host=daemon 还要等最多 30s 停服务；预算覆盖最坏 90s。 */
+    static final long T_CONNECT_DAEMON = 100_000L;
     static final long T_REFRESH_DAEMON_INFO = 40_000L;
     static final long T_START_DAEMON = 5_000L;
     static final long T_STOP_DAEMON = 10_000L;

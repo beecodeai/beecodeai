@@ -3,9 +3,7 @@ package com.beecodeai.app.server;
 import android.content.Context;
 import android.content.Intent;
 import android.net.wifi.WifiManager;
-import android.os.Handler;
 import android.os.IBinder;
-import android.os.Looper;
 import android.os.PowerManager;
 import android.provider.Settings;
 import android.util.Log;
@@ -32,7 +30,6 @@ final class DeviceRuntime {
 
     private final Context context;
     private final Runnable onStateChanged;
-    private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private final ManagedProcess browserProcess;
 
     private PowerManager.WakeLock wakeLock;
@@ -114,7 +111,6 @@ final class DeviceRuntime {
 
     /** 解绑并停掉 :browser，连同它拉起的 WebView 一起收口。 */
     void stopBrowser() {
-        mainHandler.removeCallbacksAndMessages(null);
         browserProcess.stop();
         try {
             context.stopService(new Intent(context, AgentBrowserService.class));
@@ -122,14 +118,6 @@ final class DeviceRuntime {
             Log.w(TAG, "stop browser service failed", error);
         }
         if (browserCoordinator != null) browserCoordinator.setBound(false, false);
-    }
-
-    /** adb 随运行时一起解压，运行环境就绪后才可能可用。 */
-    void startAdb() {
-        AdbController adb = AdbController.get(context);
-        adb.startDiscovery();
-        adb.refresh(true);
-        adb.startWatchdog();
     }
 
     JSONObject viewerStatus() throws Exception {

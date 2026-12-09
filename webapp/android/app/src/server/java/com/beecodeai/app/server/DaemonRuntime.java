@@ -85,10 +85,6 @@ final class DaemonRuntime {
         return process.isRebinding();
     }
 
-    boolean hasConfig() {
-        return DaemonConfig.usable(context);
-    }
-
     /**
      * 只起接入器：运行环境 + home/tmp + 包镜像 + 内置技能，然后拉起 daemon。
      * APK 升级后 RUNTIME_BUILD_ID 变了，这里会重新解压，和启动本机服务共用同一套安装器。
@@ -252,6 +248,7 @@ final class DaemonRuntime {
         String previousMode = HostMode.read(context);
         boolean previousServer = controller.desiredServer();
         boolean previousDaemon = controller.desiredDaemon();
+        JSONObject result = new JSONObject();
         try {
             String code = rawCode == null ? "" : rawCode.trim();
             DaemonConnection.Config config;
@@ -290,13 +287,20 @@ final class DaemonRuntime {
             } else {
                 controller.applyServerConnect();
             }
-            JSONObject result = new JSONObject();
             result.put("computerId", config.computerId);
             if (prepared.name != null) result.put("name", prepared.name);
-            return result;
         } finally {
             controller.endConnect();
         }
+        // 配置事务结束后再确保前台服务处于 started：接入器模式必须比 UI 活得久；
+        // server 模式也要保留 START_STICKY，不能在切换瞬间丢掉 started 状态。
+        // 放在 endConnect 之后，onStartCommand 不会因为「配置事务在飞」被 Busy 拒绝。
+        if ("daemon".equals(host)) {
+            RuntimeSupervisorService.startDaemonOnly(context);
+        } else {
+            RuntimeSupervisorService.start(context);
+        }
+        return result;
     }
 
     private void restore(String mode, boolean server, boolean daemon) {

@@ -266,10 +266,6 @@ final class RuntimeController {
         service.stopForegroundWhenIdle();
     }
 
-    void onDaemonStateChanged() {
-        onStateChanged.run();
-    }
-
     /** 外部（备份）改完状态后唤醒 reconcile。 */
     void wake() {
         post();
