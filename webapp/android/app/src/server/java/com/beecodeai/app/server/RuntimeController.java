@@ -214,6 +214,8 @@ final class RuntimeController {
 
     void applyDaemonMode() {
         HostMode.write(context, HostMode.DAEMON);
+        // 接入器模式也要设备控制能力：connect 不经过 onStartCommand，这里补一次绑定（幂等）。
+        if (device != null) device.ensureBrowserBound();
         desiredServer = false;
         desiredDaemon = true;
         post();
@@ -221,6 +223,7 @@ final class RuntimeController {
 
     void applyServerConnect() {
         HostMode.write(context, HostMode.SERVER);
+        if (device != null) device.ensureBrowserBound();
         desiredDaemon = true;
         if (isServerUp()) {
             restartDaemon = true;
