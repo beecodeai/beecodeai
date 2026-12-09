@@ -1,11 +1,12 @@
 #!/usr/bin/env node
 /**
- * 夜间质量门禁：死代码阻断（knip）+ 克隆报告（jscpd）+ 结构重复测试候选（L3）。
+ * 质量门禁：死代码阻断（knip）+ 克隆报告（jscpd）+ 结构重复测试候选（L3）+ 文件行数（L4）。
  *
- * 模式（三选一，均与 workflow 的独立步骤对应）：
+ * 模式（四选一，均与 workflow 的独立步骤对应）：
  *   --report-only-death         只跑 L1（默认）
  *   --report-only-duplication   只跑 L2
  *   --report-only-tests         只跑 L3
+ *   --report-only-length        只跑 L4；带 --base-ref 判本次改动（阻断），不带则清点超限文件
  *
  * 退出码：0 无新增/无 stale；1 有新增或 stale；2 扫描/配置/解析/结构错误。
  * 机器结果始终完整写入 --report-dir；只有面向人的日志按 --limit 截断。
@@ -23,7 +24,8 @@ const has = (n) => args.includes(n)
 const REPO = path.resolve(get('--repo', process.cwd()))
 const BIN = path.join(REPO, 'webapp', 'node_modules', '.bin')
 const LIMIT = Number(get('--limit', 10))
-const MODE = has('--report-only-duplication') ? 'duplication'
+const MODE = has('--report-only-length') ? 'length'
+  : has('--report-only-duplication') ? 'duplication'
   : has('--report-only-tests') ? 'tests'
   : 'death'
 const BASELINE = path.resolve(REPO, get('--baseline', 'deploy/quality/baseline.json'))
@@ -208,8 +210,140 @@ function redundantTests() {
   return { result, hasError }
 }
 
+// ---------- L4: 文件行数 ----------
+/**
+ * 一条硬线 + 一个增量预算：新文件不得超硬线，已有文件不得跨过硬线，已超硬线的文件单次最多再加预算。
+ *
+ * 这两个数不是拍的：按 180 天 1664 个真实合并 PR 回放，500/+100 会拦下 11.5% 的 PR，同时挡住
+ * 往超限文件里新增代码的 45%；300/+100 要拦 20.8%，而且会把 300–500 行的拆分成品也判失败。
+ * 改这两个数就等于改门禁严格度，改前先重跑回放看摩擦。
+ */
+const MAX_LINES = 500
+const GROW_BUDGET = 100
+const LENGTH_EXTS = ['.ts', '.tsx', '.mjs', '.js', '.java', '.rs', '.py']
+// 豁免按文件性质，不按文件名维护白名单：测试、生成物之外一律在范围内。
+const LENGTH_TEST = /(^|\/)(tests?|__tests__|e2e)\/|\.(test|spec)\.(ts|tsx|mjs|js|java|rs|py)$|(^|\/)test_[^/]+\.py$/
+const LENGTH_GENERATED = /\.d\.ts$|(^|\/)(dist|build|generated|gen|vendor|third_party)\//
+const inLengthScope = (f) => LENGTH_EXTS.some((e) => f.endsWith(e)) && !LENGTH_TEST.test(f) && !LENGTH_GENERATED.test(f)
+
+/** 行数口径与 wc -l 一致：换行符个数，末尾没有换行符也算一行。 */
+function countLines(buf) {
+  let n = 0
+  for (let i = 0; i < buf.length; i++) if (buf[i] === 10) n++
+  if (buf.length && buf[buf.length - 1] !== 10) n++
+  return n
+}
+
+/** 一次 git cat-file --batch 取多个 <ref>:<path> 的行数；文件不存在记 null。 */
+function countLinesAt(ref, paths) {
+  const counts = new Map()
+  if (!paths.length) return counts
+  const input = paths.map((p) => ref + ':' + p).join('\n') + '\n'
+  const res = spawnSync('git', ['cat-file', '--batch'], { cwd: REPO, input, maxBuffer: 256 * 1024 * 1024 })
+  if (res.error) throw new Error('git cat-file 无法执行: ' + res.error.message)
+  if (res.status !== 0) throw new Error('git cat-file 退出 ' + res.status + ': ' + String(res.stderr ?? '').slice(0, 200))
+  const out = res.stdout
+  let i = 0
+  for (const p of paths) {
+    const nl = out.indexOf(10, i)
+    if (nl < 0) throw new Error('git cat-file 输出不完整: ' + p)
+    const header = out.subarray(i, nl).toString()
+    i = nl + 1
+    const parts = header.split(' ')
+    if (parts.length === 2 && parts[1] === 'missing') { counts.set(p, null); continue }
+    const size = Number(parts[2])
+    if (!Number.isInteger(size) || i + size > out.length) throw new Error('git cat-file 头部异常: ' + header)
+    counts.set(p, countLines(out.subarray(i, i + size)))
+    i += size + 1
+  }
+  return counts
+}
+
+/** 本次改动涉及的文件；重命名/复制按 R/C 读出来，移动不算新文件。 */
+function changedFiles(baseRef) {
+  const res = spawnSync('git', ['diff', '--name-status', '-z', '-M', baseRef + '...HEAD'], { cwd: REPO, maxBuffer: 256 * 1024 * 1024 })
+  if (res.error) throw new Error('git diff 无法执行: ' + res.error.message)
+  if (res.status !== 0) throw new Error('git diff 退出 ' + res.status + ': ' + String(res.stderr ?? '').slice(0, 200))
+  const parts = res.stdout.toString().split('\0').filter(Boolean)
+  const changes = []
+  for (let i = 0; i < parts.length;) {
+    const status = parts[i]
+    if (status.startsWith('R') || status.startsWith('C')) { changes.push({ status: status[0], from: parts[i + 1], to: parts[i + 2] }); i += 3 }
+    else { changes.push({ status: status[0], from: null, to: parts[i + 1] }); i += 2 }
+  }
+  return changes
+}
+
+function lengthGate(baseRef) {
+  const report = { baseRef, maxLines: MAX_LINES, growBudget: GROW_BUDGET, files: [], violations: [] }
+  const changes = changedFiles(baseRef).filter((c) => c.status !== 'D' && c.to && inLengthScope(c.to))
+  const beforePaths = [...new Set(changes.map((c) => c.from ?? c.to))]
+  const afterPaths = [...new Set(changes.map((c) => c.to))]
+  const before = countLinesAt(baseRef, beforePaths)
+  const after = countLinesAt('HEAD', afterPaths)
+  for (const c of changes) {
+    const was = before.get(c.from ?? c.to)
+    const now = after.get(c.to)
+    if (now == null) continue
+    report.files.push({ file: c.to, status: c.status, before: was, after: now })
+    if (c.status === 'A' || was == null) {
+      if (now > MAX_LINES) report.violations.push({ kind: 'NEW', file: c.to, before: 0, after: now, reason: '新文件超过 ' + MAX_LINES + ' 行' })
+      continue
+    }
+    if (was <= MAX_LINES && now > MAX_LINES) report.violations.push({ kind: 'CROSS', file: c.to, before: was, after: now, reason: '跨过 ' + MAX_LINES + ' 行' })
+    else if (was > MAX_LINES && now - was > GROW_BUDGET) report.violations.push({ kind: 'GROW', file: c.to, before: was, after: now, reason: '已超限，单次净增 ' + (now - was) + ' > ' + GROW_BUDGET })
+  }
+  if (report.violations.length) {
+    log('L4 行数门禁 失败（硬线 ' + MAX_LINES + ' 行；已超限文件单次最多 +' + GROW_BUDGET + ' 行）')
+    for (const v of report.violations) log('  ' + v.kind.padEnd(5) + '  ' + v.file + '  ' + v.before + ' -> ' + v.after + '  ' + v.reason)
+    log('共 ' + report.violations.length + ' 个文件：把新增代码放到新文件，或先拆分超限文件。规则见 deploy/ci/README.md。')
+    return { report, exit: 1 }
+  }
+  log('L4 行数门禁 通过：本次改动 ' + report.files.length + ' 个产品代码文件（硬线 ' + MAX_LINES + ' 行；已超限文件单次最多 +' + GROW_BUDGET + ' 行）')
+  return { report, exit: 0 }
+}
+
+/** 清点模式：不带 --base-ref 时列出存量超限文件，只报告不阻断。 */
+function lengthInventory() {
+  const files = spawnSync('git', ['ls-files', '-z'], { cwd: REPO, maxBuffer: 64 * 1024 * 1024 })
+  if (files.status !== 0) throw new Error('git ls-files 退出 ' + files.status)
+  const scoped = files.stdout.toString().split('\0').filter(Boolean).filter(inLengthScope)
+  const rows = []
+  for (const f of scoped) {
+    let buf
+    try { buf = fs.readFileSync(path.join(REPO, f)) } catch (e) { if (e.code === 'ENOENT') continue; throw e }
+    rows.push({ file: f, lines: countLines(buf) })
+  }
+  rows.sort((a, b) => b.lines - a.lines || a.file.localeCompare(b.file))
+  const over = rows.filter((r) => r.lines > MAX_LINES)
+  const huge = over.filter((r) => r.lines > MAX_LINES * 2)
+  log('L4 行数清点：产品代码文件 ' + rows.length + ' 个，超 ' + MAX_LINES + ' 行 ' + over.length + ' 个（其中超 ' + MAX_LINES * 2 + ' 行 ' + huge.length + ' 个）')
+  for (const r of over.slice(0, LIMIT)) log('  ' + r.lines + '  ' + r.file)
+  if (over.length > LIMIT) log('  … 其余 ' + (over.length - LIMIT) + ' 个见 tmp/quality/length.json')
+  return { report: { maxLines: MAX_LINES, files: rows.length, overLimit: over.length, overDouble: huge.length, top: over }, exit: 0 }
+}
+
 // ---------- main ----------
 fs.mkdirSync(REPORT_DIR, { recursive: true })
+if (MODE === 'length') {
+  const baseRef = get('--base-ref', null)
+  try {
+    let r
+    if (baseRef === null) {
+      r = lengthInventory()
+    } else {
+      if (!baseRef.trim()) throw new Error('--base-ref 为空：判本次改动要给基准引用，清点存量不要带这个参数')
+      const verify = spawnSync('git', ['rev-parse', '--verify', '--quiet', baseRef + '^{commit}'], { cwd: REPO })
+      if (verify.status !== 0) throw new Error('基准引用不可用: ' + baseRef)
+      r = lengthGate(baseRef)
+    }
+    fs.writeFileSync(path.join(REPORT_DIR, 'length.json'), JSON.stringify(r.report, null, 1))
+    process.exit(r.exit)
+  } catch (e) {
+    log('L4-ERROR ' + e.message)
+    process.exit(2)
+  }
+}
 if (MODE === 'duplication') {
   const d = duplication()
   fs.writeFileSync(path.join(REPORT_DIR, 'duplication.json'), JSON.stringify(d.out, null, 1))
