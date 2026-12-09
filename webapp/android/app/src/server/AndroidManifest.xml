@@ -27,7 +27,7 @@
 
     <application>
         <!-- specialUse：dataSync 在 Android 15 有 6 小时/24 小时上限，常驻服务不能用它。 -->
-        <!-- 受管进程 :server：前台服务、通知、看护、Server VM 与 PGlite 都在这里。
+        <!-- 受管进程 :server：前台服务、通知、看护、PG、搜索/接入器绑定、备份编排。
              独立进程的原因：Android 12+ 的幽灵进程清理只杀 App 拉起的原生子进程，声明进程由
              AMS 管理、不计入幽灵进程；同时 UI 进程被杀也不影响它继续服务。 -->
         <service
@@ -39,6 +39,15 @@
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="phone_server_runtime" />
         </service>
+
+        <!-- Server VM：独立 :server-vm 进程里由 libbun 跑 Server bundle。
+             必须独立进程：libbun 一个进程只能起一次 VM，且停止 VM 会结束整个进程（实测 exit(0)）；
+             和 :server 同进程会把前台服务、PG、备份一起带走，备份的「停服务→导出→恢复」也起不来第二个 VM。
+             PGlite 进 Server 后同样放在这个进程里，数据库和 Server 仍然同进程、不跨进程连库。 -->
+        <service
+            android:name=".server.ServerService"
+            android:exported="false"
+            android:process=":servervm" />
 
         <!-- 搜索：独立 :search 进程加载 libmeilisearch.so，跑完整 Meilisearch。
              声明进程由 AMS 管理，不计入幽灵进程；单独进程让引擎崩溃不波及 Server/DB。 -->

@@ -186,7 +186,20 @@ public class LocalRuntimePlugin extends Plugin {
     @PluginMethod
     public void stopServer(PluginCall call) {
         // 停止顺序在 :server 内部完成：先停接入器、再停 PG/Server、最后 stopSelf。
-        forward(call, RuntimeIpc.M_STOP_SERVER, args());
+        // 服务进程会在停止后退出，回复可能来不及送达：这种情况说明「已经停了」，
+        // 按成功返回，不能把真实结果报成「服务已停止」的失败。
+        try {
+            resolve(call, ipc.call(RuntimeIpc.M_STOP_SERVER, args()));
+        } catch (RuntimeIpc.IpcException error) {
+            if ("ServiceUnavailable".equals(error.code)) {
+                call.resolve(new JSObject());
+                return;
+            }
+            Log.w(TAG, "command stopServer failed: " + error.code + " " + error.getMessage());
+            call.reject(error.getMessage(), error.code);
+        } catch (Exception error) {
+            call.reject(error.getMessage() == null ? "操作失败" : error.getMessage(), "Failed");
+        }
     }
 
     @PluginMethod

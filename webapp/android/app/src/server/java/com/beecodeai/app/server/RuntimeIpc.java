@@ -216,6 +216,9 @@ final class RuntimeIpc {
         public void onServiceDisconnected(ComponentName name) {
             synchronized (RuntimeIpc.this) {
                 toServer = null;
+                // 服务被 stopService 之后这条绑定已经失效：不清 bound，下一次 call() 会在
+                // bind() 里被 bound 挡住、拿不到新进程，所有命令都报「服务未运行」。
+                bound = false;
             }
             failAllPending();
             Log.w(TAG, ":server disconnected");

@@ -210,8 +210,43 @@ public class ServerRuntimeService extends Service {
         }
         daemonComputerId = computerId;
         markDaemonStarting();
+        // host=server：本机服务器自己给接入器写配置。服务器正在这个进程里跑时绝不能走
+        // daemon-only——那条路会「清掉上一轮运行环境进程」，把当前正在服务的 PG / 搜索 /
+        // Server 一起杀掉（真机实测：服务刚起来就 code=137 退出，界面只剩「接入器不可达」）。
+        // 这里只重新绑定 :daemon，本机服务器不受影响。
+        ServerRuntimeService current = instance;
+        if (!daemonMode && current != null && current.isLocalServerLive()) {
+            current.reconnectDaemonInProcess();
+            return null;
+        }
         startDaemonOnly(context);
         return null;
+    }
+
+    /** 本机服务器是否正在这个进程里服务（接入器重连不能把它停掉）。 */
+    private boolean isLocalServerLive() {
+        return STATE_RUNNING.equals(state) || STATE_INSTALLING.equals(state);
+    }
+
+    /** 服务器运行中重连接入器：只重绑 :daemon，不碰 PG / 搜索 / Server。 */
+    private void reconnectDaemonInProcess() {
+        Thread worker = new Thread(() -> {
+            File dataRoot = new File(getFilesDir(), "data");
+            File daemonDir = new File(dataRoot, "daemon");
+            try (FileOutputStream log =
+                         new FileOutputStream(new File(getFilesDir(), "runtime-spike.log"), true)) {
+                writeLog(log, "daemon: reconnect on running server, rebind :daemon");
+                stopDaemonRuntime(this);
+                launchDaemon(RuntimeInstaller.runtimeDir(this), dataRoot, daemonDir, log);
+            } catch (Throwable error) {
+                daemonState = DAEMON_STOPPED;
+                daemonDetail = "接入器启动失败：" + error;
+                refreshNotification();
+                appendRuntimeLog("daemon: reconnect failed " + error);
+            }
+        }, "bee-daemon-reconnect");
+        worker.setDaemon(true);
+        worker.start();
     }
 
     /** daemon-only 服务收到启动请求：服务器没在跑时只拉起接入器。 */
@@ -346,8 +381,13 @@ public class ServerRuntimeService extends Service {
     /** 接入器正在启动：避免连点两次起两个进程。 */
     private static volatile boolean daemonStarting;
     private static volatile ServerRuntimeService instance;
-    /** 当前自己拉起的 Server 进程。 */
-    private static volatile Process serverProcess;
+    /** 当前 Server VM（:server-vm 受管进程）；不再有原生子进程。 */
+    private static volatile ServerVm serverVm;
+    /** 最近一次启动 VM 的 Intent：断开重拉时复用（argv/env 不能重算，端口可能已经变）。 */
+    private Intent serverIntent;
+    private ServerConnection serverConnection;
+    /** 本轮已重拉次数：与 :daemon / :search 同一条规则，只重拉一次。 */
+    private int serverRebinds;
     /** 主动停止的原因；进程自己退出时保持 null，按 unexpected 记。 */
     private static volatile String serverStopReason;
     private static volatile String daemonStopReason;
@@ -581,6 +621,8 @@ public class ServerRuntimeService extends Service {
         // 搜索不再是子进程，而是 :search 受管进程：停止时必须解绑并 stopService。
         ServerRuntimeService service = instance;
         if (service != null) service.stopSearch();
+        // Server 跑在 :server-vm 受管进程里：子进程表里没有它，必须单独停。
+        if (service != null) service.stopServerVm();
         List<Process> children;
         synchronized (CHILDREN) {
             // 接入器不在这里：它跑在 :daemon 受管进程里，停服务器不能把它一起停掉。
@@ -1134,7 +1176,7 @@ public class ServerRuntimeService extends Service {
             updateNotification("正在启动服务…");
             detail = "正在启动服务…";
             bootstrapCode = bootstrapCode(dataRoot);
-            Process server = startServer(root, dataRoot, bootstrapCode, serverId, log);
+            ServerVm server = startServer(root, dataRoot, bootstrapCode, serverId, log);
             if (!waitForHealth(server, ports.server, 90_000)) {
                 if (cancelled) return;
                 boolean alive = server.isAlive();
@@ -1365,21 +1407,14 @@ public class ServerRuntimeService extends Service {
         refreshNotification();
     }
 
-    /** 启动 Server；日志写入 data/server.log，常驻。进程退出即把状态置为失败。 */
-    private Process startServer(File root, File dataRoot, String bootstrapCode, String serverId,
-                                FileOutputStream log) throws Exception {
+    /** 启动 Server VM（libbun）；日志写入 data/server.log，常驻。VM 退出即把状态置为失败。 */
+    private ServerVm startServer(File root, File dataRoot, String bootstrapCode, String serverId,
+                              FileOutputStream log) throws Exception {
         File secretFile = new File(dataRoot, "server-secret");
         String secret = readOrCreateSecret(secretFile);
         File attachments = new File(dataRoot, "attachments");
         attachments.mkdirs();
         // 44518 之后 Server 跑在 Bun 上（Bun.password、bun build 产物），入口是 dist/bin/index.js。
-        ProcessBuilder builder = new ProcessBuilder(recorded(dataRoot, root,
-                new File(root, "usr/bin/bun").getAbsolutePath(),
-                "--no-env-file",
-                new File(root, "server/dist/bin/index.js").getAbsolutePath()));
-        builder.directory(root);
-        builder.redirectErrorStream(true);
-        builder.redirectOutput(ProcessBuilder.Redirect.appendTo(new File(dataRoot, "server.log")));
         java.util.Map<String, String> env = runtimeEnvironment(root, dataRoot);
         env.put("BEECODEAI_SERVER_DATABASE_URL", "postgresql://bee@127.0.0.1:" + ports.postgres + "/postgres");
         env.put("BEECODEAI_SERVER_HOST", "0.0.0.0");
@@ -1404,33 +1439,96 @@ public class ServerRuntimeService extends Service {
         env.put("BEECODEAI_SERVER_MEILISEARCH_URL", "http://127.0.0.1:" + ports.meilisearch);
         env.put("BEECODEAI_SERVER_MEILISEARCH_API_KEY", secret);
         env.put("BEECODEAI_SERVER_MEILISEARCH_INDEX", "tasks");
-        builder.environment().putAll(env);
-        Process process = builder.start();
-        serverProcess = process;
-        // 新进程从干净状态开始：上一次停止原因不能串到这一次。
+        File bun = new File(root, "usr/bin/bun");
+        File entry = new File(root, "server/dist/bin/index.js");
+        String[] envp = new String[env.size()];
+        int index = 0;
+        for (java.util.Map.Entry<String, String> item : env.entrySet()) {
+            envp[index++] = item.getKey() + "=" + item.getValue();
+        }
+        Intent intent = new Intent(this, ServerService.class)
+                .putExtra(ServerService.EXTRA_ARGV,
+                        new String[]{bun.getAbsolutePath(), "--no-env-file", entry.getAbsolutePath()})
+                .putExtra(ServerService.EXTRA_ENVP, envp)
+                .putExtra(ServerService.EXTRA_LOG, new File(dataRoot, "server.log").getAbsolutePath())
+                .putExtra(ServerService.EXTRA_CWD, root.getAbsolutePath())
+                .putExtra(ServerService.EXTRA_HOST,
+                        new File(root, "usr/lib/libbunhost.so").getAbsolutePath())
+                .putExtra(ServerService.EXTRA_LIB, new File(root, "usr/lib/libbun.so").getAbsolutePath());
+        ServerVm vm = new ServerVm();
+        serverVm = vm;
+        serverIntent = intent;
+        serverRebinds = 0;
+        // 新 VM 从干净状态开始：上一次停止原因不能串到这一次。
         serverStopReason = null;
-        CHILDREN.add(process);
-        writeLog(log, "server started, server id=" + serverId);
-        final long serverStartedAt = System.currentTimeMillis();
-        Thread watcher = new Thread(() -> {
-            int code;
+        bindServerVm(vm, intent);
+        writeLog(log, "server started (libbun), server id=" + serverId);
+        return vm;
+    }
+
+    /** 绑定 :server-vm；先 startService 再 bind，让 VM 进程获得前台优先级。 */
+    private void bindServerVm(ServerVm vm, Intent intent) {
+        if (serverConnection == null) serverConnection = new ServerConnection();
+        try {
+            startService(intent);
+            bindService(intent, serverConnection, BIND_AUTO_CREATE | BIND_ABOVE_CLIENT);
+        } catch (Throwable error) {
+            vm.alive = false;
+            appendRuntimeLog("server vm bind failed " + error);
+        }
+    }
+
+    /** 停掉 :server-vm 进程；killChildren 是唯一入口（停止、备份、销毁都经过它）。 */
+    private void stopServerVm() {
+        ServerVm vm = serverVm;
+        serverVm = null;
+        if (vm != null) vm.intentionalStop = true;
+        if (serverConnection != null) {
             try {
-                code = process.waitFor();
-            } catch (InterruptedException ignored) {
+                unbindService(serverConnection);
+            } catch (Throwable error) {
+                appendRuntimeLog("unbind server vm failed: " + error);
+            }
+        }
+        try {
+            stopService(new Intent(this, ServerService.class));
+        } catch (Throwable error) {
+            appendRuntimeLog("stop server vm failed: " + error);
+        }
+    }
+
+    /** :server-vm 的连接状态：绑定断开即视为 VM 退出。 */
+    private final class ServerConnection implements ServiceConnection {
+        @Override
+        public void onServiceConnected(ComponentName name, IBinder binder) {
+            appendRuntimeLog("server vm connected");
+        }
+
+        @Override
+        public void onServiceDisconnected(ComponentName name) {
+            ServerVm vm = serverVm;
+            if (vm == null) return;
+            vm.alive = false;
+            long uptime = Math.max(0, (System.currentTimeMillis() - vm.startedAt) / 1000);
+            appendRuntimeLog("server vm exited uptime=" + uptime + "s reason=" + takeStopReason(true));
+            if (vm.intentionalStop || cancelled || serviceDestroyed) return;
+            if (serverRebinds >= 1) {
+                // 只重拉一次，再断就停：与 :daemon / :search / :browser 同一条规则。
+                if (!STATE_RUNNING.equals(state)) return;
+                fail(null, "server.start_failed", "服务启动后退出", "服务进程已退出");
                 return;
             }
-            CHILDREN.remove(process);
-            if (serverProcess == process) serverProcess = null;
-            // 先记录再看状态：启动阶段就退出（state 还没到 RUNNING）同样要留下退出码。
-            appendRuntimeLog("server exited code=" + code
-                    + " uptime=" + Math.max(0, (System.currentTimeMillis() - serverStartedAt) / 1000) + "s"
-                    + " reason=" + takeStopReason(true));
-            if (cancelled || !STATE_RUNNING.equals(state)) return;
-            fail(null, "server.start_failed", "服务启动后退出", "服务进程已退出");
-        }, "bee-server-watch");
-        watcher.setDaemon(true);
-        watcher.start();
-        return process;
+            serverRebinds += 1;
+            final ServerVm current = vm;
+            final Intent retry = serverIntent;
+            appendRuntimeLog("server vm rebind");
+            mainHandler.postDelayed(() -> {
+                if (cancelled || serviceDestroyed || serverVm != current || retry == null) return;
+                current.alive = true;
+                current.startedAt = System.currentTimeMillis();
+                bindServerVm(current, retry);
+            }, 1_000L);
+        }
     }
 
     /**
@@ -1890,7 +1988,7 @@ public class ServerRuntimeService extends Service {
     /**
      * 等「HTTP 起来了」。只判 200，不判 ready：liveness 不查库，数据库慢或没起来也能回答。
      */
-    private boolean waitForHealth(Process server, int port, long timeoutMs) throws InterruptedException {
+    private boolean waitForHealth(ServerVm server, int port, long timeoutMs) throws InterruptedException {
         long deadline = System.currentTimeMillis() + timeoutMs;
         while (System.currentTimeMillis() < deadline) {
             if (cancelled || !server.isAlive()) return false;
@@ -1920,7 +2018,7 @@ public class ServerRuntimeService extends Service {
      * 超时不阻断接入器——接入器照样要起来，界面显示「服务已启动，数据库不可用」；
      * 但安装上报要按失败处理，所以把最后一次 health 响应带回去说明「为什么没就绪」。
      */
-    private String waitForReady(Process server, int port) throws InterruptedException {
+    private String waitForReady(ServerVm server, int port) throws InterruptedException {
         long deadline = System.currentTimeMillis() + 30_000;
         String last = null;
         while (System.currentTimeMillis() < deadline) {
@@ -1973,7 +2071,7 @@ public class ServerRuntimeService extends Service {
     }
 
     /** server 进程已退出时落失败态，返回是否已判失败。 */
-    private boolean failIfServerExited(Process server) {
+    private boolean failIfServerExited(ServerVm server) {
         if (cancelled || server.isAlive()) return false;
         fail(null, "server.start_failed", "服务启动后退出", "服务进程已退出");
         return true;
@@ -2360,7 +2458,7 @@ public class ServerRuntimeService extends Service {
     /** 只有进程真的存在时才记主动停止：否则标记会留到下一次意外退出，写成错误原因。 */
     private static void markServerStopping(String reason) {
         serverStopReason = StopReason.mark(
-                serverStopReason, serverProcess != null, reason);
+                serverStopReason, serverVm != null, reason);
     }
 
     private static void markDaemonStopping(String reason) {
@@ -2422,4 +2520,21 @@ public class ServerRuntimeService extends Service {
         super.onDestroy();
     }
 
+    /**
+     * 当前 Server VM 的句柄（:server-vm 受管进程）。
+     *
+     * <p>VM 只能整进程起停：libbun 一个进程一次运行，停止 VM 会结束整个进程
+     * （真机实测 exit(0)）。所以句柄只表达「绑定还在」：断开即退出，重拉一次，再断就停，
+     * 与 :daemon / :search / :browser 同一条规则。
+     */
+    private static final class ServerVm {
+        volatile boolean alive = true;
+        /** 主动停止：断开是预期的，不重拉、不报失败。 */
+        volatile boolean intentionalStop;
+        volatile long startedAt = System.currentTimeMillis();
+
+        boolean isAlive() {
+            return alive;
+        }
+    }
 }
