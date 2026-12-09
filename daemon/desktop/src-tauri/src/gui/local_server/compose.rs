@@ -8,7 +8,6 @@ use std::time::{Duration, Instant};
 use super::*;
 
 use super::detect::detect;
-use super::install::install_args;
 use super::status::{first_value, health, parse_env, read_env_text, read_status};
 /// 停/启用的 compose 脚本：与安装脚本同一条调用；环境文件、部署代号与 read_status 一致。
 pub(crate) fn compose_script_for(deployment: &str, action: &str) -> String {

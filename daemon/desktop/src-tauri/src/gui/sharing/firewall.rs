@@ -4,7 +4,9 @@
 
 use std::ffi::OsStr;
 
-use super::records::{Listener, PortEnvironment, PortOwner};
+use super::records::Listener;
+#[cfg(windows)]
+use super::records::{PortEnvironment, PortOwner};
 use super::server_host_port;
 use super::*;
 

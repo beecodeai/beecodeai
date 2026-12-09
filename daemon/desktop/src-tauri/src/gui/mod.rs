@@ -39,7 +39,7 @@ mod desktop_io;
 mod window;
 
 // 其他子模块按 `super::<名字>` 使用这些命令与助手：在根上重新导出，保持原有 `gui::X` 模块路径不变。
-pub(crate) use daemon_cli::{daemon_task_state, installed_daemon_build_id};
+pub(crate) use daemon_cli::daemon_task_state;
 #[cfg(all(windows, feature = "gui"))]
 pub use daemon_cli::{install_hook, uninstall_hook, update_hook};
 pub(crate) use daemon_commands::stop_daemon_locked;

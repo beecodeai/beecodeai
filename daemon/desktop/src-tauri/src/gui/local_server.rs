@@ -202,12 +202,11 @@ pub(crate) use detect::{command_label, run_output, wsl, wsl_default, wsl_stopped
 #[cfg(windows)]
 pub(crate) use detect::windows_lan_ip;
 pub(crate) use status::{
-    deploy_port, deploy_port_from, env_present, first_value, health, parse_env, read_env_text,
-    read_status,
+    deploy_port, deploy_port_from, env_present, first_value, health, parse_env, read_status,
 };
 #[cfg(not(windows))]
-pub(crate) use status::{read_env_text_at, read_env_text_at_for};
-pub(crate) use script::{emit_line, install_script, is_install_script, resolve_install_script, sidecar_path_for};
+pub(crate) use status::read_env_text_at_for;
+pub(crate) use script::{is_install_script, resolve_install_script, sidecar_path_for};
 pub(crate) use install::{local_server_install, DETAIL_TAIL_LINES, WINDOWS_INSTALL_WRAPPER, install_args_for, install_args_for_port, output_with_timeout, parse_listening_port, pick_free_port, tail_text, windows_install_args};
 #[cfg(windows)]
 pub(crate) use install::{WSL_SS_TIMEOUT, detect_free_port, wsl_default_user, wsl_listening_ports};

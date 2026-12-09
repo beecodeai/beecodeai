@@ -4,9 +4,12 @@
 
 #[cfg(windows)]
 use std::ffi::OsStr;
+#[cfg(windows)]
 use std::path::PathBuf;
+#[cfg(windows)]
 use std::time::Duration;
 
+#[cfg(windows)]
 use crate::lan_sharing::{
     in_sharing_range, is_relay_process, service_contains, sharing_candidates, sharing_range,
     PROXY_ADDRESS, PROXY_SERVICE, RELAY_ADDRESS,
@@ -26,6 +29,7 @@ use super::records::{
 use crate::lan_sharing::SharingRecord;
 #[cfg(windows)]
 use super::{deployment, elevate_sharing, rule_name, server_host_port};
+#[cfg(windows)]
 use super::*;
 
 /// 提权助手：建规则。显式端口严格只用它；省略时在共享段内自动选。

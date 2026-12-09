@@ -2,6 +2,7 @@
 //!
 //! 来源：拆分前的 `gui/sharing.rs` 第 1–36、209–224、528–578、627–671、760–790、854–900、928–963 行（模块声明与重导出为新增）。
 
+#[cfg(windows)]
 use std::path::PathBuf;
 use std::time::Duration;
 

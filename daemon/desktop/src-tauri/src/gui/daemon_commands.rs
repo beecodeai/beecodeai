@@ -11,8 +11,8 @@ use crate::desktop::settings;
 
 use super::*;
 use super::daemon_cli::{
-    daemon_cli_working_directory, daemon_task_state, installed_daemon_build_id,
-    resolved_run_as_admin, run_daemon_cli_with_timeout, run_daemon_lifecycle, DAEMON_ACTION_TIMEOUT,
+    installed_daemon_build_id, resolved_run_as_admin, run_daemon_cli_with_timeout,
+    run_daemon_lifecycle, DAEMON_ACTION_TIMEOUT,
 };
 #[cfg(windows)]
 use super::daemon_cli::{

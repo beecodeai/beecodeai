@@ -7,9 +7,6 @@ use std::time::Duration;
 
 use super::*;
 
-use super::detect::detect;
-#[cfg(not(windows))]
-use super::detect::docker_binary;
 #[cfg(windows)]
 use super::detect::{windows_lan_ip, wsl, wsl_default, wsl_stopped};
 /// 是否已经装过本机服务端（决定共享开关是否显示）。
