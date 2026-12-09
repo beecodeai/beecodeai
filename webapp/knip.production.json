@@ -4,5 +4,6 @@
   "ignore": ["dist/**", "coverage/**", "tmp/**"],
   "vitest": false,
   "playwright": false,
-  "ignoreExportsUsedInFile": true
+  "ignoreExportsUsedInFile": true,
+  "ignoreDependencies": ["@capacitor-community/safe-area", "@capacitor/cli", "pdfjs-dist"]
 }

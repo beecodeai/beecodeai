@@ -2,5 +2,6 @@
   "entry": ["src/cli/index.ts!", "src/index.ts!"],
   "project": ["src/**/*.{ts,js}!"],
   "ignore": ["dist/**", "tmp/**"],
-  "ignoreExportsUsedInFile": true
+  "ignoreExportsUsedInFile": true,
+  "ignoreBinaries": ["plutil", "journalctl", "getent", "xattr", "dscl"]
 }
