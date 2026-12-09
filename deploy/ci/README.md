@@ -89,21 +89,33 @@ sudo systemctl daemon-reload && sudo systemctl enable --now beecodeai-ci-runner
 - **PG 连不上**：这台机器的 PostgreSQL 只监听 `127.0.0.1`（`docker port pg18dev` 可见）。workflow 里会把 `PG_DATABASE_URL` / `PG_APP_DATABASE_URL` 的 host 换成本机回环再用。
 - **`Cannot find package 'ws'`**：`deploy/acceptance` 有自己的 `package.json`（声明了 `ws`），装依赖时要在那里跑 `npm ci`。不要用软链接、也不要在仓库根加 `node_modules` / `package.json` 来绕过——那是把局部问题变成全局约定。
 - **改限额**：CPU/内存/nice 都在 `beecodeai-ci-runner.service` 里，改完 `daemon-reload` + `restart`。
-## 质量门禁（死代码 / 克隆 / 结构重复）
+## 质量门禁（死代码 / 克隆 / 结构重复 / 行数）
 
-挂在 `ci-host.yml` 的 `full-gate` 之后，每天 03:00（北京时间）随夜间任务执行，三个步骤互相独立（`if: always()`）。其中死代码门禁在 PR 门禁里也跑同一条命令（只跑这一个，约 2–3 秒），另两项只在夜间报告。
+挂在 `ci-host.yml` 的 `full-gate` 之后，每天 03:00（北京时间）随夜间任务执行，各个步骤互相独立（`if: always()`）。其中死代码门禁和行数门禁在 PR 门禁里也跑同一条命令（各自约 1–3 秒），重复代码与冗余测试只在夜间报告。
 
 | 步骤 | 命令 | 失败条件 |
 | --- | --- | --- |
 | 死代码门禁（knip） | `node deploy/quality/run-quality-gate.mjs --repo . --report-only-death --baseline deploy/quality/baseline.json` | 出现基线外的新死文件/新值导出（退出 1）；扫描/配置/解析/结构错误（退出 2） |
 | 重复代码报告（jscpd） | `node deploy/quality/run-quality-gate.mjs --repo . --report-only-duplication` | 工具运行或报告解析失败（退出 2）；有克隆不算失败 |
 | 冗余测试候选报告 | `node deploy/quality/run-quality-gate.mjs --repo . --report-only-tests` | 扫描目录缺失、测试文件语法错误、读取失败（退出 2）；有候选不算失败 |
+| 行数门禁（PR） | `node deploy/quality/run-quality-gate.mjs --repo . --report-only-length --base-ref "origin/${BASE_REF}"` | 本次改动让产品代码文件越过 500 行、或让已超限文件单次净增超过 100 行（退出 1）；git 基准不可用等（退出 2） |
+| 行数清点（夜间） | `node deploy/quality/run-quality-gate.mjs --repo . --report-only-length` | 只列存量超限文件，不阻断（退出 0） |
 
 - 工具固定版本：`knip@6.44.2`、`jscpd@5.4.2`，装在 `webapp` devDependencies，随 `npm ci` 落地；脚本统一从 `webapp/node_modules/.bin` 调用，不走 npx。
-- 机器结果：`tmp/quality/{death,duplication,redundant-tests}.json`（runner 本地，全量，不截断）；面向人的日志默认最多 10 组并给出 `omitted` 数。失败时现有"失败时输出各阶段日志"步骤会打印日志尾部。
+- 机器结果：`tmp/quality/{death,duplication,redundant-tests,length}.json`（runner 本地，全量，不截断）；面向人的日志默认最多 10 组并给出 `omitted` 数（行数清点同样按 `--limit` 截断，默认 10 个），失败时现有"失败时输出各阶段日志"步骤会打印日志尾部。
 - 手工执行：在仓库根运行上表命令即可（`--repo .` 内部会 resolve 成绝对路径）；加 `--limit N` 可调人读日志条数。
 
 构建依赖一致性检查同样只在夜间跑：`node deploy/ci/check-cloud-assets.mjs`——按 `deploy/android-runtime/packages.lock.json` 从团队云盘同步运行时资产，逐文件核对大小与 sha256，不一致即失败（约 30 秒）。deploy 单测与 RPC 契约检查也在夜间（`deploy/test-metrics.mjs` 的 deploy 阶段）。
+
+### 行数门禁的口径
+
+只判**产品代码**、只判**本次改动**：`ts/tsx/mjs/js/java/rs/py`，排除测试（`tests/`、`*.test.*`、`*.spec.*`、`test_*.py`）与生成物（`*.d.ts`、`dist/`、`build/`、`generated/`、`gen/`、`vendor/`、`third_party/`）。豁免只有这两类，按文件性质表达，**不维护单文件白名单**。
+
+- 三条判定：新文件超过 500 行（`NEW`）；原 ≤500 行的文件跨过 500 行（`CROSS`）；已超 500 行的文件单次净增超过 100 行（`GROW`）。
+- 行数 = 换行符个数（等价 `wc -l`，末尾没换行也算一行）；比较的是本次改动的起点（`--base-ref` 与 HEAD 的共同祖先）到本提交，不看工作区未提交改动。`--base-ref` 指向的分支已经前移时，仍按这个起点比较，不会把别人在同一文件上的改动算到本次改动头上。
+- 重命名/移动按 `R` 状态比较旧路径与新路径的行数，整文件搬家不算新文件；纯删除、缩短永远通过。
+- 失败时的动作：把新增代码放进新文件，或先拆分超限文件。存量的 121 个超限文件不要求一次拆完，只受"单次最多 +100"约束。
+- 这两个数是按 180 天 1664 个真实合并 PR 回放定的（500/+100 拦下 11.5% 的 PR，同时挡住往超限文件里新增代码的 45%）。改 `MAX_LINES` / `GROW_BUDGET` 等于改门禁严格度，先重跑回放看摩擦再改。
 
 ### 基线维护
 
