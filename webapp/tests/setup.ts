@@ -2,7 +2,7 @@ import { JSDOM } from 'jsdom'
 import '@testing-library/jest-dom'
 import { enableMapSet } from 'immer'
 
-// Enable Map/Set support in Immer drafts (required by AgentCoreData)
+// Enable Map/Set support in Immer drafts (required by StateMachineContext)
 enableMapSet()
 
 // JSDOM 没有 DataTransfer / DragEvent，粘贴/拖拽测试需要
