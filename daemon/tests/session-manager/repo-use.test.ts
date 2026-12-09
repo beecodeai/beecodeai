@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { materializeRepoUse } from '../../src/session-manager/session-composition'
-import type { RepoUseParams } from '../../src/session-manager/session-manager'
+import type { RepoUseParams } from '../../src/session-manager/session-manager-contract'
 
 const localPathParams: RepoUseParams = {
   repoId: 7,

@@ -16,7 +16,7 @@ import { join } from 'node:path'
 import { taskAgentCredentialsDir, taskAgentsDir } from '../services/task-paths'
 import type { CredentialMaterialization } from './server-client'
 import { isSafeFileName } from './server-client-contract'
-import type { EnsureSessionRequest } from './session-manager'
+import type { EnsureSessionRequest } from './session-manager-contract'
 
 function safeComponent(value: string): string {
   if (!/^[A-Za-z0-9][A-Za-z0-9._-]{0,255}$/.test(value))

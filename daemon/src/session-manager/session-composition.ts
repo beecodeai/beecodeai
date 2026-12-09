@@ -69,14 +69,14 @@ import {
   resourceFailureMessage,
 } from './resource-materialization'
 import { ServerRequestError, SessionServerClient } from './server-client'
-import {
-  type CredentialUseResult,
-  type EnsureSessionRequest,
-  type RepoUseParams,
-  type RepoUseResult,
-  SessionManager,
-  type SessionUnread,
-} from './session-manager'
+import { SessionManager } from './session-manager'
+import type {
+  CredentialUseResult,
+  EnsureSessionRequest,
+  RepoUseParams,
+  RepoUseResult,
+  SessionUnread,
+} from './session-manager-contract'
 import { createSessionPrepare } from './session-prepare'
 
 // 撤权/停用后 Server 对数据 RPC 回 401/403；事件消费对这类终态错误不再重试。

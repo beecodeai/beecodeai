@@ -3,7 +3,7 @@ import { buildApp } from '../../src/app-builder'
 import { createRouter } from '../../src/router-setup'
 import type { RuntimeContextUsageResult } from '../../src/runtime/interface'
 import { SessionRegistry } from '../../src/session/registry'
-import type { PreparedRuntime } from '../../src/session-manager/session-manager'
+import type { PreparedRuntime } from '../../src/session-manager/session-manager-contract'
 import { SessionManager } from '../../src/session-manager/session-manager'
 import { DaemonTransport } from '../../src/transport/daemon-transport'
 

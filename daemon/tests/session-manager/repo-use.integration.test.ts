@@ -7,7 +7,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { RepoUseParams } from '../../src/session-manager/session-manager'
+import type { RepoUseParams } from '../../src/session-manager/session-manager-contract'
 
 const REAL_GIT = '/usr/bin/git'
 function gitExec(cwd: string, ...args: string[]): void {
