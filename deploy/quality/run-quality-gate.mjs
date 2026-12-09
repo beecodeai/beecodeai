@@ -83,6 +83,8 @@ function deathGate() {
     if (m === 'baseline') continue
     for (const f of v.newFiles ?? []) log(`NEW-DEAD-FILE ${m} ${f}`)
     for (const e of v.newExports ?? []) log(`NEW-DEAD-EXPORT ${m} ${e}`)
+    if ((v.newFiles ?? []).length)
+      log(`HINT 新增独立 bundle 入口（如 Bun.build 的 entrypoints、vite 的 input）必须同时登记 ${m}/knip.production.json 的 entry，否则生产视图会把它判成死文件`)
     for (const s of v.staleBaseline ?? []) log(`STALE-BASELINE ${m} ${s}`)
   }
   if (WRITE_BASELINE) {

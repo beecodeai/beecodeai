@@ -113,3 +113,4 @@ sudo systemctl daemon-reload && sudo systemctl enable --now beecodeai-ci-runner
 - 门禁只对**基线之外**的命中报失败；基线内的条目表示"暂不阻断"，不代表已确认无害。
 - 新增条目：在清理/接受决议后运行 `node deploy/quality/run-quality-gate.mjs --repo . --report-only-death --write-baseline deploy/quality/baseline.json`，随 PR 提交并说明理由。任一模块扫描失败时脚本拒绝写基线。
 - 删除条目：代码删除后同步删基线条目；若基线里有、现状没有，门禁输出 `STALE-BASELINE` 并退出 1，提示在 PR 中删除。
+- **新增独立 bundle 入口**（`Bun.build` 的 `entrypoints`、`vite` 的 `input` 等）必须同时登记对应模块 `knip.production.json` 的 `entry`：knip 的生产视图看不到它，会当成新死文件（`NEW-DEAD-FILE`），门禁红。门禁输出里也带了同一条 HINT。
