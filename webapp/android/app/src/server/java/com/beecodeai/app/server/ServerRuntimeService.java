@@ -1171,7 +1171,14 @@ public class ServerRuntimeService extends Service {
             if (cancelled) return;
             updateNotification("正在启动数据库…");
             detail = "正在启动数据库…";
-            startDatabase(root, dataRoot, log);
+            try {
+                startDatabase(root, dataRoot, log);
+            } catch (IOException seedError) {
+                // 种子缺失/不完整：说清是哪一种，别落到通用的「启动时出现异常」。
+                String reason = String.valueOf(seedError.getMessage());
+                fail(log, "database.start_failed", reason, reason, reason);
+                return;
+            }
             // 90s：心跳看护在 60s 判启动卡死并杀进程重拉一次，留 30s 给新进程起来。
             // 正常启动 <5s，放宽只影响失败路径。
             if (!waitForPort("127.0.0.1", ports.postgres, 90_000)) {
