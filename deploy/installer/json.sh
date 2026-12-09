@@ -29,7 +29,9 @@ _json_slice_out=""
 # 只设置错误；返回 0，由调用方显式 return 1（避免 set -e 在函数内部提前退出）。
 _json_fail() {
     unset JSON_VALUE JSON_TYPE
+    # shellcheck disable=SC2034  # json_get 的公开结果变量；调用方通过它们读取错误信息与偏移
     JSON_ERROR="offset ${_json_i}: ${1}"
+    # shellcheck disable=SC2034  # 同上
     JSON_OFFSET=${_json_i}
     return 0
 }

@@ -20,7 +20,7 @@ if [ -z "$text" ]; then
   exit 2
 fi
 
-SCRIPT_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+SCRIPT_DIR=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
 ADB_DEVICE="$SCRIPT_DIR/adb-device.sh"
 RESULT_FILE="$HOME/.beecodeai/clipboard-result"
 
