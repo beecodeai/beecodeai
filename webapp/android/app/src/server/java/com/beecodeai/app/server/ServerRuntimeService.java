@@ -1757,6 +1757,16 @@ public class ServerRuntimeService extends Service {
      * daemon 就会连错 adb server。算好随 Intent 传过去，只有一处推导。
      */
     private void launchDaemon(File root, File dataRoot, File daemonDir, FileOutputStream log) throws Exception {
+        // 接入器还连着（例如刚从接入器模式切回本机服务）：重复 bind 不会再来一次
+        // onServiceConnected，状态会永远停在「接入中」。已经连上就直接回到运行中。
+        if (daemonAlive && daemonBound) {
+            daemonState = DAEMON_RUNNING;
+            daemonDetail = "";
+            daemonRebinds = 0;
+            refreshNotification();
+            writeLog(log, "daemon: already bound, keep running");
+            return;
+        }
         daemonStopReason = null;
         daemonRebinds = 0;
         daemonState = DAEMON_STARTING;
