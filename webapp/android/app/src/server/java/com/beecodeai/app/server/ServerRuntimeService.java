@@ -464,8 +464,7 @@ public class ServerRuntimeService extends Service {
     static void startDatabaseForBackup() throws Exception {
         ServerRuntimeService service = instance;
         if (service == null) throw new IllegalStateException("本机服务没有运行");
-        // 先把上一次导出残留的 :db 收掉，等端口真空出来再起，避免两个进程抢同一个端口。
-        killChildren();
+        // prepareForBackup 已经停过服务；这里只需确保端口真空出来再起新进程。
         service.waitForPortClosed(service.ports.postgres, 10_000);
         File root = RuntimeInstaller.runtimeDir(service);
         File dataRoot = new File(service.getFilesDir(), "data");
@@ -1333,6 +1332,9 @@ public class ServerRuntimeService extends Service {
         DbVm vm = dbVm;
         dbVm = null;
         if (vm != null) vm.intentionalStop = true;
+        // 先记下 pid：stopService 是异步的，马上 bind 可能拿回还没销毁的旧实例
+        // （它的 started=true，不会再起 VM），备份等端口就会白等 60 秒。
+        int pid = readHeartbeatPid(heartbeatFile());
         if (dbConnection != null) {
             try {
                 unbindService(dbConnection);
@@ -1346,6 +1348,28 @@ public class ServerRuntimeService extends Service {
             appendRuntimeLog("stop db vm failed: " + error);
         }
         dbPid = -1;
+        waitForProcessExit(pid, 5_000);
+    }
+
+    /** 等同一个 UID 的进程真的退出；pid 未知时给一个固定的收敛时间。 */
+    private void waitForProcessExit(int pid, long timeoutMs) {
+        long deadline = System.currentTimeMillis() + timeoutMs;
+        if (pid > 0) {
+            while (System.currentTimeMillis() < deadline && new File("/proc/" + pid).exists()) {
+                try {
+                    Thread.sleep(100);
+                } catch (InterruptedException interrupted) {
+                    Thread.currentThread().interrupt();
+                    return;
+                }
+            }
+            return;
+        }
+        try {
+            Thread.sleep(Math.min(1_500, timeoutMs));
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+        }
     }
 
     /** :db 的连接状态：绑定断开即视为数据库进程退出。 */

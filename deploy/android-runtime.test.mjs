@@ -775,6 +775,7 @@ function makeRuntime(t, mutate) {
 	write(join(runtimeRoot, 'db/pglite.data'), 'data')
 	write(join(runtimeRoot, 'db/initdb.wasm'), 'wasm')
 	write(join(runtimeRoot, 'db/seed/PG_VERSION'), '18\n')
+	write(join(runtimeRoot, 'db/seed-dirs.txt'), 'pg_wal\npg_wal/archive_status\n')
 	write(join(runtimeRoot, 'skills/android-device-control/SKILL.md'), '---\nname: android-device-control\n---\n')
 	write(join(runtimeRoot, 'skills/android-device-control/references/device-control.md'), '# 设备控制\n')
 	write(join(runtimeRoot, 'skills/android-device-control/scripts/adb-device.sh'), '#!/bin/sh\nexit 1\n')

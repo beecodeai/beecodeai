@@ -2,6 +2,7 @@ import { cpSync, existsSync, mkdirSync, renameSync, rmSync, writeFileSync } from
 import { dirname, join } from 'node:path'
 import { PGlite } from '@electric-sql/pglite'
 import { PGLiteSocketServer } from '@electric-sql/pglite-socket'
+import { restoreSeedDirectories } from './pglite-seed.js'
 
 /**
  * :db 受管进程入口：在独立进程里跑 PGlite，并通过官方 PG wire 暴露给 :servervm。
@@ -40,6 +41,8 @@ function ensureDataDir(dataDir: string, seedDir: string): void {
   mkdirSync(dirname(dataDir), { recursive: true })
   console.log('[db] seeding ' + dataDir + ' from ' + seedDir)
   cpSync(seedDir, staging, { recursive: true })
+  // 打包只保留文件：种子里 PostgreSQL 启动必需的空目录要按清单重建。
+  restoreSeedDirectories(staging, join(import.meta.dirname, 'seed-dirs.txt'))
   rmSync(dataDir, { recursive: true, force: true })
   renameSync(staging, dataDir)
 }
@@ -63,7 +66,12 @@ async function main(): Promise<void> {
   // :server 在绑定前也会删一次；这里再删一次，保证「启动时刻之后的心跳」才是有效心跳。
   if (heartbeat) rmSync(heartbeat, { force: true })
 
-  const db = new PGlite(dataDir)
+  // PGlite 默认 shared_buffers=128MB、maintenance_work_mem=64MB：在手机上这部分是
+  // WASM 堆里实打实的 RSS，真机实测 :db PSS 288MB（其中 232MB 匿名内存）。库只有单连接、
+  // 数据量在几十 MB 量级，32MB 缓冲足够，实测能显著压低常驻内存与 LMK 风险。
+  const db = new PGlite(dataDir, {
+    postgresqlconf: ['shared_buffers=32MB', 'maintenance_work_mem=32MB'],
+  })
   await db.waitReady
   console.log('[db] opened ' + dataDir)
 

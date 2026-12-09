@@ -165,6 +165,7 @@ async function buildPgliteDb(outDir) {
   const { PGLiteSocketServer } = await import('@electric-sql/pglite-socket')
   const { Client } = await import('pg')
   const { migrateServerDatabase } = await import('../src/db/migrations.ts')
+  const { writeSeedDirectories } = await import('../src/db/pglite-seed.ts')
   const temp = join(outDir, '.seed-tmp')
   rmSync(temp, { recursive: true, force: true })
   const db = new PGlite(temp)
@@ -186,6 +187,8 @@ async function buildPgliteDb(outDir) {
     await db.close()
   }
   cpSync(temp, join(outDir, 'seed'), { recursive: true })
+  // 记下目录树：APK 只带文件，空目录（pg_wal/archive_status 等）由 :db 首启按清单重建。
+  writeSeedDirectories(join(outDir, 'seed'), join(outDir, 'seed-dirs.txt'))
   rmSync(temp, { recursive: true, force: true })
   const seedPg = readFileSync(join(outDir, 'seed/PG_VERSION'), 'utf8').trim()
   console.log('pglite db', outDir, 'seed pg=' + seedPg)

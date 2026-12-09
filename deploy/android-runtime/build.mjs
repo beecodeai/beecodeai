@@ -90,6 +90,7 @@ const REQUIRED_RUNTIME_FILES = [
 	'db/pglite.data',
 	'db/initdb.wasm',
 	'db/seed/PG_VERSION',
+	'db/seed-dirs.txt',
 ]
 
 /** usr/bin/bun 现在是 launcher；Termux 的 88.8 MB bun 没被替换掉时用体积兜住。 */
