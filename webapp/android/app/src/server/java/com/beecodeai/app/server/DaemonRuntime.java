@@ -348,6 +348,8 @@ final class DaemonRuntime {
                         java.nio.file.StandardCopyOption.REPLACE_EXISTING);
             }
             RuntimeLog.write(log, "daemon: serverUrl " + existing.serverUrl + " -> " + expected);
+            // 地址变了必须重新绑定接入器，否则它还连着旧地址（server 模式自举/端口切换都会命中）。
+            stopForReconcile();
         } catch (Throwable error) {
             RuntimeLog.write(log, "daemon: sync serverUrl failed " + error);
         }
