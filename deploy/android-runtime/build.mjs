@@ -74,6 +74,9 @@ const REQUIRED_EXECUTABLES = [
 	'usr/bin/screen',
 	'usr/bin/linux-run',
 	'usr/bin/ccusage',
+	// 备份导出用：保留 pg_dump/psql（来自 postgresql 包），只删「起 postgres 服务端」的路径。
+	'usr/bin/pg_dump',
+	'usr/bin/psql',
 ]
 
 /** 必须存在、但不需要可执行位的运行时文件（搜索/Bun/宿主都是共享库，由受管进程 System.load）。 */
@@ -81,6 +84,12 @@ const REQUIRED_RUNTIME_FILES = [
 	'usr/lib/libmeilisearch.so',
 	'usr/lib/libbun.so',
 	'usr/lib/libbunhost.so',
+	// :db 的 bundle、wasm/data 资源与构建期种子。缺一个首启就起不来，构建阶段直接失败。
+	'db/pglite-server.js',
+	'db/pglite.wasm',
+	'db/pglite.data',
+	'db/initdb.wasm',
+	'db/seed.zip',
 ]
 
 /** usr/bin/bun 现在是 launcher；Termux 的 88.8 MB bun 没被替换掉时用体积兜住。 */
@@ -1665,6 +1674,27 @@ export function verifyRuntime({ runtimeRoot, lock }) {
 	}
 
 	/*
+	 * 种子 zip 必须自带 PG_VERSION 与 global/pg_control：首启解包后先校验这两项再 rename，
+	 * 包里缺了会在设备上报「种子不完整」。在构建期先拦，别让坏包流到设备。
+	 */
+	const seedZip = join(runtimeRoot, 'db/seed.zip')
+	if (existsSync(seedZip)) {
+		const version = spawnSync('unzip', ['-p', seedZip, 'PG_VERSION'], { encoding: 'utf8' })
+		const versionText = (version.stdout ?? '').trim()
+		if (version.status !== 0 || versionText !== '18') {
+			problems.push('db/seed.zip 的 PG_VERSION 缺失或不是 18：' + versionText)
+		}
+		const listing = spawnSync('unzip', ['-l', seedZip, 'global/pg_control'], { encoding: 'utf8' })
+		const controlLine = (listing.stdout ?? '')
+			.split('\n')
+			.find((item) => item.includes('global/pg_control'))
+		const controlSize = controlLine === undefined ? 0 : Number(controlLine.trim().split(/\s+/)[0])
+		if (listing.status !== 0 || !Number.isFinite(controlSize) || controlSize < 8192) {
+			problems.push('db/seed.zip 的 global/pg_control 缺失或过小')
+		}
+	}
+
+	/*
 	 * usr/bin/env 是 coreutils 的软链：APK assets 不保存链接，所以磁盘上没有这个文件，
 	 * 它靠 manifest 的 LINK 行在安装期重建。这里按清单断言——缺了所有 `#!/usr/bin/env …`
 	 * 脚本都会 bad interpreter，而这正是修复前被 coreutils RUNPATH 问题掩盖掉的一类。
@@ -1892,7 +1922,7 @@ export function assemble({
 	mkdirSync(runtimeRoot, { recursive: true })
 
 	log('构建 server（bun bundle）')
-	run('bun', ['scripts/build-production.mjs', '--output', join(runtimeRoot, 'server/dist'), '--deployment', deployment], {
+	run('bun', ['scripts/build-production.mjs', '--output', join(runtimeRoot, 'server/dist'), '--deployment', deployment, '--pglite-db', join(runtimeRoot, 'db')], {
 		cwd: join(REPO_ROOT, 'server'),
 		env: { ...process.env, BEECODEAI_BUILD_ID: buildId },
 	})

@@ -654,6 +654,48 @@ test('verifyRuntime 通过：迁移齐全、可执行位一致、链接可解析
 	assert.doesNotThrow(() => verifyRuntime({ runtimeRoot, lock: EMPTY_VISION_LOCK }))
 })
 
+test('verifyRuntime 要求 :db 的 bundle、资源与种子齐全', (t) => {
+	const missingSeed = makeRuntime(t, (root) => {
+		rmSync(join(root, 'db/seed.zip'))
+	})
+	assert.throws(
+		() => verifyRuntime({ runtimeRoot: missingSeed.runtimeRoot, lock: EMPTY_VISION_LOCK }),
+		/缺少运行时文件：db\/seed\.zip/,
+	)
+
+	// 坏包：zip 在、但缺 global/pg_control —— 构建期就要拦住，不能等设备首启。
+	const brokenSeed = makeRuntime(t, (root) => {
+		const stage = join(root, 'broken-seed')
+		mkdirSync(stage, { recursive: true })
+		writeFileSync(join(stage, 'PG_VERSION'), '18\n')
+		// zip 是「更新归档」语义：不先删会把 fixture 里已有的 pg_control 留在包里。
+		rmSync(join(root, 'db/seed.zip'))
+		spawnSync('zip', ['-q', '-r', join(root, 'db/seed.zip'), '.'], { cwd: stage })
+	})
+	assert.throws(
+		() => verifyRuntime({ runtimeRoot: brokenSeed.runtimeRoot, lock: EMPTY_VISION_LOCK }),
+		/global\/pg_control 缺失或过小/,
+	)
+
+	const missingBundle = makeRuntime(t, (root) => {
+		rmSync(join(root, 'db/pglite-server.js'))
+	})
+	assert.throws(
+		() => verifyRuntime({ runtimeRoot: missingBundle.runtimeRoot, lock: EMPTY_VISION_LOCK }),
+		/缺少运行时文件：db\/pglite-server\.js/,
+	)
+})
+
+test('verifyRuntime 要求保留 pg_dump 与 psql', (t) => {
+	const { runtimeRoot } = makeRuntime(t, (root) => {
+		rmSync(join(root, 'usr/bin/pg_dump'))
+	})
+	assert.throws(
+		() => verifyRuntime({ runtimeRoot, lock: EMPTY_VISION_LOCK }),
+		/缺少可执行文件：usr\/bin\/pg_dump/,
+	)
+})
+
 test('verifyRuntime 拦下缺失的内置技能文件', (t) => {
 	const { runtimeRoot } = makeRuntime(t, (root) => {
 		rmSync(join(root, 'skills/android-device-control/references/device-control.md'))
@@ -708,6 +750,9 @@ function makeRuntime(t, mutate) {
 		'usr/lib/node_modules/npm/bin/npm-cli.js',
 		'pi/node_modules/@earendil-works/pi-coding-agent/dist/bundle/cli.js',
 		'usr/bin/linux-run',
+		// 备份导出/恢复用的二进制：只删「起 postgres 服务端」的路径，这两个保留。
+		'usr/bin/pg_dump',
+		'usr/bin/psql',
 		'usr/bin/proot',
 		'usr/bin/vision',
 		'usr/bin/coreutils',
@@ -738,6 +783,17 @@ function makeRuntime(t, mutate) {
 	write(join(runtimeRoot, 'usr/share/zoneinfo/Asia/Shanghai'), 'TZif')
 	write(join(runtimeRoot, 'daemon/index.js'), 'daemon')
 	write(join(runtimeRoot, 'server/drizzle/0014_brave_legion.sql'), '-- sql')
+	// :db 的 bundle、wasm/data 资源与构建期种子（任务 45637）。
+	write(join(runtimeRoot, 'db/pglite-server.js'), 'bundle')
+	write(join(runtimeRoot, 'db/pglite.wasm'), 'wasm')
+	write(join(runtimeRoot, 'db/pglite.data'), 'data')
+	write(join(runtimeRoot, 'db/initdb.wasm'), 'wasm')
+	// 种子是单个 zip：带目录条目（空目录也必须在），首启由 :server 解包。
+	const seedStage = join(root, 'seed-stage')
+	mkdirSync(join(seedStage, 'pg_wal', 'archive_status'), { recursive: true })
+	write(join(seedStage, 'PG_VERSION'), '18\n')
+	write(join(seedStage, 'global/pg_control'), 'x'.repeat(8192))
+	spawnSync('zip', ['-q', '-r', join(runtimeRoot, 'db/seed.zip'), '.'], { cwd: seedStage })
 	write(join(runtimeRoot, 'skills/android-device-control/SKILL.md'), '---\nname: android-device-control\n---\n')
 	write(join(runtimeRoot, 'skills/android-device-control/references/device-control.md'), '# 设备控制\n')
 	write(join(runtimeRoot, 'skills/android-device-control/scripts/adb-device.sh'), '#!/bin/sh\nexit 1\n')

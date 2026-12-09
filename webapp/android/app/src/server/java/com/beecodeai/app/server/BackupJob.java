@@ -130,8 +130,8 @@ final class BackupJob {
         reconcile(app);
 
         File dataRoot = new File(app.getFilesDir(), "data");
-        File pgData = new File(dataRoot, "home/pgdata");
-        if (pgData.getUsableSpace() < dirSize(pgData) + MIN_FREE_MARGIN) {
+        File pgliteData = new File(dataRoot, "home/pglite");
+        if (pgliteData.getUsableSpace() < dirSize(pgliteData) + MIN_FREE_MARGIN) {
             throw new Failure("BACKUP_NO_SPACE", "手机存储空间不足，无法导出");
         }
 
@@ -231,7 +231,7 @@ final class BackupJob {
         tmp.mkdirs();
         String name = "backup-" + new SimpleDateFormat("yyyyMMdd-HHmm", Locale.US).format(new Date()) + ".enc";
         File stage = new File(tmp, "backup-stage");
-        File dump = new File(tmp, "postgres.dump");
+        File dump = new File(tmp, "postgres.sql");
         Target target = null;
         boolean written = false;
         try {
@@ -303,6 +303,8 @@ final class BackupJob {
             if (dump.exists()) dump.delete();
             running = false;
             cancelRequested = false;
+            // 备份结束（成功/失败/取消）都恢复心跳看护；备份期间它是整体跳过的。
+            ServerRuntimeService.endBackup();
             ServerRuntimeService.setBackupRestoring(false);
             if (state == STATE_CANCELLED) restoreQuiet(context);
             persistNow(context);
@@ -314,11 +316,14 @@ final class BackupJob {
     private static void dumpDatabase(Context context, File dump) throws Failure, Cancelled {
         File root = RuntimeInstaller.runtimeDir(context);
         File dataRoot = new File(context.getFilesDir(), "data");
+        // 纯 SQL（--inserts）而不是 -Fc：-Fc 的 COPY 恢复不回 PGlite；纯 SQL 既能回灌手机，
+        // 也能用 psql 恢复到 PostgreSQL 17/18。命令写死在这里，不随用户/版本变化。
         List<String> command = Arrays.asList(
                 new File(root, "usr/bin/pg_dump").getAbsolutePath(),
-                "-Fc", "-w", "-h", "127.0.0.1",
+                "-Fp", "--inserts", "--clean", "--if-exists", "--no-owner", "--no-privileges",
+                "-w", "-h", "127.0.0.1",
                 "-p", String.valueOf(RuntimePorts.current().postgres),
-                "-U", "bee", "-d", "postgres");
+                "-U", "postgres", "-d", "postgres");
         ProcessBuilder builder = new ProcessBuilder(command);
         builder.directory(root);
         builder.environment().putAll(ServerRuntimeService.runtimeEnvironment(root, dataRoot));
@@ -374,9 +379,9 @@ final class BackupJob {
             manifest.put("createdAt", new SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ssZ", Locale.US).format(new Date()));
             manifest.put("buildId", com.beecodeai.app.BuildConfig.RUNTIME_BUILD_ID);
             manifest.put("deployment", com.beecodeai.app.BuildConfig.DEPLOYMENT);
-            manifest.put("pgVersion", readText(new File(dataRoot, "home/pgdata/PG_VERSION")).trim());
+            manifest.put("pgVersion", readText(new File(dataRoot, "home/pglite/PG_VERSION")).trim());
             List<String> scope = new ArrayList<>(Arrays.asList(
-                    "manifest.json", "postgres.dump", "attachments", "daemon", "server", "home/.ssh"));
+                    "manifest.json", "postgres.sql", "attachments", "daemon", "server", "home/.ssh"));
             manifest.put("scope", new org.json.JSONArray(scope));
             Files.write(new File(stage, "manifest.json").toPath(),
                     manifest.toString().getBytes(StandardCharsets.UTF_8));
@@ -616,7 +621,9 @@ final class BackupJob {
     }
 
     private static long estimateSize(File dataRoot) {
-        long size = dirSize(new File(dataRoot, "home/pgdata"))
+        // 备份产物是 pg_dump 的纯 SQL，体积与库内数据相关，不由 PGlite 目录大小决定；
+        // 保留数据目录作为量级基准（与原实现一致）。
+        long size = dirSize(new File(dataRoot, "home/pglite"))
                 + dirSize(new File(dataRoot, "attachments"))
                 + dirSize(new File(dataRoot, "daemon/session-stores"))
                 + dirSize(new File(dataRoot, "home/.ssh"));
