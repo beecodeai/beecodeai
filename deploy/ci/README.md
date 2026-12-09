@@ -91,16 +91,18 @@ sudo systemctl daemon-reload && sudo systemctl enable --now beecodeai-ci-runner
 - **改限额**：CPU/内存/nice 都在 `beecodeai-ci-runner.service` 里，改完 `daemon-reload` + `restart`。
 ## 质量门禁（死代码 / 克隆 / 结构重复）
 
-挂在 `ci-host.yml` 的 `full-gate` 之后，每天 03:00（北京时间）随夜间任务执行，三个步骤互相独立（`if: always()`）。其中死代码门禁在 PR 门禁里也跑同一条命令（只跑这一个，约 2–3 秒），另两项只在夜间报告。
+挂在 `ci-host.yml` 的 `full-gate` 之后，每天 03:00（北京时间）随夜间任务执行，四个步骤互相独立（`if: always()`）。其中死代码门禁在 PR 门禁里也跑同一条命令（只跑这一个，约 2–3 秒），其余三项只在夜间报告。
 
 | 步骤 | 命令 | 失败条件 |
 | --- | --- | --- |
 | 死代码门禁（knip） | `node deploy/quality/run-quality-gate.mjs --repo . --report-only-death --baseline deploy/quality/baseline.json` | 出现基线外的新死文件/新值导出（退出 1）；扫描/配置/解析/结构错误（退出 2） |
 | 重复代码报告（jscpd） | `node deploy/quality/run-quality-gate.mjs --repo . --report-only-duplication` | 工具运行或报告解析失败（退出 2）；有克隆不算失败 |
 | 冗余测试候选报告 | `node deploy/quality/run-quality-gate.mjs --repo . --report-only-tests` | 扫描目录缺失、测试文件语法错误、读取失败（退出 2）；有候选不算失败 |
+| Shell 静态检查（shellcheck） | `node deploy/quality/run-quality-gate.mjs --repo . --report-only-shell` | 渲染后的安装器或独立脚本有 warning（退出 1）；shellcheck 缺失、渲染失败、扫描失败（退出 2，不静默当通过） |
 
-- 工具固定版本：`knip@6.44.2`、`jscpd@5.4.2`，装在 `webapp` devDependencies，随 `npm ci` 落地；脚本统一从 `webapp/node_modules/.bin` 调用，不走 npx。
-- 机器结果：`tmp/quality/{death,duplication,redundant-tests}.json`（runner 本地，全量，不截断）；面向人的日志默认最多 10 组并给出 `omitted` 数。失败时现有"失败时输出各阶段日志"步骤会打印日志尾部。
+- 工具固定版本：`knip@6.44.2`、`jscpd@5.4.2`，装在 `webapp` devDependencies，随 `npm ci` 落地；脚本统一从 `webapp/node_modules/.bin` 调用，不走 npx。shellcheck 用 runner 的系统包（0.9.0）。
+- **安装器为什么必须渲染后再查**：`deploy/installer/*.sh` 是构建时内联进 `install-quick.sh` 的分片，不是可执行脚本；单独查会把「在别的分片/主模板里使用」的变量误报成未使用（实测 39 条里 31 条是这种假阳性）。门禁只查两处：用 `deploy/build-install-script.mjs` 渲染出的完整安装脚本，和其余独立脚本；`poc/` 不在范围。
+- 机器结果：`tmp/quality/{death,duplication,redundant-tests,shell}.json`（runner 本地，全量，不截断）；面向人的日志默认最多 10 组并给出 `omitted` 数。失败时现有"失败时输出各阶段日志"步骤会打印日志尾部。
 - 手工执行：在仓库根运行上表命令即可（`--repo .` 内部会 resolve 成绝对路径）；加 `--limit N` 可调人读日志条数。
 
 构建依赖一致性检查同样只在夜间跑：`node deploy/ci/check-cloud-assets.mjs`——按 `deploy/android-runtime/packages.lock.json` 从团队云盘同步运行时资产，逐文件核对大小与 sha256，不一致即失败（约 30 秒）。deploy 单测与 RPC 契约检查也在夜间（`deploy/test-metrics.mjs` 的 deploy 阶段）。

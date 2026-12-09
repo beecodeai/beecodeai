@@ -2,12 +2,13 @@
 /**
  * 夜间质量门禁：死代码阻断（knip）+ 克隆报告（jscpd）+ 结构重复测试候选（L3）。
  *
- * 模式（三选一，均与 workflow 的独立步骤对应）：
+ * 模式（四选一，均与 workflow 的独立步骤对应）：
  *   --report-only-death         只跑 L1（默认）
  *   --report-only-duplication   只跑 L2
  *   --report-only-tests         只跑 L3
+ *   --report-only-shell         只跑 L4
  *
- * 退出码：0 无新增/无 stale；1 有新增或 stale；2 扫描/配置/解析/结构错误。
+ * 退出码：0 通过；1 有新增死代码 / stale 基线 / shell warning；2 扫描/配置/解析/结构错误。
  * 机器结果始终完整写入 --report-dir；只有面向人的日志按 --limit 截断。
  */
 import fs from 'node:fs'
@@ -15,6 +16,7 @@ import path from 'node:path'
 import crypto from 'node:crypto'
 import { spawnSync } from 'node:child_process'
 import { createRequire } from 'node:module'
+import { pathToFileURL } from 'node:url'
 
 const args = process.argv.slice(2)
 const get = (n, d) => { const i = args.indexOf(n); return i >= 0 ? args[i + 1] : d }
@@ -25,6 +27,7 @@ const BIN = path.join(REPO, 'webapp', 'node_modules', '.bin')
 const LIMIT = Number(get('--limit', 10))
 const MODE = has('--report-only-duplication') ? 'duplication'
   : has('--report-only-tests') ? 'tests'
+  : has('--report-only-shell') ? 'shell'
   : 'death'
 const BASELINE = path.resolve(REPO, get('--baseline', 'deploy/quality/baseline.json'))
 const REPORT_DIR = path.resolve(REPO, get('--report-dir', path.join('tmp', 'quality')))
@@ -208,6 +211,106 @@ function redundantTests() {
   return { result, hasError }
 }
 
+// ---------- L4: shellcheck ----------
+// 安装器是「主模板 + deploy/installer 下的分片」在构建时内联出来的，分片不是可执行脚本：
+// 单独查会把「在别的分片/主模板里使用」的变量误报成未使用（39 条里 31 条是这种假阳性）。
+// 所以这里只查两处：渲染后的完整安装脚本 + 其余独立脚本；分片与 poc/ 不在范围。
+const SHELL_FRAGMENT_DIR = 'deploy/installer/';
+const SHELL_EXCLUDED_DIRS = ['poc/'];
+
+function shellFiles() {
+  const res = run('git', ['ls-files', '*.sh', '*.bash'], REPO);
+  if (res.status !== 0) return { error: 'git ls-files failed: ' + (res.stderr ?? '').slice(0, 300) };
+  const files = res.stdout
+    .split('\n')
+    .map((line) => line.trim())
+    .filter(Boolean)
+    .filter((file) => !file.startsWith(SHELL_FRAGMENT_DIR))
+    .filter((file) => !SHELL_EXCLUDED_DIRS.some((dir) => file.startsWith(dir)));
+  return { files };
+}
+
+async function renderInstaller(outFile) {
+  const { readIncludeSources, renderInstallScript } = await import(
+    pathToFileURL(path.join(REPO, 'deploy', 'build-install-script.mjs')).href
+  );
+  const installerDir = path.join(REPO, 'deploy', 'installer');
+  const template = fs.readFileSync(path.join(installerDir, 'install-quick.sh'), 'utf8');
+  // 占位值只需要能通过渲染；shellcheck 只关心脚本结构，不关心镜像地址。
+  const rendered = renderInstallScript(template, {
+    origin: 'https://lint.invalid',
+    buildId: 'lint',
+    registry: 'registry.invalid',
+    postgresImage: 'postgres:lint',
+    meilisearchImage: 'meilisearch:lint',
+    includes: readIncludeSources(installerDir),
+  });
+  fs.mkdirSync(path.dirname(outFile), { recursive: true });
+  fs.writeFileSync(outFile, rendered);
+  return outFile;
+}
+
+function parseShellcheck(stdout) {
+  // -f gcc：file:line:col: severity: message [SCxxxx]
+  const pattern = /^(.*?):(\d+):(\d+): (error|warning|note): (.*?) \[SC(\d+)\]$/;
+  const issues = [];
+  for (const line of stdout.split('\n')) {
+    const m = pattern.exec(line.trim());
+    if (!m) continue;
+    issues.push({ file: m[1], line: Number(m[2]), column: Number(m[3]), severity: m[4], message: m[5], code: 'SC' + m[6] });
+  }
+  return issues;
+}
+
+async function shellGate() {
+  const version = run('shellcheck', ['--version'], REPO, 30000);
+  if (version.status !== 0) {
+    log('L4-ERROR shellcheck 不可用：请先安装（CI runner 用系统包安装 shellcheck）');
+    return { report: { status: 'ERROR', error: 'shellcheck missing' }, exit: 2, issues: [] };
+  }
+  const rendered = path.join(REPORT_DIR, 'rendered-install-quick.sh');
+  let renderedFile;
+  try {
+    renderedFile = await renderInstaller(rendered);
+  } catch (e) {
+    log('L4-ERROR 渲染安装器失败：' + e.message);
+    return { report: { status: 'ERROR', error: 'render failed: ' + e.message }, exit: 2, issues: [] };
+  }
+  const files = shellFiles();
+  if (files.error) {
+    log('L4-ERROR ' + files.error);
+    return { report: { status: 'ERROR', error: files.error }, exit: 2, issues: [] };
+  }
+  const issues = [];
+  const renderedRes = run('shellcheck', ['-f', 'gcc', '-S', 'warning', '-x', renderedFile], REPO, 120000);
+  if (renderedRes.status !== 0 && renderedRes.status !== 1) {
+    log('L4-ERROR shellcheck 渲染脚本运行失败（exit ' + renderedRes.status + '）');
+    return { report: { status: 'ERROR', error: 'shellcheck rendered exit ' + renderedRes.status }, exit: 2, issues: [] };
+  }
+  issues.push(...parseShellcheck(renderedRes.stdout));
+  if (files.files.length > 0) {
+    const scriptsRes = run('shellcheck', ['-f', 'gcc', '-S', 'warning', ...files.files], REPO, 120000);
+    if (scriptsRes.status !== 0 && scriptsRes.status !== 1) {
+      log('L4-ERROR shellcheck 独立脚本运行失败（exit ' + scriptsRes.status + '）');
+      return { report: { status: 'ERROR', error: 'shellcheck scripts exit ' + scriptsRes.status }, exit: 2, issues: [] };
+    }
+    issues.push(...parseShellcheck(scriptsRes.stdout));
+  }
+  const report = {
+    status: issues.length ? 'WARN' : 'OK',
+    rendered: path.relative(REPO, renderedFile),
+    scripts: files.files.length,
+    warnings: issues.length,
+    issues,
+  };
+  log('L4 shell ' + report.status + ' scripts=' + report.scripts + ' warnings=' + report.warnings + '（渲染脚本 + 独立脚本；分片与 poc/ 不在范围）');
+  for (const issue of issues.slice(0, LIMIT)) {
+    log('SHELL-WARNING ' + issue.file + ':' + issue.line + ':' + issue.column + ' ' + issue.code + ' ' + issue.message);
+  }
+  if (issues.length > LIMIT) log('  … omitted ' + (issues.length - LIMIT) + ' shell warnings');
+  return { report, exit: issues.length ? 1 : 0, issues };
+}
+
 // ---------- main ----------
 fs.mkdirSync(REPORT_DIR, { recursive: true })
 if (MODE === 'duplication') {
@@ -219,6 +322,11 @@ if (MODE === 'tests') {
   const r = redundantTests()
   fs.writeFileSync(path.join(REPORT_DIR, 'redundant-tests.json'), JSON.stringify(r.result, null, 1))
   process.exit(r.hasError ? 2 : 0)
+}
+if (MODE === 'shell') {
+  const r = await shellGate()
+  fs.writeFileSync(path.join(REPORT_DIR, 'shell.json'), JSON.stringify(r.report, null, 1))
+  process.exit(r.exit)
 }
 const death = deathGate()
 fs.writeFileSync(path.join(REPORT_DIR, 'death.json'), JSON.stringify(death.report, null, 1))
