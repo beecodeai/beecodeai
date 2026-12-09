@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { execFileSync, spawnSync } from 'node:child_process'
-import { appendFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import test from 'node:test'
@@ -107,6 +107,27 @@ test('行数门禁：新文件、跨线、超限暴涨拦截，重命名与豁�
   const missing = fx.run(['--base-ref', 'no-such-ref'])
   assert.equal(missing.code, 2, missing.out)
   assert.match(missing.out, /基准引用不可用/)
+})
+
+test('行数门禁：基准分支前移时仍按改动起点比较', (t) => {
+  const fx = fixture()
+  t.after(fx.cleanup)
+
+  fx.write('src/big.ts', 600)
+  const c1 = fx.commit('初始 600 行')
+  fx.write('src/big.ts', 300)
+  fx.commit('main 上拆分到 300 行')
+  // 从拆分前的提交开分支并只加 50 行：主分支已前移到 300，但本次改动是 600 -> 650
+  fx.git('checkout', '-q', '-b', 'feature', c1)
+  fx.append('src/big.ts', 50)
+  fx.commit('+50')
+  const r = fx.run(['--base-ref', 'main'])
+  assert.equal(r.code, 0, r.out)
+  assert.match(r.out, /本次改动 1 个产品代码文件/, r.out)
+  // 报告要写清比较起点：是共同祖先，不是已经前移的 main
+  const report = JSON.parse(readFileSync(join(fx.root, 'tmp/quality/length.json'), 'utf8'))
+  assert.equal(report.mergeBase, c1)
+  assert.equal(report.files[0].before, 600)
 })
 
 test('行数门禁：缩短超限文件永远通过', (t) => {

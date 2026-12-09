@@ -274,12 +274,20 @@ function changedFiles(baseRef) {
   return changes
 }
 
+/** 与 `git diff <base>...HEAD` 同一个共同祖先：改动的"之前"从这里读，不能用会继续前移的分支最新提交。 */
+function mergeBaseOf(baseRef) {
+  const res = spawnSync('git', ['merge-base', baseRef, 'HEAD'], { cwd: REPO })
+  if (res.status !== 0) throw new Error('无法求 ' + baseRef + ' 与 HEAD 的共同祖先: ' + String(res.stderr ?? '').slice(0, 200))
+  return res.stdout.toString().trim()
+}
+
 function lengthGate(baseRef) {
-  const report = { baseRef, maxLines: MAX_LINES, growBudget: GROW_BUDGET, files: [], violations: [] }
+  const base = mergeBaseOf(baseRef)
+  const report = { baseRef, mergeBase: base, maxLines: MAX_LINES, growBudget: GROW_BUDGET, files: [], violations: [] }
   const changes = changedFiles(baseRef).filter((c) => c.status !== 'D' && c.to && inLengthScope(c.to))
   const beforePaths = [...new Set(changes.map((c) => c.from ?? c.to))]
   const afterPaths = [...new Set(changes.map((c) => c.to))]
-  const before = countLinesAt(baseRef, beforePaths)
+  const before = countLinesAt(base, beforePaths)
   const after = countLinesAt('HEAD', afterPaths)
   for (const c of changes) {
     const was = before.get(c.from ?? c.to)
