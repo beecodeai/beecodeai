@@ -35,7 +35,7 @@
   "daemon": {
    "files": [],
    "exports": [
-    "src/cli/daemon-service-windows.ts#windowsDaemonReadyForInstall",
+    "src/cli/daemon-service-windows/status.ts#windowsDaemonReadyForInstall",
     "src/cli/public-command-catalog.ts#PUBLIC_COMMAND_NAMES",
     "src/resources/resource-monitor.ts#computeIoRate",
     "src/resources/system-info.ts#parseCpuMax",
