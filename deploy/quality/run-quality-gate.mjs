@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * 夜间质量门禁：死代码阻断（knip）+ 克隆报告（jscpd）+ 结构重复测试候选（L3）。
+ * 夜间质量门禁：死代码阻断（knip）+ 克隆报告（jscpd）+ 结构重复测试候选（L3）+ Shell 静态检查（L4）。
  *
  * 模式（四选一，均与 workflow 的独立步骤对应）：
  *   --report-only-death         只跑 L1（默认）
