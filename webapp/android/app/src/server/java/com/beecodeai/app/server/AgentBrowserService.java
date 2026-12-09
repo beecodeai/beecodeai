@@ -227,6 +227,18 @@ public class AgentBrowserService extends Service {
         }
         manager.shutdown();
         deleteInternalFile();
+        // 服务销毁后这个进程没有存在价值：Android 会留一个空进程复用，但控制面/WebView 已关，
+        // 留在 ps 里会让「停止服务」看起来没停干净。延迟一点等 closeInstance 收尾再退出。
+        Thread exit = new Thread(() -> {
+            try {
+                Thread.sleep(300);
+            } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+            }
+            android.os.Process.killProcess(android.os.Process.myPid());
+        }, "bee-browser-exit");
+        exit.setDaemon(false);
+        exit.start();
         super.onDestroy();
     }
 
