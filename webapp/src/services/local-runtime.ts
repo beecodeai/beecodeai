@@ -141,8 +141,8 @@ export interface LocalRuntimeStatus {
 /** 一键导出的阶段：停止服务 / 打包数据（pg_dump）/ 写入文件 / 恢复服务。 */
 export type LocalBackupPhase = 'stopping' | 'dumping' | 'writing' | 'restoring'
 export type LocalBackupState = 'idle' | 'running' | 'done' | 'failed' | 'cancelled'
-/** 中断结果：completed 正常；saved_service_down 文件已写完但服务没起来；interrupted 没写完。 */
-export type LocalBackupResult = 'completed' | 'saved_service_down' | 'interrupted'
+/** 结果：completed 正常；saved_service_down 文件已写完但服务没起来。 */
+export type LocalBackupResult = 'completed' | 'saved_service_down'
 
 export interface LocalBackupStatus {
   state: LocalBackupState
@@ -244,7 +244,8 @@ export interface LocalRuntimePlugin {
   }>
   exportBackup(options: { password: string }): Promise<void>
   getBackupStatus(): Promise<LocalBackupStatus>
-  cancelBackup(): Promise<void>
+  /** 返回是否受理：false 表示没有导出在跑，或文件已写完不能再取消。 */
+  cancelBackup(): Promise<{ cancelled: boolean }>
   openAppSettings(): Promise<void>
 }
 
@@ -415,9 +416,9 @@ export const localRuntime = {
     ensureAvailable()
     return LocalRuntime.getBackupStatus()
   },
-  backupCancel: async (): Promise<void> => {
+  backupCancel: async (): Promise<{ cancelled: boolean }> => {
     ensureAvailable()
-    await LocalRuntime.cancelBackup()
+    return LocalRuntime.cancelBackup()
   },
   openAppSettings: async (): Promise<void> => {
     ensureAvailable()

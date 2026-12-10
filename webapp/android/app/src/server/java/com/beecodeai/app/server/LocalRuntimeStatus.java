@@ -162,20 +162,22 @@ final class LocalRuntimeStatus {
     static JSONObject toJs(JSONObject status) throws Exception {
         JSONObject result = new JSONObject();
         result.put("state", status.optString("state", "idle"));
-        Object phase = status.opt("phase");
-        result.put("phase", phase == JSONObject.NULL ? null : phase);
+        // 可空字段显式给 null：JSONObject.put(key, null) 会删键，页面拿到的是「没这个字段」
+        // 而不是约定的 null（phase 的语义就是「只在导出中有值，其它时候是 null」）。
+        result.put("phase", nullable(status.opt("phase")));
         JSONObject progress = status.optJSONObject("progress");
         JSONObject ratio = new JSONObject();
         ratio.put("processed", progress == null ? 0 : progress.optLong("processed"));
         ratio.put("total", progress == null ? 0 : progress.optLong("total"));
         result.put("progress", ratio);
-        Object displayPath = status.opt("displayPath");
-        result.put("displayPath", displayPath == JSONObject.NULL ? null : displayPath);
-        Object error = status.opt("error");
-        result.put("error", error == JSONObject.NULL ? null : error);
-        Object lastResult = status.opt("lastResult");
-        result.put("lastResult", lastResult == JSONObject.NULL ? null : lastResult);
+        result.put("displayPath", nullable(status.opt("displayPath")));
+        result.put("error", nullable(status.opt("error")));
+        result.put("lastResult", nullable(status.opt("lastResult")));
         return result;
+    }
+
+    private static Object nullable(Object value) {
+        return value == null || value == JSONObject.NULL ? JSONObject.NULL : value;
     }
 
     /** 备份进度/结果事件：BackupJob 在监护人进程里回调，转给插件推给页面。 */

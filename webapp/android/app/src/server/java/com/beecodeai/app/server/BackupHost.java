@@ -61,12 +61,17 @@ final class BackupHost {
     }
 
     JSONObject status() throws Exception {
-        return LocalRuntimeStatus.toJs(BackupJob.status(context));
+        return LocalRuntimeStatus.toJs(BackupJob.status());
     }
 
+    /** 取消回执：cancelled=false 表示没有导出在跑，或文件已写完不能再取消。 */
     JSONObject cancel() {
-        BackupJob.cancel();
-        return new JSONObject();
+        JSONObject result = new JSONObject();
+        try {
+            result.put("cancelled", BackupJob.cancel());
+        } catch (Exception ignored) {
+        }
+        return result;
     }
 
     // ---- BackupJob 使用的静态接缝 ----
