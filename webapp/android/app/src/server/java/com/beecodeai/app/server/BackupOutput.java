@@ -29,6 +29,13 @@ final class BackupOutput {
 
     private BackupOutput() {}
 
+    /**
+     * 删掉没写完的备份。
+     *
+     * <p>10+ 走 MediaStore 的 pending 条目：{@code media} 默认不返回 pending 行，必须显式
+     * {@code setIncludePending}（API 29–32）或 {@code QUERY_ARG_MATCH_PENDING}（30+），
+     * 否则查询恒为 0 条、清理静默失效。8/9 直接落盘，按 {@code .part} 名字删。
+     */
     static void deleteUnfinishedDownloads(Context context) {
         int deleted = 0;
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
@@ -92,6 +99,7 @@ final class BackupOutput {
         }
     }
 
+    /** 文件已经写完就不能删：写完的归档是用户唯一的数据副本。 */
     static void abortUnlessWritten(Target target) {
         if (target != null && !BackupJob.written) target.abort();
     }
@@ -106,6 +114,7 @@ final class BackupOutput {
         String displayPath();
     }
 
+    /** Android 8/9：直接写公共下载目录。写入期间带 .part，写完再改名，半个文件不会冒充备份。 */
     static final class FileTarget implements Target {
         final Context context;
         final File dir;

@@ -203,15 +203,6 @@ final class BackupJob {
         BackupOutput.deleteUnfinishedDownloads(context);
     }
 
-    /**
-     * 删掉没写完的备份。
-     *
-     * <p>10+ 走 MediaStore 的 pending 条目：{@code media} 默认不返回 pending 行，必须显式
-     * {@code setIncludePending}（API 29–32）或 {@code QUERY_ARG_MATCH_PENDING}（30+），
-     * 否则查询恒为 0 条、清理静默失效。8/9 直接落盘，按 {@code .part} 名字删。
-     */
-
-
     private static void run(Context context, String password) {
         File dataRoot = new File(context.getFilesDir(), "data");
         // 导出独占 tmp/backup：data/tmp 是 runtime 子进程的 TMPDIR，不能按名字删里面的文件。
@@ -293,14 +284,6 @@ final class BackupJob {
             notifyListener(true);
         }
     }
-
-
-    /**
-     * 暂存目录只放清单和改过名字的服务端密钥（archive 里要在 server/ 下）。
-     * 附件、会话库这些大目录不复制：tar 用多个 -C 直接从数据目录读，避免备份临时多占一份空间。
-     */
-
-
 
     private static boolean restoreServer(Context context) {
         BackupHost.startService(context);
@@ -397,16 +380,6 @@ final class BackupJob {
         return result;
     }
 
-
-
-
-
-
-
-    /** 备份明文总量：tar 会读到的所有文件长度，用来估空间和进度。 */
-
-    /** 文件已经写完就不能删：写完的归档是用户唯一的数据副本。 */
-
     static void deleteTree(File file) {
         if (file == null || !file.exists()) return;
         if (file.isDirectory()) {
@@ -428,7 +401,6 @@ final class BackupJob {
         }
     }
 
-
     static String shortMessage(Throwable failure) {
         String message = failure.getMessage();
         return message == null || message.isEmpty() ? failure.getClass().getSimpleName() : message;
@@ -436,9 +408,5 @@ final class BackupJob {
 
     static final class Cancelled extends Exception {
     }
-
-
-    /** Android 8/9：直接写公共下载目录。写入期间带 .part，写完再改名，半个文件不会冒充备份。 */
-
 
 }

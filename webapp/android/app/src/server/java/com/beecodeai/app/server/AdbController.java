@@ -229,10 +229,6 @@ final class AdbController {
         controlLog.write("watchdog stop");
     }
 
-    /** 停看护时把 NSD 监听一并停掉，否则下次 startDiscovery 看到非空监听会直接跳过，服务重启后永远收不到新端口。 */
-
-
-    /** 由界面/插件调用：force=true 是用户动作，立即发起一次有明确触发的尝试。 */
     /** 起停发现与配对：外部调用面不变，实现已搬到 AdbDiscovery / AdbConnector。 */
     void startDiscovery() {
         discovery.startDiscovery();
@@ -246,6 +242,7 @@ final class AdbController {
         connector.pair(code, onDone);
     }
 
+    /** 由界面/插件调用：force=true 是用户动作，立即发起一次有明确触发的尝试。 */
     void refresh(boolean force) {
         if (!available()) {
             setState(STATE_NOT_READY, "adb binary missing");
@@ -306,7 +303,6 @@ final class AdbController {
         connector.scheduleTick(0);
     }
 
-
     /** 任何一条 adb 命令都会拉起 server，重连和配对之后都要回读真实状态，不能靠标志位。 */
     void checkState() {
         if (busy) return;
@@ -346,28 +342,6 @@ final class AdbController {
         });
     }
 
-    /**
-     * 一次连接尝试：把本机候选端口挨个试（最多 4 个），成功即停。
-     *
-     * <p>explicit=true 只用于「用户动作 / 开关或网络事件 / 健康检查失败」：
-     * 这时显示「连接中」；后台 30/60 秒兜底用 explicit=false，状态词不变。
-     */
-
-
-
-
-
-
-
-    /** 发现/启动失败时不要立刻重试，交给 30 秒看护，避免 NSD 持续失败时形成 2 秒循环。 */
-
-    /** 解析到新端口后 100ms 去抖合并，避免同一轮发现把候选冲掉；忙时由 cycle 结束的 generation 检查补一轮。 */
-
-
-
-
-
-
     void setState(String next, String reason) {
         String previous = state;
         state = next;
@@ -376,24 +350,4 @@ final class AdbController {
         }
     }
 
-    /**
-     * 只接受本机地址的 mDNS 服务。
-     *
-     * <p>本机地址枚举为空/抛错（自检能力不可用）时才走兜底；枚举到了本机地址、
-     * 只是没等到自己的服务，就拒绝别的设备，保持等待。
-     */
-
-
-
-    /**
-     * 把当前 adb 目标投影到运行时文件：技能脚本和 vision 只认这个文件，不猜 adb devices
-     * 的第一台。文件只由这里写；断开、关闭、启动时清掉，避免 Skill 连到旧目标。
-     */
-
-    /** 只认这一个传输的「device」态：adb server 里可能同时留着旧端口的连接。 */
-
-
-    /** 读线程先启动，主线程只等 waitFor；adb 不退出时不会先卡在 readAll。 */
-
-    /** 每条 mDNS 服务一个发现器；解析出来的 host/port 过滤成本机后进候选集合。 */
 }

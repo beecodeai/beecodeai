@@ -46,6 +46,11 @@ final class BrowserViewer {
         this.owner = owner;
     }
 
+    /**
+     * 给当前实例的虚拟屏接上 H.264 编码器，返回页面拉流用的票据。
+     *
+     * <p>只给已就绪的实例开画面：查看器是「看一眼」，没实例就报错让页面进空态，不顺手建 WebView。
+     */
     JSONObject startViewer() throws BrowserControlProtocol.ApiException, org.json.JSONException {
         VirtualDisplay display;
         ImageReader reader;
@@ -71,6 +76,12 @@ final class BrowserViewer {
         return result;
     }
 
+    /**
+     * 建编码器 + drain 线程，把虚拟屏的显示面切到编码器输入面。
+     *
+     * <p>编码器一建出来就登记到字段上：中间任何一步失败，{@link #stopViewer()} 都能把它释放掉，
+     * 不留半套编码器 / 输入面。必须在 manager 线程上调用。
+     */
     void startEncoder(VirtualDisplay display) throws BrowserControlProtocol.ApiException {
         MediaCodec codec = null;
         Surface surface = null;
@@ -104,6 +115,11 @@ final class BrowserViewer {
         }
     }
 
+    /**
+     * 停查看器：停编码器、虚拟屏 surface 切回 ImageReader、清 viewer 标志、作废票据。
+     *
+     * <p>必须在 manager 线程上调用；viewer/off、流断开、实例关闭都走这里，重复调用无害。
+     */
     void stopViewer() {
         boolean wasOn = owner.viewerOn || owner.encoder != null || owner.encoderSurface != null || owner.encoderThread != null;
         owner.viewerOn = false;
@@ -162,6 +178,12 @@ final class BrowserViewer {
         }
     }
 
+    /**
+     * 流断开（页面崩溃 / 关页面）后的收尾：页面调不到 viewer/off，必须由源端自己停。
+     *
+     * <p>回调在 StreamServer 的锁里跑，这里不能等 manager 线程（viewer 收尾要拿同一把锁），
+     * 只能把收尾排进队列。
+     */
     void onViewerStreamClosed() {
         if (!owner.viewerOn) return;
         Log.i(AgentBrowserService.TAG, "viewer stream closed");
@@ -174,6 +196,7 @@ final class BrowserViewer {
         }
     }
 
+    /** 编码器输出 → fMP4 分片：CODEC_CONFIG 作 init，其余按真实 PTS 交给 muxer。 */
     private static final class EncoderPipeline extends Thread {
         private final MediaCodec codec;
         private final Fmp4Muxer muxer;

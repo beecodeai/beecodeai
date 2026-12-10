@@ -25,6 +25,13 @@ final class BrowserEncoderProbe {
         return format;
     }
 
+    /**
+     * 编码器能不能编这个尺寸：用和 {@link #startEncoder} 完全相同的 codec 与 MediaFormat 试一次
+     * （create → configure → createInputSurface → start → 释放），不接画面也不出帧。
+     *
+     * <p>不能用 {@code VideoCapabilities} 的声明范围当边界：这台机声明高度上限 2160，
+     * 实测 2240、3376 都能编，声明值会把用户本来能用的画布拒掉。
+     */
     static BrowserViewport.ProbeResult probeEncoder(int physicalWidth, int physicalHeight, int fps) {
         MediaCodec codec;
         try {

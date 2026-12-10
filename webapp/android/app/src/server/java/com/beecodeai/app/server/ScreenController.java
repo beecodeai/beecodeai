@@ -300,9 +300,6 @@ public final class ScreenController {
         return id;
     }
 
-    /** 起服务：连不上就清本包残留、重拉、读端口和 token。只做一次重试。 */
-
-
     /** 本机服务停止：把屏、shell 侧的屏幕服务进程和推进去的 jar 一起收掉，状态回到没开过。 */
     public void shutdown() {
         synchronized (lock) {
@@ -318,20 +315,6 @@ public final class ScreenController {
     public void cleanupStale() {
         service.killStaleService();
     }
-
-    /** 按包名锚定，只清本构建的进程和目录；另一个构建的屏不受影响。 */
-
-
-    /** 所有 adb 调用都带运行时环境（HOME/PATH 等），否则 adb 会去建 termux 家目录并崩。 */
-
-
-
-
-
-
-
-
-
 
     /** 控制面业务错误：code 直接映射 CLI 退出码。 */
     public static final class ScreenException extends Exception {

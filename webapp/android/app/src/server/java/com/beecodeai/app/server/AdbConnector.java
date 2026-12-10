@@ -33,6 +33,12 @@ final class AdbConnector {
         return output.replace('\n', ' ').replace('\r', ' ').trim();
     }
 
+    /**
+     * 一次连接尝试：把本机候选端口挨个试（最多 4 个），成功即停。
+     *
+     * <p>explicit=true 只用于「用户动作 / 开关或网络事件 / 健康检查失败」：
+     * 这时显示「连接中」；后台 30/60 秒兜底用 explicit=false，状态词不变。
+     */
     void connectCycle(boolean explicit) {
         connectCycle(explicit, 0);
     }
@@ -235,10 +241,12 @@ final class AdbConnector {
         if (owner.watchdogRunning) scheduleTick(0);
     }
 
+    /** 发现/启动失败时不要立刻重试，交给 30 秒看护，避免 NSD 持续失败时形成 2 秒循环。 */
     void wakeAfter(long delayMs) {
         if (owner.watchdogRunning) scheduleTick(delayMs);
     }
 
+    /** 解析到新端口后 100ms 去抖合并，避免同一轮发现把候选冲掉；忙时由 cycle 结束的 generation 检查补一轮。 */
     void requestConnect() {
         synchronized (owner.connectRequestLock) {
             if (owner.connectRequestFuture != null) owner.connectRequestFuture.cancel(false);
@@ -256,6 +264,10 @@ final class AdbConnector {
                 || RuntimeState.DAEMON_RUNNING.equals(RuntimeState.daemonState());
     }
 
+    /**
+     * 把当前 adb 目标投影到运行时文件：技能脚本和 vision 只认这个文件，不猜 adb devices
+     * 的第一台。文件只由这里写；断开、关闭、启动时清掉，避免 Skill 连到旧目标。
+     */
     synchronized void syncTarget() {
         String target = owner.connected ? owner.connectedTarget : null;
         if (target == null || target.isEmpty()) {
@@ -292,6 +304,7 @@ final class AdbConnector {
         owner.publishedTarget = target;
     }
 
+    /** 只认这一个传输的「device」态：adb server 里可能同时留着旧端口的连接。 */
     boolean isDevice(String target) {
         return "device".equals(exec(2, "-s", target, "get-state").trim());
     }
@@ -300,6 +313,7 @@ final class AdbConnector {
         return exec(20, args);
     }
 
+    /** 读线程先启动，主线程只等 waitFor；adb 不退出时不会先卡在 readAll。 */
     String exec(long timeoutSeconds, String... args) {
         String[] command = new String[args.length + 1];
         command[0] = owner.adbBinary.getAbsolutePath();

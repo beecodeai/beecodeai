@@ -177,6 +177,7 @@ final class BrowserControlProtocol {
         }
     }
 
+    /** 最小 HTTP/1.1 请求：命令是 POST + JSON body，状态和画面流是 GET + query，够控制面用。 */
     static final class Request {
         final String method;
         final String path;

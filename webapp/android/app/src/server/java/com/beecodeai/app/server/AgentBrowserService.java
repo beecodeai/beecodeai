@@ -244,85 +244,7 @@ public class AgentBrowserService extends Service {
         super.onDestroy();
     }
 
-    // ---------------------------------------------------------------- 控制 API
-
-
-
-    /**
-     * 实时画面：校验只读票据后把 socket 交给 {@link StreamServer} 推 fMP4（chunked）。
-     *
-     * <p>票据只对这条流有效，断开即作废；断开时的收尾由 {@link #onViewerStreamClosed} 做，
-     * 不依赖页面调 viewer/off（页面崩溃调不到）。
-     */
-
-    /**
-     * 实例状态：只读 volatile，不进 manager 队列——正在建 WebView 时也要秒回 starting。
-     *
-     * <p>状态读不刷新空闲计时：页面开着但没人操作，实例仍然该按 5 分钟空闲关闭。
-     */
-
-
-
-    /** 响应带实例的实际视口（CSS）：只带一边时另一边是沿用的，调用方得知道最终值。 */
-
-
-
-
     // ---------------------------------------------------------------- 实例
-
-    /**
-     * 确保实例存在、且视口是这次要的尺寸；尺寸不同就重建。
-     *
-     * <p>先算目标视口再动手：请求超限要在拆实例之前报错，不能为一个非法请求把正在用的实例拆掉。
-     * 调用方不要持锁，且必须在 manager 线程上。
-     */
-
-    /** acquire 的协作检查：别人占着（还没过期）就报占用。start / close 是显式动作，不走这里。 */
-
-    /** 手机屏幕的物理分辨率 → 默认视口（CSS = 物理 ÷ 2）。不跟随系统的显示尺寸 Override。 */
-
-    /** 编码器边界：策略是纯函数（每次问都新建 codec 试编），不缓存结果。 */
-
-    /**
-     * 编码器能不能编这个尺寸：用和 {@link #startEncoder} 完全相同的 codec 与 MediaFormat 试一次
-     * （create → configure → createInputSurface → start → 释放），不接画面也不出帧。
-     *
-     * <p>不能用 {@code VideoCapabilities} 的声明范围当边界：这台机声明高度上限 2160，
-     * 实测 2240、3376 都能编，声明值会把用户本来能用的画布拒掉。
-     */
-
-    /**
-     * 存活判断只看控制面自己维护的事实：组件还在、桥和 token 都建好了、devtools 通道还能应答。
-     *
-     * <p>不用页面 JS 探活：页面在跑长脚本时主线程回调会迟到，那种假阴性会把正在使用的实例拆掉、
-     * 连带清掉别人的 holder。真死了的实例由下一次取用重建，不在正常请求里无谓地销毁。
-     */
-
-
-
-
-    /** 必须在主线程：WebView / Presentation / VirtualDisplay 都只能在有 Looper 的线程上建。 */
-
-
-    /** 关实例：先停查看器，再销毁页面和 CDP 桥，清 holder；控制面保留（下次 start/acquire 重建）。 */
-
-
-    /**
-     * 销毁当前这一代组件，失败时保留引用留给下次重试。
-     *
-     * <p>不能先清引用再销毁：主线程卡过超时时间时，清空的引用会让旧的一整套
-     * WebView + 虚拟屏 + ImageReader 永远回收不了（一次约 80MB）。
-     */
-
-    /** 每个组件单独收，坏掉的渲染进程不会连带把后面的清理拦下。 */
-
-    /**
-     * 在主线程执行并等结果；已经在主线程就直接跑，避免自己 post 给自己再等死锁
-     * （watchdog 就在主线程上调 closeInstance）。
-     */
-
-
-    /** 从 /proc/net/unix 里找这个进程的 devtools 抽象 socket；不同 ROM 前缀不一样，只按后缀匹配。 */
 
     void watchdog() {
         if (destroyed) return;
@@ -380,49 +302,6 @@ public class AgentBrowserService extends Service {
         }
     }
 
-    // ---------------------------------------------------------------- CDP 桥
-
-    /**
-     * 本机回环端口 → WebView devtools 抽象 socket 的裸 TCP 透传。
-     *
-     * <p>只读 token：从首个 HTTP 请求的 query 或 Authorization 头里取出并校验，
-     * 之后字节原样转发（不剥 query、不改写响应、不实现任何 CDP 方法）。
-     */
-
-    // ---------------------------------------------------------------- 查看器
-
-    /**
-     * 给当前实例的虚拟屏接上 H.264 编码器，返回页面拉流用的票据。
-     *
-     * <p>只给已就绪的实例开画面：查看器是「看一眼」，没实例就报错让页面进空态，不顺手建 WebView。
-     */
-
-    /**
-     * 建编码器 + drain 线程，把虚拟屏的显示面切到编码器输入面。
-     *
-     * <p>编码器一建出来就登记到字段上：中间任何一步失败，{@link #viewer.stopViewer()} 都能把它释放掉，
-     * 不留半套编码器 / 输入面。必须在 manager 线程上调用。
-     */
-
-    /**
-     * 停查看器：停编码器、虚拟屏 surface 切回 ImageReader、清 viewer 标志、作废票据。
-     *
-     * <p>必须在 manager 线程上调用；viewer/off、流断开、实例关闭都走这里，重复调用无害。
-     */
-
-    /**
-     * 流断开（页面崩溃 / 关页面）后的收尾：页面调不到 viewer/off，必须由源端自己停。
-     *
-     * <p>回调在 StreamServer 的锁里跑，这里不能等 manager 线程（viewer 收尾要拿同一把锁），
-     * 只能把收尾排进队列。
-     */
-
-    /** 编码器输出 → fMP4 分片：CODEC_CONFIG 作 init，其余按真实 PTS 交给 muxer。 */
-
-    // ---------------------------------------------------------------- 内部通道文件
-
-    /** App 内部通道文件：不是发现文件，环境里的 CLI 不读它，只有同 UID 的 App 进程读。 */
-
     // ---------------------------------------------------------------- 工具
 
     String randomToken(int bytes) {
@@ -431,6 +310,4 @@ public class AgentBrowserService extends Service {
         return Base64.encodeToString(buffer, Base64.URL_SAFE | Base64.NO_WRAP | Base64.NO_PADDING);
     }
 
-
-    /** 最小 HTTP/1.1 请求：命令是 POST + JSON body，状态和画面流是 GET + query，够控制面用。 */
 }

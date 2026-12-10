@@ -33,8 +33,11 @@ import android.net.LocalSocketAddress;
 import java.security.MessageDigest;
 
 /**
- * 浏览器 CDP 桥 的实现。状态与锁仍在 AgentBrowserService（本类持 owner 引用），
- * 拆分前后同一把 stateLock、同一个 manager 线程。
+ * 本机回环端口 → WebView devtools 抽象 socket 的裸 TCP 透传。状态与锁仍在 AgentBrowserService
+ * （本类持 owner 引用），拆分前后同一把 stateLock、同一个 manager 线程。
+ *
+ * <p>只读 token：从首个 HTTP 请求的 query 或 Authorization 头里取出并校验，
+ * 之后字节原样转发（不剥 query、不改写响应、不实现任何 CDP 方法）。
  */
 final class BrowserCdpBridge {
         private final AgentBrowserService owner;

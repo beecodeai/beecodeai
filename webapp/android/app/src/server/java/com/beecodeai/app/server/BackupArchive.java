@@ -39,6 +39,10 @@ final class BackupArchive {
 
     private BackupArchive() {}
 
+    /**
+     * 暂存目录只放清单和改过名字的服务端密钥（archive 里要在 server/ 下）。
+     * 附件、会话库这些大目录不复制：tar 用多个 -C 直接从数据目录读，避免备份临时多占一份空间。
+     */
     static void buildStage(File dataRoot, File stage) throws BackupJob.Failure {
         BackupJob.deleteTree(stage);
         if (!stage.mkdirs()) throw new BackupJob.Failure("BACKUP_IO_FAILED", "无法创建临时目录");
@@ -152,6 +156,7 @@ final class BackupArchive {
         }
     }
 
+    /** 备份明文总量：tar 会读到的所有文件长度，用来估空间和进度。 */
     static long archiveSize(File dataRoot, File stage, File dump) {
         long size = dump.length() + BackupSizing.dirSize(stage);
         size += BackupSizing.dirSize(new File(dataRoot, "attachments"));

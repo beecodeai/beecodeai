@@ -28,6 +28,7 @@ final class AdbDiscovery {
         this.owner = owner;
     }
 
+    /** 停看护时把 NSD 监听一并停掉，否则下次 startDiscovery 看到非空监听会直接跳过，服务重启后永远收不到新端口。 */
     void stopDiscovery() {
         if (owner.nsdManager == null) {
             owner.pairingListener = null;
@@ -78,6 +79,12 @@ final class AdbDiscovery {
         }
     }
 
+    /**
+     * 只接受本机地址的 mDNS 服务。
+     *
+     * <p>本机地址枚举为空/抛错（自检能力不可用）时才走兜底；枚举到了本机地址、
+     * 只是没等到自己的服务，就拒绝别的设备，保持等待。
+     */
     boolean isSelfService(NsdServiceInfo info) {
         InetAddress address = info.getHost();
         if (address == null) return false;
@@ -135,6 +142,7 @@ final class AdbDiscovery {
         }
     }
 
+    /** 每条 mDNS 服务一个发现器；解析出来的 host/port 过滤成本机后进候选集合。 */
     final class DiscoveryListener implements NsdManager.DiscoveryListener {
         private final String serviceType;
         private final boolean pairing;

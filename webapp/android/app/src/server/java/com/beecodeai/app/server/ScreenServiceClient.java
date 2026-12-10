@@ -31,6 +31,7 @@ final class ScreenServiceClient {
         this.owner = owner;
     }
 
+    /** 起服务：连不上就清本包残留、重拉、读端口和 token。只做一次重试。 */
     void openService() throws ScreenController.ScreenException {
         if (owner.servicePort > 0 && probe(owner.servicePort)) return;
         cleanupService();
@@ -56,6 +57,7 @@ final class ScreenServiceClient {
         killStaleService();
     }
 
+    /** 按包名锚定，只清本构建的进程和目录；另一个构建的屏不受影响。 */
     void killStaleService() {
         String target = readAdbTarget();
         runShell(target, "pkill -f 'screen-service-" + owner.applicationId + "$'");
@@ -79,6 +81,7 @@ final class ScreenServiceClient {
         }
     }
 
+    /** 所有 adb 调用都带运行时环境（HOME/PATH 等），否则 adb 会去建 termux 家目录并崩。 */
     Process adb(List<String> args) throws Exception {
         ProcessBuilder builder = new ProcessBuilder(args);
         builder.redirectErrorStream(true);

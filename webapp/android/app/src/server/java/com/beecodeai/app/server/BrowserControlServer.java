@@ -148,6 +148,12 @@ final class BrowserControlServer {
         }
     }
 
+    /**
+     * 实时画面：校验只读票据后把 socket 交给 {@link StreamServer} 推 fMP4（chunked）。
+     *
+     * <p>票据只对这条流有效，断开即作废；断开时的收尾由 {@link #onViewerStreamClosed} 做，
+     * 不依赖页面调 viewer/off（页面崩溃调不到）。
+     */
     void handleStream(Socket socket, BrowserControlProtocol.Request request) throws IOException {
         if (!"GET".equals(request.method)) {
             BrowserControlProtocol.respond(socket, 400, BrowserControlProtocol.errorBody("InvalidParams", "只支持 GET"));
@@ -168,6 +174,11 @@ final class BrowserControlServer {
         owner.streamServer.serveStream(socket, request.query);
     }
 
+    /**
+     * 实例状态：只读 volatile，不进 manager 队列——正在建 WebView 时也要秒回 starting。
+     *
+     * <p>状态读不刷新空闲计时：页面开着但没人操作，实例仍然该按 5 分钟空闲关闭。
+     */
     void handleStatus(Socket socket, BrowserControlProtocol.Request request) throws IOException {
         if (!"GET".equals(request.method)) {
             BrowserControlProtocol.respond(socket, 400, BrowserControlProtocol.errorBody("InvalidParams", "只支持 GET"));

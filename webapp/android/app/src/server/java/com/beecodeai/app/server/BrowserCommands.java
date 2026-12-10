@@ -112,6 +112,7 @@ final class BrowserCommands {
         }
     }
 
+    /** 响应带实例的实际视口（CSS）：只带一边时另一边是沿用的，调用方得知道最终值。 */
     void putViewportLocked(JSONObject result) throws org.json.JSONException {
         BrowserViewport current = owner.viewport;
         result.put("width", current == null ? JSONObject.NULL : current.cssWidth);
@@ -181,6 +182,12 @@ final class BrowserCommands {
         return "ws://127.0.0.1:" + owner.bridge.port() + "/devtools/browser?token=" + owner.instanceToken;
     }
 
+    /**
+     * 确保实例存在、且视口是这次要的尺寸；尺寸不同就重建。
+     *
+     * <p>先算目标视口再动手：请求超限要在拆实例之前报错，不能为一个非法请求把正在用的实例拆掉。
+     * 调用方不要持锁，且必须在 manager 线程上。
+     */
     void ensureViewport(Integer requestCssWidth, Integer requestCssHeight) throws BrowserControlProtocol.ApiException {
         BrowserViewport.EncoderProbe probe = BrowserEncoderProbe.probe();
         BrowserViewport current = owner.instance.instanceUsable() ? owner.viewport : null;
@@ -200,6 +207,7 @@ final class BrowserCommands {
         owner.instance.createInstance(target);
     }
 
+    /** acquire 的协作检查：别人占着（还没过期）就报占用。start / close 是显式动作，不走这里。 */
     void ensureFreeForAcquire(String caller, boolean force) throws BrowserControlProtocol.ApiException, org.json.JSONException {
         if (force) return;
         String other;
@@ -216,6 +224,7 @@ final class BrowserCommands {
         throw new BrowserControlProtocol.ApiException(400, "BrowserBusy", "实例已被占用：" + other, data);
     }
 
+    /** 手机屏幕的物理分辨率 → 默认视口（CSS = 物理 ÷ 2）。不跟随系统的显示尺寸 Override。 */
     private BrowserViewport screenViewport() {
         DisplayManager manager = (DisplayManager) owner.getSystemService(Context.DISPLAY_SERVICE);
         Display display = manager == null ? null : manager.getDisplay(Display.DEFAULT_DISPLAY);

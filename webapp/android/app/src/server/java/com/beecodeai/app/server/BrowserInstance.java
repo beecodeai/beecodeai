@@ -54,6 +54,12 @@ final class BrowserInstance {
         this.owner = owner;
     }
 
+    /**
+     * 存活判断只看控制面自己维护的事实：组件还在、桥和 token 都建好了、devtools 通道还能应答。
+     *
+     * <p>不用页面 JS 探活：页面在跑长脚本时主线程回调会迟到，那种假阴性会把正在使用的实例拆掉、
+     * 连带清掉别人的 holder。真死了的实例由下一次取用重建，不在正常请求里无谓地销毁。
+     */
     boolean instanceUsable() {
         String socket;
         synchronized (owner.stateLock) {
@@ -149,6 +155,7 @@ final class BrowserInstance {
         }
     }
 
+    /** 必须在主线程：WebView / Presentation / VirtualDisplay 都只能在有 Looper 的线程上建。 */
     void buildInstance() {
         WebSettings settings;
         DisplayManager manager = (DisplayManager) owner.getSystemService(Context.DISPLAY_SERVICE);
@@ -193,6 +200,7 @@ final class BrowserInstance {
         }
     }
 
+    /** 关实例：先停查看器，再销毁页面和 CDP 桥，清 holder；控制面保留（下次 start/acquire 重建）。 */
     void closeInstance() {
         // 编码器持有虚拟屏的输入面：必须先停编码，再释放虚拟屏和 ImageReader，否则漏一整套编解码组件。
         owner.viewer.stopViewer();
@@ -217,6 +225,12 @@ final class BrowserInstance {
         owner.holderExpiresAtEpoch = 0;
     }
 
+    /**
+     * 销毁当前这一代组件，失败时保留引用留给下次重试。
+     *
+     * <p>不能先清引用再销毁：主线程卡过超时时间时，清空的引用会让旧的一整套
+     * WebView + 虚拟屏 + ImageReader 永远回收不了（一次约 80MB）。
+     */
     boolean destroyWidgetsQuietly() {
         synchronized (owner.stateLock) {
             if (owner.webView == null && owner.presentation == null && owner.virtualDisplay == null && owner.imageReader == null) {
@@ -234,6 +248,7 @@ final class BrowserInstance {
         }
     }
 
+    /** 每个组件单独收，坏掉的渲染进程不会连带把后面的清理拦下。 */
     void destroyWidgets() {
         WebView view;
         Presentation sheet;
@@ -286,6 +301,10 @@ final class BrowserInstance {
         }
     }
 
+    /**
+     * 在主线程执行并等结果；已经在主线程就直接跑，避免自己 post 给自己再等死锁
+     * （watchdog 就在主线程上调 closeInstance）。
+     */
     private <T> T callOnMain(Callable<T> task, long timeoutMs) throws Exception {
         if (Looper.myLooper() == Looper.getMainLooper()) {
             return task.call();
@@ -313,6 +332,7 @@ final class BrowserInstance {
         return fallback;
     }
 
+    /** 从 /proc/net/unix 里找这个进程的 devtools 抽象 socket；不同 ROM 前缀不一样，只按后缀匹配。 */
     private static String scanUnixSockets(String suffix) {
         File file = new File("/proc/net/unix");
         if (!file.isFile()) return null;
