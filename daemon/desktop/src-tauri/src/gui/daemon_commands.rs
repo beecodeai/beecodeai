@@ -14,11 +14,11 @@ use super::daemon_cli::{
     installed_daemon_build_id, resolved_run_as_admin, run_daemon_cli_with_timeout,
     run_daemon_lifecycle, DAEMON_ACTION_TIMEOUT,
 };
+// macOS 的 save_config 也走系统授权安装（run_daemon_install_elevated），导入不能只看 windows。
+#[cfg(any(windows, target_os = "macos"))]
+use super::daemon_cli::run_daemon_install_elevated;
 #[cfg(windows)]
-use super::daemon_cli::{
-    current_data_root, ensure_daemon_build_matches, run_daemon_cli_elevated,
-    run_daemon_install_elevated,
-};
+use super::daemon_cli::{current_data_root, ensure_daemon_build_matches, run_daemon_cli_elevated};
 #[tauri::command(async)]
 pub(crate) fn status() -> Result<UiStatus, String> {
     let probe = current_probe();
