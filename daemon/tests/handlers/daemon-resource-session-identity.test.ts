@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { handleDaemonResource } from '../../src/handlers/daemon-resource'
-import type { SessionResourceSnapshot } from '../../src/resources/resource-monitor'
 import { setResourceMonitor } from '../../src/resources/resource-monitor-singleton'
+import type { SessionResourceSnapshot } from '../../src/resources/resource-monitor-types'
 import type { HandlerCtx } from '../../src/rpc'
 import { SessionRegistry } from '../../src/session/registry'
 

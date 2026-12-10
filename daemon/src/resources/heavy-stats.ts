@@ -10,7 +10,8 @@
 import { readdir, readFile, stat } from 'node:fs/promises'
 import { join } from 'node:path'
 import { CgroupResourceScope } from './cgroup-scope'
-import { computeCpuPercent, computeThrottleRatio, type SamplePoint } from './resource-monitor'
+import { computeCpuPercent, computeThrottleRatio } from './resource-metrics'
+import type { SamplePoint } from './resource-monitor-types'
 
 const DELTA_SLEEP_MS = 200
 

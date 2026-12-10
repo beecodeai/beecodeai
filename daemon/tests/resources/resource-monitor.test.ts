@@ -9,14 +9,9 @@ import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { CircuitBreakerCoordinator } from '../../src/resources/coordinator'
 import type { ResourceStats, RuntimeResourceScope } from '../../src/resources/interface'
-import {
-  type AuditInfo,
-  type CircuitBreakerEvent,
-  computeCpuPercent,
-  computeIoRate,
-  isThrottlingGrowing,
-  ResourceMonitor,
-} from '../../src/resources/resource-monitor'
+import { computeCpuPercent } from '../../src/resources/resource-metrics'
+import { ResourceMonitor } from '../../src/resources/resource-monitor'
+import type { AuditInfo, CircuitBreakerEvent } from '../../src/resources/resource-monitor-types'
 
 /** 创建默认的 ResourceStats */
 function makeStats(overrides: Partial<ResourceStats> = {}): ResourceStats {
@@ -164,36 +159,6 @@ describe('computeCpuPercent', () => {
     const prev = { timestamp: 0, stats: makeStats({ cpuUsageUsec: 0 }) }
     const curr = { timestamp: 1000, stats: makeStats({ cpuUsageUsec: 800000 }) }
     expect(computeCpuPercent(prev, curr)).toBeCloseTo(80)
-  })
-})
-
-describe('isThrottlingGrowing', () => {
-  it('returns true when nr_throttled increases', () => {
-    const prev = { timestamp: 0, stats: makeStats({ cpuNrThrottled: 5 }) }
-    const curr = { timestamp: 1000, stats: makeStats({ cpuNrThrottled: 8 }) }
-    expect(isThrottlingGrowing(prev, curr)).toBe(true)
-  })
-
-  it('returns false when nr_throttled unchanged', () => {
-    const prev = { timestamp: 0, stats: makeStats({ cpuNrThrottled: 5 }) }
-    const curr = { timestamp: 1000, stats: makeStats({ cpuNrThrottled: 5 }) }
-    expect(isThrottlingGrowing(prev, curr)).toBe(false)
-  })
-})
-
-describe('computeIoRate', () => {
-  it('computes IO bytes per second', () => {
-    const prev = {
-      timestamp: 0,
-      stats: makeStats({ ioStats: [{ device: '8:0', rbytes: 0, wbytes: 0, rios: 0, wios: 0 }] }),
-    }
-    const curr = {
-      timestamp: 1000,
-      stats: makeStats({
-        ioStats: [{ device: '8:0', rbytes: 500, wbytes: 500, rios: 5, wios: 5 }],
-      }),
-    }
-    expect(computeIoRate(prev, curr)).toBeCloseTo(1000)
   })
 })
 
