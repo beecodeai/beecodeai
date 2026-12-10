@@ -4,6 +4,7 @@ import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Paint;
+import android.graphics.PorterDuff;
 import android.graphics.SurfaceTexture;
 import android.opengl.EGL14;
 import android.opengl.EGLConfig;
@@ -459,6 +460,9 @@ final class BrowserDisplayOutput implements SurfaceTexture.OnFrameAvailableListe
         Canvas canvas = overlayCanvas;
         // 基线按 FontMetrics 居中：用 bounds.height()/2 会把字形底部推出位图、被切平。
         float baseline = bh / 2f - (metrics.ascent + metrics.descent) / 2f;
+        // 先清空再铺底：复用同一块位图时 SRC_OVER 的底色只会把上一秒的数字压暗，
+        // 旧数字不会消失（宽度相同的两秒会叠字），底板也会一秒比一秒深。
+        canvas.drawColor(0, PorterDuff.Mode.CLEAR);
         // 极淡底色（15%）+ 白字黑描边：纯白页面也能读，又不至于糊一块灰。
         canvas.drawColor(0x26000000);
         paint.setStyle(Paint.Style.STROKE);
