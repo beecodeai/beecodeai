@@ -17,11 +17,15 @@ test('Meilisearch image fields derive from version.txt', () => {
   assert.equal(meilisearch.archive, 'meilisearch-' + version + '.docker')
 })
 
-test('Android runtime lock keeps the same Meilisearch version', () => {
+test('Android runtime lock points at the same Meilisearch version', () => {
   const lock = JSON.parse(
     readFileSync(new URL('./android-runtime/packages.lock.json', import.meta.url), 'utf8'),
   )
-  assert.equal(lock.meilisearch.version, version)
+  // 版本只存在 version.txt 一处；清单按路径断言那一组文件在（不另存 version 字段）。
+  const dir = 'meilisearch/' + version
+  assert.ok(lock.files.some((entry) => entry.path === dir + '/libmeilisearch.so'))
+  assert.ok(lock.files.some((entry) => entry.path === dir + '/build-info.json'))
+  assert.ok(!lock.files.some((entry) => entry.path.startsWith('meilisearch/') && !entry.path.startsWith(dir + '/')))
 })
 
 test('runbook does not repeat a concrete Meilisearch version', () => {

@@ -38,11 +38,11 @@ export function assemble({
 	mkdirSync(assetRoot, { recursive: true })
 	copyFileSync(assets.bootstrapZstdPath, join(assetRoot, 'termux-bootstrap.zip.zst'))
 	rmSync(join(assetRoot, 'termux-bootstrap.zip'), { force: true })
-	writeFileSync(join(assetRoot, 'termux-bootstrap.version'), `${lock.termuxBootstrap.version}\n`)
+	writeFileSync(join(assetRoot, 'termux-bootstrap.version'), `${assets.bootstrapVersion}\n`)
 	writeFileSync(join(assetRoot, 'termux-bootstrap.exec.txt'), `${assets.bootstrapExecutables.join('\n')}\n`)
 	writeFileSync(join(assetRoot, 'termux-bootstrap.check.txt'), `${assets.bootstrapCheckList.join('\n')}\n`)
 	log(
-		`Termux bootstrap：${lock.termuxBootstrap.version}（${Math.round(lock.termuxBootstrap.zstdSize / 1024 / 1024)} MB 压缩，${assets.bootstrapCheckList.length} 个自检条目）`,
+		`Termux bootstrap：${assets.bootstrapVersion}（${Math.round(assets.bootstrapZstdSize / 1024 / 1024)} MB 压缩，${assets.bootstrapCheckList.length} 个自检条目）`,
 	)
 	rmSync(runtimeRoot, { recursive: true, force: true })
 	mkdirSync(runtimeRoot, { recursive: true })
@@ -101,7 +101,7 @@ export function assemble({
 		caCert: assets.debs.find((entry) => entry.package === 'ca-certificates'),
 		cacheRoot: DEFAULT_BUILD_CACHE_DIR,
 	})
-	installNativePrebuilt({ runtimeRoot, prefixRoot, lock })
+	installNativePrebuilt({ runtimeRoot, prefixRoot, prebuiltDir: assets.prebuiltDir })
 
 	log('安装 ccusage')
 	installCcusage({ runtimeRoot, archivePath: assets.ccusagePath })

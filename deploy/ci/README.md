@@ -115,9 +115,9 @@ APK 构建入口会跑 NewApi 门禁。qa 是 debug 包、不引入签名密钥�
 - 机器结果：`tmp/quality/{death,duplication,redundant-tests,length,shell}.json`（runner 本地，全量，不截断）；面向人的日志默认最多 10 组并给出 `omitted` 数（行数清点同样按 `--limit` 截断，默认 10 个），失败时现有"失败时输出各阶段日志"步骤会打印日志尾部。
 - 手工执行：在仓库根运行上表命令即可（`--repo .` 内部会 resolve 成绝对路径）；加 `--limit N` 可调人读日志条数。
 
-构建依赖一致性检查同样只在夜间跑：`node deploy/ci/check-cloud-assets.mjs`——按 `deploy/android-runtime/packages.lock.json` 从团队云盘同步运行时资产，逐文件核对大小与 sha256，不一致即失败（约 30 秒）。deploy 单测与 RPC 契约检查也在夜间（`deploy/test-metrics.mjs` 的 deploy 阶段）。
+构建依赖一致性检查同样只在夜间跑：`node deploy/ci/check-cloud-assets.mjs`——按 `deploy/android-runtime/packages.lock.json` 的清单逐目录列团队云盘（带服务端 sha256），只报「清单要求、云盘缺 / 大小不符 / 哈希不符」，不下载（约 10 秒）。云盘可以比清单多（旧版本、旧标签、回滚素材），多出来的不报、不处置。deploy 单测与 RPC 契约检查也在夜间（`deploy/test-metrics.mjs` 的 deploy 阶段）。
 
-报不一致时按 `deploy/android-runtime/README.md` 的「云盘资产的提交时机」补传：云盘是 PR 合并之后的步骤，开发和 PR 门禁都不访问它；绝大多数不一致是合并后漏了同步，按具体情况补传，不做自动同步。
+报不一致时按 `deploy/android-runtime/README.md` 的「云盘资产的提交时机」补传：云盘是 PR 合并之后的步骤，开发和 PR 门禁都不访问它；绝大多数不一致是合并后漏了同步，补传即可，不做自动同步。新机器准备本地资产用同一个脚本的 `--pull`：目录从清单推出，不再手写目录列表。
 
 ### 行数门禁的口径
 

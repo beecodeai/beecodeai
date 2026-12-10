@@ -17,9 +17,13 @@ import { writeRuntimeIntegrity } from '../../scripts/build-runtime-integrity.mjs
 const lock = JSON.parse(
   readFileSync(join(process.cwd(), '../deploy/android-runtime/packages.lock.json'), 'utf8'),
 )
-const icuVersion = lock.termux.packages.find(
-  (pkg: { package: string }) => pkg.package === 'libicu',
-).version
+// 清单里只有路径：libicu 版本 = 文件名第一个与最后一个下划线之间那段。
+const icuEntry = lock.files.find((entry: { path: string }) =>
+  entry.path.startsWith('debs/libicu_'),
+) as {
+  path: string
+}
+const icuVersion = icuEntry.path.split('/').pop()!.split('_').slice(1, -1).join('_')
 const icuMajor = icuVersion.split('.')[0]
 
 let root = ''

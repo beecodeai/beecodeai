@@ -3,6 +3,8 @@ import { lstatSync, readdirSync, readFileSync, readlinkSync, writeFileSync } fro
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
+import { debVersion } from '../../deploy/android-runtime/build-lock.mjs'
+
 /** 默认的 lock 位置；单测环境 import.meta.url 不是 file: 时会显式传 lockPath。 */
 function defaultLockPath() {
   return fileURLToPath(new URL('../../deploy/android-runtime/packages.lock.json', import.meta.url))
@@ -18,10 +20,11 @@ function defaultLockPath() {
  * server/dist 与 daemon 的 JS 资产自动全收。
  */
 
-/** libicu 版本从 lock 读；调用时读，导入本脚本不应产生文件系统依赖。 */
+/** libicu 版本从清单里 libicu 那条的版本段取；调用时读，导入本脚本不应产生文件系统依赖。 */
 function libicuVersion(lockPath) {
   const lock = JSON.parse(readFileSync(lockPath, 'utf8'))
-  const version = lock.termux.packages.find((pkg) => pkg.package === 'libicu')?.version
+  const entry = lock.files?.find((item) => item.path.startsWith('debs/libicu_'))
+  const version = entry ? debVersion(entry.path) : null
   if (!version) throw new Error('packages.lock.json 里找不到 libicu')
   return version
 }

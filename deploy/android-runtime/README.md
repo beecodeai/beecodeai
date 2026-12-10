@@ -41,22 +41,34 @@
 
 ```text
 <assets-dir>/
-├─ debs/                              Termux aarch64 包（含 proot、libtalloc；具体清单见 packages.lock.json）
+├─ debs/                              Termux aarch64 包（含 proot、libtalloc）
 ├─ sysroot/                           13 个 Debian 13 arm64 包（glibc 运行库 + musl loader）
-├─ pi/pi-1.5.2-node_modules.tar.zst   Pi 运行时（15.6 MiB）
-├─ ccusage/ccusage-linux-arm64-20.1.2.tgz  ccusage 静态二进制归档（3.5 MiB）
-├─ tzdata/tzdata_<版本>_all.deb      IANA 时区数据（0.26 MiB）
-├─ meilisearch/v<version>/            libmeilisearch.so + build-info.json
-└─ bootstrap/bootstrap-aarch64-<版本>.zip            Termux 官方 bootstrap（33 MB；构建只做校验和清单来源）
-   bootstrap/bootstrap-aarch64-<版本>-<sha12>.zip.zst 同一份 ZIP 的 Stored + zstd 产物（约 24 MB，进 APK）
+├─ pi/pi-<版本>-node_modules.tar.zst  Pi 运行时
+├─ ccusage/ccusage-linux-arm64-<版本>.tgz  ccusage 静态二进制归档
+├─ tzdata/tzdata_<版本>_all.deb      IANA 时区数据
+├─ vision/det.onnx rec.onnx           PP-OCR 模型
+├─ meilisearch/<版本>/                libmeilisearch.so + build-info.json
+├─ libbun/<版本>/<buildId>/           libbun.so.zst + bun + libbunhost.so + MANIFEST.json
+├─ prebuilt/<构建标签>/               linux-run + libtermux-exec-direct-ld-preload.so
+└─ bootstrap/bootstrap-aarch64-<版本>.zip             Termux 官方 bootstrap（构建只做校验和清单来源）
+   bootstrap/bootstrap-aarch64-<版本>-<sha12>.zip.zst 同一份 ZIP 的 Stored + zstd 产物（进 APK）
 ```
 
-所有产物的文件名、大小与 sha256 全部固定在 `packages.lock.json`；构建时按它逐个校验，
-缺件、大小不符、sha256 不符都会直接失败。同一台机器上的所有工作区共用这份缓存。
+`packages.lock.json` 是唯一的资产清单（真源）：一个条目 = 一个文件 = 云盘上的相对路径 = 本地资产目录里的
+同一个相对路径，只记 `path` / `size` / `sha256`。构建时按它逐个校验，缺件、大小不符、sha256 不符都会
+直接失败；云盘可以比清单多（旧版本、旧标签、回滚素材），清单要求的一个都不能少。
+
+版本不写进清单，各自只有一个真源：Meilisearch 在 `deploy/meilisearch-android/version.txt`，libbun 在
+`deploy/libbun/toolchain.lock.json`，bootstrap 在文件名（Termux 官方 release tag），ccusage 在归档名
+（同时与 `engine-install-catalog.js` 断言一致），deb 的包名取文件名第一个 `_` 之前（Debian 包名字符集
+不含下划线）。登记时 `update-lock` 会用同一组读取函数跑一遍，写进去读不出来就拒绝登记。
 
 bootstrap 文件名按 Termux 官方 release tag 派生（`bootstrap-aarch64-<版本>.zip`），进 APK 的 zst 再带
 内容 sha 前 12 位（`...-<sha12>.zip.zst`）：云盘 `bootstrap/` 是全体分支共用的一份，固定名会被别的
 分支的升级覆盖；同一官方版本重打包时内容会变，靠 sha 区分，不往版本号上叠自造序号。旧版本文件留在云盘，升级不覆盖。
+
+`prebuilt/` 是兼容层产物：一次构建一个目录（`prebuilt/termux-exec-<版本>-<日期>[-序号]/`），目录里保持
+运行时名。清单里恒为这 2 条、只指向一个标签；重建就替换这 2 条，旧标签留在云盘但不在清单里。
 
 Gitea CLI `tea` 不内置（45252）：与桌面端一致，在「配置 Gitea 身份」时由 daemon 从
 `dl.gitea.com` 下载官方 `linux-arm64` 制品到 `~/.local/bin/tea`。官方是关闭 CGO 的静态 Go
@@ -64,10 +76,10 @@ Gitea CLI `tea` 不内置（45252）：与桌面端一致，在「配置 Gitea �
 和 `tea repos list` 都能跑通（45252 真机实测）。首次配置需要网络；完全离线时按桌面端的
 做法手工安装。
 
-> 文件名必须与 lock 的 `file` 字段一致（例如 `termux-licenses_2.2_all.deb`，
+> 文件名必须与清单里的 `path` 最后一段一致（例如 `termux-licenses_2.2_all.deb`，
 > 不是 `termux-licenses.deb`）。移动云盘不收 ASCII 冒号，deb 文件名里的 epoch 冒号写成
 > 下划线（`openssl_1:3.6.5_aarch64.deb` → `openssl_1_3.6.5_aarch64.deb`）；`update-lock`
-> 会自动改名，并把 lock 里的 `version` 还原成 `1:...`。
+> 会自动改名。版本号不还原成冒号形式：没有使用方，包名只需要第一个 `_` 之前那段。
 
 ## 手机上的能力边界（44613）
 
@@ -189,7 +201,7 @@ Gitea CLI `tea` 不内置（45252）：与桌面端一致，在「配置 Gitea �
 
 ## 用户 Termux 环境（pkg/apt）
 
-APK 内置 Termux 官方 bootstrap（版本固定在 `packages.lock.json` 的 `termuxBootstrap`，33 MB 压缩、
+APK 内置 Termux 官方 bootstrap（版本由 `packages.lock.json` 里那条官方 ZIP 的文件名表达，33 MB 压缩、
 约 91 MB 解包）。App 第一次启动服务时解包一次到 `data/termux/rootfs`，之后的包都装进
 `data/termux/rootfs/data/data/com.termux/files/usr`；核心运行时 `data/runtime/usr` 随 APK 整棵替换，用户包不要装进去。
 
@@ -381,7 +393,8 @@ GNU `tar -h`（`-h` 就是解引用；运行时自带 GNU tar 1.35）。`ls`/`ls
 
 ### 兼容层维护
 
-`native/prebuilt/` 的两个产物随仓库提交，APK 构建不需要 NDK。升级 termux-exec 或修改
+兼容层产物（`linux-run`、`libtermux-exec-direct-ld-preload.so`）放在本地资产目录
+`prebuilt/<构建标签>/` 里，随清单校验；APK 构建不需要 NDK。升级 termux-exec 或修改
 `native/bee-exec-foreign.c`、`native/bee-prefix.c` 后重新生成：
 
 ```sh
@@ -393,13 +406,16 @@ dpkg-deb -x ~/.cache/beecodeai/android-runtime/debs/termux-core_0.4.0-1_aarch64.
 #    https://github.com/termux/termux-core-package 0.4.0，用 NDK clang（--target=aarch64-linux-android26）
 #    按 Makefile 的 TERMUX__CONSTANTS__MACRO_FLAGS 定义宏，编出 .o 后用 llvm-ar 打成 .a，
 #    放进 /tmp/tcore/data/data/com.termux/files/usr/lib/。
-# 3) 重新构建（默认输出 native/prebuilt），--update-lock 同时写回 packages.lock.json 的 size/sha256
+# 3) 重新构建：产物按 <termux-exec 版本>-<日期>[-序号] 放进资产目录的 prebuilt/，
+#    --update-lock 替换清单里的那 2 条（清单里恒为 2 条）
 node deploy/android-runtime/native/build-termux-exec.mjs \
   --source ./termux-exec-2.5.0 --termux-core /tmp/tcore/data/data/com.termux/files/usr --update-lock
 ```
 
-`--update-lock` 只改 `prebuilt` 段，deb / bootstrap / sysroot 等段原样保留；不传就只生成产物，
-lock 里的旧哈希会让打包校验直接失败（这是有意的：二进制与源码不能悄悄漂移）。
+同一天构建出不同内容会自动取下一个序号（`-2`、`-3`），不会覆盖已有目录；两件字节完全一致时复用
+已有标签。不传 `--update-lock` 就只生成产物，清单元数据留给下一步登记。
+
+产物随 PR 走「本地 → 合并 → 上传云盘」：**合并之前不要上传**，否则云盘上会出现未验收的产物。
 
 补丁在 `native/termux-exec-bee.patch`（只在 `ExecIntercept.c` 的单一入口加一行调用）；
 termux-exec 是 Apache-2.0，修改说明与源码一起提供。
@@ -413,25 +429,27 @@ termux-exec 是 Apache-2.0，修改说明与源码一起提供。
 资产在团队中国移动云盘 `/构建依赖/beecodeai/android-runtime`，按 `debs/`、`sysroot/`、
 `bootstrap/`、`pi/`、`ccusage/`、`tzdata/`、`vision/`、`meilisearch/<版本>/` 逐目录存放。用 cloud139 同步到本机全局缓存：
 
+清单里出现哪些目录，就同步哪些目录——不用手写列表，拉完再自检一遍：
+
 ```bash
-# 逐个输入目录同步。不要直接同步缓存根：构建后缓存里的 prefix/ 是解包产物、含符号链接，
-# cloud139 不支持符号链接，会整批报错。
-for d in debs sysroot bootstrap pi ccusage tzdata vision meilisearch; do
-  mkdir -p ~/.cache/beecodeai/android-runtime/$d
-  cloud139 sync "cloud:/构建依赖/beecodeai/android-runtime/$d" ~/.cache/beecodeai/android-runtime/$d -r
-done
+node deploy/ci/check-cloud-assets.mjs --pull      # 按清单同步到默认资产目录，然后比对
+# 想放到别处：--assets-dir <目录>
 ```
 
-`sync` 会递归下载，按修改时间与大小判断差异：与远端一致的文件跳过，不一致的重新拉。
-内容损坏但时间和大小都没变时它发现不了，构建的 sha256 校验会直接失败，删掉对应文件再同步即可。
-同一台机器上的所有工作区共用这份缓存。cloud139 的安装、登录与续期见团队手册。
+它按清单的 `path` 推出目录（`debs`、`sysroot`、`bootstrap`、`pi`、`ccusage`、`tzdata`、`vision`、
+`meilisearch/<版本>/`、`libbun/<版本>/<buildId>/`、`prebuilt/<标签>/`），逐个 `cloud139 sync -r` 再比对
+`size` / 服务端 `sha256`，只报"清单要求、云盘缺 / 不符"。同一台机器上的所有工作区共用这份缓存；
+`cloud139` 的安装、登录与续期见团队手册。
+
+不下载也能查：`node deploy/ci/check-cloud-assets.mjs`（夜间门禁就是这条，约 10 秒）。它只比清单，不处置云盘
+上多出来的文件；合并后还没上传时它会红，那是提醒。
 
 ## 没有 cloud139 时
 
-1. 从移动云盘网页版按上面的目录结构逐个下载到缓存，文件名必须与 lock 的 `file` 字段一致；
-2. 或按 `packages.lock.json` 里的包名+版本自己从 Termux 官方源下载
+1. 从移动云盘网页版按上面的目录结构逐个下载到缓存，文件名必须与清单里的 `path` 一致；
+2. 或按 `packages.lock.json` 里的文件名（`<包名>_<版本>_<架构>.deb`）自己从 Termux 官方源下载
    （`https://packages.termux.dev/apt/termux-main`）。上游只保留当前版本，旧版本会 404，
-   下到之后必须用 lock 的 sha256 校验；
+   下到之后必须用清单的 sha256 校验；
 3. 校验不过就停下来找维护者，**不要用别的版本顶替**——版本漂移会让 APK 里的运行时
    与验证过的组合不一致。
 
@@ -450,17 +468,20 @@ node deploy/build-app-server.mjs --deployment prod --without-artifacts --assets-
 ## 云盘资产的提交时机
 
 云盘是**公共目录**，而且只是 PR 合并之后的一个步骤：**开发与提交 PR 不依赖它**。分支里只改
-`packages.lock.json` 与代码，构建读本机缓存即可；PR 门禁不访问云盘，只有夜间的全量门禁会按锁
+`packages.lock.json` 与代码，构建读本机缓存即可；PR 门禁不访问云盘，只有夜间的全量门禁会按清单
 对照云盘。
 
 推送顺序：PR 合并 → 再同步云盘（同名替换先 `cloud139 rm -y`，再 `cloud139 upload`）→ 用
 `node deploy/ci/check-cloud-assets.mjs` 自检一遍。不要在分支阶段上传尚未验收的产物，
 否则公共目录里会出现还没验收的文件。
 
-不把同步放进部署任务：部分资产（如 libbun 三件）每次构建的哈希都不同，而锁文件固定了 sha256，
-部署时重新同步会和锁对不上。
+`prebuilt/` 每次构建都是新标签目录，正常流程用不到删除：直接把 `prebuilt/<标签>/` 传上去即可。
+两个分支同时改同一处，清单里会是同一路径不同 sha，合并时 git 直接冲突，解冲突时把标签 +1。
 
-夜间「构建依赖一致性」只做一件事：用锁对照云盘，不一致就报出来。绝大多数是漏了同步，补传即可；
+不把同步放进部署任务：部分资产（如 libbun 三件）每次构建的哈希都不同，而清单固定了 sha256，
+部署时重新同步会和清单对不上。
+
+夜间「构建依赖一致性」只做一件事：用清单对照云盘，不一致就报出来。绝大多数是漏了同步，补传即可；
 具体按情况判断，不做自动同步。
 
 ## 升级契约
@@ -481,76 +502,75 @@ node deploy/build-app-server.mjs --deployment prod --without-artifacts --assets-
    `cloud139 rm -y /构建依赖/beecodeai/android-runtime/debs/<旧文件名>`
    （`upload -f` 不会替换，会加时间戳另存）；
 3. 上传新文件：`cloud139 upload <文件> /构建依赖/beecodeai/android-runtime/debs`；
-4. 更新 `packages.lock.json`：`node deploy/android-runtime/update-lock.mjs --add <新 deb 文件名>`
-   （把新文件登记进 lock 并重算大小、sha256；同一个包只保留一个版本）。
-   换包名（例如 `nodejs-lts` → `nodejs`）时再带 `--remove <旧包名>`；
+4. 更新清单：`node deploy/android-runtime/update-lock.mjs --add debs/<新文件名>`
+   （登记新文件并重算大小、sha256；同一个包只保留一个版本，旧条目自动替换）。
+   换包名（例如 `nodejs-lts` → `nodejs`）时再带 `--remove debs/<旧文件名>`；
 5. 跑一次打包命令，校验不过会直接失败并列出全部问题。
 
-`update-lock` 以现有 lock 登记的 `file` 为准，debs 目录里多出来的 deb 只告警、不进 lock。
+`update-lock` 以清单为准：本地 debs 目录里多出来的 deb 不会被自动写回（缓存是每台机器一份，
+可能留着已下线的包），要进清单就显式 `--add`。写盘前它会用同一组读取函数跑一遍
+（bootstrap / ccusage / libbun / Meilisearch / prebuilt / vision 都要读得出来）。
 这样带旧副本的缓存（每台机器一份）重建时不会把已下线的包写回来；不带 `--add` 时它只重算已登记文件的 size/sha256。
 
 ### 升级 Pi 运行时
 
-Pi 归档的结构是 `pi/node_modules`，版本与 sha256 固定在 lock 的 `pi` 段：
+Pi 归档的结构是 `pi/node_modules`，文件名 `pi-<版本>-node_modules.tar.zst`（版本就在文件名里）：
 
 1. 在空目录安装指定版本（只装生产依赖、不跑安装脚本）：
    `npm install --prefix <stage>/pi --omit=dev --ignore-scripts --no-fund --no-audit --min-release-age=0 --registry=https://registry.npmmirror.com @earendil-works/pi-coding-agent@<version>`
 2. 打归档（保留 `pi/` 前缀，zstd 级别 11）：
    `tar -cf - -C <stage> pi/node_modules | zstd -11 -T0 -q -o pi-<version>-node_modules.tar.zst`
-3. 上传到云盘 `pi/` 目录；旧版本归档保留，便于回滚。
-4. 先改 lock 的 `pi.version` / `pi.file`，再跑 `node deploy/android-runtime/update-lock.mjs` 填 `size` / `sha256`（它会沿用现有 `pi.file`）。
+3. 放进缓存 `pi/`，用 `node deploy/android-runtime/update-lock.mjs --remove pi/<旧文件> --add pi/<新文件>` 替换条目；
+4. 云盘 `pi/` 目录里旧版本归档保留（回滚素材），合并后再上传新文件；
 5. 跑打包命令，校验不过会直接失败。
 
 Pi 的 Node 版本要求写在包的 `engines.node`；换版本时同时确认 `nodejs` deb 满足要求。
 
 ### 升级 ccusage
 
-ccusage 的版本同时固定在三处：`daemon/src/runtime/engine-install-catalog.js`（桌面安装）、
-`packages.lock.json` 的 `ccusage` 段（手机内置）和 APK 运行时资产。三处必须一致，构建时会断言
-lock 版本等于安装目录里的固定版本。
+ccusage 的版本固定在两处：`daemon/src/runtime/engine-install-catalog.js`（桌面安装）与归档文件名
+（手机内置）。构建时断言归档名里的版本等于安装目录的版本——版本只有这两个真源，清单不存字段。
 
 1. 从 npmmirror 下载目标版本的 linux-arm64 包：
    `https://registry.npmmirror.com/@ccusage/ccusage-linux-arm64/-/ccusage-linux-arm64-<版本>.tgz`；
-2. 改名成 lock 的 `file` 格式（如 `ccusage-linux-arm64-20.1.2.tgz`），放到缓存 `ccusage/`；
-3. 上传云盘 `ccusage/`：同名文件先 `cloud139 rm -y /构建依赖/beecodeai/android-runtime/ccusage/<旧文件>`，再
-   `cloud139 upload <文件> /构建依赖/beecodeai/android-runtime/ccusage`；
-4. 同时改 catalog 的 `ccusage.version.default` 和 lock 的 `ccusage.version/file`，再跑
-   `node deploy/android-runtime/update-lock.mjs` 填 `size` / `sha256`；
+2. 改名成 `ccusage-linux-arm64-<版本>.tgz`，放到缓存 `ccusage/`，用
+   `node deploy/android-runtime/update-lock.mjs --remove ccusage/<旧文件> --add ccusage/<新文件>` 替换条目；
+3. 同时改 catalog 的 `ccusage.version.default`（构建时与归档名断言一致）；
+4. 云盘 `ccusage/` 里旧归档保留；合并后上传新文件；
 5. 跑一次打包命令和用量统计回归（pi 的 daily/session JSON 解析），校验不过会直接失败。
 
 ### 升级 tzdata
 
-时区数据同样固定在三处：`packages.lock.json` 的 `tzdata` 段、云盘 `tzdata/` 目录、
-APK 运行时 `usr/share/zoneinfo`。App 把 `TZDIR` 指向该目录，ccusage 才能按 IANA 名称
-（如 `Asia/Shanghai`）分日。
+时区数据固定在清单（`tzdata/` 只有一条）与 APK 运行时 `usr/share/zoneinfo`。
+App 把 `TZDIR` 指向该目录，ccusage 才能按 IANA 名称（如 `Asia/Shanghai`）分日。
 
 1. 从 Debian 镜像取 `all` 架构的 tzdata deb（与 sysroot 同一个 trixie 源）：
    `https://deb.debian.org/debian/pool/main/t/tzdata/tzdata_<版本>_all.deb`；
-2. 放到缓存 `tzdata/`，上传云盘 `tzdata/`（同名先 `cloud139 rm -y`，再 `cloud139 upload`）；
-3. 改 lock 的 `tzdata.version/file`，跑 `node deploy/android-runtime/update-lock.mjs` 填 `size` / `sha256`；
+2. 放到缓存 `tzdata/`，用 `node deploy/android-runtime/update-lock.mjs --remove tzdata/<旧文件> --add tzdata/<新文件>`
+   替换条目；
+3. 云盘 `tzdata/` 里旧文件保留；合并后上传新文件；
 4. 跑一次打包命令；`verifyRuntime` 会校验 `usr/share/zoneinfo/Asia/Shanghai` 与 `UTC` 是否存在。
 
 ### 升级 Termux bootstrap
 
 bootstrap 是 Termux 官方 release 的 `bootstrap-aarch64.zip`，版本即 release tag（如
-`2026.11.29-r1+apt.android-7`），记在 lock 的 `termuxBootstrap.version`。官方 ZIP 按版本命名
+`2026.11.29-r1+apt.android-7`），版本只存在于文件名里：官方 ZIP 按版本命名
 （`bootstrap-aarch64-<版本>.zip`）；进 APK 的 zst 再带内容 sha 前 12 位
 （`bootstrap-aarch64-<版本>-<sha12>.zip.zst`），同一官方版本重打包也能区分。
 
 **只用 Termux 官方 release 的 `bootstrap-aarch64.zip`，不自己跑生成脚本。** 官方每周发一版，选一个
 release 即可。
 
-1. 从 Termux 官方 release 下载 `bootstrap-aarch64.zip`，用 release 页上的官方 size/sha256 更新 lock 的
-   `version`、`size`、`sha256`（`file`、`unpackedSize` 和 zstd 三项由下一步生成，不用手填）；
-2. 生成 APK 用的压缩产物并回填 lock：
+1. 从 Termux 官方 release 下载 `bootstrap-aarch64.zip`，核对 release 页上的 size/sha256；
+2. 生成 APK 用的压缩产物并替换清单里 bootstrap 的两条（release tag 由 `--version` 传入）：
    ```bash
-   node deploy/android-runtime/pack-bootstrap.mjs --zip <下载的 bootstrap-aarch64.zip> --update-lock
+   node deploy/android-runtime/pack-bootstrap.mjs --zip <下载的 bootstrap-aarch64.zip> \
+     --version <release tag> --update-lock
    ```
    它把官方 ZIP 按版本名放到缓存 `bootstrap/bootstrap-aarch64-<版本>.zip`，展成逐项 Stored 的 ZIP，
    再 `zstd -19`，校验条目/权限/解压回读一致后按内容 sha 命名写
-   `bootstrap/bootstrap-aarch64-<版本>-<sha12>.zip.zst`，并把 `file`、`unpackedSize`、`zstdFile`、
-   `zstdSize`、`zstdSha256` 写进 lock；
-3. 传云盘 `bootstrap/`：两个文件按 lock 里的名字上传，**不要**再传固定名 `bootstrap-aarch64.zip`
+   `bootstrap/bootstrap-aarch64-<版本>-<sha12>.zip.zst`，再替换清单里 `bootstrap/` 的两条；
+3. 合并之后传云盘 `bootstrap/`：两个文件按清单里的名字上传，**不要**再传固定名 `bootstrap-aarch64.zip`
    （全体分支共用同一目录，固定名会让别的分支的升级覆盖这一版）。旧版本文件留在云盘，升级不覆盖；
 4. 跑一次打包命令：必需条目（`SYMLINKS.txt`、`bin/bash`、`bin/apt`、`bin/dpkg`）、路径合法性、
    `bin/bash` 可执行位都在构建期检查；`termux-bootstrap.exec.txt` 和 `termux-bootstrap.check.txt`
@@ -573,8 +593,10 @@ release 即可。
   （Termux 的 88.8 MB bun 没被替换掉会直接失败）；
 - `usr/bin/bunx` 必须是指向 `usr/bin/bun` 的软链（Bun 按 argv[0] 结尾判断 bunx）；
   `usr/bin/env` 必须能解析到可执行文件；
-- Termux bootstrap 官方 ZIP 和 `.zip.zst` 都必须在资产目录里，大小/sha256 对得上；官方 ZIP 的必需条目
+- 清单里的每个文件都在本地资产目录、大小与 sha256 都对（一个通用循环，见 `verifyAssets`）；
+  Termux bootstrap 官方 ZIP 的必需条目
   （`bin/bash`、`bin/apt`、`bin/dpkg`）与可执行位也对（缺件或不符直接失败，避免打出首启解包就失败的包）；
+  `.zip.zst` 文件名里的 sha12 必须等于它自己的 sha256 前 12 位；兼容层产物在清单里恒为 2 条、同一个标签目录；
 - 打包后 `verifyPackedArchive` 比对归档与运行树：条目集合 + 文件/目录/链接数量必须一致（漏打、多打直接失败）；
 - 最终 APK 里 `assets/runtime.tar.zst` 必须是 Stored，且 `integrity.json` 登记的文件/链接都能在归档里找到
   （`check-apk-runtime-assets`；AGP 二次压缩会让运行时 `openFd` 直接失败，只有首启才暴露）。

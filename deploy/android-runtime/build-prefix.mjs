@@ -1,5 +1,5 @@
 /**
- * prefix 树进运行树：普通文件按原 mode 复制、符号链接物化、随仓库预编译产物安装。
+ * prefix 树进运行树：普通文件按原 mode 复制、符号链接物化、兼容层产物安装。
  *
  * 裁剪清单（SKIPPED_*）决定哪些文件不进包；链接在全部内容就位之后物化，
  * 目标被裁剪的链接直接跳过，写死 Termux 假前缀的目标改成相对路径。
@@ -8,7 +8,6 @@
 import { chmodSync, copyFileSync, cpSync, existsSync, lstatSync, mkdirSync, readdirSync, readlinkSync, realpathSync, statSync, symlinkSync } from 'node:fs'
 import { dirname, join, relative, resolve, sep } from 'node:path'
 import { NATIVE_SOURCE_DIR, TERMUX_PREFIX, fail, log, run } from './build-common.mjs'
-import { sha256File } from './build-lock.mjs'
 
 /**
  * 不进包的目录（相对 prefix 根）。
@@ -206,48 +205,15 @@ export function materializePrefixLinks({ prefixRoot, runtimeRoot }) {
 }
 
 /**
- * 校验随仓库提交的预编译产物：文件名、大小、sha256 都必须与 lock 一致。
- *
- * 这两个文件会拦截所有 exec（shim）或直接决定外部程序怎么跑（linux-run），
- * 二进制和补丁源码一旦漂移就必须在构建时失败，不能带着不一致的产物发版。
- */
-export function verifyPrebuilt({ lock, dir = join(NATIVE_SOURCE_DIR, 'prebuilt') }) {
-	const problems = []
-	const entries = lock.prebuilt?.files ?? []
-	if (entries.length === 0) problems.push('packages.lock.json 的 prebuilt 段为空')
-	for (const entry of entries) {
-		const path = join(dir, entry.file)
-		if (!existsSync(path)) {
-			problems.push('缺少预编译产物：' + entry.file)
-			continue
-		}
-		const size = statSync(path).size
-		if (size !== entry.size) {
-			problems.push('预编译产物大小不符：' + entry.file + '（期望 ' + entry.size + '，实际 ' + size + '）')
-			continue
-		}
-		const digest = sha256File(path)
-		if (digest !== entry.sha256) {
-			problems.push(
-				'预编译产物 sha256 不符：' + entry.file + '（期望 ' + entry.sha256 + '，实际 ' + digest +
-					'）；确认改动后运行 native/build-termux-exec.mjs 重建并更新 lock',
-			)
-		}
-	}
-	if (problems.length > 0) fail(['预编译产物校验失败：' + dir, ...problems.map((p) => '  - ' + p)].join('\n'))
-	return entries
-}
-
-/**
- * 覆盖运行时里的 termux-exec shim，并放入 linux-run（两者都由 native/build-termux-exec.mjs 产出）。
+ * 覆盖运行时里的 termux-exec shim，并放入 linux-run（两者由 native/build-termux-exec.mjs 产出，
+ * 放在本地资产目录的 prebuilt/<标签>/ 里，随清单校验）。
  *
  * proot 需要 Termux 的 libandroid-shmem（用到 libandroid_shmdt_fd 等新符号），而运行时里
  * usr/lib/libandroid-shmem.so 稍后会被 install-runtime-shim 换成给 PostgreSQL 用的 memfd 版，
  * 那个版本没有这些符号。这里把 Termux 版另存为 libbee-android-shmem.so，并把 proot 的
  * DT_NEEDED 改过去，两个消费者互不影响。
  */
-export function installNativePrebuilt({ runtimeRoot, prefixRoot, lock }) {
-	verifyPrebuilt({ lock })
+export function installNativePrebuilt({ runtimeRoot, prefixRoot, prebuiltDir }) {
 	const termuxShmem = join(prefixRoot, 'lib/libandroid-shmem.so')
 	if (!existsSync(termuxShmem)) fail('prefix 里缺少 libandroid-shmem.so：' + termuxShmem)
 	const shmemTarget = join(runtimeRoot, 'usr/lib/libbee-android-shmem.so')
@@ -256,18 +222,15 @@ export function installNativePrebuilt({ runtimeRoot, prefixRoot, lock }) {
 	chmodSync(shmemTarget, 0o755)
 	run('patchelf', ['--set-soname', 'libbee-android-shmem.so', shmemTarget])
 	run('patchelf', ['--replace-needed', 'libandroid-shmem.so', 'libbee-android-shmem.so', join(runtimeRoot, 'usr/bin/proot')])
+	// 云盘上的名字带构建标签（在目录上），文件本身保持运行时名，装进运行树不用改名。
 	const pairs = [
 		['libtermux-exec-direct-ld-preload.so', 'usr/lib/libtermux-exec-direct-ld-preload.so', 0o755],
 		['linux-run', 'usr/bin/linux-run', 0o755],
 	]
-	for (const [name, relative, mode] of pairs) {
-		const source = join(NATIVE_SOURCE_DIR, 'prebuilt', name)
-		if (!existsSync(source)) fail('缺少预编译产物：' + source + '（运行 native/build-termux-exec.mjs 重新生成）')
-		// 这两个二进制会拦截所有 exec，必须能追到源码：lock 里登记了它们的 sha256，
-		// 二进制和补丁源码一旦漂移就在这里失败，而不是带着不一致的产物发版。
-		const expected = (lock.prebuilt?.files ?? []).find((entry) => entry.file === name)
-		if (!expected) fail('packages.lock.json 的 prebuilt 缺少登记：' + name)
-		const target = join(runtimeRoot, relative)
+	for (const [name, targetRelative, mode] of pairs) {
+		const source = join(prebuiltDir, name)
+		if (!existsSync(source)) fail('缺少兼容层产物：' + source + '（运行 native/build-termux-exec.mjs 生成，或用 check-cloud-assets --pull 从云盘拉）')
+		const target = join(runtimeRoot, targetRelative)
 		mkdirSync(dirname(target), { recursive: true })
 		cpSync(source, target)
 		chmodSync(target, mode)

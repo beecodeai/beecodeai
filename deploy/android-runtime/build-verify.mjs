@@ -8,6 +8,7 @@ import { spawnSync } from 'node:child_process'
 import { existsSync, lstatSync, readFileSync, readdirSync, readlinkSync, realpathSync, statSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fail, listFiles, log, run } from './build-common.mjs'
+import { visionModels } from './build-lock.mjs'
 import { verifyElfAlignment } from './build-elf.mjs'
 
 /**
@@ -173,10 +174,7 @@ export function verifyRuntime({ runtimeRoot, lock }) {
 		problems.push('缺少 proot 依赖库：usr/lib/libtalloc.so.2')
 	}
 
-	if (!lock || !lock.vision || !Array.isArray(lock.vision.models)) {
-		throw new Error('verifyRuntime 需要 lock.vision.models：不允许跳过模型校验')
-	}
-	for (const model of lock.vision.models) {
+	for (const model of visionModels(lock)) {
 		const absolute = join(runtimeRoot, 'usr/share/vision/models', model.file)
 		if (!existsSync(absolute)) problems.push(`缺少模型：usr/share/vision/models/${model.file}`)
 		else if (statSync(absolute).size !== model.size) problems.push(`模型大小不符：${model.file}`)

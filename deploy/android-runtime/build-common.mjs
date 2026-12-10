@@ -25,7 +25,7 @@ export const SCREEN_SOURCE_DIR = join(HERE, 'screen')
 /** 元素树：DisplayDump 的 Java 源码与只用于编译期的 uiautomator stub。 */
 export const VTREE_SOURCE_DIR = join(HERE, 'vision/vtree')
 
-/** 兼容层源码与预编译产物（构建不需要 NDK：产物随仓库提交，重建用 native/build-termux-exec.mjs）。 */
+/** 兼容层源码（产物在本地资产目录 prebuilt/<标签>/，构建不需要 NDK：重建用 native/build-termux-exec.mjs）。 */
 export const NATIVE_SOURCE_DIR = join(HERE, 'native')
 
 export const REPO_ROOT = resolve(HERE, '../..')

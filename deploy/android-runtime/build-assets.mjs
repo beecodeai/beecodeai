@@ -1,17 +1,28 @@
 /**
  * 构建资产校验：官方 Termux bootstrap ZIP 的条目/权限/清单解析，以及资产目录逐文件校验。
  *
- * ZIP 只读中央目录与 SYMLINKS.txt，不解压；资产目录按 packages.lock.json 校验大小与 sha256，
- * 所有问题一次列全，避免「改一个再跑一次」。
+ * ZIP 只读中央目录与 SYMLINKS.txt，不解压；资产目录按 packages.lock.json 的清单逐文件校验
+ * 大小与 sha256（清单只有一张表：一个条目一个文件），所有问题一次列全，避免"改一个再跑一次"。
  */
 
 import { inflateRawSync } from 'node:zlib'
 import { existsSync, readFileSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 import { ENGINE_INSTALL_CATALOG } from '../../daemon/src/runtime/engine-install-catalog.js'
-import { REMOTE_ASSETS_DIR, fail } from './build-common.mjs'
+import { REMOTE_ASSETS_DIR, REPO_ROOT, fail } from './build-common.mjs'
 import { verifyBootstrapAlignment } from './build-elf.mjs'
-import { bootstrapFileNameProblem, sha256File } from './build-lock.mjs'
+import {
+	bootstrapFiles,
+	ccusageFile,
+	debPackageName,
+	libbunDir,
+	lockEntriesUnder,
+	meilisearchFiles,
+	prebuiltFiles,
+	sha256File,
+	singleFile,
+	visionModels,
+} from './build-lock.mjs'
 
 /**
  * 读 zip 的中央目录，返回 名称 → unix 权限位（来自 external attributes）。
@@ -156,202 +167,122 @@ export function verifyBootstrapZip({ path }) {
 }
 
 /**
- * 按 lock 校验本地资产目录。所有问题一次列全，避免"改一个再跑一次"。
- * 返回解包/拷贝要用的绝对路径。
+ * 按清单校验本地资产目录，返回解包/安装要用的绝对路径。所有问题一次列全。
+ *
+ * 逐文件那部分只有一份逻辑：清单里的每个文件都在、大小和 sha256 都对。分类只是"这一组文件
+ * 怎么用"，不再各自写一遍路径拼装与校验。
  */
 export function verifyAssets({ assetsDir, lock }) {
-	const bootstrapNameProblem = bootstrapFileNameProblem(lock)
-	if (bootstrapNameProblem) fail(bootstrapNameProblem)
-
 	const problems = []
-	const debs = []
-	for (const entry of lock.termux.packages) {
-		const path = join(assetsDir, 'debs', entry.file)
+	const resolved = new Map()
+	for (const entry of lock.files) {
+		const path = join(assetsDir, entry.path)
 		if (!existsSync(path)) {
-			problems.push(`缺少 deb：debs/${entry.file}（${entry.package} ${entry.version}）`)
+			problems.push(`缺少文件：${entry.path}`)
 			continue
 		}
 		const size = statSync(path).size
 		if (size !== entry.size) {
-			problems.push(`deb 大小不符：debs/${entry.file} 期望 ${entry.size} 实际 ${size}`)
+			problems.push(`大小不符：${entry.path} 期望 ${entry.size} 实际 ${size}`)
 			continue
 		}
 		const digest = sha256File(path)
 		if (digest !== entry.sha256) {
-			problems.push(`deb sha256 不符：debs/${entry.file} 期望 ${entry.sha256} 实际 ${digest}`)
+			problems.push(`sha256 不符：${entry.path}`)
 			continue
 		}
-		debs.push({ ...entry, path })
+		resolved.set(entry.path, path)
 	}
 
-	const piPath = join(assetsDir, 'pi', lock.pi.file)
-	if (!existsSync(piPath)) {
-		problems.push(`缺少 Pi 归档：pi/${lock.pi.file}`)
+	const pick = (prefix) =>
+		lockEntriesUnder(lock, prefix).map((entry) => {
+			const path = resolved.get(entry.path)
+			return path ? { ...entry, path } : null
+		})
+
+	const debs = pick('debs')
+		.filter(Boolean)
+		.map((entry) => ({ ...entry, package: debPackageName(entry.path) }))
+	const sysrootDebs = pick('sysroot').filter(Boolean)
+
+	const piPath = resolved.get(singleFile(lock, 'pi').path)
+	const tzdataPath = resolved.get(singleFile(lock, 'tzdata').path)
+
+	const ccusage = ccusageFile(lock)
+	const ccusagePath = resolved.get(ccusage.entry.path)
+	const catalogVersion = ENGINE_INSTALL_CATALOG.ccusage?.version?.default
+	if (catalogVersion !== ccusage.version) {
+		problems.push(`ccusage 版本与安装目录不一致：清单 ${ccusage.version}，catalog ${catalogVersion}`)
+	}
+
+	const meiliVersion = readFileSync(join(REPO_ROOT, 'deploy/meilisearch-android/version.txt'), 'utf8').trim()
+	const meili = meilisearchFiles(lock, meiliVersion)
+	const meiliArtifact = resolved.get(meili.artifact.path)
+
+	const libbun = libbunDir(lock)
+	const libbunAbsoluteDir = join(assetsDir, libbun.dir)
+	const libbunManifest = libbun.dir + '/MANIFEST.json'
+	if (!resolved.has(libbunManifest)) {
+		problems.push(`缺少 libbun 清单：${libbunManifest}（install.mjs 需要它）`)
 	} else {
-		const size = statSync(piPath).size
-		if (size !== lock.pi.size) problems.push(`Pi 归档大小不符：期望 ${lock.pi.size} 实际 ${size}`)
-		else if (sha256File(piPath) !== lock.pi.sha256) problems.push(`Pi 归档 sha256 不符：pi/${lock.pi.file}`)
+		const manifest = JSON.parse(readFileSync(resolved.get(libbunManifest), 'utf8'))
+		if (manifest.canary !== false) {
+			problems.push(`libbun MANIFEST.json 的 canary 应为 false，实际 ${manifest.canary}`)
+		}
+		if (manifest.buildId !== libbun.buildId) {
+			problems.push(`libbun MANIFEST.json 的 buildId ${manifest.buildId} 与目录 ${libbun.buildId} 不一致`)
+		}
 	}
 
-	// tzdata：Android 没有 IANA zoneinfo，ccusage 解析 --timezone 需要它。
-	const tzdataPath = join(assetsDir, 'tzdata', lock.tzdata.file)
-	if (!existsSync(tzdataPath)) {
-		problems.push(`缺少 tzdata 包：tzdata/${lock.tzdata.file}`)
-	} else {
-		const size = statSync(tzdataPath).size
-		if (size !== lock.tzdata.size) problems.push(`tzdata 包大小不符：期望 ${lock.tzdata.size} 实际 ${size}`)
-		else if (sha256File(tzdataPath) !== lock.tzdata.sha256) problems.push(`tzdata 包 sha256 不符：tzdata/${lock.tzdata.file}`)
-	}
+	// 兼容层产物：清单结构（恒 2 条、同一个标签）由 prebuiltFiles 校验，文件本身由上面的通用循环校验，
+	// 这里只把目录交出去，装进运行树时用目录里的运行时名。
+	const prebuilt = prebuiltFiles(lock)
+	const prebuiltDir = join(assetsDir, prebuilt.dir)
 
-	// ccusage 同时是桌面安装版本和手机内置版本的唯一来源：锁里的版本必须跟安装目录一致。
-	const ccusagePath = join(assetsDir, 'ccusage', lock.ccusage.file)
-	if (!existsSync(ccusagePath)) {
-		problems.push(`缺少 ccusage 归档：ccusage/${lock.ccusage.file}`)
-	} else {
-		const size = statSync(ccusagePath).size
-		if (size !== lock.ccusage.size) problems.push(`ccusage 归档大小不符：期望 ${lock.ccusage.size} 实际 ${size}`)
-		else if (sha256File(ccusagePath) !== lock.ccusage.sha256) problems.push(`ccusage 归档 sha256 不符：ccusage/${lock.ccusage.file}`)
-	}
-	const catalogCcusageVersion = ENGINE_INSTALL_CATALOG.ccusage?.version?.default
-	if (catalogCcusageVersion !== lock.ccusage.version) {
-		problems.push(
-			`ccusage 版本与安装目录不一致：lock ${lock.ccusage.version}，catalog ${catalogCcusageVersion}`,
-		)
-	}
+	const models = visionModels(lock)
+	if (models.length === 0) problems.push('清单里没有 vision 模型')
+	// installVision 直接按绝对路径拷贝模型。
+	for (const model of models) model.path = resolved.get(model.path) ?? model.path
 
-	const meiliDir = join(assetsDir, 'meilisearch', lock.meilisearch.version)
-	const meiliArtifact = join(meiliDir, lock.meilisearch.artifact)
-	if (!existsSync(meiliArtifact)) {
-		problems.push(`缺少 Meilisearch 产物：meilisearch/${lock.meilisearch.version}/${lock.meilisearch.artifact}`)
-	} else {
-		const size = statSync(meiliArtifact).size
-		if (size !== lock.meilisearch.size) problems.push(`Meilisearch 大小不符：期望 ${lock.meilisearch.size} 实际 ${size}`)
-		else if (sha256File(meiliArtifact) !== lock.meilisearch.sha256) problems.push('Meilisearch sha256 不符：meilisearch/' + lock.meilisearch.version + '/' + lock.meilisearch.artifact)
-	}
-	// libbun 三件（libbun.so.zst / bun / libbunhost.so）按 buildId + MANIFEST.json 校验：
-	// 同一版本目录下会有多次构建，靠 buildId 区分，缺件或 sha 不符直接失败。
-	const libbunDir = join(assetsDir, 'libbun', lock.libbun.version, lock.libbun.buildId)
-	const libbunManifestPath = join(libbunDir, 'MANIFEST.json')
-	if (!existsSync(libbunManifestPath)) {
-		problems.push(`缺少 libbun 清单：libbun/${lock.libbun.version}/${lock.libbun.buildId}/MANIFEST.json`)
-	} else {
-		for (const artifact of lock.libbun.artifacts) {
-			const path = join(libbunDir, artifact.file)
-			if (!existsSync(path)) {
-				problems.push(`缺少 libbun 产物：libbun/${lock.libbun.version}/${lock.libbun.buildId}/${artifact.file}`)
-				continue
-			}
-			const size = statSync(path).size
-			if (size !== artifact.size) {
-				problems.push(`libbun ${artifact.file} 大小不符：期望 ${artifact.size} 实际 ${size}`)
-			} else if (sha256File(path) !== artifact.sha256) {
-				problems.push(`libbun ${artifact.file} sha256 不符`)
-			}
-		}
-	}
-	if (!existsSync(join(meiliDir, 'build-info.json'))) {
-		problems.push(`缺少 meilisearch/${lock.meilisearch.version}/build-info.json（install.mjs 需要它）`)
-	}
-
-	const visionModels = []
-	for (const entry of lock.vision.models) {
-		const path = join(assetsDir, 'vision', entry.file)
-		if (!existsSync(path)) {
-			problems.push(`缺少 vision 模型：vision/${entry.file}`)
-			continue
-		}
-		const size = statSync(path).size
-		if (size !== entry.size) {
-			problems.push(`vision 模型大小不符：vision/${entry.file} 期望 ${entry.size} 实际 ${size}`)
-			continue
-		}
-		const digest = sha256File(path)
-		if (digest !== entry.sha256) {
-			problems.push(`vision 模型 sha256 不符：vision/${entry.file} 期望 ${entry.sha256} 实际 ${digest}`)
-			continue
-		}
-		visionModels.push({ ...entry, path })
-	}
-
-	const sysrootDebs = []
-	for (const entry of lock.sysroot.packages) {
-		const path = join(assetsDir, 'sysroot', entry.file)
-		if (!existsSync(path)) {
-			problems.push(`缺少 sysroot deb：sysroot/${entry.file}（${entry.package} ${entry.version}）`)
-			continue
-		}
-		const size = statSync(path).size
-		if (size !== entry.size) {
-			problems.push(`sysroot deb 大小不符：sysroot/${entry.file} 期望 ${entry.size} 实际 ${size}`)
-			continue
-		}
-		const digest = sha256File(path)
-		if (digest !== entry.sha256) {
-			problems.push(`sysroot deb sha256 不符：sysroot/${entry.file} 期望 ${entry.sha256} 实际 ${digest}`)
-			continue
-		}
-		sysrootDebs.push({ ...entry, path })
-	}
-
-	const bootstrapPath = join(assetsDir, 'bootstrap', lock.termuxBootstrap.file)
+	const bootstrap = bootstrapFiles(lock)
+	const bootstrapPath = resolved.get(bootstrap.zip.path)
+	const bootstrapZstdPath = resolved.get(bootstrap.zst.path)
 	let bootstrapExecutables = []
 	let bootstrapCheckList = []
-	if (!existsSync(bootstrapPath)) {
-		problems.push('缺少 Termux bootstrap：bootstrap/' + lock.termuxBootstrap.file)
-	} else {
-		const size = statSync(bootstrapPath).size
-		if (size !== lock.termuxBootstrap.size) {
-			problems.push('bootstrap 大小不符：期望 ' + lock.termuxBootstrap.size + ' 实际 ' + size)
-		} else if (sha256File(bootstrapPath) !== lock.termuxBootstrap.sha256) {
-			problems.push('bootstrap sha256 不符：bootstrap/' + lock.termuxBootstrap.file)
-		} else {
-			const verified = verifyBootstrapZip({ path: bootstrapPath })
-			bootstrapExecutables = verified.executables
-			bootstrapCheckList = buildBootstrapCheckList(bootstrapPath)
-			problems.push(...verifyBootstrapAlignment({ zipPath: bootstrapPath }))
-		}
-	}
-
-	// 压缩产物进 APK；官方 ZIP 留作校验和清单来源，不作为安装资产。
-	const zstdFile = lock.termuxBootstrap.zstdFile
-	const bootstrapZstdPath = zstdFile ? join(assetsDir, 'bootstrap', zstdFile) : ''
-	if (!zstdFile) {
-		problems.push('packages.lock.json 的 termuxBootstrap 缺少 zstdFile')
-	} else if (!existsSync(bootstrapZstdPath)) {
-		problems.push('缺少 Termux bootstrap 压缩产物：bootstrap/' + zstdFile)
-	} else {
-		const size = statSync(bootstrapZstdPath).size
-		if (size !== lock.termuxBootstrap.zstdSize) {
-			problems.push('bootstrap 压缩产物大小不符：期望 ' + lock.termuxBootstrap.zstdSize + ' 实际 ' + size)
-		} else if (sha256File(bootstrapZstdPath) !== lock.termuxBootstrap.zstdSha256) {
-			problems.push('bootstrap 压缩产物 sha256 不符：bootstrap/' + zstdFile)
-		}
+	if (bootstrapPath) {
+		const verified = verifyBootstrapZip({ path: bootstrapPath })
+		bootstrapExecutables = verified.executables
+		bootstrapCheckList = buildBootstrapCheckList(bootstrapPath)
+		problems.push(...verifyBootstrapAlignment({ zipPath: bootstrapPath }))
 	}
 
 	if (problems.length > 0) {
 		fail(
 			[
 				`本地资产目录不完整：${assetsDir}`,
-				...problems.map((p) => `  - ${p}`),
+				...problems.map((problem) => `  - ${problem}`),
 				'',
-				`准备方式见 deploy/android-runtime/README.md；同步本机缓存：`,
-				`  cloud139 sync cloud:${REMOTE_ASSETS_DIR} "${assetsDir}" -r`,
-				`  （sha256 不符时先删掉对应文件再同步；sync 只按修改时间与大小判断）`,
+				'准备方式见 deploy/android-runtime/README.md；从云盘补件：',
+				'  node deploy/ci/check-cloud-assets.mjs --pull',
+				'  （清单要求、云盘缺的文件会在那里点名；本地 sha256 不符时删掉对应文件再拉）',
 			].join('\n'),
 		)
 	}
 	return {
 		debs,
+		sysrootDebs,
 		piPath,
 		ccusagePath,
 		tzdataPath,
 		meiliArtifact,
-		libbunDir,
-		visionModels,
-		sysrootDebs,
+		libbunDir: libbunAbsoluteDir,
+		prebuiltDir,
+		visionModels: models,
 		bootstrapPath,
+		bootstrapZstdPath,
+		bootstrapZstdSize: bootstrap.zst.size,
+		bootstrapVersion: bootstrap.version,
 		bootstrapExecutables,
 		bootstrapCheckList,
-		bootstrapZstdPath,
 	}
 }
