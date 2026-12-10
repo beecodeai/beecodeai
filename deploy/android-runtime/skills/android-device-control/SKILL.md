@@ -46,6 +46,7 @@ vision ocr --image <path>     # 图片里的文字 + 图标候选；可加 --ann
 
 - 找元素、坐标优先用 `vision tree`；截图用于确认画面、颜色、图片。
 - 默认取当前任务持有的第二块屏幕；没有虚拟屏时读物理屏；有虚拟屏但被别的任务占用时报「屏幕已被 … 占用」，不会静默读物理屏。只有明确要看用户屏幕时才加 `--physical`。
+- `vision screenshot --physical` / `vision tree --physical` 在 ADB 不可用或失败时会改用本机的无障碍服务；输出里的 `source` 说明实际走的哪条路（`adb` / `accessibility` / `virtual`）。无障碍截图受系统限制：安全窗口和息屏只得到黑图，锁屏只能看到锁屏和通知。
 - 元素树按 displayId 取（Android 13+ 物理屏是 display 0）；报「当前系统不支持元素树」就用截图 + OCR 兜底。
 - 需要图片上的文字，或需要图标的位置：`vision ocr --image`（图片可来自 `vision screenshot`，也可来自任务附件）。
 - 截图和 OCR 互不相关，不要写成“先截图、没有再 OCR”的先后关系。
@@ -84,7 +85,7 @@ sh ~/.agents/skills/android-device-control/scripts/type-text.sh '你好，世界
 - 仍未出现：不要请用户代粘贴，也不要建议用户自己粘贴。直接报错，至少说明目标 App/字段（包名、类名、bounds）、焦点状态、已试过 `KEYCODE_PASTE` 和 Ctrl+V、剪贴板广播成功但输入框没变化。
 - 原因：有些自定义输入框（例如浏览器地址栏）不把系统粘贴键交给标准 Editor；adb 只能注入按键，不能调用目标 App 的 InputConnection，所以没有 adb-only 的替代粘贴方式。系统输入法/无障碍被排除后，这种情况只能报错。
 - 需要替换已有内容时，先全选（`sh ~/.agents/skills/android-device-control/scripts/adb-device.sh shell input keycombination 113 29`）再删除，再粘贴。
-- 不要改系统输入法、不要装输入法、不要开无障碍。
+- 不要改系统输入法、不要装输入法、不要用无障碍做输入。
 
 ## 启动应用
 

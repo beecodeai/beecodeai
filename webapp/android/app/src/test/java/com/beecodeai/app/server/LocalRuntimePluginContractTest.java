@@ -20,7 +20,7 @@ import java.util.Set;
  */
 public class LocalRuntimePluginContractTest {
     private static final Set<String> LOCAL_ACTIONS = new HashSet<>(Arrays.asList(
-            "openDeveloperSettings", "requestFileAccess", "openBatterySettings",
+            "openDeveloperSettings", "openAccessibilitySettings", "requestFileAccess", "openBatterySettings",
             "setAutoStart", "openAutoStartSettings", "openAppSettings",
             "readLogs", "readLogPreview", "readLogEdgeLines", "exportLogArchive"));
 
@@ -38,7 +38,7 @@ public class LocalRuntimePluginContractTest {
                         RuntimeContract.METHODS),
                 RuntimeContract.METHODS, forwarded);
         assertEquals("白名单里的本地动作在插件里不存在：" + difference(LOCAL_ACTIONS, plugin),
-                10, LOCAL_ACTIONS.size());
+                11, LOCAL_ACTIONS.size());
         for (String action : LOCAL_ACTIONS) {
             assertTrue("missing local action " + action, plugin.contains(action));
         }

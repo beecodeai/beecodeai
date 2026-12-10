@@ -79,6 +79,17 @@ def capture(out_path):
     return out_path, width, height
 
 
+def capture_accessibility(out_path):
+    """物理屏：ADB 不可用时，用 App 的无障碍服务取 PNG。"""
+    _ensure_dir(out_path)
+    payload = control.accessibility_capture()
+    with open(out_path, "wb") as handle:
+        handle.write(payload)
+    with Image.open(out_path) as image:
+        width, height = image.size
+    return out_path, width, height
+
+
 def capture_display(target, out_path):
     """虚拟屏：App 从虚拟屏幕服务取当前帧（PNG），不经过 adb。"""
     _ensure_dir(out_path)

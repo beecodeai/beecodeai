@@ -88,6 +88,8 @@ final class LocalRuntimeStatus {
         adbStatus.put("detail", runtimeRunning && adb.detail() != null ? adb.detail() : "");
         adbStatus.put("paired", adb.paired());
         result.put("adb", adbStatus);
+        // 无障碍服务状态：同进程静态实例 + 系统设置，不依赖 adb。
+        result.put("accessibility", ScreenAccessibilityService.status(context));
 
         PowerManager power = (PowerManager) context.getSystemService(Context.POWER_SERVICE);
         JSONObject battery = new JSONObject();

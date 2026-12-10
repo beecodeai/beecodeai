@@ -55,6 +55,12 @@ final class LocalSettingsIntents {
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
     }
 
+    /** 系统「无障碍」设置；用户在里面打开/关闭本应用的服务。 */
+    static Intent accessibilitySettings() {
+        return new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+    }
+
     static Intent appInfoIntent(Context context) {
         return new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
                 Uri.parse("package:" + context.getPackageName()))

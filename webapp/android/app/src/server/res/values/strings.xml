@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 系统「无障碍」列表里给用户看的说明：只说能力，不写实现。 -->
+    <string name="accessibility_service_description">让智能体读取屏幕内容（截屏和元素树）</string>
+</resources>

@@ -107,14 +107,14 @@ def _error_message(status, payload, env):
     return "%s（%s）" % (message, code), EXIT_ENV
 
 
-def _request(method, path, query=None, env=None):
+def _request(method, path, query=None, env=None, timeout=TIMEOUT_SECONDS):
     port, token = read_discovery(env)
     url = "http://127.0.0.1:%d%s" % (port, path)
     if query:
         url += "?" + urllib.parse.urlencode(query)
     request = urllib.request.Request(url, method=method, headers={"Authorization": "Bearer %s" % token})
     try:
-        with _OPENER.open(request, timeout=TIMEOUT_SECONDS) as response:
+        with _OPENER.open(request, timeout=timeout) as response:
             return response.status, response.read()
     except urllib.error.HTTPError as error:
         return error.code, error.read()
@@ -146,6 +146,32 @@ def frame(holder, env=None):
     if not payload:
         raise ControlError("虚拟屏没有返回画面数据")
     return payload
+
+
+def accessibility_capture(env=None):
+    """GET /api/screen/accessibility/capture：无障碍服务截取的物理屏 PNG。"""
+    # 服务侧串行等待系统回调，最多 10 秒；客户端留出余量，不能沿用普通请求的 5 秒。
+    status, payload = _request("GET", "/api/screen/accessibility/capture", None, env, timeout=15)
+    if status >= 400:
+        raise ControlError(*_error_message(status, payload, env))
+    if not payload:
+        raise ControlError("无障碍服务没有返回画面数据")
+    return payload
+
+
+def accessibility_tree(env=None):
+    """GET /api/screen/accessibility/tree：无障碍服务读到的当前物理屏元素树。"""
+    status, payload = _request("GET", "/api/screen/accessibility/tree", None, env, timeout=15)
+    if status >= 400:
+        raise ControlError(*_error_message(status, payload, env))
+    try:
+        body = json.loads(payload.decode("utf-8")) if payload else {}
+    except ValueError:
+        raise ControlError("无障碍服务返回了无法解析的元素树")
+    nodes = body.get("nodes") if isinstance(body, dict) else None
+    if not isinstance(nodes, list):
+        raise ControlError("无障碍服务返回了无法解析的元素树")
+    return nodes
 
 
 def resolve_target(physical=False, env=None):

@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Android 11 以下没有 takeScreenshot：服务不声明，系统列表里不出现。 -->
+    <bool name="accessibility_supported">false</bool>
+</resources>
