@@ -9,11 +9,11 @@ use crate::desktop::paths::{data_root_for, deployment};
 #[cfg(windows)]
 use crate::desktop::settings;
 
-use super::*;
 use super::daemon_cli::{
     installed_daemon_build_id, resolved_run_as_admin, run_daemon_cli_with_timeout,
     run_daemon_lifecycle, DAEMON_ACTION_TIMEOUT,
 };
+use super::*;
 // macOS 的 save_config 也走系统授权安装（run_daemon_install_elevated），导入不能只看 windows。
 #[cfg(any(windows, target_os = "macos"))]
 use super::daemon_cli::run_daemon_install_elevated;
@@ -337,7 +337,6 @@ pub(crate) fn start_configured_daemon() -> Result<(), String> {
         Ok(())
     }
 }
-
 
 #[cfg(test)]
 mod tests {

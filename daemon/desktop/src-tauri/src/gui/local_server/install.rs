@@ -8,20 +8,18 @@ use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-
 use super::*;
 
 use super::detect::detect;
 #[cfg(windows)]
 use super::detect::windows_lan_ip;
 use super::script::{emit_line, install_script};
-use super::status::{first_value, parse_env, read_env_text, read_status};
 #[cfg(windows)]
 use super::status::{deploy_port, deploy_port_from, env_present, health};
+use super::status::{first_value, parse_env, read_env_text, read_status};
 /// WSL 端口查询最多等多久：冷启动或发行版异常时不能把整条安装挂住。
 #[cfg(windows)]
 pub(crate) const WSL_SS_TIMEOUT: Duration = Duration::from_secs(5);
-
 
 /// 从 `ss -H -ltn` 的一行里取本地监听端口。
 #[cfg_attr(not(windows), allow(dead_code))]
@@ -34,7 +32,6 @@ pub(crate) fn parse_listening_port(line: &str) -> Option<u16> {
         .parse()
         .ok()
 }
-
 
 /// 从起点向后挑第一个空闲端口；100 个都被占用时返回可诊断的错误。
 #[cfg_attr(not(windows), allow(dead_code))]
@@ -52,7 +49,6 @@ where
     }
     Err(format!("{start} 起没有空闲端口；先释放一个端口再重试"))
 }
-
 
 /// 有界地跑一条命令：超时、启动失败或读不到输出都返回错误，由调用方按「读不到」处理。
 #[cfg_attr(not(windows), allow(dead_code))]
@@ -85,7 +81,6 @@ pub(crate) fn output_with_timeout(
     }
 }
 
-
 /// WSL 里正在监听的本地端口；`ss` 缺失、命令失败或超时都返回 None（跳过 WSL 侧检测）。
 #[cfg(windows)]
 pub(crate) fn wsl_listening_ports() -> Option<Vec<u16>> {
@@ -99,7 +94,6 @@ pub(crate) fn wsl_listening_ports() -> Option<Vec<u16>> {
     Some(text.lines().filter_map(parse_listening_port).collect())
 }
 
-
 /// Windows 侧只绑 127.0.0.1 判断占用；WSL 侧监听表读不到时只看 Windows 侧。
 #[cfg(windows)]
 pub(crate) fn detect_free_port() -> Result<u16, String> {
@@ -111,7 +105,6 @@ pub(crate) fn detect_free_port() -> Result<u16, String> {
                 .is_none_or(|ports| !ports.contains(&port))
     })
 }
-
 
 /// 安装器参数。`existing` = 部署根下已经有 `config/deploy.env`：
 /// 这时端口与访问地址**以配置为准**（不带 `--port`/`--public-url`，安装器沿用配置里的值），
@@ -150,7 +143,6 @@ pub(crate) fn install_args_for_port(
     args
 }
 
-
 pub(crate) fn install_args_for(
     deployment: &str,
     config: Option<&BTreeMap<String, String>>,
@@ -169,11 +161,11 @@ pub(crate) fn install_args_for(
     }
 }
 
-
-pub(crate) fn install_args(config: Option<&BTreeMap<String, String>>) -> Result<Vec<String>, String> {
+pub(crate) fn install_args(
+    config: Option<&BTreeMap<String, String>>,
+) -> Result<Vec<String>, String> {
     install_args_for(&deployment(), config)
 }
-
 
 /// Windows：以 root 跑安装器，脚本放在 **root 创建、用户不可写** 的临时目录里。
 ///
@@ -189,7 +181,6 @@ chmod 644 "$d/install.sh"
 bash "$d/install.sh" "$@"
 "#;
 
-
 /// 安装器的独立参数：`--run-as` 在前，其余原样。由调用方作为 argv 传给 wsl.exe。
 #[cfg_attr(not(windows), allow(dead_code))]
 pub(crate) fn windows_install_args(user: &str, args: &[String]) -> Vec<String> {
@@ -197,7 +188,6 @@ pub(crate) fn windows_install_args(user: &str, args: &[String]) -> Vec<String> {
     all.extend(args.iter().cloned());
     all
 }
-
 
 #[cfg(windows)]
 pub(crate) fn wsl_default_user() -> Result<String, String> {
@@ -211,7 +201,6 @@ pub(crate) fn wsl_default_user() -> Result<String, String> {
     }
     Ok(user)
 }
-
 
 pub(crate) fn spawn_installer(
     script: &str,
@@ -260,10 +249,8 @@ pub(crate) fn spawn_installer(
     }
 }
 
-
 /// 失败详情保留的最近行数：覆盖安装器打印的 60 行容器日志 + 进度/失败提示。
 pub(crate) const DETAIL_TAIL_LINES: usize = 120;
-
 
 pub(crate) fn tail_text(lines: &[String]) -> String {
     lines
@@ -275,7 +262,6 @@ pub(crate) fn tail_text(lines: &[String]) -> String {
         .collect::<Vec<_>>()
         .join("\n")
 }
-
 
 pub(crate) fn run_install(app: &tauri::AppHandle) -> Result<LocalServerStatus, CommandError> {
     let script = install_script().map_err(CommandError::from)?;
@@ -304,9 +290,9 @@ pub(crate) fn run_install(app: &tauri::AppHandle) -> Result<LocalServerStatus, C
         }
     }
     let _ = stderr_thread.join();
-    let exit = child
-        .wait()
-        .map_err(|error| CommandError::new("internal_error", format!("等待安装结束失败：{error}")))?;
+    let exit = child.wait().map_err(|error| {
+        CommandError::new("internal_error", format!("等待安装结束失败：{error}"))
+    })?;
     if let Some(path) = script_path {
         let _ = std::fs::remove_file(path);
     }
@@ -317,7 +303,10 @@ pub(crate) fn run_install(app: &tauri::AppHandle) -> Result<LocalServerStatus, C
         // 退出码 4 是安装器给的界面信号（环境不支持托管 Docker）：带上稳定 token，
         // 前端据此显示统一的说明 + 安装指引，而不是一条泛化的失败。
         if exit.code() == Some(EXIT_ENV_UNSUPPORTED) {
-            return Err(CommandError::new(ENV_UNSUPPORTED_TOKEN, ENV_UNSUPPORTED_TEXT));
+            return Err(CommandError::new(
+                ENV_UNSUPPORTED_TOKEN,
+                ENV_UNSUPPORTED_TEXT,
+            ));
         }
         let message = if detail.is_empty() {
             format!("安装脚本退出码 {exit}")
@@ -329,7 +318,6 @@ pub(crate) fn run_install(app: &tauri::AppHandle) -> Result<LocalServerStatus, C
     Ok(read_status(detect()))
 }
 
-
 pub(crate) fn push_tail(tail: &Arc<Mutex<Vec<String>>>, line: &str) {
     if let Ok(mut lines) = tail.lock() {
         lines.push(line.to_owned());
@@ -338,7 +326,6 @@ pub(crate) fn push_tail(tail: &Arc<Mutex<Vec<String>>>, line: &str) {
         }
     }
 }
-
 
 #[tauri::command]
 pub async fn local_server_install(

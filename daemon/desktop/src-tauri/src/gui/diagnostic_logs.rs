@@ -6,28 +6,20 @@ use std::collections::VecDeque;
 
 use std::fs;
 
-
-
 use std::process::Command;
 
 use std::sync::{Arc, Mutex};
 
-
 use std::time::{Duration, Instant};
-
-
 
 use serde::Serialize;
 
-
 use super::local_server;
-
 
 use crate::desktop::paths::deployment;
 
 #[cfg(windows)]
 use crate::desktop::paths::windows_daemon_dir;
-
 
 /// 每段导出上限（与 45531 一致）：头 512 KiB + 尾 1.5 MiB。
 const CAP_BYTES: u64 = 2 * 1024 * 1024;
@@ -55,7 +47,6 @@ const STDERR_CAP_BYTES: usize = 64 * 1024;
 
 // ─── 类型 ────────────────────────────────────────────────────────────────
 
-
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LogSegment {
@@ -71,7 +62,6 @@ pub struct LogSegment {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub newest: Option<String>,
 }
-
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -92,14 +82,12 @@ pub struct LogPreviewSegment {
     pub text: String,
 }
 
-
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LogSnapshot {
     pub segments: Vec<LogSegment>,
     pub notes: Vec<String>,
 }
-
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -108,14 +96,12 @@ pub struct LogPreviewSnapshot {
     pub notes: Vec<String>,
 }
 
-
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ExportedLog {
     pub filename: String,
     pub path: String,
 }
-
 
 /// 原始段：正文是按 2 MiB 窗口切好的文本。
 #[derive(Debug, Clone)]
@@ -130,7 +116,6 @@ pub(crate) struct RawSegment {
     oldest: Option<String>,
     newest: Option<String>,
 }
-
 
 impl RawSegment {
     fn failure(key: &str, title: &str, bytes: u64, error: String) -> Self {
@@ -183,7 +168,6 @@ impl RawSegment {
 
 // ─── 窗口 ────────────────────────────────────────────────────────────────
 
-
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct Window {
     bytes: u64,
@@ -192,7 +176,6 @@ pub(crate) struct Window {
     oldest: Option<String>,
     newest: Option<String>,
 }
-
 
 impl Window {
     fn new(bytes: u64, text: String, truncated: bool) -> Self {
@@ -206,8 +189,6 @@ impl Window {
         }
     }
 }
-
-
 
 mod collect;
 mod parse;
@@ -230,7 +211,6 @@ pub async fn read_diagnostic_logs() -> Result<LogSnapshot, String> {
     joined
 }
 
-
 #[tauri::command(async)]
 pub async fn read_diagnostic_log_preview() -> Result<LogPreviewSnapshot, String> {
     let joined = tauri::async_runtime::spawn_blocking(|| {
@@ -245,7 +225,6 @@ pub async fn read_diagnostic_log_preview() -> Result<LogPreviewSnapshot, String>
     .map_err(|error| format!("读取诊断日志预览失败：{error}"))?;
     joined
 }
-
 
 #[tauri::command(async)]
 pub async fn export_diagnostic_log(
@@ -275,7 +254,6 @@ pub async fn export_diagnostic_log(
         path: path.to_string_lossy().into_owned(),
     }))
 }
-
 
 // 拆到子模块后，兄弟子模块仍按 diagnostic_logs::<名字> 使用：在根上重导出，调用点不变。
 pub(crate) use collect::*;

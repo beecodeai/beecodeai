@@ -25,7 +25,6 @@ pub(crate) fn head_end(bytes: &[u8], head: usize) -> usize {
     end
 }
 
-
 /// 尾部窗口按行边界开始：跳到下一个换行之后。
 pub(crate) fn tail_start(bytes: &[u8], start: usize) -> usize {
     if start == 0 {
@@ -43,7 +42,6 @@ pub(crate) fn tail_start(bytes: &[u8], start: usize) -> usize {
     index
 }
 
-
 pub(crate) fn truncation_marker(dropped: u64) -> String {
     if dropped < 1024 {
         return format!("\n…（中间已截断 {dropped} B）…\n");
@@ -54,13 +52,11 @@ pub(crate) fn truncation_marker(dropped: u64) -> String {
     )
 }
 
-
 /// 整份读的上限：头 + 尾缓冲能覆盖的全部范围（2 MiB + 两次行扫描余量）。
 /// 只比 2 MiB 多一点的文件整份给出，不因为按行对齐在中间凭空丢几十 KiB。
 pub(crate) fn whole_file_limit() -> u64 {
     CAP_BYTES + LINE_SCAN_BYTES * 2
 }
-
 
 pub(crate) fn read_file_window(path: &Path) -> std::io::Result<Window> {
     let size = fs::metadata(path)?.len();
@@ -99,7 +95,6 @@ pub(crate) fn read_file_window(path: &Path) -> std::io::Result<Window> {
     Ok(Window::new(size, text, true))
 }
 
-
 /// 杀掉整棵进程树：`sh -lc` 里的 docker / sudo 是孙进程，只杀 shell 的话
 /// 管道仍被它持有，读线程会一直等。子进程在 spawn 时自成一个进程组，超时就整组杀。
 pub(crate) fn kill_tree(child: &mut Child) {
@@ -110,7 +105,6 @@ pub(crate) fn kill_tree(child: &mut Child) {
     let _ = child.kill();
     let _ = child.wait();
 }
-
 
 /// 把一次子进程输出按「头 + 尾」窗口收集，不把整份日志读进内存。
 pub(crate) fn collect_window(mut command: Command, timeout: Duration) -> Result<Window, String> {
@@ -215,7 +209,6 @@ pub(crate) fn collect_window(mut command: Command, timeout: Duration) -> Result<
     Ok(state.into_window())
 }
 
-
 #[derive(Debug, Default, Clone)]
 pub(crate) struct StreamState {
     pub(crate) head: Vec<u8>,
@@ -223,7 +216,6 @@ pub(crate) struct StreamState {
     pub(crate) total: u64,
     stderr: Vec<u8>,
 }
-
 
 impl StreamState {
     pub(crate) fn push(&mut self, chunk: &[u8]) {

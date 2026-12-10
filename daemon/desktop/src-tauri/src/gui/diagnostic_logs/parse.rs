@@ -10,7 +10,6 @@ pub(crate) fn to_utc(value: DateTime<Utc>) -> String {
     value.to_rfc3339_opts(SecondsFormat::Millis, true)
 }
 
-
 pub(crate) fn parse_candidate(value: &str) -> Option<String> {
     if let Ok(value) = DateTime::parse_from_rfc3339(value) {
         return Some(to_utc(value.with_timezone(&Utc)));
@@ -29,7 +28,6 @@ pub(crate) fn parse_candidate(value: &str) -> Option<String> {
     }
     None
 }
-
 
 pub(crate) fn parse_line_time(line: &str) -> Option<String> {
     let line = line.trim_start();
@@ -61,16 +59,13 @@ pub(crate) fn parse_line_time(line: &str) -> Option<String> {
     parse_candidate(&candidate)
 }
 
-
 pub(crate) fn first_line_time(text: &str) -> Option<String> {
     text.lines().next().and_then(parse_line_time)
 }
 
-
 pub(crate) fn last_line_time(text: &str) -> Option<String> {
     text.lines().last().and_then(parse_line_time)
 }
-
 
 /// 去掉终端的 ANSI 颜色 / 控制序列；Docker 里的 Meilisearch 日志自带这些码。
 pub(crate) fn strip_ansi(text: &str) -> String {
@@ -118,7 +113,6 @@ pub(crate) fn strip_ansi(text: &str) -> String {
 
 // ─── 来源：文件 ───────────────────────────────────────────────────────────
 
-
 pub(crate) fn os_name() -> &'static str {
     if cfg!(target_os = "macos") {
         "macOS"
@@ -129,7 +123,6 @@ pub(crate) fn os_name() -> &'static str {
     }
 }
 
-
 pub(crate) fn trim_zero(value: f64) -> String {
     let text = format!("{value:.1}");
     match text.strip_suffix(".0") {
@@ -137,7 +130,6 @@ pub(crate) fn trim_zero(value: f64) -> String {
         None => text,
     }
 }
-
 
 pub(crate) fn format_bytes(bytes: u64) -> String {
     if bytes < 1024 {
@@ -150,7 +142,6 @@ pub(crate) fn format_bytes(bytes: u64) -> String {
     let value = (bytes as f64 / 1024.0 / 1024.0 * 10.0).round() / 10.0;
     format!("{} MiB", trim_zero(value))
 }
-
 
 pub(crate) fn build_export(
     code: &str,

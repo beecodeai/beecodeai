@@ -21,7 +21,6 @@ pub(crate) fn env_present() -> bool {
     read_env_text().is_some()
 }
 
-
 pub(crate) fn read_env_text() -> Option<String> {
     #[cfg(windows)]
     {
@@ -40,7 +39,6 @@ pub(crate) fn read_env_text() -> Option<String> {
     }
 }
 
-
 /// 非 Windows 的读配置文件路径；把 home 抽成参数，单测才能指到临时目录。
 ///
 /// 这个分支在 Windows 上不会执行（那边走 `wsl cat`），所以只在非 Windows 编译。
@@ -50,12 +48,10 @@ pub(crate) fn read_env_text_at_for(home: &str, deployment: &str) -> Option<Strin
     std::fs::read_to_string(path).ok()
 }
 
-
 #[cfg(not(windows))]
 pub(crate) fn read_env_text_at(home: &str) -> Option<String> {
     read_env_text_at_for(home, &deployment())
 }
-
 
 /// 从 deploy.env 文本读服务端发布端口；缺 `PORT` 或值非法时回落 `default`。
 pub(crate) fn deploy_port_from(text: &str, default: u16) -> u16 {
@@ -65,14 +61,12 @@ pub(crate) fn deploy_port_from(text: &str, default: u16) -> u16 {
         .unwrap_or(default)
 }
 
-
 /// 部署实际使用的服务端发布端口（`install-quick.sh` 写在 `config/deploy.env`）。
 pub(crate) fn deploy_port() -> u16 {
     read_env_text()
         .map(|text| deploy_port_from(&text, PORT))
         .unwrap_or(PORT)
 }
-
 
 /// 解析 deploy.env；注释与空行跳过，值去掉首尾空白。
 pub(crate) fn parse_env(text: &str) -> BTreeMap<String, String> {
@@ -90,14 +84,12 @@ pub(crate) fn parse_env(text: &str) -> BTreeMap<String, String> {
     vars
 }
 
-
 pub(crate) fn first_value(vars: &BTreeMap<String, String>, keys: &[&str]) -> Option<String> {
     keys.iter()
         .filter_map(|key| vars.get(*key))
         .find(|value| !value.is_empty())
         .cloned()
 }
-
 
 pub(crate) struct Health {
     pub(crate) ready: bool,
@@ -106,7 +98,6 @@ pub(crate) struct Health {
     deployment: Option<String>,
     search_state: Option<String>,
 }
-
 
 pub(crate) fn health(url: &str) -> Option<Health> {
     let endpoint = format!("{}/api/server/health", url.trim_end_matches('/'));
@@ -137,7 +128,6 @@ pub(crate) fn health(url: &str) -> Option<Health> {
     })
 }
 
-
 pub(crate) fn is_loopback_url(url: &str) -> bool {
     let rest = url.split("://").nth(1).unwrap_or(url);
     let host = rest.split('/').next().unwrap_or(rest);
@@ -153,7 +143,6 @@ pub(crate) fn is_loopback_url(url: &str) -> bool {
     };
     matches!(host.as_str(), "localhost" | "127.0.0.1" | "::1")
 }
-
 
 pub(crate) fn read_status(mut status: LocalServerStatus) -> LocalServerStatus {
     // WSL2 停着：保持原保护——读配置要进 WSL（`wsl -e`），会把发行版、Docker 和服务

@@ -4,9 +4,9 @@
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use tauri::Manager;
 use crate::desktop::paths::quit_marker_path;
 use crate::platform::hidden_command;
+use tauri::Manager;
 
 use super::daemon_cli::run_daemon_lifecycle;
 
@@ -294,4 +294,3 @@ pub(crate) fn open_external(url: String) -> Result<(), String> {
     validate_http_url(&url)?;
     open::that_detached(&url).map_err(|error| format!("打开失败：{error}"))
 }
-

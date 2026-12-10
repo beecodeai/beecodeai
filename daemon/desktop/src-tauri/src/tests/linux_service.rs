@@ -2,11 +2,11 @@
 //!
 //! 来源：拆分前的 `src/tests.rs` 第 645–889 区间 行，逐行搬移，未改断言。
 
-use std::path::Path;
-use std::time::Duration;
 use crate::desktop::connection::{resolve_desktop_paths, ResolvedConnection};
 use crate::desktop::heal::{heal_user_config, resolve_account};
 use crate::desktop::tick::run_root_tick_with_timeout;
+use std::path::Path;
+use std::time::Duration;
 
 use super::linux_support::{account, connection, token};
 
@@ -24,7 +24,6 @@ fn merge_preserves_explicit_port_and_no_port_is_unchanged() {
     );
 }
 
-
 #[test]
 fn merge_replaces_generated_port_with_installed_port() {
     let generated = "[Service]\nEnvironment=BEECODEAI_ENV=x\nEnvironment=BEECODEAI_PORT=1\n";
@@ -33,7 +32,6 @@ fn merge_replaces_generated_port_with_installed_port() {
     assert!(merged.contains("Environment=BEECODEAI_PORT=9701"));
     assert!(!merged.contains("Environment=BEECODEAI_PORT=1"));
 }
-
 
 #[test]
 fn service_definition_backup_then_noop_then_override() {
@@ -55,7 +53,6 @@ fn service_definition_backup_then_noop_then_override() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-
 #[test]
 fn service_definition_read_error_does_not_overwrite_or_backup() {
     let dir = super::unique_dir("service-unreadable");
@@ -63,8 +60,8 @@ fn service_definition_read_error_does_not_overwrite_or_backup() {
     // 非 UTF-8：read_to_string 失败必须抛出，不能被当成「没有现有定义」。
     std::fs::write(&service, [0xff, 0xfe, 0x00, 0x01]).unwrap();
     let before = std::fs::read(&service).unwrap();
-    let error = write_service_definition_if_changed(service.to_str().unwrap(), "[Service]\n")
-        .unwrap_err();
+    let error =
+        write_service_definition_if_changed(service.to_str().unwrap(), "[Service]\n").unwrap_err();
     assert_eq!(error.code, "OperationFailed");
     assert_eq!(std::fs::read(&service).unwrap(), before);
     assert!(!Path::new(&service_definition_backup_path(service.to_str().unwrap())).exists());
@@ -72,7 +69,6 @@ fn service_definition_read_error_does_not_overwrite_or_backup() {
 }
 
 // ── 原子写 ────────────────────────────────────────────────────
-
 
 #[test]
 fn atomic_write_creates_temp_0600_and_leaves_no_residue() {
@@ -101,7 +97,6 @@ fn atomic_write_creates_temp_0600_and_leaves_no_residue() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-
 #[test]
 fn copy_file_atomic_failure_cleans_temp_file() {
     let dir = super::unique_dir("fsops-copy-fail");
@@ -123,7 +118,6 @@ fn copy_file_atomic_failure_cleans_temp_file() {
 
 // ── 配置自愈 ──────────────────────────────────────────────────
 
-
 #[test]
 fn heal_rewrites_missing_user_config_from_root_copy() {
     let root_dir = super::unique_dir("heal-missing");
@@ -144,7 +138,6 @@ fn heal_rewrites_missing_user_config_from_root_copy() {
     let _ = std::fs::remove_dir_all(&root_dir);
 }
 
-
 #[test]
 fn heal_skips_user_source_and_does_not_write() {
     let root_dir = super::unique_dir("heal-user-source");
@@ -161,7 +154,6 @@ fn heal_skips_user_source_and_does_not_write() {
     assert!(!paths.user_config_path.exists());
     let _ = std::fs::remove_dir_all(&root_dir);
 }
-
 
 #[test]
 fn heal_rejects_symlinked_data_root() {
@@ -180,7 +172,6 @@ fn heal_rejects_symlinked_data_root() {
     assert_eq!(error.code, "ConfigHealFailed");
     let _ = std::fs::remove_dir_all(&root_dir);
 }
-
 
 #[test]
 fn resolve_account_rejects_symlinked_data_root_with_valid_user_config() {
@@ -211,7 +202,6 @@ fn resolve_account_rejects_symlinked_data_root_with_valid_user_config() {
 
 // ── root-tick ─────────────────────────────────────────────────
 
-
 #[test]
 fn root_tick_times_out_and_kills_child() {
     let root_dir = super::unique_dir("root-tick-timeout");
@@ -227,7 +217,6 @@ fn root_tick_times_out_and_kills_child() {
     assert!(started.elapsed() < Duration::from_secs(5));
     let _ = std::fs::remove_dir_all(&root_dir);
 }
-
 
 #[test]
 fn root_tick_spawn_failure_is_returned() {

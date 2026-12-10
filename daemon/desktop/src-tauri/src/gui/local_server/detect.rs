@@ -2,13 +2,13 @@
 //!
 //! 来源：拆分前的 `gui/local_server.rs` 第 127–370、659–671 行，逐行搬移，未改行为。
 
-use std::process::Command;
+#[cfg(windows)]
+use crate::platform::hidden_command;
 #[cfg(windows)]
 use std::io::Write;
 #[cfg(windows)]
 use std::io::{BufRead, BufReader};
-#[cfg(windows)]
-use crate::platform::hidden_command;
+use std::process::Command;
 
 use super::*;
 
@@ -35,7 +35,6 @@ pub(crate) fn run_output(command: &mut Command) -> Result<String, String> {
     Ok(String::from_utf8_lossy(&output.stdout).trim().to_owned())
 }
 
-
 #[cfg(windows)]
 pub(crate) fn command_label(command: &Command) -> String {
     let program = command.get_program().to_string_lossy().into_owned();
@@ -50,14 +49,12 @@ pub(crate) fn command_label(command: &Command) -> String {
     }
 }
 
-
 #[cfg(windows)]
 pub(crate) fn wsl(command: &str) -> Result<String, String> {
     let mut cmd = hidden_command(std::ffi::OsStr::new("wsl.exe"));
     cmd.args(["-e", "sh", "-lc", command]);
     run_output(&mut cmd)
 }
-
 
 /// 默认发行版的（名称，STATE，VERSION）。`wsl -l -v` 只读，不会把发行版拉起来。
 ///
@@ -72,7 +69,6 @@ pub(crate) fn wsl_default() -> Option<(String, String, Option<u8>)> {
     let text = crate::lan_sharing::decode_wsl_list(&output.stdout);
     crate::lan_sharing::parse_wsl_default_line(&text)
 }
-
 
 #[cfg(windows)]
 pub(crate) fn wsl_stopped() -> bool {
@@ -99,7 +95,6 @@ pub(crate) fn wsl_stopped_status(distro: String) -> LocalServerStatus {
     status
 }
 
-
 /// 没有可用的 WSL2（没装、进不去、或读不到发行版）：装不了，给安装指引。
 ///
 /// `stopped` 保留真实状态：停着的发行版不读配置（读它会把 WSL 拉起来）。
@@ -121,7 +116,6 @@ pub(crate) fn wsl2_missing_status(distro: String, stopped: bool) -> LocalServerS
     status
 }
 
-
 /// 默认发行版是 WSL1：装不了，按「还没有 WSL2」展示，并给安装指引。
 #[cfg_attr(not(windows), allow(dead_code))]
 pub(crate) fn wsl1_status(distro: String, stopped: bool) -> LocalServerStatus {
@@ -129,7 +123,6 @@ pub(crate) fn wsl1_status(distro: String, stopped: bool) -> LocalServerStatus {
     status.docker.detail = "默认发行版是 WSL1".to_owned();
     status
 }
-
 
 #[cfg(windows)]
 pub(crate) fn detect() -> LocalServerStatus {
@@ -210,7 +203,6 @@ fi
     status
 }
 
-
 #[cfg(not(windows))]
 pub(crate) fn docker_binary() -> Option<String> {
     let home = std::env::var("HOME").unwrap_or_default();
@@ -232,7 +224,6 @@ pub(crate) fn docker_binary() -> Option<String> {
     }
     None
 }
-
 
 #[cfg(not(windows))]
 pub(crate) fn detect() -> LocalServerStatus {
@@ -270,7 +261,6 @@ pub(crate) fn detect() -> LocalServerStatus {
     };
     status
 }
-
 
 /// Windows 宿主当前走默认路由的局域网地址（UDP connect 只查路由，不发包）。
 ///

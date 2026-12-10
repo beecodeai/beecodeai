@@ -101,18 +101,16 @@ fn resolve_install_script_requires_packaged_for_non_prod() {
 
 #[test]
 fn resolve_install_script_rejects_invalid_packaged() {
-    let result =
-        resolve_install_script("qa", Some("<html>BeeCodeAI</html>".to_owned()), || {
-            panic!("非 prod 不应下载站点脚本")
-        });
+    let result = resolve_install_script("qa", Some("<html>BeeCodeAI</html>".to_owned()), || {
+        panic!("非 prod 不应下载站点脚本")
+    });
     assert!(result.is_err());
 }
 
 #[test]
 fn resolve_install_script_uses_site_for_prod() {
     let site = "#!/usr/bin/env bash\n# BeeCodeAI\n";
-    let result =
-        resolve_install_script("prod", Some("<html>".to_owned()), || Ok(site.to_owned()));
+    let result = resolve_install_script("prod", Some("<html>".to_owned()), || Ok(site.to_owned()));
     assert_eq!(result.unwrap(), site);
 }
 
@@ -238,8 +236,7 @@ fn deploy_port_from_falls_back_to_default() {
 #[test]
 fn read_env_text_at_reads_config_deploy_env() {
     // 非 Windows 的 std::fs 读取分支在 Windows 机器上跑不到（那边走 wsl cat），用临时 HOME 覆盖。
-    let home =
-        std::env::temp_dir().join(format!("beecodeai-deploy-test-{}", std::process::id()));
+    let home = std::env::temp_dir().join(format!("beecodeai-deploy-test-{}", std::process::id()));
     let config = home.join("deploy").join("beecodeai-qa").join("config");
     std::fs::create_dir_all(&config).expect("create config dir");
     std::fs::write(
@@ -253,15 +250,13 @@ fn read_env_text_at_reads_config_deploy_env() {
     assert!(text.contains("PUBLIC_URL=http://localhost:9631"));
     let _ = std::fs::remove_dir_all(&home);
     // 没有配置文件时不臆造：读不到就是 None。
-    let empty =
-        std::env::temp_dir().join(format!("beecodeai-deploy-empty-{}", std::process::id()));
+    let empty = std::env::temp_dir().join(format!("beecodeai-deploy-empty-{}", std::process::id()));
     assert!(read_env_text_at_for(empty.to_str().expect("utf8 home"), "qa").is_none());
 }
 
 #[test]
 fn parse_env_ignores_comments_and_crlf() {
-    let vars =
-        parse_env("# 注释\r\nDEPLOYMENT=prod\r\nPUBLIC_URL=http://localhost:9630\r\n\r\n");
+    let vars = parse_env("# 注释\r\nDEPLOYMENT=prod\r\nPUBLIC_URL=http://localhost:9630\r\n\r\n");
     assert_eq!(vars.get("DEPLOYMENT").map(String::as_str), Some("prod"));
     assert_eq!(
         vars.get("PUBLIC_URL").map(String::as_str),

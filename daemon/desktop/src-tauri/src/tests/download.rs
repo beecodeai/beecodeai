@@ -45,7 +45,6 @@ fn ureq_download_trickles_past_the_idle_timeout_but_still_completes() {
     let _ = server.join();
 }
 
-
 #[test]
 fn ureq_download_fails_after_the_idle_timeout_without_data() {
     // 响应头之后 600ms 没有数据：连续无数据超过 idle(200ms) 必须失败（真正的卡死）。
@@ -73,7 +72,6 @@ fn ureq_download_fails_after_the_idle_timeout_without_data() {
     assert!(elapsed < Duration::from_secs(2), "elapsed {elapsed:?}");
     let _ = server.join();
 }
-
 
 #[test]
 fn ureq_download_stall_shorter_than_idle_succeeds_but_old_short_timeout_would_fail() {

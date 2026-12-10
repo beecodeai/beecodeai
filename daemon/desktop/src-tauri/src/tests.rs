@@ -6,7 +6,6 @@ use std::time::Duration;
 
 use crate::desktop::http::{Transport, TransportError};
 
-
 mod connection;
 mod download;
 #[cfg(target_os = "linux")]
@@ -29,7 +28,6 @@ fn daemon_host_arguments_do_not_pin_a_port() {
 
 // 命令行解析（入口名、互斥、尾参、sharing 子命令）的覆盖在 src/cli.rs 的单测里。
 
-
 #[test]
 fn owned_child_exit_code_must_be_zero() {
     assert!(crate::desktop::child_exit_result(0).is_ok());
@@ -38,7 +36,6 @@ fn owned_child_exit_code_must_be_zero() {
         Err("owned child exited with code 1".to_owned())
     );
 }
-
 
 #[test]
 fn hosted_deployment_prefers_marker_over_explicit_env() {
@@ -64,7 +61,6 @@ fn hosted_deployment_prefers_marker_over_explicit_env() {
     assert!(crate::desktop::paths::hosted_deployment(None, Some("Bad/Code"), None).is_err());
 }
 
-
 #[test]
 fn hosted_deployment_falls_back_to_install_dir_name() {
     assert_eq!(
@@ -81,7 +77,6 @@ fn hosted_deployment_falls_back_to_install_dir_name() {
     );
 }
 
-
 #[test]
 fn hosted_deployment_rejects_marker_dir_mismatch() {
     assert!(
@@ -94,7 +89,6 @@ fn hosted_deployment_rejects_marker_dir_mismatch() {
     );
 }
 
-
 #[test]
 fn daemon_host_restarts_only_abnormal_daemon_exits() {
     assert!(crate::desktop::should_restart_daemon(false, 1, false));
@@ -102,7 +96,6 @@ fn daemon_host_restarts_only_abnormal_daemon_exits() {
     assert!(!crate::desktop::should_restart_daemon(false, 1, true));
     assert!(!crate::desktop::should_restart_daemon(true, 1, false));
 }
-
 
 #[cfg(feature = "gui")]
 #[test]
@@ -112,14 +105,12 @@ fn quit_marker_blocks_login_autostart_but_not_manual_open() {
     assert!(crate::gui::should_start_configured_daemon(false, false));
 }
 
-
 #[cfg(feature = "gui")]
 #[test]
 fn manual_open_clears_quit_marker_before_starting_daemon() {
     assert!(crate::gui::manual_open_clears_quit_marker(false));
     assert!(!crate::gui::manual_open_clears_quit_marker(true));
 }
-
 
 #[test]
 fn runtime_state_parses_valid_and_rejects_corrupt() {
@@ -133,7 +124,6 @@ fn runtime_state_parses_valid_and_rejects_corrupt() {
     assert!(crate::desktop::probe::parse_runtime_state("{}").is_some());
 }
 
-
 #[test]
 fn local_status_maps_healthy_registered_body() {
     let body = r#"{"status":"ok","instanceId":"i1","buildId":"b1","computerControl":{"configuration":{"valid":true,"serverUrl":"http://lan:9630","computerId":3},"register":{"state":"registered"}}}"#;
@@ -146,7 +136,6 @@ fn local_status_maps_healthy_registered_body() {
     assert_eq!(status.register_state.as_deref(), Some("registered"));
 }
 
-
 #[test]
 fn local_status_healthy_does_not_require_registration() {
     let body = r#"{"status":"ok","instanceId":"i1","buildId":"b1","computerControl":{"register":{"state":"retrying"}}}"#;
@@ -155,7 +144,6 @@ fn local_status_healthy_does_not_require_registration() {
     assert!(status.healthy);
     assert_eq!(status.register_state.as_deref(), Some("retrying"));
 }
-
 
 #[test]
 fn local_status_rejects_instance_mismatch() {
@@ -170,7 +158,6 @@ fn local_status_rejects_instance_mismatch() {
     assert!(status.message.contains("does not match"));
     assert_eq!(status.computer_id, Some(3));
 }
-
 
 #[test]
 fn local_status_falls_back_to_config_when_body_is_unconfigured() {
@@ -187,7 +174,6 @@ fn local_status_falls_back_to_config_when_body_is_unconfigured() {
     assert_eq!(status.computer_id, Some(9));
 }
 
-
 #[test]
 fn local_status_treats_not_ok_body_as_unhealthy_starting() {
     let body = r#"{"status":"starting","instanceId":"i1"}"#;
@@ -196,7 +182,6 @@ fn local_status_treats_not_ok_body_as_unhealthy_starting() {
     assert!(!status.healthy);
     assert!(status.runtime_present);
 }
-
 
 #[test]
 fn runtime_pid_liveness_rejects_dead_process() {
@@ -219,11 +204,9 @@ fn runtime_pid_liveness_rejects_dead_process() {
     }));
 }
 
-
 fn valid_token(id: u64) -> String {
     format!("{id}.{}", "A".repeat(43))
 }
-
 
 fn unique_dir(name: &str) -> PathBuf {
     let nanos = std::time::SystemTime::now()
@@ -238,19 +221,16 @@ fn unique_dir(name: &str) -> PathBuf {
     path
 }
 
-
 enum Scripted {
     Response(u16, String),
     Connect(String),
     ReadBody(u16, String),
 }
 
-
 struct ScriptedDownload {
     sha256: String,
     payload: Vec<u8>,
 }
-
 
 #[derive(Default)]
 struct ScriptedTransport {
@@ -258,7 +238,6 @@ struct ScriptedTransport {
     calls: Mutex<Vec<(String, String, String)>>,
     downloads: Mutex<Vec<ScriptedDownload>>,
 }
-
 
 impl ScriptedTransport {
     fn new(responses: Vec<Scripted>) -> Self {
@@ -269,7 +248,6 @@ impl ScriptedTransport {
         }
     }
 }
-
 
 impl Transport for ScriptedTransport {
     fn get(&self, _url: &str, _timeout: Duration) -> Result<(u16, String), TransportError> {
@@ -317,7 +295,6 @@ impl Transport for ScriptedTransport {
         Ok(download.sha256)
     }
 }
-
 
 fn connection() -> beecodeai_desktop_protocol::DesktopConnection {
     beecodeai_desktop_protocol::DesktopConnection {

@@ -2,14 +2,12 @@
 //!
 //! 来源：拆分前的 `src/tests.rs` 第 890–1224 区间 行，逐行搬移，未改断言。
 
-use std::path::{Path, PathBuf};
-use std::time::Duration;
-use std::sync::{Arc, Mutex};
 use crate::desktop::http::{Transport, TransportError};
-use beecodeai_desktop_protocol::{
-    InspectResult, InstallPlan, ServiceInspection,
-};
 use crate::desktop::upgrade::{DaemonUpgrader, UpgradePlatform};
+use beecodeai_desktop_protocol::{InspectResult, InstallPlan, ServiceInspection};
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use super::linux_support::{account, connection, sha256_hex};
 
@@ -21,7 +19,6 @@ struct FakePlatform {
     reloads: Mutex<u32>,
     clock: Mutex<u64>,
 }
-
 
 impl FakePlatform {
     fn new(version: &str, inspect_build_id: &str, service_path: &str) -> Self {
@@ -44,7 +41,6 @@ impl FakePlatform {
         }
     }
 }
-
 
 impl UpgradePlatform for FakePlatform {
     fn run_version(&self, _executable: &Path) -> Result<String, crate::desktop::RunError> {
@@ -85,12 +81,10 @@ impl UpgradePlatform for FakePlatform {
     }
 }
 
-
 struct HealthyTransport {
     build_id: Mutex<String>,
     payload: Mutex<Option<(String, Vec<u8>)>>,
 }
-
 
 impl HealthyTransport {
     fn new(build_id: &str, sha256: &str, payload: Vec<u8>) -> Self {
@@ -100,7 +94,6 @@ impl HealthyTransport {
         }
     }
 }
-
 
 impl Transport for HealthyTransport {
     fn get(&self, _url: &str, _timeout: Duration) -> Result<(u16, String), TransportError> {
@@ -139,7 +132,6 @@ impl Transport for HealthyTransport {
     }
 }
 
-
 struct Fixture {
     root_dir: PathBuf,
     data_root: PathBuf,
@@ -148,7 +140,6 @@ struct Fixture {
     plan: InstallPlan,
     payload: Vec<u8>,
 }
-
 
 fn fixture(name: &str, plan_sha256: Option<String>) -> Fixture {
     let root_dir = super::unique_dir(name);
@@ -180,7 +171,6 @@ fn fixture(name: &str, plan_sha256: Option<String>) -> Fixture {
     }
 }
 
-
 fn build_upgrader(
     fixture: &Fixture,
     inspect_build_id: &str,
@@ -202,7 +192,6 @@ fn build_upgrader(
     );
     (upgrader, fake)
 }
-
 
 #[test]
 fn apply_replaces_binary_updates_definition_and_commits() {
@@ -226,7 +215,6 @@ fn apply_replaces_binary_updates_definition_and_commits() {
     let _ = std::fs::remove_dir_all(&f.root_dir);
 }
 
-
 #[test]
 fn apply_rejects_checksum_mismatch_without_touching_install() {
     let f = fixture("apply-checksum", Some("0".repeat(64)));
@@ -243,7 +231,6 @@ fn apply_rejects_checksum_mismatch_without_touching_install() {
     assert!(!Path::new(&format!("{}.bak", f.binary.display())).exists());
     let _ = std::fs::remove_dir_all(&f.root_dir);
 }
-
 
 #[test]
 fn apply_rolls_back_when_inspect_build_id_mismatches() {
@@ -263,7 +250,6 @@ fn apply_rolls_back_when_inspect_build_id_mismatches() {
     let _ = std::fs::remove_dir_all(&f.root_dir);
 }
 
-
 #[test]
 fn recover_commits_when_backup_is_already_healthy() {
     let f = fixture("recover-healthy", None);
@@ -275,7 +261,6 @@ fn recover_commits_when_backup_is_already_healthy() {
     assert!(!Path::new(&format!("{}.bak", f.binary.display())).exists());
     let _ = std::fs::remove_dir_all(&f.root_dir);
 }
-
 
 #[test]
 fn recover_rolls_back_when_backup_is_unhealthy() {
@@ -292,7 +277,6 @@ fn recover_rolls_back_when_backup_is_unhealthy() {
     let _ = std::fs::remove_dir_all(&f.root_dir);
 }
 
-
 #[test]
 fn recover_does_nothing_without_backup() {
     let f = fixture("recover-none", None);
@@ -304,7 +288,6 @@ fn recover_does_nothing_without_backup() {
 }
 
 // ── §5 第 6 项：sync 分类 ─────────────────────────────────────
-
 
 #[test]
 fn sync_2xx_read_body_failure_is_non_retriable_contract_error() {
@@ -320,7 +303,6 @@ fn sync_2xx_read_body_failure_is_non_retriable_contract_error() {
     let error = attempt.outcome.expect_err("contract error");
     assert_eq!(error.code, "InvalidEndpointResponse");
 }
-
 
 #[test]
 fn sync_non_2xx_read_body_failure_is_retriable_by_status() {

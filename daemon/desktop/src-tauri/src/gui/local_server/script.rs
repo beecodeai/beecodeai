@@ -15,7 +15,6 @@ pub(crate) struct LogLine {
     line: String,
 }
 
-
 pub(crate) fn emit_line(app: &tauri::AppHandle, line: &str) {
     let _ = app.emit(
         LOG_EVENT,
@@ -25,14 +24,12 @@ pub(crate) fn emit_line(app: &tauri::AppHandle, line: &str) {
     );
 }
 
-
 /// 安装脚本首行：站点现在的脚本是 `#!/usr/bin/env bash`，旧版是 `#!/bin/sh`。
 /// 两种都放行，并且正文必须带 BeeCodeAI 标记——避免把错误页或跳转页当脚本执行。
 pub(crate) fn is_install_script(script: &str) -> bool {
     let first_line = script.lines().next().unwrap_or("").trim_end();
     matches!(first_line, "#!/bin/sh" | "#!/usr/bin/env bash") && script.contains("BeeCodeAI")
 }
-
 
 pub(crate) fn download_install_script() -> Result<String, String> {
     let response = ureq::get(INSTALL_URL)
@@ -48,7 +45,6 @@ pub(crate) fn download_install_script() -> Result<String, String> {
     Ok(script)
 }
 
-
 /// 非 prod 桌面包内的安装脚本路径。
 ///
 /// Windows/Linux 在可执行文件同目录；macOS 在 App bundle 的 `Contents/Resources`。
@@ -61,13 +57,11 @@ pub(crate) fn sidecar_path_for(exe: &Path, macos_bundle: bool) -> Option<PathBuf
     Some(dir.join(INSTALL_SCRIPT_FILE))
 }
 
-
 pub(crate) fn packaged_install_script() -> Option<String> {
     let exe = std::env::current_exe().ok()?;
     let path = sidecar_path_for(&exe, cfg!(target_os = "macos"))?;
     std::fs::read_to_string(path).ok()
 }
-
 
 /// 选择安装脚本：prod 用站点最新脚本；非 prod 用随包 sidecar。
 ///
@@ -90,7 +84,6 @@ pub(crate) fn resolve_install_script(
     }
     Ok(script)
 }
-
 
 pub(crate) fn install_script() -> Result<String, String> {
     resolve_install_script(

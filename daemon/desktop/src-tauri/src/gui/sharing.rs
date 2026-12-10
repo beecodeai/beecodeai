@@ -6,18 +6,32 @@
 use std::path::PathBuf;
 use std::time::Duration;
 
-
 use crate::lan_sharing::{
     // 这几个名字在拆分前就没有调用点（main 上同样产生 unused 警告）；保留原样，不在本次顺手清理。
-    decide, enabled_from, in_sharing_range, is_relay_process, sharing_candidates, sharing_range,
-    Facts, SharingState,
+    decide,
+    enabled_from,
+    in_sharing_range,
+    is_relay_process,
     parse_netstat,
-    parse_netstat_listeners, parse_port_choice, parse_portproxy, parse_rule_ports,
-    parse_tasklist_services, port_choice_path, preferred_sharing_port, record_path,
-    service_contains, PortListener, ProxyEntry, PROXY_ADDRESS, PROXY_SERVICE, RELAY_ADDRESS,
+    parse_netstat_listeners,
+    parse_port_choice,
+    parse_portproxy,
+    parse_rule_ports,
+    parse_tasklist_services,
+    port_choice_path,
+    preferred_sharing_port,
+    record_path,
+    service_contains,
+    sharing_candidates,
+    sharing_range,
+    Facts,
+    PortListener,
+    ProxyEntry,
+    SharingState,
+    PROXY_ADDRESS,
+    PROXY_SERVICE,
+    RELAY_ADDRESS,
 };
-
-
 
 mod firewall;
 mod helper;
@@ -28,7 +42,6 @@ mod tests;
 const RULE_PREFIX: &str = "BeeCodeAI-";
 
 const ELEVATED_TIMEOUT: Duration = Duration::from_secs(120);
-
 
 pub use crate::platform::sharing::SharingStatus;
 
@@ -45,16 +58,13 @@ fn deployment() -> String {
     crate::desktop::paths::deployment_or_prod()
 }
 
-
 fn rule_name(deployment: &str, port: u16) -> String {
     format!("{RULE_PREFIX}{deployment}-{port}")
 }
 
-
 pub fn status() -> SharingStatus {
     read_status()
 }
-
 
 /// 提权执行自身 sharing <verb>：提权进程没有可回传的 stdout，结果走 --result-file。
 ///
@@ -77,12 +87,10 @@ fn elevate_sharing(extra: &[String]) -> Result<SharingStatus, String> {
     Ok(read_status())
 }
 
-
 #[cfg(not(windows))]
 fn elevate_sharing(_extra: &[String]) -> Result<SharingStatus, String> {
     Err("只有 Windows 需要端口共享".to_owned())
 }
-
 
 /// 开启共享：只建转发规则与放行，不等服务端、不重启服务端。
 ///
@@ -91,7 +99,6 @@ fn elevate_sharing(_extra: &[String]) -> Result<SharingStatus, String> {
 pub fn enable() -> Result<SharingStatus, String> {
     elevate_sharing(&["enable".to_owned(), "--deployment".to_owned(), deployment()])
 }
-
 
 /// 关闭共享：助手按活动侧车和本部署规则名清端口，侧车丢了也能清干净。
 pub fn disable() -> Result<SharingStatus, String> {
@@ -102,11 +109,9 @@ pub fn disable() -> Result<SharingStatus, String> {
     ])
 }
 
-
 pub fn start_iphlpsvc() -> Result<SharingStatus, String> {
     elevate_sharing(&["start-iphlpsvc".to_owned()])
 }
-
 
 /// 提权助手入口：执行一个 sharing 动作，结果写 --result-file，返回进程退出码。
 ///
@@ -145,9 +150,9 @@ pub fn run_helper(action: crate::cli::SharingAction, result_file: Option<PathBuf
 }
 
 // 拆到子模块后，其他模块仍按 sharing::<名字> 引用（cli.rs、gui/mod.rs 与 tests）：在根上重导出。
+pub(crate) use firewall::*;
 #[cfg(windows)]
 pub(crate) use helper::{
     helper_disable, helper_enable, helper_purge, helper_start_iphlpsvc, purge_elevated,
 };
-pub(crate) use firewall::*;
 pub(crate) use records::*;

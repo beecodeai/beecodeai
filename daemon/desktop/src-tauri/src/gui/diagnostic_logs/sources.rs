@@ -24,7 +24,6 @@ pub(crate) fn logs_dir(code: &str) -> Option<PathBuf> {
     }
 }
 
-
 pub(crate) fn class_rank(name: &str) -> u8 {
     if name.contains("desktop") {
         0
@@ -37,7 +36,6 @@ pub(crate) fn class_rank(name: &str) -> u8 {
     }
 }
 
-
 pub(crate) fn stream_rank(name: &str) -> u8 {
     if name.contains(".out.") {
         0
@@ -47,7 +45,6 @@ pub(crate) fn stream_rank(name: &str) -> u8 {
         2
     }
 }
-
 
 pub(crate) fn file_title(name: &str) -> String {
     let label = match class_rank(name) {
@@ -59,11 +56,9 @@ pub(crate) fn file_title(name: &str) -> String {
     format!("{label} · {name}")
 }
 
-
 pub(crate) fn file_order(name: &str) -> (u8, u8, String) {
     (class_rank(name), stream_rank(name), name.to_owned())
 }
-
 
 pub(crate) fn list_log_files(dir: &Path) -> Vec<String> {
     let mut names = Vec::new();
@@ -84,7 +79,6 @@ pub(crate) fn list_log_files(dir: &Path) -> Vec<String> {
     names.sort_by(|left, right| file_order(left).cmp(&file_order(right)));
     names
 }
-
 
 pub(crate) fn read_file_segments(code: &str) -> Vec<RawSegment> {
     let Some(dir) = logs_dir(code) else {
@@ -140,7 +134,6 @@ pub(crate) fn read_file_segments(code: &str) -> Vec<RawSegment> {
 
 // ─── 来源：Docker ────────────────────────────────────────────────────────
 
-
 /// 执行一段 POSIX shell：Windows 走 WSL，其它平台走 /bin/sh。
 pub(crate) fn shell_command(script: &str) -> Command {
     #[cfg(windows)]
@@ -157,7 +150,6 @@ pub(crate) fn shell_command(script: &str) -> Command {
     }
 }
 
-
 /// 一次 docker info 探测：不重试、不启动 Docker。读日志不需要等它就绪。
 pub(crate) fn docker_probe() -> Result<(), String> {
     let script = concat!(
@@ -169,12 +161,10 @@ pub(crate) fn docker_probe() -> Result<(), String> {
     collect_window(shell_command(script), PROBE_TIMEOUT).map(|_| ())
 }
 
-
 pub(crate) enum DockerLogError {
     Missing,
     Failed(String),
 }
-
 
 pub(crate) fn docker_logs(container: &str) -> Result<Window, DockerLogError> {
     let script = format!(
@@ -192,13 +182,11 @@ pub(crate) fn docker_logs(container: &str) -> Result<Window, DockerLogError> {
     }
 }
 
-
 /// 读 Docker 日志前的环境判定。抽成可注入结构：WSL 停止分支不依赖 Windows 真机也能覆盖。
 pub(crate) struct DockerEnv {
     pub(crate) wsl_stopped: bool,
     pub(crate) installed: bool,
 }
-
 
 pub(crate) fn read_docker_segments(code: &str) -> (Vec<RawSegment>, Vec<String>) {
     #[cfg(windows)]
@@ -217,7 +205,6 @@ pub(crate) fn read_docker_segments(code: &str) -> (Vec<RawSegment>, Vec<String>)
         docker_logs,
     )
 }
-
 
 pub(crate) fn docker_segments_with(
     code: &str,
@@ -287,13 +274,11 @@ pub(crate) fn docker_segments_with(
 
 // ─── 来源：Linux journald ────────────────────────────────────────────────
 
-
 /// journalctl 没有条目时的占位输出；当作「没有日志」，不当成正文。
 pub(crate) fn is_empty_journal(text: &str) -> bool {
     let trimmed = text.trim();
     trimmed.is_empty() || trimmed == "-- No entries --"
 }
-
 
 #[cfg(target_os = "linux")]
 pub(crate) fn read_journal_segment(code: &str) -> Option<RawSegment> {
@@ -342,7 +327,6 @@ pub(crate) fn read_journal_segment(code: &str) -> Option<RawSegment> {
 }
 
 // ─── 组装 ────────────────────────────────────────────────────────────────
-
 
 pub(crate) fn read_all(code: &str) -> (Vec<RawSegment>, Vec<String>) {
     let mut segments = read_file_segments(code);

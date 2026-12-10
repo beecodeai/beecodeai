@@ -9,8 +9,6 @@ use std::path::{Path, PathBuf};
 
 use super::*;
 
-
-
 fn temp_dir(tag: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!(
         "beecodeai-diagnostic-logs-{}-{tag}",

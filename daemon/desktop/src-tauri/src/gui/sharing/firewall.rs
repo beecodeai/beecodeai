@@ -18,7 +18,6 @@ pub(crate) fn run_capture(program: &str, args: &[&str]) -> Result<std::process::
         .map_err(|error| format!("执行 {program} 失败：{error}"))
 }
 
-
 pub(crate) fn run_hidden(program: &str, args: &[&str]) -> Result<String, String> {
     let output = run_capture(program, args)?;
     if !output.status.success() {
@@ -31,7 +30,6 @@ pub(crate) fn run_hidden(program: &str, args: &[&str]) -> Result<String, String>
     }
     Ok(String::from_utf8_lossy(&output.stdout).trim().to_owned())
 }
-
 
 /// 删掉所有同名防火墙规则。netsh add 会累积重复规则，只删一次会留下仍在生效的规则。
 ///
@@ -67,7 +65,6 @@ pub(crate) fn delete_firewall_rules(name: &str) -> Result<(), String> {
     Err(format!("防火墙规则 {name} 没有清理干净"))
 }
 
-
 /// 映射是否存在：监听 0.0.0.0:<LAN 端口>，目标是 127.0.0.1:<服务端发布端口>。
 ///
 /// 两个端口分开之后，共享规则不再占用服务端发布端口，服务端重启不会丢环回。
@@ -79,12 +76,10 @@ pub(crate) fn contains_mapping(portproxy: &str, listen_port: u16, target_port: u
     })
 }
 
-
 pub(crate) fn portproxy_has_mapping(listen_port: u16) -> Result<bool, String> {
     let text = run_hidden("netsh", &["interface", "portproxy", "show", "v4tov4"])?;
     Ok(contains_mapping(&text, listen_port, server_host_port()))
 }
-
 
 /// 取该端口上的监听及归属：`netstat -ano` 给地址 + PID，`tasklist /svc` 给进程名 + 服务名。
 /// 全程不解析本地化词（`LISTENING`、CSV 字段、服务名都是 ASCII）。
@@ -121,20 +116,17 @@ pub(crate) fn listeners_for(port: u16) -> Result<Vec<Listener>, String> {
     Ok(listeners)
 }
 
-
 pub(crate) fn iphlpsvc_running() -> bool {
     run_capture("sc", &["query", "iphlpsvc"])
         .map(|output| String::from_utf8_lossy(&output.stdout).contains("RUNNING"))
         .unwrap_or(false)
 }
 
-
 #[cfg(windows)]
 pub(crate) struct FirewallFacts {
     allowed: bool,
     blocked: bool,
 }
-
 
 /// 读防火墙事实：本部署的放行规则是否存在且启用、是否有针对本程序的启用 Block 规则。
 ///
@@ -223,7 +215,6 @@ pub(crate) fn firewall_facts(rule: &str) -> Result<FirewallFacts, String> {
     result
 }
 
-
 /// 按防火墙规则名找回本部署的共享端口（侧车丢了时用）。
 ///
 /// 规则名带部署代号和端口，是本部署唯一带名字的规则身份。
@@ -235,7 +226,6 @@ pub(crate) fn firewall_rule_ports(deployment: &str) -> Result<Vec<u16>, String> 
     )?;
     Ok(parse_rule_ports(&listing, deployment))
 }
-
 
 #[cfg(windows)]
 pub(crate) fn read_status() -> SharingStatus {
@@ -322,7 +312,6 @@ pub(crate) fn read_status() -> SharingStatus {
     status
 }
 
-
 #[cfg(not(windows))]
 pub(crate) fn read_status() -> SharingStatus {
     SharingStatus {
@@ -332,7 +321,6 @@ pub(crate) fn read_status() -> SharingStatus {
     }
 }
 
-
 #[cfg(windows)]
 pub(crate) fn proxy_listen_ports() -> Result<Vec<u16>, String> {
     let text = run_hidden("netsh", &["interface", "portproxy", "show", "v4tov4"])?;
@@ -341,7 +329,6 @@ pub(crate) fn proxy_listen_ports() -> Result<Vec<u16>, String> {
         .map(|entry| entry.listen_port)
         .collect())
 }
-
 
 #[cfg(windows)]
 pub(crate) fn remove_proxy(port: u16) -> Result<String, String> {
@@ -357,7 +344,6 @@ pub(crate) fn remove_proxy(port: u16) -> Result<String, String> {
         ],
     )
 }
-
 
 #[cfg(windows)]
 pub(crate) fn remove_firewall_rule(name: &str) -> Result<String, String> {

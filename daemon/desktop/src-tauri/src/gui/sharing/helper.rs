@@ -17,8 +17,8 @@ use crate::lan_sharing::{
 
 #[cfg(windows)]
 use super::firewall::{
-    delete_firewall_rules, firewall_rule_ports, iphlpsvc_running, listeners_for, proxy_listen_ports,
-    read_status, remove_firewall_rule, remove_proxy, run_hidden, FirewallFacts,
+    delete_firewall_rules, firewall_rule_ports, iphlpsvc_running, listeners_for,
+    proxy_listen_ports, read_status, remove_firewall_rule, remove_proxy, run_hidden, FirewallFacts,
 };
 #[cfg(windows)]
 use super::records::{
@@ -26,11 +26,11 @@ use super::records::{
     write_record, PortEnvironment, PortOwner,
 };
 #[cfg(windows)]
-use crate::lan_sharing::SharingRecord;
+use super::*;
 #[cfg(windows)]
 use super::{deployment, elevate_sharing, rule_name, server_host_port};
 #[cfg(windows)]
-use super::*;
+use crate::lan_sharing::SharingRecord;
 
 /// 提权助手：建规则。显式端口严格只用它；省略时在共享段内自动选。
 #[cfg(windows)]
@@ -80,7 +80,6 @@ pub fn helper_enable(port: Option<u16>, deployment: &str) -> Result<(), String> 
     install_sharing(chosen, target, deployment, &environment, remember)
 }
 
-
 /// 自动选端口：活动侧车 → 本部署规则 → 选择文件 → 首选起段内顺延。
 ///
 /// 只跳过真正被占用的端口；端口上的监听若归 IP Helper 且转发目标就是本机服务端，
@@ -119,14 +118,12 @@ pub(crate) fn select_sharing_port(
         })
 }
 
-
 #[cfg(windows)]
 pub(crate) fn push_candidate(ordered: &mut Vec<u16>, deployment: &str, port: u16) {
     if in_sharing_range(deployment, port) && !ordered.contains(&port) {
         ordered.push(port);
     }
 }
-
 
 /// 建转发与放行，成功后写活动侧车、按需写/删选择文件，并清掉本部署其它端口的旧规则。
 #[cfg(windows)]
@@ -217,7 +214,6 @@ pub(crate) fn install_sharing(
     Ok(())
 }
 
-
 /// 等转发监听归 IP Helper；最多 5 秒。
 #[cfg(windows)]
 pub(crate) fn wait_for_iphlpsvc_listener(port: u16) -> Result<bool, String> {
@@ -234,7 +230,6 @@ pub(crate) fn wait_for_iphlpsvc_listener(port: u16) -> Result<bool, String> {
     Ok(false)
 }
 
-
 /// 把一个端口上的本部署规则和转发清干净，并回读确认；失败要报出来（换端口/卸载不能留尾巴）。
 #[cfg(windows)]
 pub(crate) fn clear_port(deployment: &str, port: u16) -> Result<(), String> {
@@ -249,16 +244,17 @@ pub(crate) fn clear_port(deployment: &str, port: u16) -> Result<(), String> {
     Ok(())
 }
 
-
 #[cfg(not(windows))]
 pub fn helper_enable(_port: Option<u16>, _deployment: &str) -> Result<(), String> {
     Err("只有 Windows 需要端口共享".to_owned())
 }
 
-
 /// 要清哪些端口：显式端口 + 活动侧车 + 防火墙规则名找回的端口。
 #[cfg(windows)]
-pub(crate) fn known_sharing_ports(deployment: &str, explicit: Option<u16>) -> Result<Vec<u16>, String> {
+pub(crate) fn known_sharing_ports(
+    deployment: &str,
+    explicit: Option<u16>,
+) -> Result<Vec<u16>, String> {
     let mut ports: Vec<u16> = Vec::new();
     if let Some(port) = explicit {
         ports.push(port);
@@ -276,7 +272,6 @@ pub(crate) fn known_sharing_ports(deployment: &str, explicit: Option<u16>) -> Re
     Ok(ports)
 }
 
-
 #[cfg(windows)]
 pub(crate) fn remove_sharing_ports(deployment: &str, ports: &[u16]) -> Result<(), String> {
     for port in ports {
@@ -285,7 +280,6 @@ pub(crate) fn remove_sharing_ports(deployment: &str, ports: &[u16]) -> Result<()
     remove_record(deployment);
     Ok(())
 }
-
 
 /// 关闭共享：删本部署的规则与转发，保留选择文件（下次开启沿用）。
 ///
@@ -296,12 +290,10 @@ pub fn helper_disable(port: Option<u16>, deployment: &str) -> Result<(), String>
     remove_sharing_ports(deployment, &ports)
 }
 
-
 #[cfg(not(windows))]
 pub fn helper_disable(_port: Option<u16>, _deployment: &str) -> Result<(), String> {
     Ok(())
 }
-
 
 #[cfg(windows)]
 pub fn helper_start_iphlpsvc() -> Result<(), String> {
@@ -312,12 +304,10 @@ pub fn helper_start_iphlpsvc() -> Result<(), String> {
     Err("IP Helper 服务没有启动成功，请在服务里手动启动".to_owned())
 }
 
-
 #[cfg(not(windows))]
 pub fn helper_start_iphlpsvc() -> Result<(), String> {
     Ok(())
 }
-
 
 /// 卸载清理：走提权助手（runas）删规则。
 ///
@@ -328,7 +318,6 @@ pub fn purge_elevated() -> Result<(), String> {
     // 走 sharing purge 子命令，与手工清理同一条路径（助手内直接删，不再 runas）。
     elevate_sharing(&["purge".to_owned(), "--deployment".to_owned(), deployment()]).map(|_| ())
 }
-
 
 /// 卸载清理的执行体：助手已在提权进程里，直接删规则；失败时给出可手动执行的命令。
 ///

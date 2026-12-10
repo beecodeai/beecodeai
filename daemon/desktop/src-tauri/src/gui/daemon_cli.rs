@@ -7,7 +7,6 @@ use std::path::PathBuf;
 use std::process::Stdio;
 use std::time::{Duration, Instant};
 
-
 #[cfg(windows)]
 use crate::desktop::paths::windows_daemon_dir;
 use crate::desktop::paths::{adjacent_daemon, app_root, deployment};
@@ -113,7 +112,10 @@ pub(crate) fn run_daemon_lifecycle(arguments: &[&str], action: &str) -> Result<S
 
 /// 以 runas / 系统授权执行 daemon 命令：提权后的进程无法回传 stdout，用结果文件拿结果。
 #[cfg(any(windows, target_os = "macos"))]
-pub(crate) fn run_daemon_cli_elevated(arguments: &[String], action: &str) -> Result<String, String> {
+pub(crate) fn run_daemon_cli_elevated(
+    arguments: &[String],
+    action: &str,
+) -> Result<String, String> {
     let output = crate::platform::elevate::run_elevated(
         &adjacent_daemon(),
         arguments,
@@ -148,7 +150,10 @@ pub(crate) fn run_daemon_install_elevated(config: Option<&str>) -> Result<String
 }
 
 /// 安装/重启/停止等动作类命令内部会等健康，需要较长的窗口。
-pub(crate) fn run_daemon_cli_with_timeout(arguments: &[&str], timeout: Duration) -> Result<String, String> {
+pub(crate) fn run_daemon_cli_with_timeout(
+    arguments: &[&str],
+    timeout: Duration,
+) -> Result<String, String> {
     // 注入 host 自身路径供 daemon install 注册/比较任务（父提案 §5.5）。
     let mut command = hidden_command(adjacent_daemon().as_os_str());
     command.args(arguments);
@@ -391,7 +396,6 @@ pub(crate) fn installed_daemon_build_id() -> Option<String> {
     }
     value
 }
-
 
 #[cfg(test)]
 mod tests {

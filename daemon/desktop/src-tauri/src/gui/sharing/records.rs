@@ -18,19 +18,16 @@ pub(crate) struct Listener {
     pub(crate) service: Option<String>,
 }
 
-
 pub(crate) fn local_app_data() -> PathBuf {
     std::env::var("LOCALAPPDATA")
         .map(PathBuf::from)
         .unwrap_or_else(|_| std::env::temp_dir())
 }
 
-
 /// 侧车按部署隔离：同机两个部署各写各的，互不覆盖。
 pub(crate) fn sidecar_path(deployment: &str) -> PathBuf {
     record_path(&local_app_data().join("BeeCodeAI"), deployment)
 }
-
 
 pub(crate) fn read_record(deployment: &str) -> Option<SharingRecord> {
     let text = std::fs::read_to_string(sidecar_path(deployment)).ok()?;
@@ -38,7 +35,6 @@ pub(crate) fn read_record(deployment: &str) -> Option<SharingRecord> {
     // 文件按代号命名，内容也必须是同一个代号；不一致按未知来源忽略。
     (record.deployment == deployment).then_some(record)
 }
-
 
 pub(crate) fn write_record(record: &SharingRecord) -> Result<(), String> {
     let path = sidecar_path(&record.deployment);
@@ -49,22 +45,18 @@ pub(crate) fn write_record(record: &SharingRecord) -> Result<(), String> {
     std::fs::write(&path, text).map_err(|error| error.to_string())
 }
 
-
 pub(crate) fn remove_record(deployment: &str) {
     let _ = std::fs::remove_file(sidecar_path(deployment));
 }
-
 
 pub(crate) fn port_choice_path_for(deployment: &str) -> PathBuf {
     port_choice_path(&local_app_data().join("BeeCodeAI"), deployment)
 }
 
-
 pub(crate) fn read_port_choice(deployment: &str) -> Option<SharingPortChoice> {
     let text = std::fs::read_to_string(port_choice_path_for(deployment)).ok()?;
     parse_port_choice(&text, deployment)
 }
-
 
 /// 选中值等于首选就删文件（没有文件 = 首选）；临时文件 + rename，避免半截文件。
 /// 写失败不阻断本次共享：本次仍用选中端口，下次没有文件就回首选。
@@ -90,11 +82,9 @@ pub(crate) fn write_port_choice(deployment: &str, port: u16) {
     }
 }
 
-
 pub(crate) fn remove_port_choice(deployment: &str) {
     let _ = std::fs::remove_file(port_choice_path_for(deployment));
 }
-
 
 /// 一次采集的端口环境：监听表、portproxy 表、本部署的规则端口。
 ///
@@ -106,7 +96,6 @@ pub(crate) struct PortEnvironment {
     /// 活动侧车记录的端口：侧车在、规则被删时仍然能认出这个端口是本部署的。
     pub(crate) record_port: Option<u16>,
 }
-
 
 impl PortEnvironment {
     pub(crate) fn collect(deployment: &str) -> Result<Self, String> {
@@ -142,7 +131,12 @@ impl PortEnvironment {
     /// 端口能不能给本部署建转发：空着，或本部署上一轮留下的（监听归 iphlpsvc、目标指向本机服务端）。
     ///
     /// 显式 `--port` 重复执行走同一条判定：本部署自己的规则接管，别人的监听/转发直接失败。
-    pub(crate) fn usable(&self, port: u16, target: u16, is_iphlpsvc: &mut dyn FnMut(u32) -> bool) -> bool {
+    pub(crate) fn usable(
+        &self,
+        port: u16,
+        target: u16,
+        is_iphlpsvc: &mut dyn FnMut(u32) -> bool,
+    ) -> bool {
         if port == 0 || port == target {
             return false;
         }
@@ -167,13 +161,11 @@ impl PortEnvironment {
     }
 }
 
-
 /// `tasklist` 查询结果缓存：判断端口上的监听是不是 IP Helper 持有的。
 #[derive(Default)]
 pub(crate) struct PortOwner {
     cache: std::collections::BTreeMap<u32, Option<String>>,
 }
-
 
 impl PortOwner {
     pub(crate) fn is_iphlpsvc(&mut self, pid: u32) -> bool {

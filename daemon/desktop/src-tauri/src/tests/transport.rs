@@ -2,8 +2,8 @@
 //!
 //! 来源：拆分前的 `src/tests.rs` 第 477–644 行，逐行搬移，未改断言。
 
-use std::time::Duration;
 use crate::desktop::http::Transport;
+use std::time::Duration;
 
 use super::{connection, valid_token, Scripted, ScriptedTransport};
 
@@ -37,7 +37,6 @@ fn ureq_transport_ignores_proxy_env_for_loopback() {
     assert!(body.contains("\"status\":\"ok\""));
     let _ = server.join();
 }
-
 
 #[test]
 fn ureq_transport_applies_whole_request_timeout() {
@@ -73,7 +72,6 @@ fn ureq_transport_applies_whole_request_timeout() {
     let _ = server.join();
 }
 
-
 #[cfg(windows)]
 #[test]
 fn windows_command_line_quotes_backslashes_and_quotes_for_round_trip() {
@@ -88,7 +86,6 @@ fn windows_command_line_quotes_backslashes_and_quotes_for_round_trip() {
 }
 
 // ─── desktop/sync 合同 fixture（与 server test 同一份，禁止分叉）─────────
-
 
 #[test]
 fn host_sync_contract_fixture_drives_client() {

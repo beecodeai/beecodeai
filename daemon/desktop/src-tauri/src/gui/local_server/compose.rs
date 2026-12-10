@@ -42,18 +42,15 @@ $DOCKER compose --project-directory "$DIR" --env-file "$ENV" -p "beecodeai-{depl
     )
 }
 
-
 pub(crate) fn compose_script(action: &str) -> String {
     compose_script_for(&deployment(), action)
 }
-
 
 #[derive(PartialEq)]
 pub(crate) enum ComposeOutcome {
     Done,
     NotInstalled,
 }
-
 
 /// 跑一条 POSIX shell 脚本（Windows 走 WSL），返回退出码与 stderr。
 pub(crate) fn run_script(script: &str) -> Result<(i32, String), String> {
@@ -78,7 +75,6 @@ pub(crate) fn run_script(script: &str) -> Result<(i32, String), String> {
     ))
 }
 
-
 /// Windows 启动链路的 Docker 准备结果。
 #[cfg(windows)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -92,7 +88,6 @@ pub(crate) enum DockerReady {
     /// 环境能托管，但这次没启动起来：按普通失败处理。
     StartFailed,
 }
-
 
 /// 启动前的环境判定：不能为了「让 Docker 起来」去重启 WSL，也不裸起无人托管的 dockerd。
 #[cfg(windows)]
@@ -111,7 +106,6 @@ pub(crate) fn wsl_systemd_missing() -> bool {
         })
         .unwrap_or(false)
 }
-
 
 /// 启动本机服务前准备 Docker：能用就不动；不能托管就报「环境不支持」。
 #[cfg(windows)]
@@ -151,7 +145,6 @@ pub(crate) fn ensure_docker_running() -> DockerReady {
     }
 }
 
-
 pub(crate) fn run_compose(action: &str) -> Result<ComposeOutcome, String> {
     let (code, stderr) = run_script(&compose_script(action))?;
     match code {
@@ -165,7 +158,6 @@ pub(crate) fn run_compose(action: &str) -> Result<ComposeOutcome, String> {
         }),
     }
 }
-
 
 /// 等 health 就绪；地址读法与 read_status 一致（两条 env 路径、两个键名）。
 pub(crate) fn wait_ready(timeout: Duration) -> Result<(), String> {
@@ -188,14 +180,12 @@ pub(crate) fn wait_ready(timeout: Duration) -> Result<(), String> {
     }
 }
 
-
 /// 停止本机服务端：停容器，保留容器与数据卷；没装过等于已经是停止状态。
 #[tauri::command(async)]
 pub fn local_server_stop() -> Result<LocalServerStatus, String> {
     run_compose("stop")?;
     Ok(read_status(detect()))
 }
-
 
 /// 启动本机服务端：按 compose 声明的终态拉起，等 health 就绪才返回。
 #[tauri::command(async)]
@@ -206,14 +196,19 @@ pub fn local_server_start() -> Result<LocalServerStatus, CommandError> {
     // 免得用户在一台没装过的机器上先看到一条 Docker 环境错误。
     if read_env_text()
         .map(|text| parse_env(&text))
-        .is_none_or(|vars| first_value(&vars, &["INSTALLED_BUILD_ID"]).is_none_or(|id| id.is_empty()))
+        .is_none_or(|vars| {
+            first_value(&vars, &["INSTALLED_BUILD_ID"]).is_none_or(|id| id.is_empty())
+        })
     {
         return Ok(read_status(detect()));
     }
     #[cfg(windows)]
     match ensure_docker_running() {
         DockerReady::EnvUnsupported => {
-            return Err(CommandError::new(ENV_UNSUPPORTED_TOKEN, ENV_UNSUPPORTED_TEXT))
+            return Err(CommandError::new(
+                ENV_UNSUPPORTED_TOKEN,
+                ENV_UNSUPPORTED_TEXT,
+            ))
         }
         DockerReady::StartFailed => {
             return Err(CommandError::new(

@@ -17,9 +17,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 use tauri::Manager;
 
 use crate::desktop::http::{Transport, UreqTransport};
-use crate::desktop::paths::{
-    data_root_for, deployment, quit_marker_path,
-};
+use crate::desktop::paths::{data_root_for, deployment, quit_marker_path};
 use crate::desktop::probe::{probe_local_daemon, LocalDaemonStatus};
 #[cfg(windows)]
 use crate::desktop::settings;
@@ -46,11 +44,11 @@ pub(crate) use desktop_io::{pick_save_path, validate_http_url};
 #[cfg(windows)]
 use daemon_cli::{ensure_daemon_seed, write_autostart_registry};
 use daemon_commands::start_configured_daemon;
+#[cfg(windows)]
+use window::additional_browser_args;
 use window::{
     clamp_window_to_work_area, quit_daemon, show_main_window, MIN_INNER_HEIGHT, MIN_INNER_WIDTH,
 };
-#[cfg(windows)]
-use window::additional_browser_args;
 
 static STARTUP_ERROR: OnceLock<Mutex<Option<String>>> = OnceLock::new();
 static LIFECYCLE_LOCK: OnceLock<Mutex<()>> = OnceLock::new();
@@ -142,7 +140,6 @@ fn device_name() -> String {
     normalize_device_name(&hostname())
 }
 
-
 static SHARING_BUSY: AtomicBool = AtomicBool::new(false);
 
 #[tauri::command(async)]
@@ -185,7 +182,6 @@ async fn local_server_sharing_start_iphlpsvc() -> Result<sharing::SharingStatus,
     SHARING_BUSY.store(false, Ordering::SeqCst);
     joined?
 }
-
 
 pub fn run(start_hidden: bool) {
     if manual_open_clears_quit_marker(start_hidden) {
@@ -348,13 +344,18 @@ pub fn run(start_hidden: bool) {
         });
 }
 
-
 #[cfg(test)]
 mod tests {
     #[test]
     fn device_name_normalizes_hostname() {
-        assert_eq!(super::normalize_device_name(" MacBook-Pro.local "), "MacBook-Pro");
-        assert_eq!(super::normalize_device_name("DESKTOP-8F3K2L"), "DESKTOP-8F3K2L");
+        assert_eq!(
+            super::normalize_device_name(" MacBook-Pro.local "),
+            "MacBook-Pro"
+        );
+        assert_eq!(
+            super::normalize_device_name("DESKTOP-8F3K2L"),
+            "DESKTOP-8F3K2L"
+        );
         assert_eq!(super::normalize_device_name(""), "本机");
         assert_eq!(super::normalize_device_name("  "), "本机");
         assert_eq!(super::normalize_device_name("本机"), "本机");

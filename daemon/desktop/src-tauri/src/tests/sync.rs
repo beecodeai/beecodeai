@@ -2,7 +2,6 @@
 //!
 //! 来源：拆分前的 `src/tests.rs` 第 396–476 行，逐行搬移，未改断言。
 
-
 use super::{connection, valid_token, Scripted, ScriptedTransport};
 
 #[test]
@@ -24,7 +23,6 @@ fn sync_posts_contract_body_and_parses_none() {
     assert_eq!(calls[0].2, attempt.body);
 }
 
-
 #[test]
 fn sync_retries_5xx_then_succeeds() {
     use crate::desktop::sync::post_desktop_sync;
@@ -38,7 +36,6 @@ fn sync_retries_5xx_then_succeeds() {
     assert_eq!(attempt.attempts, 2);
     assert!(matches!(attempt.outcome, Ok(SyncOutcome::None)));
 }
-
 
 #[test]
 fn sync_does_not_retry_contract_4xx() {
@@ -56,7 +53,6 @@ fn sync_does_not_retry_contract_4xx() {
     assert_eq!(error.message, "nope");
 }
 
-
 #[test]
 fn sync_malformed_success_body_is_contract_error() {
     use crate::desktop::sync::post_desktop_sync;
@@ -67,7 +63,6 @@ fn sync_malformed_success_body_is_contract_error() {
     let error = attempt.outcome.expect_err("contract error");
     assert_eq!(error.code, "InvalidEndpointResponse");
 }
-
 
 #[test]
 fn sync_network_error_is_retriable() {
@@ -83,7 +78,6 @@ fn sync_network_error_is_retriable() {
     let error = attempt.outcome.expect_err("network error");
     assert_eq!(error.code, "EndpointUnreachable");
 }
-
 
 #[test]
 fn process_alive_detects_current_and_missing() {

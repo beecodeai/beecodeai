@@ -4,22 +4,13 @@
 
 #![allow(dead_code)]
 
-
 use beecodeai_desktop_protocol::DesktopConnection;
 
-
-
 use crate::desktop::heal::InstallAccount;
-
-
-
-
-
 
 pub(super) fn token() -> String {
     format!("1.{}", "A".repeat(43))
 }
-
 
 pub(super) fn account() -> InstallAccount {
     InstallAccount {
@@ -30,7 +21,6 @@ pub(super) fn account() -> InstallAccount {
     }
 }
 
-
 pub(super) fn connection() -> DesktopConnection {
     DesktopConnection {
         server_url: "http://127.0.0.1:9630".to_owned(),
@@ -38,7 +28,6 @@ pub(super) fn connection() -> DesktopConnection {
         computer_token: token(),
     }
 }
-
 
 pub(super) fn sha256_hex(payload: &[u8]) -> String {
     use sha2::{Digest, Sha256};

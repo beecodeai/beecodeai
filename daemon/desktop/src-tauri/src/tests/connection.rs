@@ -22,7 +22,6 @@ fn deployment_from_data_root_matches_ts_pattern() {
     assert!(deployment_from_data_root(Path::new("/home/u/.beecodeai-")).is_err());
 }
 
-
 #[test]
 fn connection_prefers_valid_root_copy() {
     use crate::desktop::connection::{resolve_connection_from, resolve_desktop_paths};
@@ -50,7 +49,6 @@ fn connection_prefers_valid_root_copy() {
     let _ = std::fs::remove_dir_all(&root_dir);
 }
 
-
 #[test]
 fn connection_falls_back_to_user_config_when_root_missing() {
     use crate::desktop::connection::{resolve_connection_from, resolve_desktop_paths};
@@ -70,7 +68,6 @@ fn connection_falls_back_to_user_config_when_root_missing() {
     assert_eq!(resolved.source, "user");
     let _ = std::fs::remove_dir_all(&root_dir);
 }
-
 
 #[test]
 fn connection_rejects_root_mismatch_without_falling_back() {
@@ -99,7 +96,6 @@ fn connection_rejects_root_mismatch_without_falling_back() {
     assert!(resolve_connection_from(&paths, &root_dir).is_err());
     let _ = std::fs::remove_dir_all(&root_dir);
 }
-
 
 #[test]
 fn connection_rejects_missing_both() {
