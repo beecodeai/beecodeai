@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process'
 import { decode } from '@toon-format/toon'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { ensureDesktopTimerActive } from '../../src/cli/commands/daemon'
+import { ensureDesktopTimerActive } from '../../src/cli/daemon-platform-linux'
 import { runWithJsonResponse } from './run-cli-test-helpers'
 
 vi.mock('node:child_process', () => ({

@@ -24,6 +24,15 @@ export function parseTaskId(value: string): number {
   return id
 }
 
+export function parseDeploymentPort(raw: string | undefined): number | undefined {
+  if (raw === undefined) return undefined
+  const parsed = Number(raw)
+  if (!Number.isInteger(parsed) || parsed < 1 || parsed > 65535) {
+    throw invalidParams(`invalid --port "${raw}"`)
+  }
+  return parsed
+}
+
 /** Runtime 类型候选的单一真源：daemon runtime manifest。帮助与本地校验共用。 */
 export const RUNTIME_TYPE_NAMES = MANAGED_RUNTIME_TYPES
 
