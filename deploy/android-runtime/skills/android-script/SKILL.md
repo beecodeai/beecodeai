@@ -51,7 +51,7 @@ Android 10-13 会退出 4，提示需要 Android 14 及以上；不要在低版�
 |---|---|
 | context | App 的 Application Context；getSystemService、getPackageName、getFilesDir 等 |
 | cwd | 你运行 beanshell 时所在的工作目录（CLI process.cwd()） |
-| sleep(ms) | 休眠 |
+| Thread.sleep(ms) | 休眠 |
 | print(...) | 写到 stdout |
 | callbacks | 方案 B 回调桥：callbacks.create(Class, tag)、callbacks.poll(ms)、callbacks.close() |
 
@@ -66,12 +66,12 @@ Android 10-13 会退出 4，提示需要 Android 14 及以上；不要在低版�
 ## BLE / 抽象类回调（方案 B）
 
 ~~~java
-var scanner = context.getSystemService(android.content.Context.BLUETOOTH_SERVICE).getAdapter().getBluetoothLeScanner();
-var cb = callbacks.create(Class.forName("android.bluetooth.le.ScanCallback"), "scan");
+scanner = context.getSystemService(android.content.Context.BLUETOOTH_SERVICE).getAdapter().getBluetoothLeScanner();
+cb = (android.bluetooth.le.ScanCallback) callbacks.create(Class.forName("android.bluetooth.le.ScanCallback"), "scan");
 scanner.startScan(null, null, cb);
 
 for (int i = 0; i < 20; i++) {
-    var e = callbacks.poll(1000);
+    e = callbacks.poll(1000);
     if (e == null) continue;
     print(e.tag + "." + e.method + " " + e.args);
     if (e.method.equals("onScanResult")) break;
@@ -108,7 +108,7 @@ print("cwd=" + dir.getAbsolutePath());
 
 for (int i = 0; i < 3; i++) {
     print("tick " + i);
-    sleep(500);
+    Thread.sleep(500);
 }
 ~~~
 
