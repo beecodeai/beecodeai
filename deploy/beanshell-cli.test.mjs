@@ -128,17 +128,21 @@ test('Timeout 退出 5', async () => {
 	)
 })
 
-test('501 退出 4，并提示 Android 14+', async () => {
+test('501 退出 4，并提示 Android 14+；--json 输出控制面错误', async () => {
+	const payload = { code: 'Unsupported', message: '需要 Android 14 及以上' }
 	await withControl(
 		(_request, response) => {
 			response.writeHead(501, { 'content-type': 'application/json' })
-			response.end(JSON.stringify({ code: 'Unsupported', message: '需要 Android 14 及以上' }))
+			response.end(JSON.stringify(payload))
 		},
 		async (home, env, codefile) => {
 			await assert.rejects(
 				main(['run', codefile], env, fakeIo().io),
 				(error) => error instanceof CliError && error.exitCode === 4 && /Android 14/.test(error.message),
 			)
+			const json = fakeIo()
+			assert.equal(await main(['run', codefile, '--json'], env, json.io), 4)
+			assert.equal(json.output.join(''), JSON.stringify(payload) + '\n')
 		},
 	)
 })

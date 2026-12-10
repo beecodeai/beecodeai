@@ -56,11 +56,15 @@ public final class ScriptCallbackBridge {
         };
         synchronized (GENERATION_LOCK) {
             try {
+                long startedAt = System.currentTimeMillis();
                 Log.i(TAG, "create proxy for " + type.getName() + " tag=" + eventTag);
-                return ProxyBuilder.forClass(type)
+                Object proxy = ProxyBuilder.forClass(type)
                         .handler(handler)
                         .dexCache(dexCache)
                         .build();
+                Log.i(TAG, "created proxy for " + type.getName() + " in "
+                        + (System.currentTimeMillis() - startedAt) + "ms");
+                return proxy;
             } catch (Throwable error) {
                 throw new IllegalStateException("cannot create callback proxy for " + type.getName(), error);
             }

@@ -157,7 +157,10 @@ function failFromResponse(status, body) {
 	const code = typeof body?.code === 'string' ? body.code : 'UnknownError'
 	const message = typeof body?.message === 'string' && body.message ? body.message : '控制面返回 HTTP ' + status
 	if (code === 'Unsupported' || status === 501) {
-		throw new CliError(message + '（需要 Android 14 及以上）', EXIT_UNSUPPORTED)
+		throw new CliError(
+			message.includes('Android 14') ? message : message + '（需要 Android 14 及以上）',
+			EXIT_UNSUPPORTED,
+		)
 	}
 	if (code === 'ScriptUnavailable' || status === 503) {
 		throw new CliError(message + '：等 1-2 秒重试；持续不可用请用户重启本机服务', EXIT_UNSUPPORTED)
@@ -196,7 +199,15 @@ export async function main(argv, env = process.env, io = process) {
 	const code = readFileSync(args.codefile, 'utf8')
 	const discovery = readDiscovery(discoveryPath(env.HOME || homedir()))
 	const { status, body } = await request(discovery, { code, cwd: process.cwd(), timeoutMs: args.timeoutMs }, args.timeoutMs)
-	if (status >= 400) failFromResponse(status, body)
+	if (status >= 400) {
+		if (args.json) {
+			io.stdout.write(JSON.stringify(body) + '\n')
+			if (status === 400) return EXIT_USAGE
+			if (status === 401) return EXIT_UNREACHABLE
+			return EXIT_UNSUPPORTED
+		}
+		failFromResponse(status, body)
+	}
 	if (args.json) {
 		io.stdout.write(JSON.stringify(body) + '\n')
 	} else {
