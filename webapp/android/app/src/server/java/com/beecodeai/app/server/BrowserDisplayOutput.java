@@ -1,10 +1,6 @@
 package com.beecodeai.app.server;
 
 import android.graphics.Bitmap;
-import android.graphics.Canvas;
-import android.graphics.Color;
-import android.graphics.Paint;
-import android.graphics.PorterDuff;
 import android.graphics.SurfaceTexture;
 import android.opengl.EGL14;
 import android.opengl.EGLConfig;
@@ -23,9 +19,6 @@ import android.view.Surface;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.nio.FloatBuffer;
-import java.text.SimpleDateFormat;
-import java.util.Date;
-import java.util.Locale;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 
@@ -43,7 +36,6 @@ final class BrowserDisplayOutput implements SurfaceTexture.OnFrameAvailableListe
     /** 空闲时不送帧，只按这个间隔醒来检查有没有新帧（取帧本身不产生可测的 CPU 增量）。 */
     private static final long IDLE_INTERVAL_MS = 20;
     private static final int WATERMARK_MARGIN_PX = 6;
-    private static final float WATERMARK_TEXT_RATIO = 0.025f;
     private static final long POLL_MS = 10;
 
     private final int width;
@@ -84,13 +76,8 @@ final class BrowserDisplayOutput implements SurfaceTexture.OnFrameAvailableListe
     private final float[] texMatrix = new float[16];
     private FloatBuffer videoQuad;
     private FloatBuffer overlayQuad;
-    private Bitmap overlayBitmap;
-    private Canvas overlayCanvas;
-    private Paint overlayPaint;
-    /** 送帧热路径：格式化和日期对象缓存复用，不每帧新建。 */
-    private final SimpleDateFormat timeFormat = new SimpleDateFormat("HH:mm:ss", Locale.CHINA);
-    private final Date timeValue = new Date();
-    private String overlayText = "";
+    /** 右下角的采集时间水印；只在时间变化时重绘位图。 */
+    private final BrowserWatermark watermark;
     private long contentWallTime;
     private long contentElapsed;
     private long pumpsInWindow;
@@ -100,6 +87,7 @@ final class BrowserDisplayOutput implements SurfaceTexture.OnFrameAvailableListe
     private BrowserDisplayOutput(int width, int height, Handler listenHandler) {
         this.width = width;
         this.height = height;
+        this.watermark = new BrowserWatermark(width);
         this.listenHandler = listenHandler;
         this.glThread = new Thread(this::run, "bee-browser-gl");
         this.glThread.setDaemon(true);
@@ -393,15 +381,12 @@ final class BrowserDisplayOutput implements SurfaceTexture.OnFrameAvailableListe
 
     private void drawOverlay() {
         // 只显示这一帧的采集时间：页面不动时时间不跳，避免让人误以为画面在动。
-        timeValue.setTime(contentWallTime);
-        String text = timeFormat.format(timeValue);
-        if (!text.equals(overlayText)) {
-            overlayText = text;
-            uploadOverlay(text);
-        }
-        if (overlayBitmap == null) return;
-        int bw = overlayBitmap.getWidth();
-        int bh = overlayBitmap.getHeight();
+        Bitmap updated = watermark.refresh(contentWallTime);
+        if (updated != null) uploadOverlay(updated);
+        Bitmap overlay = watermark.bitmap();
+        if (overlay == null) return;
+        int bw = overlay.getWidth();
+        int bh = overlay.getHeight();
         // 右下角、贴紧边角；边距按像素算，保证整行字都在帧内。
         float marginX = 2f * WATERMARK_MARGIN_PX / width;
         float marginY = 2f * WATERMARK_MARGIN_PX / height;
@@ -437,47 +422,14 @@ final class BrowserDisplayOutput implements SurfaceTexture.OnFrameAvailableListe
         GLES20.glDisable(GLES20.GL_BLEND);
     }
 
-    private void uploadOverlay(String text) {
-        float textSize = Math.max(16f, width * WATERMARK_TEXT_RATIO);
-        if (overlayPaint == null) {
-            overlayPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-            overlayPaint.setTextSize(textSize);
-        }
-        Paint paint = overlayPaint;
-        Paint.FontMetrics metrics = paint.getFontMetrics();
-        // 底板按字形行高收：只留一点内边距，不做成一块比字高一倍的灰砖。
-        int pad = Math.round(textSize * 0.15f);
-        int lineHeight = Math.round(metrics.descent - metrics.ascent);
-        int bw = (int) Math.ceil(paint.measureText(text)) + pad * 2;
-        int bh = lineHeight + Math.round(textSize * 0.3f);
-        if (overlayBitmap == null || overlayBitmap.getWidth() != bw || overlayBitmap.getHeight() != bh) {
-            overlayBitmap = Bitmap.createBitmap(Math.max(1, bw), Math.max(1, bh), Bitmap.Config.ARGB_8888);
-            overlayCanvas = new Canvas(overlayBitmap);
-        } else {
-            // 尺寸没变就复用同一块位图和画布：每秒换一块新 bitmap 只带来 GC 抖动。
-            overlayCanvas.setBitmap(overlayBitmap);
-        }
-        Canvas canvas = overlayCanvas;
-        // 基线按 FontMetrics 居中：用 bounds.height()/2 会把字形底部推出位图、被切平。
-        float baseline = bh / 2f - (metrics.ascent + metrics.descent) / 2f;
-        // 先清空再铺底：复用同一块位图时 SRC_OVER 的底色只会把上一秒的数字压暗，
-        // 旧数字不会消失（宽度相同的两秒会叠字），底板也会一秒比一秒深。
-        canvas.drawColor(0, PorterDuff.Mode.CLEAR);
-        // 极淡底色（15%）+ 白字黑描边：纯白页面也能读，又不至于糊一块灰。
-        canvas.drawColor(0x26000000);
-        paint.setStyle(Paint.Style.STROKE);
-        paint.setStrokeWidth(Math.max(2f, textSize * 0.12f));
-        paint.setColor(Color.BLACK);
-        canvas.drawText(text, pad, baseline, paint);
-        paint.setStyle(Paint.Style.FILL);
-        paint.setColor(Color.WHITE);
-        canvas.drawText(text, pad, baseline, paint);
+    /** 把水印位图传到 GL 纹理；位图内容由 {@link BrowserWatermark} 负责。 */
+    private void uploadOverlay(Bitmap overlay) {
         GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, overlayTexture);
         GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MIN_FILTER, GLES20.GL_LINEAR);
         GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MAG_FILTER, GLES20.GL_LINEAR);
         GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_S, GLES20.GL_CLAMP_TO_EDGE);
         GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_T, GLES20.GL_CLAMP_TO_EDGE);
-        GLUtils.texImage2D(GLES20.GL_TEXTURE_2D, 0, overlayBitmap, 0);
+        GLUtils.texImage2D(GLES20.GL_TEXTURE_2D, 0, overlay, 0);
     }
 
     private static int buildProgram(String vertex, String fragment) {
