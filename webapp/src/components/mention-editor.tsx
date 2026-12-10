@@ -813,8 +813,8 @@ export const MentionEditor = forwardRef<MentionEditorRef, MentionEditorProps>(
       ensureLongTextPasteSeparator: () => {
         if (!editor) return
         const { $from } = editor.state.selection
-        const textBefore = $from.parent.textContent.slice(0, $from.parentOffset)
-        if (!textBefore.trim()) return
+        // 只看段落里光标之前有没有内容（文字或已插入的附件节点，附件不算 textContent）
+        if ($from.parentOffset === 0) return
         // 另起一段，附件链接从新段落开始；任务标题才能稳定取第一行
         editor.chain().splitBlock().run()
       },
