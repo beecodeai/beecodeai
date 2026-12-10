@@ -34,6 +34,7 @@ final class ScriptRuntime {
             public void onConnected(ManagedProcess source, IBinder next) {
                 binder = next;
                 lost = false;
+                ScriptRuntime.this.process.resetRebindBudget();
                 Log.i(TAG, "script service connected");
             }
 

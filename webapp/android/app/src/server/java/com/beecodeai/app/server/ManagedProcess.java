@@ -209,4 +209,9 @@ final class ManagedProcess {
     boolean isRebinding() {
         return rebinding;
     }
+
+    /** 子进程已经成功连上：把「只重拉一次」的预算还回去；脚本引擎每次超时重启需要一次新预算。 */
+    void resetRebindBudget() {
+        rebinds = 0;
+    }
 }
