@@ -5,7 +5,6 @@ import android.app.Service;
 import android.content.Context;
 import android.graphics.Point;
 import android.hardware.display.VirtualDisplay;
-import android.media.ImageReader;
 import android.media.MediaCodec;
 import android.media.MediaFormat;
 import android.util.Log;
