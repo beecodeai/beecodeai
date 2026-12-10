@@ -9,7 +9,6 @@ import android.graphics.PixelFormat;
 import android.hardware.display.DisplayManager;
 import android.view.Display;
 import android.hardware.display.VirtualDisplay;
-import android.media.ImageReader;
 import android.media.MediaCodec;
 import android.media.MediaCodecInfo;
 import android.media.MediaFormat;
@@ -156,7 +155,8 @@ public class AgentBrowserService extends Service {
     volatile BrowserViewport viewport;
     Presentation presentation;
     VirtualDisplay virtualDisplay;
-    ImageReader imageReader;
+    /** 画面输出：虚拟屏输出面固定接它，由 GL 线程把最新一帧送进编码器。 */
+    BrowserDisplayOutput displayOutput;
     String instanceToken;
     String devtoolsSocket;
     volatile boolean instanceDead;
