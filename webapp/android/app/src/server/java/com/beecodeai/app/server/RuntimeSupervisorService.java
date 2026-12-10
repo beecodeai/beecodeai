@@ -90,6 +90,9 @@ public class RuntimeSupervisorService extends Service {
     public void onCreate() {
         super.onCreate();
         instance = this;
+        // 清掉上次导出被打断留下的残骸。必须同步跑完再往下走：ipcHost 建立前页面还发不出导出命令。
+        // 不能挪到「服务已运行」回调：导出自己恢复服务时也会走到那里。
+        BackupJob.cleanupResidue(this);
         // 日志轮转：服务启动 60 秒后首检，之后每 24 小时；CPU 唤醒锁保证线程定时等待不被休眠暂停。
         logRotation = ServiceLogRotation.startForService(getFilesDir());
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -136,12 +139,6 @@ public class RuntimeSupervisorService extends Service {
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
         if (intent == null) {
-            // 系统因进程被杀重启前台服务时 intent 为空。上次导出没走完就先收口，
-            // 不要让 START_STICKY 把服务器自动拉起来（和启动页「不自动拉起」的规则一致）。
-            if (BackupJob.onSystemRestart(this)) {
-                stopSelf();
-                return START_NOT_STICKY;
-            }
             return HostMode.DAEMON.equals(HostMode.read(this))
                     ? startDaemonForeground() : startRuntimeForeground();
         }

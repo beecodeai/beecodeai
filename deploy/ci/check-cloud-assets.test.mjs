@@ -31,6 +31,7 @@ test('expectedAssets 覆盖锁里的全部云盘条目，跳过本机构建的 p
 		1 + // ccusage
 		1 + // tzdata
 		1 + // meilisearch
+		lock.libbun.artifacts.length + // libbun：运行时、launcher、ART 宿主
 		lock.vision.models.length +
 		2 // bootstrap：官方 ZIP + 压缩产物
 	assert.equal(assets.length, expectedCount)
@@ -39,6 +40,14 @@ test('expectedAssets 覆盖锁里的全部云盘条目，跳过本机构建的 p
 			(asset) => asset.path === 'meilisearch/' + lock.meilisearch.version + '/' + lock.meilisearch.artifact,
 		),
 	)
+	assert.ok(
+		assets.some(
+			(asset) =>
+				asset.path === 'libbun/' + lock.libbun.version + '/' + lock.libbun.buildId + '/' + lock.libbun.artifacts[0].file,
+		),
+	)
+	// 锁字段拼错时路径会带 undefined，夜间比对就变成「云盘缺少此文件」。
+	assert.ok(assets.every((asset) => !asset.path.includes('undefined')))
 	assert.ok(assets.some((asset) => asset.path.startsWith('bootstrap/')))
 	assert.ok(!assets.some((asset) => asset.path.startsWith('prebuilt/')))
 })

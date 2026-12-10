@@ -141,7 +141,7 @@ final class RuntimeBoot {
                     callbacks.onStateChanged();
                 }
             }
-            BackupJob.onServerRunning(context);
+            BackupJob.onServerRunning();
             RuntimeState.setServer(RuntimeState.SERVER_RUNNING, RuntimeState.runningDetail());
             RuntimeLog.write(log, "server ready on 127.0.0.1:" + RuntimePorts.current().server
                     + " (ready=" + ready + "), bootstrap code " + RuntimeState.bootstrapCode);

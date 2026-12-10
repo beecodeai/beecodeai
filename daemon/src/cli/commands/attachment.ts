@@ -12,6 +12,7 @@ import { pipeline } from 'node:stream/promises'
 import type { Command } from 'commander'
 import {
   ATTACHMENT_READ_MAX_BYTES,
+  ATTACHMENT_UPLOAD_MAX_BYTES,
   attachmentReadTooLargeMessage,
 } from '../../attachment-limits.js'
 import { attachmentDownloadPath, attachmentRelativePath } from '../../utils/attachment-ref.js'
@@ -19,6 +20,9 @@ import { parseAttachmentError, uploadAttachment } from '../attachment-transfer'
 import { withMarkdownReference } from '../markdown-reference'
 import { addPublicCommand } from '../public-command-metadata'
 import { type CliCommandServices, cliError, invalidParams } from '../runtime-services'
+
+/** 帮助里展示的上传上限：与 Server/Daemon 的校验值同源，改上限时帮助跟着变。 */
+const ATTACHMENT_UPLOAD_LIMIT_LABEL = `${ATTACHMENT_UPLOAD_MAX_BYTES / (1024 * 1024)} MiB`
 
 /** 上传文件的通用实现 */
 async function doUpload(filePath: string, services: CliCommandServices): Promise<void> {
@@ -112,8 +116,11 @@ export function registerAttachmentCommands(program: Command, services: CliComman
   const attachment = addPublicCommand(program, 'attachment')
   attachment
     .command('upload')
-    .description('上传附件')
-    .requiredOption('--file <path>', '文件路径')
+    .description(`上传附件（最大 ${ATTACHMENT_UPLOAD_LIMIT_LABEL}）`)
+    .requiredOption(
+      '--file <path>',
+      '文件路径（更大的文件用 beecodeai workfile create 创建实时引用）',
+    )
     .action(
       withErrorHandling(async (opts: { file: string }) => {
         await doUpload(opts.file, services)
