@@ -127,9 +127,17 @@ if (edition === 'server') {
 run(npx, ['cap', 'sync', 'android'])
 
 // 每个 edition 只产一个客户端包：dev 已从客户端身份里去掉了，不再有第二个包。
+// NewApi 只在低版本真机上崩（InputStream.transferTo，API 33；release 的 lintVital 不拦它），
+// 所以把 lint 放进构建入口：新增一条 NewApi 就不出包。
 run(
   gradle,
-  ['clean', `assemble${editionSuffix}${variant}`, `-PbeecodeaiDeployment=${deployment}`],
+  [
+    'clean',
+    `lint${editionSuffix}${variant}`,
+    `assemble${editionSuffix}${variant}`,
+    `-PbeecodeaiDeployment=${deployment}`,
+    '-PbeecodeaiLintNewApiOnly',
+  ],
   join(webappRoot, 'android'),
 )
 

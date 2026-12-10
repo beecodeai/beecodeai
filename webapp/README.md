@@ -105,7 +105,9 @@ BEECODEAI_BUILD_ID=20260816125546-2596f075393f \
   ./scripts/build-apk.sh --deployment v6 --output ../dist/app
 ```
 
-脚本依次执行 production Web 构建、`npx cap sync android` 和 `./gradlew clean assembleStandard<变体> -PbeecodeaiDeployment=<代号>`；变体由代号决定：`prod` 是 Release（用固定密钥签名，见 [正式制品构建与安装](../docs/release-build.md)），其它代号是 Debug（可调试）。产物是 `../dist/app/beecodeai-app-android.apk`。
+脚本依次执行 production Web 构建、`npx cap sync android` 和 `./gradlew clean lintStandard<变体> assembleStandard<变体> -PbeecodeaiDeployment=<代号> -PbeecodeaiLintNewApiOnly`；变体由代号决定：`prod` 是 Release（用固定密钥签名，见 [正式制品构建与安装](../docs/release-build.md)），其它代号是 Debug（可调试）。产物是 `../dist/app/beecodeai-app-android.apk`。
+
+构建入口会先跑 NewApi lint：新增一条调用高于 minSdk 的 API 就让构建失败（例如 `InputStream.transferTo` 要 API 33，低版本真机启动即崩）。门禁只查 NewApi，其它 lint 问题不挡构建；完整 lint 报告用 `./gradlew lint`（或 `lintStandardDebug` 等具体变体任务）生成，失败详情在 `android/app/build/reports/lint-results-<变体>.{txt,html,xml}`。
 
 
 ## APK 安装
@@ -250,6 +252,8 @@ Playwright E2E 测试中也可通过 `page.evaluate(() => window.__APP_DIAGNOSTI
 | 同步 iOS | `npm run ios:sync -- --deployment <代号>` |
 | 构建 iOS Simulator App | `npm run ios:build:simulator -- --deployment <代号>` |
 | Xcode 打开 iOS 工程 | `npm run ios:open` |
+
+APK 门禁只在构建入口（`build-apk.sh` / `build-app.mjs`）里跑；直接调 gradle 时若要对齐门禁，加 `lintStandardDebug`/`lintServerDebug` 与 `-PbeecodeaiLintNewApiOnly`。
 
 ### 本地手工验收环境
 

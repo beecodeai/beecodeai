@@ -4,6 +4,7 @@ import android.content.Context;
 import android.content.Intent;
 import android.os.IBinder;
 
+import org.apache.commons.compress.utils.IOUtils;
 import org.json.JSONObject;
 
 import java.io.BufferedInputStream;
@@ -238,12 +239,9 @@ final class DatabaseRuntime {
                         throw new IOException("无法创建目录：" + dir);
                     }
                     try (OutputStream out = new FileOutputStream(target)) {
-                        // InputStream.transferTo 是 Java 9/Android 33+；Android 10 没有，手写拷贝。
-                        byte[] buffer = new byte[64 * 1024];
-                        int read;
-                        while ((read = zip.read(buffer)) >= 0) {
-                            out.write(buffer, 0, read);
-                        }
+                        // InputStream.transferTo 要 Android 33+；用项目已有的 commons-compress 流拷贝实现
+                        // （Apache-2.0，与本项目同许可；RuntimeInstaller/RuntimeIntegrity 已在依赖它）。
+                        IOUtils.copy(zip, out);
                     }
                     zip.closeEntry();
                 }

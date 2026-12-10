@@ -13,6 +13,8 @@ import android.os.Environment;
 import android.provider.MediaStore;
 import android.util.Log;
 
+import androidx.annotation.RequiresApi;
+
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
@@ -73,6 +75,7 @@ final class BackupOutput {
      * <p>media 默认把 pending 行滤掉：API 30+ 要 {@code QUERY_ARG_MATCH_PENDING=MATCH_INCLUDE}，
      * API 29 要 {@code MediaStore.setIncludePending}。少了这一步，清理会恒删 0 条且静默失效。
      */
+    @RequiresApi(Build.VERSION_CODES.Q)
     static Cursor queryIncludingPending(Context context, Uri collection, String selection,
                                                 String[] args) {
         String[] projection = {MediaStore.Downloads._ID};
@@ -158,6 +161,7 @@ final class BackupOutput {
         }
     }
 
+    @RequiresApi(Build.VERSION_CODES.Q)
     static final class MediaStoreTarget implements Target {
         final Context context;
         final Uri uri;

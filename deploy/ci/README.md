@@ -83,6 +83,14 @@ sudo systemctl daemon-reload && sudo systemctl enable --now beecodeai-ci-runner
 
 `full-gate` 每晚跑全库：文件内容 + 历史路径 + 提交信息 + 提交身份 + 密钥 + 依赖公告。
 
+## 夜间全量打包
+
+`ci-host.yml` 除 `full-gate` 外还有一个 `package-build` 作业：每天夜间用 qa 代号跑
+`node deploy/build-all.mjs --deployment qa --with-app-server --assets-dir ~/.cache/beecodeai/android-runtime`，
+覆盖全部 daemon/desktop 制品、Windows Setup、双架构 Server 镜像、运行时测试包，以及标准版和主机版 APK。
+APK 构建入口会跑 NewApi 门禁。qa 是 debug 包、不引入签名密钥，产物不发布；如果要产 prod 签名包，
+需要先把 Android 签名密钥放到 runner（另行决定）。本机缓存命中时约 5 分钟，作业超时 60 分钟。
+
 ## 排障
 
 - **作业日志**：Gitea 仓库 Actions 页面的 Run 里；失败时 workflow 最后一步会把各阶段日志头尾打出来。**Agent 没有浏览器**，用主机 `~/.netrc` 的凭据直接取：`curl -sn "http://<server>/api/v1/repos/<owner>/<repo>/actions/jobs/<jobId>/logs"`（`-n` 读 netrc；不要手拼 `-u`，凭据拼错就只剩 401，会被误判成"没有权限"）。

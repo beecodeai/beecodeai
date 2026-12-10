@@ -114,3 +114,30 @@ jobs:
             echo "----- 尾部 -----"
             tail -120 "$f"
           done
+
+  # 夜间全量打包：覆盖 daemon/desktop/镜像/两个 APK 的编译与打包。
+  # APK 构建入口内部会跑 NewApi 门禁；用 qa 代号避免依赖 prod 签名密钥，产物不发布。
+  package-build:
+    runs-on: ci
+    timeout-minutes: 60
+    steps:
+      - uses: builtin:checkout
+        with:
+          fetch-depth: 0
+
+      - name: 安装依赖
+        run: |
+          (cd server && bun install --frozen-lockfile)
+          (cd daemon && bun install --frozen-lockfile)
+          (cd webapp && npm ci --no-audit --no-fund)
+          (cd deploy/acceptance && npm ci --no-audit --no-fund)
+
+      - name: 全量打包构建（含 APK 的 NewApi 门禁）
+        env:
+          ANDROID_HOME: /home/ubuntu/opt/android-sdk
+          ANDROID_SDK_ROOT: /home/ubuntu/opt/android-sdk
+        run: |
+          export PATH="$HOME/.cargo/bin:$HOME/.dotnet/tools:$PATH"
+          assets="$HOME/.cache/beecodeai/android-runtime"
+          test -d "$assets" || { echo "FAIL: 缺少运行时资产缓存 $assets（见 deploy/android-runtime/README.md）"; exit 1; }
+          node deploy/build-all.mjs --deployment qa --with-app-server --assets-dir "$assets"
