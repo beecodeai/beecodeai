@@ -107,7 +107,7 @@ BEECODEAI_BUILD_ID=20260816125546-2596f075393f \
 
 脚本依次执行 production Web 构建、`npx cap sync android` 和 `./gradlew clean lintStandard<变体> assembleStandard<变体> -PbeecodeaiDeployment=<代号> -PbeecodeaiLintNewApiOnly`；变体由代号决定：`prod` 是 Release（用固定密钥签名，见 [正式制品构建与安装](../docs/release-build.md)），其它代号是 Debug（可调试）。产物是 `../dist/app/beecodeai-app-android.apk`。
 
-构建入口会先跑 NewApi lint：新增一条调用高于 minSdk 的 API 就让构建失败（例如 `InputStream.transferTo` 要 API 33，低版本真机启动即崩）。门禁只查 NewApi，其它 lint 问题不挡构建；完整 lint 报告用 `./gradlew lint*` 生成，失败详情在 `android/app/build/reports/lint-results-<变体>.{txt,html,xml}`。
+构建入口会先跑 NewApi lint：新增一条调用高于 minSdk 的 API 就让构建失败（例如 `InputStream.transferTo` 要 API 33，低版本真机启动即崩）。门禁只查 NewApi，其它 lint 问题不挡构建；完整 lint 报告用 `./gradlew lint`（或 `lintStandardDebug` 等具体变体任务）生成，失败详情在 `android/app/build/reports/lint-results-<变体>.{txt,html,xml}`。
 
 
 ## APK 安装

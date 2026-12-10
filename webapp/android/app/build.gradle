@@ -72,7 +72,7 @@ android {
     buildFeatures { buildConfig true }
 
     // API 兼容门禁：构建入口传 -PbeecodeaiLintNewApiOnly 时只查 NewApi。
-    // 其它 lint 规则（含存量误报）不进发布门禁；完整报告仍可用 ./gradlew lint* 生成。
+    // 其它 lint 规则（含存量误报）不进发布门禁；完整报告仍可用 ./gradlew lint 生成。
     lint {
         if (project.hasProperty('beecodeaiLintNewApiOnly')) {
             checkOnly.add('NewApi')

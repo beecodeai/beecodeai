@@ -254,7 +254,7 @@ public final class RuntimeInstaller {
         }
         try {
             if (Files.isSymbolicLink(link.toPath()) || link.exists()) Files.deleteIfExists(link.toPath());
-            // java.nio.file 从 Android 8.0（minSdk 26）起可用；它和自愈恢复用的是同一套 API。
+            // java.nio.file 从 API 26（Android 8.0）起可用；它和自愈恢复用的是同一套 API。
             Files.createSymbolicLink(link.toPath(), java.nio.file.Paths.get(target));
         } catch (IOException | UnsupportedOperationException error) {
             throw new IOException("cannot create symlink " + path + " -> " + target, error);
