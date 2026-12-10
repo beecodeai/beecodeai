@@ -33,8 +33,6 @@ export interface TaskMessageEditorRef {
   replaceInlineImage: (key: string, file: File, signal?: AbortSignal) => Promise<boolean>
   /** 按 key 删除节点（取消本次新建的图） */
   removeAttachment: (key: string) => void
-  /** 把指定附件节点替换成原文（长文本粘贴撤销） */
-  replaceAttachmentWithText: (key: string, text: string) => void
   /** 主动收起输入焦点（截图后进标注页时用，避免键盘把内容区压小） */
   blur: () => void
   /** Insert an agent mention chip at the current cursor position */

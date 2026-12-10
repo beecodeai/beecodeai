@@ -170,23 +170,23 @@ export function useInlineAttachmentUploads({
    */
   const uploadInline = useCallback(
     async (files: File[], options?: { original?: boolean; displayName?: string }) => {
-      if (files.length === 0) return []
+      if (files.length === 0) return
       if (!getClient()) {
         toast.error('上传服务未就绪，请稍后重试')
-        return []
+        return
       }
       if (!getEditor()) {
         toast.error('输入区未就绪，请稍后重试')
-        return []
+        return
       }
       const original = options?.original === true
       const { accepted, oversized } = splitInlineAcceptable(files, original)
       if (oversized.length > 0) toast.error(attachmentLimitError(oversized))
-      if (accepted.length === 0) return []
+      if (accepted.length === 0) return
 
       setInlinePreparing((count) => count + 1)
       try {
-        const { compressionFailed, entries } = await ingestInlineFiles({
+        const { compressionFailed } = await ingestInlineFiles({
           files: accepted,
           original,
           displayName: options?.displayName,
@@ -195,7 +195,6 @@ export function useInlineAttachmentUploads({
           focusAfterInsert,
         })
         if (compressionFailed) toast.error('部分图片压缩失败，已上传原图')
-        return entries.map((entry) => entry.key)
       } finally {
         setInlinePreparing((count) => count - 1)
       }
@@ -217,19 +216,10 @@ export function useInlineAttachmentUploads({
       const { file, displayName } = createPastedTextAttachment(text)
       // 先写一行再粘贴时，链接要独立成行：任务标题才能稳定取第一行
       editor.ensureLongTextPasteSeparator()
-      void uploadInline([file], { displayName }).then((keys) => {
-        const key = keys[0]
-        if (!key) return
-        toast.info('长文本已转为附件', {
-          action: {
-            label: '粘贴为文本',
-            onClick: () => editorRef.current?.replaceAttachmentWithText(key, text),
-          },
-        })
-      })
+      void uploadInline([file], { displayName })
       return true
     },
-    [editorRef, getEditor, uploadInline],
+    [getEditor, uploadInline],
   )
 
   /** 插入一张图片占位并后台上传；返回节点 key（占位已插入），失败返回 null */

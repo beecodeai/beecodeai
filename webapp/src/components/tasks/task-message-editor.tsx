@@ -206,9 +206,6 @@ export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEdi
       uploadPendingImage: inline.uploadPendingImage,
       replaceInlineImage: inline.replaceInlineImage,
       removeAttachment: inline.removeAttachment,
-      replaceAttachmentWithText: (key: string, text: string) => {
-        editorRef.current?.replaceAttachmentWithText(key, text)
-      },
       insertMention: (agentId: number, label?: string) => {
         editorRef.current?.insertMention(agentId, label)
       },

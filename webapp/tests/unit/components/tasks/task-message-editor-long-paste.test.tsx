@@ -3,7 +3,7 @@
  *
  * 验证：
  * - 400 字以上粘贴转 .md 附件，链接文字是提取标题；
- * - 撤销把原文放回原位置，附件引用消失。
+ * - 转换只体现在输入框里的附件节点，不弹任何 toast。
  */
 import { act, render, waitFor } from '@testing-library/react'
 import { useState } from 'react'
@@ -94,7 +94,7 @@ describe('TaskMessageEditor 长文本粘贴', () => {
     })
   })
 
-  it('撤销把原文放回原位置，附件引用消失', async () => {
+  it('转换后只留附件节点，不弹任何 toast', async () => {
     const onText = vi.fn()
     render(<Harness onText={onText} />)
     const editor = document.querySelector('.ProseMirror')
@@ -103,19 +103,13 @@ describe('TaskMessageEditor 长文本粘贴', () => {
     await act(async () => {
       pasteText(editor, text)
     })
-    await waitFor(() => expect(toast.info).toHaveBeenCalled())
-    const options = (toast.info as unknown as { mock: { calls: unknown[][] } }).mock.calls.at(
-      -1,
-    )?.[1]
-    const action = (options as { action?: { label: string; onClick: () => void } }).action
-    expect(action?.label).toBe('粘贴为文本')
-    await act(async () => {
-      action?.onClick()
-    })
+    await waitFor(() => expect(upload).toHaveBeenCalledTimes(1))
     await waitFor(() => {
       const last = onText.mock.calls.at(-1)?.[0] as string
-      expect(last).toContain('第一行标题')
-      expect(last).not.toContain('mention://attachment/')
+      expect(last).toContain('mention://attachment/')
     })
+    // 成功转附件不弹提示：反馈就是输入框里的附件节点本身
+    expect(toast.info).not.toHaveBeenCalled()
+    expect(toast.error).not.toHaveBeenCalled()
   })
 })

@@ -29,7 +29,7 @@ export interface TaskMessageEditorFileIntakeOptions {
   uploadInline: (
     files: File[],
     options?: { original?: boolean; displayName?: string },
-  ) => Promise<string[]>
+  ) => Promise<void>
   /** >10 MiB 的文件进「上传大文件」确认抽屉 */
   onLargeFiles: (files: File[]) => void
 }

@@ -91,12 +91,9 @@ export async function ingestInlineFiles({
   groupKey,
   getEditor,
   focusAfterInsert,
-}: IngestInlineFilesOptions): Promise<{
-  compressionFailed: boolean
-  entries: InlineUploadEntry[]
-}> {
+}: IngestInlineFilesOptions): Promise<{ compressionFailed: boolean }> {
   const editor = getEditor()
-  if (!editor) return { compressionFailed: false, entries: [] }
+  if (!editor) return { compressionFailed: false }
 
   // 只有能解码的图片才进图片节点；HEIC/TIFF/PSD 等走文件节点，避免点进白屏标注。
   const classified = await Promise.all(
@@ -152,5 +149,5 @@ export async function ingestInlineFiles({
     }
   })
   await Promise.all(workers)
-  return { compressionFailed, entries }
+  return { compressionFailed }
 }
