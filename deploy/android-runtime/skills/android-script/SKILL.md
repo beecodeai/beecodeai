@@ -83,7 +83,7 @@ callbacks.close();
 - create 生成抽象类的子类；回调只入队，不会在 BLE 线程调 Interpreter。
 - 脚本线程 poll；不要在回调线程直接跑脚本。
 - GATT 同理：class 用 android.bluetooth.BluetoothGattCallback；连接后 poll onConnectionStateChange/onCharacteristicChanged。
-- 权限：蓝牙 legacy + 位置（target 28）；没有权限会 SecurityException。权限需要用户去系统设置授予；App 不做权限 UI。
+- 权限：蓝牙 legacy + 位置（target 28）。先用 context.checkSelfPermission(ACCESS_FINE_LOCATION) 检查；denied 时 startScan 在 Android 15/target 28 可能不抛异常，只是无结果/超时，startDiscovery 返回 false；不要假定 SecurityException。权限需要用户去系统设置授予；App 不做权限 UI。
 
 ## 权限
 
@@ -92,7 +92,7 @@ callbacks.close();
 - 安装 APK：REQUEST_INSTALL_PACKAGES，用户去系统设置开「安装未知应用」。
 - 悬浮窗：SYSTEM_ALERT_WINDOW，用户去系统设置开「显示在其他应用上层」。
 - 无障碍/通知读取/屏幕录制不在本任务。
-- 拿不到权限时 catch SecurityException，提示用户去系统设置；不要假装成功。
+- 拿不到权限时先 checkSelfPermission；denied 就提示用户去系统设置；如果 API 抛 SecurityException 再 catch。不要假定一定会抛异常，也不要把空结果当成成功。
 
 ## 例子
 
@@ -127,4 +127,4 @@ for (int i = 0; i < 3; i++) {
 | 退出 6 | 连不上控制面/鉴权；请用户确认本机服务在跑 |
 | 脚本报错 | 看 stderr 的 message 和堆栈；常见是 lambda/新类定义/隐藏 API |
 | BLE 没回调 | 检查 callbacks.create 的 Class、权限、poll 循环；回调只入队，不自动执行 |
-| 权限不足 | 去系统设置授予；App 没有权限 UI |
+| 权限不足 | 先 checkSelfPermission；denied 去系统设置授予；startScan 可能空结果/超时而不是异常 |
