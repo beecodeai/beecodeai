@@ -512,6 +512,9 @@ public class LocalRuntimePlugin extends Plugin {
      */
     @PluginMethod
     public void readLogs(PluginCall call) {
+        workers.execute(() -> readLogsNow(call));
+    }
+    private void readLogsNow(PluginCall call) {
         JSArray segments = new JSArray();
         for (LogSegment segment : logSegments(getContext())) {
             boolean exists = segment.file != null && segment.file.isFile();
@@ -580,6 +583,9 @@ public class LocalRuntimePlugin extends Plugin {
      */
     @PluginMethod
     public void readLogPreview(PluginCall call) {
+        workers.execute(() -> readLogPreviewNow(call));
+    }
+    private void readLogPreviewNow(PluginCall call) {
         JSArray segments = new JSArray();
         for (LogSegment segment : logSegments(getContext())) {
             boolean exists = segment.file != null && segment.file.isFile();
@@ -619,14 +625,28 @@ public class LocalRuntimePlugin extends Plugin {
     @PluginMethod
     public void readLogEdgeLines(PluginCall call) {
         JSArray files = call.getArray("files");
+        String[] names = null;
+        try {
+            if (files != null && files.length() > 0) {
+                names = new String[files.length()];
+                for (int i = 0; i < files.length(); i++) {
+                    names[i] = files.getString(i);
+                }
+            }
+        } catch (Exception ignored) {
+            // 文件名参数异常时按没有时间范围返回，不影响页面。
+        }
+        final String[] selected = names;
+        workers.execute(() -> readLogEdgeLinesNow(call, selected));
+    }
+    private void readLogEdgeLinesNow(PluginCall call, String[] names) {
         String oldest = null;
         String newest = null;
         try {
-            if (files != null && files.length() > 0) {
+            if (names != null && names.length > 0) {
                 File dir = new File(getContext().getFilesDir(), CLIENT_LOG_DIR);
-                oldest = readEdgeTimestamp(new File(dir, new File(files.getString(0)).getName()), true);
-                newest = readEdgeTimestamp(
-                        new File(dir, new File(files.getString(files.length() - 1)).getName()), false);
+                oldest = readEdgeTimestamp(new File(dir, new File(names[0]).getName()), true);
+                newest = readEdgeTimestamp(new File(dir, new File(names[names.length - 1]).getName()), false);
             }
         } catch (Exception ignored) {
             // 文件名参数异常时按没有时间范围返回，不影响页面。
@@ -775,6 +795,7 @@ public class LocalRuntimePlugin extends Plugin {
      */
     @PluginMethod
     public void exportLogArchive(PluginCall call) {
+        // 参数适配留在主线程；压缩/写公共下载目录是秒级 IO，进 worker。
         String clientText = call.getString("clientText", "");
         // JS 过桥的数字是 Double，getLong 会拿不到；按 double 读再转 long。
         Double clientBytesValue = call.getDouble("clientBytes");
@@ -785,6 +806,11 @@ public class LocalRuntimePlugin extends Plugin {
                 : clientShownValue.longValue();
         boolean clientTruncated = Boolean.TRUE.equals(call.getBoolean("clientTruncated"));
         String clientError = call.getString("clientError");
+        workers.execute(() -> exportLogArchiveNow(
+                call, clientText, clientBytes, clientShownBytes, clientTruncated, clientError));
+    }
+    private void exportLogArchiveNow(PluginCall call, String clientText, long clientBytes,
+            long clientShownBytes, boolean clientTruncated, String clientError) {
         java.util.List<LogSegment> segments = logSegments(getContext());
         String stamp = new java.text.SimpleDateFormat("yyyyMMdd-HHmmss", java.util.Locale.US)
                 .format(new java.util.Date());
