@@ -5,7 +5,6 @@ import android.app.Service;
 import android.content.Context;
 import android.graphics.Point;
 import android.hardware.display.VirtualDisplay;
-import android.media.ImageReader;
 import android.media.MediaCodec;
 import android.media.MediaFormat;
 import android.util.Log;
@@ -34,7 +33,6 @@ import android.view.ViewGroup;
 import android.view.View;
 import java.security.MessageDigest;
 import android.net.LocalSocketAddress;
-import android.graphics.PixelFormat;
 import android.webkit.WebSettings;
 import android.view.Display;
 import android.graphics.Color;
@@ -106,7 +104,7 @@ final class BrowserInstance {
     }
 
     void createInstance(BrowserViewport target) throws BrowserControlProtocol.ApiException {
-        // 建新实例前必须先停查看器：旧虚拟屏/ImageReader 马上要被销毁，编码器不能还挂在上面。
+        // 建新实例前必须先停查看器：旧虚拟屏/画面输出 马上要被销毁，编码器不能还挂在上面。
         owner.viewer.stopViewer();
         // 上一次销毁可能因为主线程卡住没做成、引用还占着：先重试，成功前不建新的，
         // 否则 buildInstance 会直接覆盖引用，把那一整代 WebView / 虚拟屏漏掉。
@@ -116,6 +114,16 @@ final class BrowserInstance {
         owner.browserState = AgentBrowserService.STATE_STARTING;
         // 先定视口：buildInstance 和编码器都读它。
         owner.viewport = target;
+        // GL 上下文在 manager 线程上建好再进主线程：EGL 初始化偶发卡住时不能把主线程一起拖住。
+        // 700ms 与查看器等首帧的窗口同一个预算，超时就当这台设备起不来图形环境。
+        BrowserDisplayOutput output = BrowserDisplayOutput.create(target.physicalWidth(), target.physicalHeight(),
+                owner.mainHandler, AgentBrowserService.VIEWER_INIT_WAIT_MS);
+        if (output == null) {
+            owner.viewport = null;
+            owner.browserState = AgentBrowserService.STATE_IDLE;
+            throw new BrowserControlProtocol.ApiException(400, "BrowserUnavailable", "图形环境没有就绪，无法创建隐藏浏览器", null);
+        }
+        owner.displayOutput = output;
         try {
             callOnMain(() -> {
                 buildInstance();
@@ -161,9 +169,11 @@ final class BrowserInstance {
         DisplayManager manager = (DisplayManager) owner.getSystemService(Context.DISPLAY_SERVICE);
         BrowserViewport current = owner.viewport;
         if (current == null) throw new IllegalStateException("视口没有定就建实例");
-        owner.imageReader = ImageReader.newInstance(current.physicalWidth(), current.physicalHeight(), PixelFormat.RGBA_8888, 2);
+        // 输出面固定接 SurfaceTexture：没有「切面」这个动作，也就不存在切面那一刻图层是空的。
+        Surface outputSurface = owner.displayOutput == null ? null : owner.displayOutput.surface();
+        if (outputSurface == null) throw new IllegalStateException("画面输出没有就绪");
         owner.virtualDisplay = ((android.hardware.display.DisplayManager) owner.getSystemService(android.content.Context.DISPLAY_SERVICE)).createVirtualDisplay("agent-browser", current.physicalWidth(), current.physicalHeight(),
-                AgentBrowserService.VIEWPORT_DPI, owner.imageReader.getSurface(), DisplayManager.VIRTUAL_DISPLAY_FLAG_OWN_CONTENT_ONLY);
+                AgentBrowserService.VIEWPORT_DPI, outputSurface, DisplayManager.VIRTUAL_DISPLAY_FLAG_OWN_CONTENT_ONLY);
         Context displayContext = owner.createDisplayContext(owner.virtualDisplay.getDisplay());
         owner.presentation = new Presentation(displayContext, owner.virtualDisplay.getDisplay());
         owner.webView = new WebView(displayContext);
@@ -202,7 +212,7 @@ final class BrowserInstance {
 
     /** 关实例：先停查看器，再销毁页面和 CDP 桥，清 holder；控制面保留（下次 start/acquire 重建）。 */
     void closeInstance() {
-        // 编码器持有虚拟屏的输入面：必须先停编码，再释放虚拟屏和 ImageReader，否则漏一整套编解码组件。
+        // 编码器持有虚拟屏的输入面：必须先停编码，再释放虚拟屏和画面输出，否则漏一整套编解码组件。
         owner.viewer.stopViewer();
         BrowserCdpBridge currentBridge;
         synchronized (owner.stateLock) {
@@ -229,11 +239,12 @@ final class BrowserInstance {
      * 销毁当前这一代组件，失败时保留引用留给下次重试。
      *
      * <p>不能先清引用再销毁：主线程卡过超时时间时，清空的引用会让旧的一整套
-     * WebView + 虚拟屏 + ImageReader 永远回收不了（一次约 80MB）。
+     * WebView + 虚拟屏 + 画面输出 永远回收不了（一次约 80MB）。
      */
     boolean destroyWidgetsQuietly() {
         synchronized (owner.stateLock) {
-            if (owner.webView == null && owner.presentation == null && owner.virtualDisplay == null && owner.imageReader == null) {
+            if (owner.webView == null && owner.presentation == null && owner.virtualDisplay == null
+                    && owner.displayOutput == null) {
                 return true;
             }
         }
@@ -253,12 +264,12 @@ final class BrowserInstance {
         WebView view;
         Presentation sheet;
         VirtualDisplay display;
-        ImageReader reader;
+        BrowserDisplayOutput output;
         synchronized (owner.stateLock) {
             view = owner.webView;
             sheet = owner.presentation;
             display = owner.virtualDisplay;
-            reader = owner.imageReader;
+            output = owner.displayOutput;
         }
         // 先撤展示层：WebView 还挂在窗口上时 destroy() 会被 Chromium 记成异常路径（并留下悬挂引用）。
         if (sheet != null) {
@@ -285,11 +296,11 @@ final class BrowserInstance {
                 Log.w(AgentBrowserService.TAG, "release virtual display failed", error);
             }
         }
-        if (reader != null) {
+        if (output != null) {
             try {
-                reader.close();
+                output.release();
             } catch (Throwable error) {
-                Log.w(AgentBrowserService.TAG, "close image reader failed", error);
+                Log.w(AgentBrowserService.TAG, "release display output failed", error);
             }
         }
         // 只在没有新实例顶替时清空引用：新实例已经在用这些字段时不能把它抹掉。
@@ -297,7 +308,7 @@ final class BrowserInstance {
             if (owner.webView == view) owner.webView = null;
             if (owner.presentation == sheet) owner.presentation = null;
             if (owner.virtualDisplay == display) owner.virtualDisplay = null;
-            if (owner.imageReader == reader) owner.imageReader = null;
+            if (owner.displayOutput == output) owner.displayOutput = null;
         }
     }
 

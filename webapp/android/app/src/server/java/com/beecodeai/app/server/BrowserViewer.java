@@ -5,7 +5,6 @@ import android.app.Service;
 import android.content.Context;
 import android.graphics.Point;
 import android.hardware.display.VirtualDisplay;
-import android.media.ImageReader;
 import android.media.MediaCodec;
 import android.media.MediaFormat;
 import android.util.Log;
@@ -53,19 +52,25 @@ final class BrowserViewer {
      */
     JSONObject startViewer() throws BrowserControlProtocol.ApiException, org.json.JSONException {
         VirtualDisplay display;
-        ImageReader reader;
+        BrowserDisplayOutput output;
         boolean ready;
         synchronized (owner.stateLock) {
             display = owner.virtualDisplay;
-            reader = owner.imageReader;
+            output = owner.displayOutput;
             ready = owner.webView != null && owner.bridge != null && owner.instanceToken != null && !owner.instanceDead;
         }
-        if (!ready || display == null || reader == null) {
+        if (!ready || display == null || output == null) {
             throw new BrowserControlProtocol.ApiException(400, "BrowserUnavailable", "浏览器实例没有就绪", null);
         }
         // 编码线程可能已经因为编码器异常退出了：这种情况别再发一条没有画面的流，先收干净重建。
         if (owner.viewerOn && (owner.encoderThread == null || !owner.encoderThread.isAlive())) owner.viewer.stopViewer();
-        if (!owner.viewerOn) startEncoder(display);
+        if (!owner.viewerOn) startEncoder();
+        // 送帧已启动、手上至少有一帧才发票据；等不到就关流报错，让页面走「画面没有连上 + 重试」，
+        // 而不是交出一条永远没有画面的流、页面停在「正在连接画面」。
+        if (!output.awaitReady(AgentBrowserService.VIEWER_INIT_WAIT_MS)) {
+            owner.viewer.stopViewer();
+            throw new BrowserControlProtocol.ApiException(400, "BrowserUnavailable", "画面没有连上", null);
+        }
         String ticket = StreamServer.randomToken();
         owner.viewerTicket = ticket;
         owner.streamServer.setTicket(ticket);
@@ -77,12 +82,12 @@ final class BrowserViewer {
     }
 
     /**
-     * 建编码器 + drain 线程，把虚拟屏的显示面切到编码器输入面。
+     * 建编码器 + drain 线程，并让画面输出开始往编码器输入面送帧。
      *
      * <p>编码器一建出来就登记到字段上：中间任何一步失败，{@link #stopViewer()} 都能把它释放掉，
      * 不留半套编码器 / 输入面。必须在 manager 线程上调用。
      */
-    void startEncoder(VirtualDisplay display) throws BrowserControlProtocol.ApiException {
+    void startEncoder() throws BrowserControlProtocol.ApiException {
         MediaCodec codec = null;
         Surface surface = null;
         try {
@@ -101,8 +106,8 @@ final class BrowserViewer {
             EncoderPipeline pipeline = new EncoderPipeline(codec, muxer);
             owner.encoderThread = pipeline;
             pipeline.start();
-            // 显示面切到编码器输入面：WebView 的渲染结果从这里进硬件编码，虚拟屏本身还在。
-            display.setSurface(surface);
+            // 不动虚拟屏的输出面（一直是 SurfaceTexture），由 GL 线程把最新一帧画到编码器输入面。
+            owner.displayOutput.start(surface);
             owner.viewerOn = true;
             // 等 init 就绪再把票据交出去（见 AgentBrowserService.VIEWER_INIT_WAIT_MS）；等不到就照常返回，
             // 页面拿到的仍是同一条流，只是少了这层保护。
@@ -116,7 +121,7 @@ final class BrowserViewer {
     }
 
     /**
-     * 停查看器：停编码器、虚拟屏 surface 切回 ImageReader、清 viewer 标志、作废票据。
+     * 停查看器：停送帧、停编码器、清 viewer 标志、作废票据。
      *
      * <p>必须在 manager 线程上调用；viewer/off、流断开、实例关闭都走这里，重复调用无害。
      */
@@ -133,6 +138,9 @@ final class BrowserViewer {
         // 先关客户端再停编码器：客户端线程在 serveStream 里等分片，不关会一直挂到超时。
         // closeClients 同时作废票据、丢掉缓存的 init / 分片。
         owner.streamServer.closeClients();
+        // 再停送帧并等 GL 线程把窗口面拆掉，最后才释放编码器输入面：反过来的话 GL 线程可能还在往上画。
+        BrowserDisplayOutput output = owner.displayOutput;
+        if (output != null) output.stopAndWait(AgentBrowserService.ENCODER_JOIN_MS);
         if (thread != null) {
             thread.interrupt();
             try {
@@ -161,20 +169,9 @@ final class BrowserViewer {
             }
         }
         if (!wasOn) return;
-        VirtualDisplay display;
-        ImageReader reader;
         synchronized (owner.stateLock) {
-            display = owner.virtualDisplay;
-            reader = owner.imageReader;
             // 观看期间不算空闲：viewer/off 或流断开后从这一刻重新计 5 分钟。
             owner.lastTrafficAt = SystemClock.elapsedRealtime();
-        }
-        if (display != null && reader != null) {
-            try {
-                display.setSurface(reader.getSurface());
-            } catch (Throwable error) {
-                Log.w(AgentBrowserService.TAG, "restore image reader surface failed", error);
-            }
         }
     }
 
