@@ -55,7 +55,7 @@
    "files": [],
    "exports": [
     "src/audit.ts#MANUAL_AUDIT_ACTIONS",
-    "src/gitea-push-mirror.ts#awaitPushMirrorSyncs",
+    "src/gitea-push-mirror-sync.ts#awaitPushMirrorSyncs",
     "src/gitea-team-sync.ts#awaitTeamSyncs",
     "src/methods.ts#DAEMON_EXECUTION_METHODS",
     "src/services/memory-recall.ts#resetAttachmentRecallCache",

@@ -2,18 +2,20 @@ import { describe, expect, it } from 'vitest'
 import {
   GITEA_PUSH_MIRROR_MESSAGES,
   GiteaPushMirrorError,
+  pushMirrorRpcError,
+  toGiteaPushMirrorError,
+} from '../../src/gitea-push-mirror-contract.js'
+import {
   mapPushMirrorError,
   PUSH_MIRROR_ERROR_MESSAGES,
   parseGiteaDurationSeconds,
-  pushMirrorRpcError,
   pushMirrorStatus,
-  pushMirrorStopMessage,
   pushMirrorSyncTimeoutMs,
   toGiteaPushMirror,
-  toGiteaPushMirrorError,
   toRepoPushMirror,
   validatePushMirrorUrl,
-} from '../../src/gitea-push-mirror.js'
+} from '../../src/gitea-push-mirror-mapping.js'
+import { pushMirrorStopMessage } from '../../src/gitea-push-mirror-stop.js'
 import { GiteaRepoError } from '../../src/gitea-repo.js'
 
 describe('validatePushMirrorUrl', () => {

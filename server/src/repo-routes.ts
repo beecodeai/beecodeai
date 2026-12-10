@@ -15,15 +15,14 @@ import {
 } from './business-shared.js'
 import { agents, computers, repos, sessions, tasks, teams, users } from './db/schema.js'
 import { GiteaOrgError } from './gitea-org.js'
+import { GITEA_PUSH_MIRROR_BUDGET_MS, pushMirrorRpcError } from './gitea-push-mirror-contract.js'
 import {
   addRepoPushMirror,
   deleteRepoPushMirror,
-  GITEA_PUSH_MIRROR_BUDGET_MS,
-  pushMirrorRpcError,
   readRepoPushMirrorView,
   startRepoPushMirrorSync,
-  stopPushMirrorsForRepo,
-} from './gitea-push-mirror.js'
+} from './gitea-push-mirror-repo.js'
+import { stopPushMirrorsForRepo } from './gitea-push-mirror-stop.js'
 import { GITEA_SYNC_BUDGET_MS, GiteaRepoError } from './gitea-repo.js'
 import { preflightBuiltinGitea, syncRepo } from './gitea-sync.js'
 import { enqueueGiteaSync } from './gitea-sync-outbox.js'

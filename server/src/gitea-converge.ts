@@ -11,7 +11,7 @@ import {
   updateGiteaUser,
 } from './gitea-device.js'
 import { giteaOrgErrorFor, mapGiteaOrgProbe } from './gitea-org.js'
-import { stopPushMirrorsForRepo } from './gitea-push-mirror.js'
+import { stopPushMirrorsForRepo } from './gitea-push-mirror-stop.js'
 import * as gitea from './gitea-repo.js'
 import { syncRepo } from './gitea-sync.js'
 import { enqueueTeamSync, GITEA_TEAM_SYNC_BUDGET_MS, syncTeam } from './gitea-team-sync.js'
