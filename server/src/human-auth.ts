@@ -1,190 +1,52 @@
-import { randomBytes, randomInt } from 'node:crypto'
-import { and, asc, desc, eq, gt, gte, isNull, lt, ne, or, sql } from 'drizzle-orm'
-import { z } from 'zod'
+import { randomBytes } from 'node:crypto'
+import { and, asc, eq, gt, isNull, ne, sql } from 'drizzle-orm'
 import { normalizeAccount } from './account.js'
-import { type AuditActor, type AuditFields, putChanged, recordAudit } from './audit.js'
+import { type AuditFields, putChanged, recordAudit } from './audit.js'
 import type { ServerOrm } from './db/database.js'
 import { accountActions, authSessions, users } from './db/schema.js'
 import { sha256 } from './hash.js'
+import {
+  createInvite,
+  createPasswordReset,
+  listAccountActions,
+  revokeAccountAction,
+} from './human-account-actions.js'
+import { completeInvite, completePasswordReset } from './human-account-redemption.js'
+import {
+  type AccountActionStatus,
+  type AccountActionType,
+  type AuditRequestContext,
+  accountDisabled,
+  BootstrapCodeSchema,
+  type HumanAuthTransaction,
+  hashHumanPassword,
+  type PublicUser,
+  publicUser,
+  randomCode,
+  type SessionResult,
+  type UserStatus,
+  verifyHumanPassword,
+} from './human-auth-shared.js'
+import { authenticateHumanToken, logout, me, sessionInvalid } from './human-session.js'
 import type { HumanSessionRevocations } from './human-session-revocations.js'
+import {
+  applyDisableUser,
+  applySetReadOnly,
+  applySetSuperAdmin,
+  disableUser,
+  listUsers,
+  revokeSessions,
+  setSuperAdmin,
+} from './human-user-admin.js'
 import { hasLoginableSuperAdmin, OWNER_BOOTSTRAP_LOCK_ID } from './owner-provisioning.js'
-import { decodePageCursor, encodePageCursor } from './page-cursor.js'
 import { mapPostgresError } from './postgres-errors.js'
-import { resolveReachableOrigin } from './request-origin.js'
 import { type HumanPrincipal, RpcError } from './rpc.js'
-
-type HumanAuthTransaction = Parameters<Parameters<ServerOrm['transaction']>[0]>[0]
-
-export interface AuditRequestContext {
-  requestId?: string
-  sourceIp?: string
-}
-
-// Bun.password 固定 p=1、32 字节；不暴露 parallelism/hashLength。参数与旧 argon2 对齐，旧 PHC 可直接校验。
-const PASSWORD_OPTIONS = {
-  algorithm: 'argon2id',
-  memoryCost: 19_456,
-  timeCost: 2,
-} as const
-// 末位 active 超管保护与角色授予共用的事务级 advisory lock，串行化会改变超管集合的操作。
-const SUPERADMIN_LOCK_ID = 43_162_002
-const ACTION_TTL_MS = 7 * 24 * 60 * 60 * 1000
-/** Human 登录会话的绝对有效期；从 authSessions.createdAt 现算，不落库。 */
-export const SESSION_TTL_MS = 90 * 24 * 60 * 60 * 1000
-const CODE_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789'
-
-const codePointLength = (value: string) => [...value].length
-
-export const DisplayNameSchema = z
-  .string()
-  .trim()
-  .refine((value) => codePointLength(value) >= 1 && codePointLength(value) <= 80, {
-    message: 'Display name must contain 1 to 80 characters',
-  })
-export const PasswordSchema = z
-  .string()
-  .refine((value) => codePointLength(value) >= 8 && codePointLength(value) <= 128, {
-    message: 'Password must contain 8 to 128 characters',
-  })
-export const BootstrapCodeSchema = z
-  .string()
-  .trim()
-  .refine((value) => codePointLength(value) === 8, {
-    message: 'Bootstrap code must contain exactly 8 characters',
-  })
-export const ActionCodeSchema = z
-  .string()
-  .trim()
-  .refine((value) => codePointLength(value) === 12, {
-    message: 'Action code must contain exactly 12 characters',
-  })
-
-export type UserStatus = 'active' | 'disabled'
-export type AccountActionType = 'invite' | 'password_reset'
-export type AccountActionStatus = 'pending' | 'used' | 'revoked' | 'expired'
-
-export interface PublicUser {
-  id: number
-  account: string
-  displayName: string
-  status: UserStatus
-  isSuperAdmin: boolean
-  isReadOnly: boolean
-  createdAt: number
-  updatedAt: number
-}
-
-export interface SessionResult {
-  token: string
-  user: PublicUser
-  authSession: { id: number; createdAt: number }
-}
 
 interface HumanAuthOptions {
   publicUrl: string
   bootstrapCode?: string
   sessionRevocations: HumanSessionRevocations
   log?: (message: string) => void
-}
-
-function publicUser(user: typeof users.$inferSelect): PublicUser {
-  return {
-    id: user.id,
-    account: user.account,
-    displayName: user.displayName,
-    status: user.status as UserStatus,
-    isSuperAdmin: user.isSuperAdmin,
-    isReadOnly: user.isReadOnly,
-    createdAt: user.createdAt,
-    updatedAt: user.updatedAt,
-  }
-}
-
-function randomCode(length: number): string {
-  return Array.from({ length }, () => CODE_ALPHABET[randomInt(CODE_ALPHABET.length)]).join('')
-}
-
-function postgresErrorFact(error: unknown): { code: string; constraint?: string } | null {
-  let current = error
-  const seen = new Set<unknown>()
-  while (typeof current === 'object' && current !== null && !seen.has(current)) {
-    seen.add(current)
-    if ('code' in current && typeof current.code === 'string')
-      return {
-        code: current.code,
-        ...('constraint' in current && typeof current.constraint === 'string'
-          ? { constraint: current.constraint }
-          : {}),
-      }
-    current = 'cause' in current ? current.cause : undefined
-  }
-  return null
-}
-
-export async function hashHumanPassword(password: string): Promise<string> {
-  return Bun.password.hash(password, PASSWORD_OPTIONS)
-}
-
-export async function verifyHumanPassword(hash: string, password: string): Promise<boolean> {
-  try {
-    return await Bun.password.verify(password, hash)
-  } catch {
-    return false
-  }
-}
-
-function sessionInvalid(): never {
-  throw new RpcError('HumanSessionInvalid', '登录状态已失效，请重新登录', undefined, 401)
-}
-
-/** authSessions 行级有效性：未撤销 + 未过 90 天绝对有效期；用户 active 另判。 */
-export function authSessionValidCondition(now: number = Date.now()) {
-  return and(isNull(authSessions.revokedAt), gte(authSessions.createdAt, now - SESSION_TTL_MS))
-}
-
-/** 按 authSessionId 取仍可用的登录会话；IdP 与文件访问共用这一判据。 */
-export async function getActiveHumanSession(
-  orm: ServerOrm,
-  authSessionId: number,
-  now: number = Date.now(),
-): Promise<{ id: number; userId: number; isSuperAdmin: boolean } | null> {
-  const [row] = await orm
-    .select({
-      id: authSessions.id,
-      userId: authSessions.userId,
-      userStatus: users.status,
-      isSuperAdmin: users.isSuperAdmin,
-    })
-    .from(authSessions)
-    .innerJoin(users, eq(users.id, authSessions.userId))
-    .where(and(eq(authSessions.id, authSessionId), authSessionValidCondition(now)))
-    .limit(1)
-  if (row?.userStatus !== 'active') return null
-  return { id: row.id, userId: row.userId, isSuperAdmin: row.isSuperAdmin === true }
-}
-
-function accountDisabled(status = 409): never {
-  throw new RpcError('AccountDisabled', '账号已被停用，请联系管理员', undefined, status)
-}
-
-function actionState(action: typeof accountActions.$inferSelect, now: number): AccountActionStatus {
-  if (action.consumedAt !== null) return 'used'
-  if (action.revokedAt !== null) return 'revoked'
-  if (action.expiresAt <= now) return 'expired'
-  return 'pending'
-}
-
-function assertActionPending(action: typeof accountActions.$inferSelect, now: number): void {
-  switch (actionState(action, now)) {
-    case 'used':
-      throw new RpcError('ActionAlreadyUsed', '该账号操作已被使用')
-    case 'revoked':
-      throw new RpcError('ActionRevoked', '该账号操作已被撤销')
-    case 'expired':
-      throw new RpcError('ActionExpired', '该账号操作已过期')
-    case 'pending':
-      return
-  }
 }
 
 export class HumanAuthService {
@@ -238,17 +100,6 @@ export class HumanAuthService {
    */
   async isInitialized(): Promise<boolean> {
     return hasLoginableSuperAdmin(this.db)
-  }
-
-  /** 审计用的人 actor：按 userId 取 displayName 快照；查不到 fail-closed。 */
-  private async humanActor(tx: HumanAuthTransaction, userId: number): Promise<AuditActor> {
-    const [row] = await tx
-      .select({ displayName: users.displayName })
-      .from(users)
-      .where(eq(users.id, userId))
-      .limit(1)
-    if (!row) throw new RpcError('InternalError', '服务器内部错误，请稍后重试', undefined, 500)
-    return { type: 'user', userId, name: row.displayName }
   }
 
   /**
@@ -370,89 +221,6 @@ export class HumanAuthService {
     return { token, user: publicUser(user), authSession: { id: session.id, createdAt } }
   }
 
-  async authenticateHumanToken(rawToken: string): Promise<HumanPrincipal> {
-    if (!/^[A-Za-z0-9_-]{43}$/.test(rawToken)) sessionInvalid()
-    const [row] = await this.db
-      .select({ session: authSessions, user: users })
-      .from(authSessions)
-      .innerJoin(users, eq(users.id, authSessions.userId))
-      .where(and(eq(authSessions.tokenHash, sha256(rawToken)), authSessionValidCondition()))
-      .limit(1)
-    if (!row) sessionInvalid()
-    if (row.user.status === 'disabled') accountDisabled(401)
-    return {
-      audience: 'human',
-      userId: row.user.id,
-      authSessionId: row.session.id,
-      isSuperAdmin: row.user.isSuperAdmin,
-      isReadOnly: row.user.isReadOnly,
-    }
-  }
-
-  async me(principal: HumanPrincipal) {
-    if (principal.authSessionId === undefined) return sessionInvalid()
-    const [row] = await this.db
-      .select({ session: authSessions, user: users })
-      .from(authSessions)
-      .innerJoin(users, eq(users.id, authSessions.userId))
-      .where(
-        and(
-          eq(authSessions.id, principal.authSessionId),
-          eq(authSessions.userId, principal.userId),
-          isNull(authSessions.revokedAt),
-        ),
-      )
-      .limit(1)
-    if (!row) sessionInvalid()
-    if (row.user.status === 'disabled') accountDisabled(401)
-    return {
-      user: publicUser(row.user),
-      authSession: { id: row.session.id, createdAt: row.session.createdAt },
-    }
-  }
-
-  async logout(
-    rawToken: string | undefined,
-    context: AuditRequestContext = {},
-  ): Promise<{ success: true }> {
-    if (!rawToken || !/^[A-Za-z0-9_-]{43}$/.test(rawToken)) return { success: true }
-    const revokedAt = Date.now()
-    const tokenHash = sha256(rawToken)
-    const revokedIds = await this.db.transaction(async (tx) => {
-      const [row] = await tx
-        .select({
-          sessionId: authSessions.id,
-          userId: authSessions.userId,
-          displayName: users.displayName,
-        })
-        .from(authSessions)
-        .innerJoin(users, eq(users.id, authSessions.userId))
-        .where(and(eq(authSessions.tokenHash, tokenHash), isNull(authSessions.revokedAt)))
-        .limit(1)
-      const revoked = await tx
-        .update(authSessions)
-        .set({ revokedAt })
-        .where(and(eq(authSessions.tokenHash, tokenHash), isNull(authSessions.revokedAt)))
-        .returning({ id: authSessions.id })
-      if (row && revoked.length > 0) {
-        await recordAudit(tx, {
-          action: 'auth/logout',
-          targetType: 'user',
-          targetId: String(row.userId),
-          targetName: row.displayName,
-          actor: { type: 'user', userId: row.userId, name: row.displayName },
-          after: { authSessionId: row.sessionId },
-          sourceIp: context.sourceIp ?? null,
-          ...(context.requestId === undefined ? {} : { requestId: context.requestId }),
-        })
-      }
-      return revoked.map((item) => item.id)
-    })
-    // 广播必须在事务提交之后：审计失败回滚撤销时不得广播。
-    this.options.sessionRevocations.publish(revokedIds)
-    return { success: true }
-  }
-
   async changePassword(
     principal: HumanPrincipal,
     currentPassword: string,
@@ -519,314 +287,71 @@ export class HumanAuthService {
     return { success: true }
   }
 
+  async authenticateHumanToken(rawToken: string): Promise<HumanPrincipal> {
+    return authenticateHumanToken(this.db, rawToken)
+  }
+
+  async me(principal: HumanPrincipal) {
+    return me(this.db, principal)
+  }
+
+  async logout(rawToken: string | undefined, context: AuditRequestContext = {}) {
+    return logout(this.db, this.options.sessionRevocations, rawToken, context)
+  }
+
   async completeInvite(
-    input: {
-      account: string
-      inviteCode: string
-      displayName: string
-      password: string
-    },
+    input: { account: string; inviteCode: string; displayName: string; password: string },
     context: AuditRequestContext = {},
   ): Promise<SessionResult> {
-    const account = normalizeAccount(input.account)
-    const codeHash = sha256(input.inviteCode)
-    const passwordHash = await hashHumanPassword(input.password)
-    const token = randomBytes(32).toString('base64url')
-    const tokenHash = sha256(token)
-    const now = Date.now()
-    try {
-      return await this.db.transaction(async (tx) => {
-        const [action] = await tx
-          .select()
-          .from(accountActions)
-          .where(
-            and(eq(accountActions.codeHash, codeHash), eq(accountActions.actionType, 'invite')),
-          )
-          .for('update')
-          .limit(1)
-        if (!action) throw new RpcError('ActionCodeInvalid', '邀请码无效')
-        assertActionPending(action, now)
-        if (action.account !== account)
-          throw new RpcError('ActionEmailMismatch', '账号与邀请码不匹配')
-        const [existing] = await tx.select().from(users).where(eq(users.account, account)).limit(1)
-        if (existing) {
-          if (existing.status === 'disabled') accountDisabled()
-          throw new RpcError('AccountAlreadyExists', '账号已存在')
-        }
-        const [user] = await tx
-          .insert(users)
-          .values({
-            account,
-            displayName: input.displayName,
-            status: 'active',
-            passwordHash,
-            createdAt: now,
-            updatedAt: now,
-          })
-          .returning()
-        if (!user) throw new Error('User insert returned no row')
-        const [consumed] = await tx
-          .update(accountActions)
-          .set({ consumedAt: now })
-          .where(and(eq(accountActions.id, action.id), isNull(accountActions.consumedAt)))
-          .returning({ id: accountActions.id })
-        if (!consumed) throw new RpcError('ActionAlreadyUsed', '邀请码已被使用')
-        const [session] = await tx
-          .insert(authSessions)
-          .values({ userId: user.id, tokenHash, createdAt: now })
-          .returning()
-        if (!session) throw new Error('Human session insert returned no row')
-        await recordAudit(tx, {
-          action: 'auth/completeInvite',
-          targetType: 'user',
-          targetId: user.id,
-          targetName: user.displayName,
-          actor: { type: 'anonymous' },
-          after: { account: user.account, displayName: user.displayName },
-          sourceIp: context.sourceIp ?? null,
-          ...(context.requestId === undefined ? {} : { requestId: context.requestId }),
-        })
-        return { token, user: publicUser(user), authSession: { id: session.id, createdAt: now } }
-      })
-    } catch (error) {
-      const fact = postgresErrorFact(error)
-      if (fact?.code === '23505' && fact.constraint === 'idx_users_account') {
-        const [existing] = await this.db
-          .select({ status: users.status })
-          .from(users)
-          .where(eq(users.account, account))
-          .limit(1)
-        if (existing?.status === 'disabled') accountDisabled()
-        throw new RpcError('AccountAlreadyExists', '账号已存在')
-      }
-      throw mapPostgresError(error)
-    }
+    return completeInvite(this.db, input, context)
   }
 
   async completePasswordReset(
-    input: {
-      account: string
-      resetCode: string
-      password: string
-    },
+    input: { account: string; resetCode: string; password: string },
     context: AuditRequestContext = {},
   ): Promise<SessionResult> {
-    const account = normalizeAccount(input.account)
-    const codeHash = sha256(input.resetCode)
-    const passwordHash = await hashHumanPassword(input.password)
-    const token = randomBytes(32).toString('base64url')
-    const tokenHash = sha256(token)
-    const now = Date.now()
-    let revokedSessionIds: number[] = []
-    const result = await this.db.transaction(async (tx) => {
-      const [action] = await tx
-        .select()
-        .from(accountActions)
-        .where(
-          and(
-            eq(accountActions.codeHash, codeHash),
-            eq(accountActions.actionType, 'password_reset'),
-          ),
-        )
-        .for('update')
-        .limit(1)
-      if (!action) throw new RpcError('ActionCodeInvalid', '重置码无效')
-      assertActionPending(action, now)
-      if (action.account !== account)
-        throw new RpcError('ActionEmailMismatch', '账号与重置码不匹配')
-      const [user] = await tx
-        .select()
-        .from(users)
-        .where(eq(users.id, action.userId as number))
-        .limit(1)
-      if (!user) throw new RpcError('AccountNotFound', '账号不存在', undefined, 404)
-      if (user.status === 'disabled') accountDisabled()
-      const [consumed] = await tx
-        .update(accountActions)
-        .set({ consumedAt: now })
-        .where(and(eq(accountActions.id, action.id), isNull(accountActions.consumedAt)))
-        .returning({ id: accountActions.id })
-      if (!consumed) throw new RpcError('ActionAlreadyUsed', '重置码已被使用')
-      await tx.update(users).set({ passwordHash, updatedAt: now }).where(eq(users.id, user.id))
-      await tx
-        .update(accountActions)
-        .set({ revokedAt: now })
-        .where(
-          and(
-            eq(accountActions.actionType, 'password_reset'),
-            eq(accountActions.userId, user.id),
-            isNull(accountActions.consumedAt),
-            isNull(accountActions.revokedAt),
-            gt(accountActions.expiresAt, now),
-          ),
-        )
-      const revoked = await tx
-        .update(authSessions)
-        .set({ revokedAt: now })
-        .where(and(eq(authSessions.userId, user.id), isNull(authSessions.revokedAt)))
-        .returning({ id: authSessions.id })
-      revokedSessionIds = revoked.map((row) => row.id)
-      const [session] = await tx
-        .insert(authSessions)
-        .values({ userId: user.id, tokenHash, createdAt: now })
-        .returning()
-      if (!session) throw new Error('Human session insert returned no row')
-      await recordAudit(tx, {
-        action: 'auth/completePasswordReset',
-        targetType: 'user',
-        targetId: user.id,
-        targetName: user.displayName,
-        actor: { type: 'anonymous' },
-        after: {},
-        sourceIp: context.sourceIp ?? null,
-        ...(context.requestId === undefined ? {} : { requestId: context.requestId }),
-      })
-      return { token, user: publicUser(user), authSession: { id: session.id, createdAt: now } }
-    })
-    this.options.sessionRevocations.publish(revokedSessionIds)
-    return result
+    return completePasswordReset(this.db, this.options.sessionRevocations, input, context)
   }
 
-  /** 事务内超管升降级；供路由把“状态写入 + 撤权级联”组合进同一事务。 */
   async applySetSuperAdmin(
     tx: HumanAuthTransaction,
     id: number,
     isSuperAdmin: boolean,
     now: number,
-  ): Promise<{ user: PublicUser; changed: boolean }> {
-    await tx.execute(sql`SELECT pg_advisory_xact_lock(${SUPERADMIN_LOCK_ID})`)
-    const [current] = await tx.select().from(users).where(eq(users.id, id)).for('update').limit(1)
-    if (!current) throw new RpcError('AccountNotFound', '账号不存在', undefined, 404)
-    if (current.isSuperAdmin === isSuperAdmin) return { user: publicUser(current), changed: false }
-    if (!isSuperAdmin && current.status === 'active') {
-      const [superAdminCount] = await tx
-        .select({ count: sql<number>`count(*)::int` })
-        .from(users)
-        .where(and(eq(users.isSuperAdmin, true), eq(users.status, 'active')))
-      if ((superAdminCount?.count ?? 0) <= 1)
-        throw new RpcError('LastSuperAdmin', '至少需要保留一名启用状态的超级管理员', undefined, 409)
-    }
-    const [updated] = await tx
-      .update(users)
-      .set({ isSuperAdmin, updatedAt: now })
-      .where(eq(users.id, id))
-      .returning()
-    if (!updated) throw new Error('User update returned no row')
-    return { user: publicUser(updated), changed: true }
+  ) {
+    return applySetSuperAdmin(tx, id, isSuperAdmin, now)
   }
 
   async setSuperAdmin(id: number, isSuperAdmin: boolean): Promise<PublicUser> {
-    const result = await this.db.transaction((tx) =>
-      this.applySetSuperAdmin(tx, id, isSuperAdmin, Date.now()),
-    )
-    return result.user
+    return setSuperAdmin(this.db, id, isSuperAdmin)
   }
 
-  /**
-   * 事务内只读开关；供路由把「状态写入 + 审计」组合进同一事务（与 applySetSuperAdmin 一致）。
-   * 不能把自己设为只读：只读后连本接口也写不了，无法自助恢复。
-   */
   async applySetReadOnly(
     tx: HumanAuthTransaction,
     principal: HumanPrincipal,
     id: number,
     isReadOnly: boolean,
     now: number,
-  ): Promise<{ user: PublicUser; changed: boolean }> {
-    if (isReadOnly && id === principal.userId)
-      throw new RpcError('CannotSetSelfReadOnly', '不能把当前登录账号设为只读')
-    const [current] = await tx.select().from(users).where(eq(users.id, id)).limit(1)
-    if (!current) throw new RpcError('AccountNotFound', '账号不存在', undefined, 404)
-    if (current.isReadOnly === isReadOnly) return { user: publicUser(current), changed: false }
-    const [updated] = await tx
-      .update(users)
-      .set({ isReadOnly, updatedAt: now })
-      .where(eq(users.id, id))
-      .returning()
-    if (!updated) throw new Error('User update returned no row')
-    return { user: publicUser(updated), changed: true }
+  ) {
+    return applySetReadOnly(tx, principal, id, isReadOnly, now)
   }
 
   async listUsers(input: { status?: UserStatus; limit: number; cursor?: string }) {
-    const filter = input.status ?? 'all'
-    const cursor = decodePageCursor(input.cursor, { kind: 'users', filter })
-    const rows = await this.db
-      .select()
-      .from(users)
-      .where(
-        and(
-          input.status ? eq(users.status, input.status) : undefined,
-          cursor
-            ? or(
-                lt(users.createdAt, cursor.value),
-                and(eq(users.createdAt, cursor.value), lt(users.id, cursor.id)),
-              )
-            : undefined,
-        ),
-      )
-      .orderBy(desc(users.createdAt), desc(users.id))
-      .limit(input.limit + 1)
-    const items = rows.slice(0, input.limit).map(publicUser)
-    const last = items.at(-1)
-    return {
-      items,
-      nextCursor:
-        rows.length > input.limit && last
-          ? encodePageCursor({ kind: 'users', filter, value: last.createdAt, id: last.id })
-          : null,
-    }
+    return listUsers(this.db, input)
   }
 
-  /** 事务内停用/启用 + 撤销 authSessions；返回 revokedSessionIds 供提交后广播。 */
   async applyDisableUser(
     tx: HumanAuthTransaction,
     principal: HumanPrincipal,
     id: number,
     disabled: boolean,
     now: number,
-  ): Promise<{ user: PublicUser; revokedSessionIds: number[]; previousStatus: UserStatus }> {
-    if (disabled && id === principal.userId)
-      throw new RpcError('CannotDisableSelf', '不能停用当前登录的账号')
-    await tx.execute(sql`SELECT pg_advisory_xact_lock(${SUPERADMIN_LOCK_ID})`)
-    const [current] = await tx.select().from(users).where(eq(users.id, id)).for('update').limit(1)
-    if (!current) throw new RpcError('AccountNotFound', '账号不存在', undefined, 404)
-    if (disabled && current.status === 'active' && current.isSuperAdmin) {
-      const [superAdminCount] = await tx
-        .select({ count: sql<number>`count(*)::int` })
-        .from(users)
-        .where(and(eq(users.isSuperAdmin, true), eq(users.status, 'active')))
-      if ((superAdminCount?.count ?? 0) <= 1)
-        throw new RpcError('LastSuperAdmin', '至少需要保留一名启用状态的超级管理员', undefined, 409)
-    }
-    const [updated] = await tx
-      .update(users)
-      .set({ status: disabled ? 'disabled' : 'active', updatedAt: now })
-      .where(eq(users.id, id))
-      .returning()
-    if (!updated) throw new Error('User update returned no row')
-    let revokedSessionIds: number[] = []
-    if (disabled) {
-      const revoked = await tx
-        .update(authSessions)
-        .set({ revokedAt: now })
-        .where(and(eq(authSessions.userId, id), isNull(authSessions.revokedAt)))
-        .returning({ id: authSessions.id })
-      revokedSessionIds = revoked.map((row) => row.id)
-    }
-    return {
-      user: publicUser(updated),
-      revokedSessionIds,
-      previousStatus: current.status as UserStatus,
-    }
+  ) {
+    return applyDisableUser(tx, principal, id, disabled, now)
   }
 
   async disableUser(principal: HumanPrincipal, id: number, disabled: boolean): Promise<PublicUser> {
-    const now = Date.now()
-    const result = await this.db.transaction((tx) =>
-      this.applyDisableUser(tx, principal, id, disabled, now),
-    )
-    this.options.sessionRevocations.publish(result.revokedSessionIds)
-    return result.user
+    return disableUser(this.db, this.options.sessionRevocations, principal, id, disabled)
   }
 
   async createInvite(
@@ -835,62 +360,14 @@ export class HumanAuthService {
     context: AuditRequestContext = {},
     requestOrigin?: string,
   ) {
-    const account = normalizeAccount(identifier)
-    const now = Date.now()
-    const code = randomCode(12)
-    const expiresAt = now + ACTION_TTL_MS
-    const action = await this.db.transaction(async (tx) => {
-      const [existing] = await tx.select().from(users).where(eq(users.account, account)).limit(1)
-      if (existing) {
-        if (existing.status === 'disabled') accountDisabled()
-        throw new RpcError('AccountAlreadyExists', '账号已存在')
-      }
-      await tx
-        .update(accountActions)
-        .set({ revokedAt: now })
-        .where(
-          and(
-            eq(accountActions.actionType, 'invite'),
-            eq(accountActions.account, account),
-            isNull(accountActions.consumedAt),
-            isNull(accountActions.revokedAt),
-            gt(accountActions.expiresAt, now),
-          ),
-        )
-      const [created] = await tx
-        .insert(accountActions)
-        .values({
-          actionType: 'invite',
-          account,
-          userId: null,
-          codeHash: sha256(code),
-          expiresAt,
-          consumedAt: null,
-          revokedAt: null,
-          createdByUserId,
-          createdAt: now,
-        })
-        .returning()
-      if (!created) throw new Error('Invite action insert returned no row')
-      await recordAudit(tx, {
-        action: 'user/createInvite',
-        targetType: 'accountAction',
-        targetId: account,
-        targetName: account,
-        actor: await this.humanActor(tx, createdByUserId),
-        after: { account },
-        sourceIp: context.sourceIp ?? null,
-        ...(context.requestId === undefined ? {} : { requestId: context.requestId }),
-      })
-      return created
-    })
-    const baseUrl = resolveReachableOrigin(requestOrigin, this.options.publicUrl)
-    return {
-      actionId: action.id,
-      inviteCode: code,
-      inviteUrl: `${baseUrl}/#/invite?code=${encodeURIComponent(code)}&account=${encodeURIComponent(account)}`,
-      expiresAt,
-    }
+    return createInvite(
+      this.db,
+      this.options.publicUrl,
+      identifier,
+      createdByUserId,
+      context,
+      requestOrigin,
+    )
   }
 
   async createPasswordReset(
@@ -899,59 +376,14 @@ export class HumanAuthService {
     context: AuditRequestContext = {},
     requestOrigin?: string,
   ) {
-    const now = Date.now()
-    const code = randomCode(12)
-    const expiresAt = now + ACTION_TTL_MS
-    const action = await this.db.transaction(async (tx) => {
-      const [user] = await tx.select().from(users).where(eq(users.id, userId)).limit(1)
-      if (!user) throw new RpcError('AccountNotFound', '账号不存在', undefined, 404)
-      if (user.status === 'disabled') accountDisabled()
-      await tx
-        .update(accountActions)
-        .set({ revokedAt: now })
-        .where(
-          and(
-            eq(accountActions.actionType, 'password_reset'),
-            eq(accountActions.userId, userId),
-            isNull(accountActions.consumedAt),
-            isNull(accountActions.revokedAt),
-            gt(accountActions.expiresAt, now),
-          ),
-        )
-      const [created] = await tx
-        .insert(accountActions)
-        .values({
-          actionType: 'password_reset',
-          account: user.account,
-          userId,
-          codeHash: sha256(code),
-          expiresAt,
-          consumedAt: null,
-          revokedAt: null,
-          createdByUserId,
-          createdAt: now,
-        })
-        .returning()
-      if (!created) throw new Error('Password reset action insert returned no row')
-      await recordAudit(tx, {
-        action: 'user/createPasswordReset',
-        targetType: 'user',
-        targetId: userId,
-        targetName: user.displayName,
-        actor: await this.humanActor(tx, createdByUserId),
-        after: {},
-        sourceIp: context.sourceIp ?? null,
-        ...(context.requestId === undefined ? {} : { requestId: context.requestId }),
-      })
-      return created
-    })
-    const baseUrl = resolveReachableOrigin(requestOrigin, this.options.publicUrl)
-    return {
-      actionId: action.id,
-      resetCode: code,
-      resetUrl: `${baseUrl}/#/password-reset?code=${encodeURIComponent(code)}&account=${encodeURIComponent(action.account)}`,
-      expiresAt,
-    }
+    return createPasswordReset(
+      this.db,
+      this.options.publicUrl,
+      userId,
+      createdByUserId,
+      context,
+      requestOrigin,
+    )
   }
 
   async listAccountActions(input: {
@@ -963,134 +395,23 @@ export class HumanAuthService {
     limit: number
     cursor?: string
   }) {
-    const filter = JSON.stringify({
-      actionType: input.actionType ?? null,
-      status: input.status ?? null,
-      userId: input.userId ?? null,
-      createdByUserId: input.createdByUserId ?? null,
-      account: input.account ?? null,
-    })
-    const cursor = decodePageCursor(input.cursor, { kind: 'accountActions', filter })
-    const now = Date.now()
-    const statusSql = sql<AccountActionStatus>`CASE
-      WHEN ${accountActions.consumedAt} IS NOT NULL THEN 'used'
-      WHEN ${accountActions.revokedAt} IS NOT NULL THEN 'revoked'
-      WHEN ${accountActions.expiresAt} <= ${now} THEN 'expired'
-      ELSE 'pending'
-    END`
-    const rows = await this.db
-      .select({ action: accountActions, status: statusSql })
-      .from(accountActions)
-      .where(
-        and(
-          input.actionType ? eq(accountActions.actionType, input.actionType) : undefined,
-          input.status ? sql`${statusSql} = ${input.status}` : undefined,
-          input.userId ? eq(accountActions.userId, input.userId) : undefined,
-          input.createdByUserId
-            ? eq(accountActions.createdByUserId, input.createdByUserId)
-            : undefined,
-          input.account ? eq(accountActions.account, input.account) : undefined,
-          cursor
-            ? or(
-                lt(accountActions.createdAt, cursor.value),
-                and(eq(accountActions.createdAt, cursor.value), lt(accountActions.id, cursor.id)),
-              )
-            : undefined,
-        ),
-      )
-      .orderBy(desc(accountActions.createdAt), desc(accountActions.id))
-      .limit(input.limit + 1)
-    const page = rows.slice(0, input.limit)
-    const items = page.map(({ action, status }) => ({
-      id: action.id,
-      actionType: action.actionType as AccountActionType,
-      status,
-      account: action.account,
-      userId: action.userId,
-      expiresAt: action.expiresAt,
-      consumedAt: action.consumedAt,
-      revokedAt: action.revokedAt,
-      createdByUserId: action.createdByUserId,
-      createdAt: action.createdAt,
-    }))
-    const last = items.at(-1)
-    return {
-      items,
-      nextCursor:
-        rows.length > input.limit && last
-          ? encodePageCursor({ kind: 'accountActions', filter, value: last.createdAt, id: last.id })
-          : null,
-    }
+    return listAccountActions(this.db, input)
   }
 
   async revokeAccountAction(
     principal: HumanPrincipal,
     id: number,
     context: AuditRequestContext = {},
-  ): Promise<{ revoked: true }> {
-    const now = Date.now()
-    await this.db.transaction(async (tx) => {
-      const [action] = await tx
-        .select()
-        .from(accountActions)
-        .where(eq(accountActions.id, id))
-        .for('update')
-        .limit(1)
-      if (!action) throw new RpcError('ActionCodeInvalid', '账号操作不存在')
-      if (!principal.isSuperAdmin && action.createdByUserId !== principal.userId)
-        throw new RpcError('PermissionDenied', '不能撤销其他用户创建的账号操作', undefined, 403)
-      if (action.consumedAt !== null) throw new RpcError('ActionAlreadyUsed', '该账号操作已被使用')
-      if (action.revokedAt !== null) return
-      if (action.expiresAt <= now) throw new RpcError('ActionExpired', '该账号操作已过期')
-      await tx.update(accountActions).set({ revokedAt: now }).where(eq(accountActions.id, id))
-      await recordAudit(tx, {
-        action: 'user/revokeAccountAction',
-        targetType: 'accountAction',
-        targetId: action.id,
-        targetName: action.account,
-        actor: await this.humanActor(tx, principal.userId),
-        before: { actionType: action.actionType, account: action.account },
-        sourceIp: context.sourceIp ?? null,
-        ...(context.requestId === undefined ? {} : { requestId: context.requestId }),
-      })
-    })
-    return { revoked: true }
+  ) {
+    return revokeAccountAction(this.db, principal, id, context)
   }
 
   async revokeSessions(
     principal: HumanPrincipal,
     userId: number,
     context: AuditRequestContext = {},
-  ): Promise<{ revokedCount: number }> {
-    if (!principal.isSuperAdmin && userId !== principal.userId)
-      throw new RpcError('PermissionDenied', '不能撤销其他用户的登录会话', undefined, 403)
-    const revoked = await this.db.transaction(async (tx) => {
-      const [user] = await tx
-        .select({ id: users.id, displayName: users.displayName })
-        .from(users)
-        .where(eq(users.id, userId))
-        .limit(1)
-      if (!user) throw new RpcError('AccountNotFound', '账号不存在', undefined, 404)
-      const rows = await tx
-        .update(authSessions)
-        .set({ revokedAt: Date.now() })
-        .where(and(eq(authSessions.userId, userId), isNull(authSessions.revokedAt)))
-        .returning({ id: authSessions.id })
-      await recordAudit(tx, {
-        action: 'user/revokeSessions',
-        targetType: 'user',
-        targetId: userId,
-        targetName: user.displayName,
-        actor: await this.humanActor(tx, principal.userId),
-        after: {},
-        sourceIp: context.sourceIp ?? null,
-        ...(context.requestId === undefined ? {} : { requestId: context.requestId }),
-      })
-      return rows
-    })
-    // publish 必须在事务提交之后：审计写失败回滚时不得广播假下线。
-    this.options.sessionRevocations.publish(revoked.map((row) => row.id))
-    return { revokedCount: revoked.length }
+  ) {
+    return revokeSessions(this.db, this.options.sessionRevocations, principal, userId, context)
   }
 
   async recoverAccount(identifier: string, password: string): Promise<void> {

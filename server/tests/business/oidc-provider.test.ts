@@ -9,7 +9,8 @@ import { accountToEmail } from '../../src/account-email.js'
 import { buildApp } from '../../src/app-builder.js'
 import { createServerDependencies, type ServerDependencies } from '../../src/dependencies.js'
 import { toNodeHandler } from '../../src/http-bridge.js'
-import { hashHumanPassword, SESSION_TTL_MS } from '../../src/human-auth.js'
+import { hashHumanPassword } from '../../src/human-auth-shared.js'
+import { SESSION_TTL_MS } from '../../src/human-session.js'
 import {
   OIDC_GROUP_CLAIM,
   OIDC_SUPERADMIN_GROUP,

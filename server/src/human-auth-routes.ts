@@ -10,7 +10,7 @@ import {
   BootstrapCodeSchema,
   DisplayNameSchema,
   PasswordSchema,
-} from './human-auth.js'
+} from './human-auth-shared.js'
 import { DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE } from './page-cursor.js'
 import { clearRepoVisibilityCache, manageableTeamIds } from './repo-visibility.js'
 import { type HandlerCtx, type HumanPrincipal, RpcError, type RpcHandler } from './rpc.js'
