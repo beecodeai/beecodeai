@@ -6,22 +6,20 @@
  * 文件名里的 epoch 冒号会被改写成下划线（移动云盘不收冒号）。
  *
  * 用法：
- *   node deploy/android-runtime/update-lock.mjs [--assets-dir <目录>] [--add <文件或目录>]... [--remove <路径>]...
+ *   node deploy/android-runtime/update-lock.mjs [--assets-dir <目录>] [--add <文件>] [--remove <路径>]
  *
  * - 不带 --add / --remove：只重算已登记文件的 size / sha256。
- * - --add <文件>：登记这个文件；--add <目录>：递归登记目录下全部文件。
- * - --remove <路径>：删除该条目；--remove <目录>：删除该目录下全部条目。
- * - deb 同包名只保留一个版本：--add 新版本时替换旧条目。
+ * - --add <文件>：登记这一个文件；deb 同包名只保留一个版本（--add 新版本即升级，旧条目自动替换）。
+ * - --remove <路径>：删除这一条登记，路径与清单里的条目完全一致。
  *
  * 写盘前先用同一组读取函数跑一遍（bootstrap / ccusage / libbun / Meilisearch / prebuilt /
  * vision 都必须能读出来），写进去读不出来的名字直接拒绝登记。
  */
-import { createHash } from 'node:crypto'
 import { existsSync, readFileSync, readdirSync, renameSync, statSync } from 'node:fs'
 import { join, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-import { DEFAULT_ASSETS_DIR, REPO_ROOT, fail } from './build-common.mjs'
+import { DEFAULT_ASSETS_DIR, REPO_ROOT, RuntimeBuildError, fail } from './build-common.mjs'
 import {
 	LOCK_SCHEMA_VERSION,
 	bootstrapFiles,
@@ -32,6 +30,7 @@ import {
 	normalizeAssetName,
 	prebuiltFiles,
 	readLock,
+	sha256File,
 	singleFile,
 	verifyLockShape,
 	visionModels,
@@ -54,29 +53,25 @@ const ASSET_DIRS = new Set([
 	'prebuilt',
 ])
 
-function arg(argv, name, fallback) {
-	const index = argv.indexOf(name)
-	if (index < 0) return fallback
-	const value = argv[index + 1]
-	if (!value || value.startsWith('--')) fail(name + ' 需要一个值')
-	return value
-}
+const USAGE = '支持 --assets-dir、--add、--remove'
 
-function multiArg(argv, name) {
-	const values = []
+/** 三个选项各接受一个值、最多出现一次；其余参数一律报错，不静默忽略。 */
+function parseArgs(argv) {
+	const options = { assetsDir: DEFAULT_ASSETS_DIR, add: null, remove: null }
+	const keys = { '--assets-dir': 'assetsDir', '--add': 'add', '--remove': 'remove' }
+	const seen = new Set()
 	for (let index = 0; index < argv.length; index += 1) {
-		if (argv[index] !== name) continue
+		const name = argv[index]
+		const key = keys[name]
+		if (!key) fail(`不认识的参数：${name}（${USAGE}）`)
+		if (seen.has(key)) fail(`${name} 只能指定一次`)
+		seen.add(key)
 		const value = argv[index + 1]
-		if (!value || value.startsWith('--')) fail(name + ' 需要一个值')
-		values.push(value)
+		if (!value || value.startsWith('--')) fail(`${name} 需要一个值`)
+		options[key] = value
+		index += 1
 	}
-	return values
-}
-
-function sha256File(path) {
-	const hash = createHash('sha256')
-	hash.update(readFileSync(path))
-	return hash.digest('hex')
+	return options
 }
 
 /** 把文件名里的 epoch 冒号改成下划线；目标名已存在时直接报错，不静默覆盖。 */
@@ -90,91 +85,79 @@ function normalizeDebFile(dir, file) {
 	return name
 }
 
-function walkFiles(dir, base = dir) {
-	const output = []
-	for (const entry of readdirSync(dir, { withFileTypes: true })) {
-		if (entry.name.startsWith('.')) continue
-		const absolute = join(dir, entry.name)
-		if (entry.isDirectory()) output.push(...walkFiles(absolute, base))
-		else if (entry.isFile()) output.push(relative(base, absolute))
-	}
-	return output
-}
-
-/** --add 的目标 → 相对资产目录的文件列表（目录递归）。 */
-function resolveAddTarget(assetsDir, target) {
+/** --add 的目标 → 相对资产目录的文件路径；只接受单个文件，目录不递归。 */
+function resolveAddFile(assetsDir, target) {
 	const absolute = resolve(assetsDir, target)
 	if (!existsSync(absolute)) fail(`--add 的文件不在本地资产目录：${absolute}`)
-	if (statSync(absolute).isDirectory()) {
-		const files = walkFiles(absolute)
-		if (files.length === 0) fail(`--add 的目录是空的：${absolute}`)
-		return files.map((file) => relative(assetsDir, join(absolute, file)))
-	}
-	return [relative(assetsDir, absolute)]
+	if (statSync(absolute).isDirectory()) fail(`--add 一次只加一个文件：${target}`)
+	const path = relative(assetsDir, absolute).replace(/\\/g, '/')
+	if (path.startsWith('..')) fail(`--add 的文件不在本地资产目录：${absolute}`)
+	return path
 }
 
 /**
- * 按本地资产目录重算清单条目：移除、加入（目录递归）、deb 同包名替换。
+ * 按本地资产目录重算清单条目：删除一条、加入一个文件（deb 同包名替换）。
  *
  * 纯函数（不写盘），命令行入口负责参数与写回；测试直接断言这里的语义。
- * 返回的条目只有 path，size / sha256 由调用方按本地文件重算。
+ * 返回清单条目（只有 path）与同包替换记录，size / sha256 由本地文件重算。
  */
-export function applyChanges({ lock, assetsDir, adds = [], removes = [] }) {
+export function applyChanges({ lock, assetsDir, add = null, remove = null }) {
 	const entries = new Map(lock.files.map((entry) => [entry.path, { path: entry.path }]))
+	const replaced = []
 
-	const normalize = (target) => target.replace(/\\/g, '/').replace(/^\.\//, '').replace(/\/$/, '')
-
-	for (const target of removes) {
-		const normalized = normalize(target)
-		const removed = [...entries.keys()].filter((path) => path === normalized || path.startsWith(normalized + '/'))
-		if (removed.length === 0) throw new Error(`--remove 找不到已登记的条目：${target}`)
-		for (const path of removed) entries.delete(path)
+	if (remove) {
+		const path = remove.replace(/\\/g, '/').replace(/^\.\//, '')
+		if (!entries.has(path)) fail(`--remove 找不到已登记的条目：${remove}`)
+		entries.delete(path)
 	}
 
-	for (const target of adds) {
-		for (const path of resolveAddTarget(assetsDir, target)) {
-			if (path.startsWith('debs/')) {
-				const packageName = debPackageName(path)
-				if (!packageName) throw new Error(`无法从文件名解析包名（第一个 _ 之前）：${path}`)
-				// 同一个包只保留一个版本：--add 就是升级，替换掉旧条目。
-				for (const [existing] of entries) {
-					if (existing === path) continue
-					if (existing.startsWith('debs/') && debPackageName(existing) === packageName) entries.delete(existing)
+	if (add) {
+		const path = resolveAddFile(assetsDir, add)
+		if (path.startsWith('debs/')) {
+			const packageName = debPackageName(path)
+			if (!packageName) fail(`无法从文件名解析包名（第一个 _ 之前）：${path}`)
+			// 同一个包只保留一个版本：--add 就是升级，替换掉旧条目。
+			for (const existing of [...entries.keys()]) {
+				if (existing === path) continue
+				if (existing.startsWith('debs/') && debPackageName(existing) === packageName) {
+					entries.delete(existing)
+					replaced.push({ from: existing, to: path })
 				}
 			}
-			entries.set(path, { path })
 		}
+		entries.set(path, { path })
 	}
 
 	// 全部条目重算：清单里的每个文件都必须在本地存在，缺件直接报错（不给半个清单）。
 	const files = []
 	for (const [path, entry] of entries) {
 		const absolute = join(assetsDir, path)
-		if (!existsSync(absolute)) {
-			throw new Error(`清单登记的文件不在本地资产目录：${path}（先同步/构建，或用 --remove 去掉）`)
-		}
+		if (!existsSync(absolute)) fail(`清单登记的文件不在本地资产目录：${path}（先同步/构建，或用 --remove 去掉）`)
 		files.push({ ...entry, size: statSync(absolute).size, sha256: sha256File(absolute) })
 	}
-	return files
+	// 清单按 path 升序（verifyLockShape 与写盘都要求）：新增条目不追加在末尾。
+	files.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0))
+	return { files, replaced }
 }
 
 function main() {
-	const argv = process.argv.slice(2)
-	const assetsDir = resolve(arg(argv, '--assets-dir', DEFAULT_ASSETS_DIR))
-	const adds = multiArg(argv, '--add')
-	const removes = multiArg(argv, '--remove')
+	const options = parseArgs(process.argv.slice(2))
+	const assetsDir = resolve(options.assetsDir)
 
 	const lock = readLock()
 
 	// 文件名里的 epoch 冒号先规范化：清单里存的必须是云盘上真实的名字。
+	// --add 的参数按同一规则改写，否则刚被改名的文件就找不到了。
 	const debsDir = join(assetsDir, 'debs')
 	if (existsSync(debsDir)) {
 		for (const file of readdirSync(debsDir)) {
 			if (file.includes(':')) normalizeDebFile(debsDir, file)
 		}
 	}
+	const add = options.add ? normalizeAssetName(options.add) : null
 
-	const files = applyChanges({ lock, assetsDir, adds, removes })
+	const { files, replaced } = applyChanges({ lock, assetsDir, add, remove: options.remove })
+	for (const entry of replaced) console.log(`替换同包旧条目：${entry.from} → ${entry.to}`)
 
 	const candidate = { schemaVersion: LOCK_SCHEMA_VERSION, files }
 	verifyLockShape(candidate)
@@ -199,4 +182,16 @@ function main() {
 
 	writeLock(LOCK_PATH, files)
 	console.log(`已更新 ${LOCK_PATH}：${files.length} 个文件`)
+}
+
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+	try {
+		main()
+	} catch (error) {
+		if (error instanceof RuntimeBuildError) {
+			console.error(`错误：${error.message}`)
+			process.exit(1)
+		}
+		throw error
+	}
 }
