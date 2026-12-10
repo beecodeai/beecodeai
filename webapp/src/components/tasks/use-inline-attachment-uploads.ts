@@ -48,6 +48,7 @@ import {
   splitInlineAcceptable,
   toPlaceholder,
 } from './inline-attachment-pipeline.js'
+import { createPastedTextAttachment } from './long-text-paste.js'
 
 export interface InlineAttachmentUploadsOptions {
   /** 编辑器实例（由 TaskMessageEditor 持有，大文件队列也要用） */
@@ -69,6 +70,8 @@ export interface InlineAttachmentUploadsOptions {
   onInlineImageRemoved?: (key: string) => void
   /** 点内联项时打开预览 */
   onAttachmentPreview?: AttachmentPreviewRequestHandler
+  /** 长文本粘贴自动转附件；所有输入区默认开启 */
+  longTextPaste?: boolean
 }
 
 /**
@@ -102,6 +105,7 @@ export function useInlineAttachmentUploads({
   onInlineImageAnnotate,
   onInlineImageRemoved,
   onAttachmentPreview,
+  longTextPaste = true,
 }: InlineAttachmentUploadsOptions) {
   const getEditor = useCallback(() => editorRef.current, [editorRef])
 
@@ -165,36 +169,67 @@ export function useInlineAttachmentUploads({
    * 占位插好后用户就能继续打字；上传并发、进度、失败都交给登记表。
    */
   const uploadInline = useCallback(
-    async (files: File[], options?: { original?: boolean }) => {
-      if (files.length === 0) return
+    async (files: File[], options?: { original?: boolean; displayName?: string }) => {
+      if (files.length === 0) return []
       if (!getClient()) {
         toast.error('上传服务未就绪，请稍后重试')
-        return
+        return []
       }
       if (!getEditor()) {
         toast.error('输入区未就绪，请稍后重试')
-        return
+        return []
       }
       const original = options?.original === true
       const { accepted, oversized } = splitInlineAcceptable(files, original)
       if (oversized.length > 0) toast.error(attachmentLimitError(oversized))
-      if (accepted.length === 0) return
+      if (accepted.length === 0) return []
 
       setInlinePreparing((count) => count + 1)
       try {
-        const { compressionFailed } = await ingestInlineFiles({
+        const { compressionFailed, entries } = await ingestInlineFiles({
           files: accepted,
           original,
+          displayName: options?.displayName,
           groupKey: inlineGroupKey,
           getEditor,
           focusAfterInsert,
         })
         if (compressionFailed) toast.error('部分图片压缩失败，已上传原图')
+        return entries.map((entry) => entry.key)
       } finally {
         setInlinePreparing((count) => count - 1)
       }
     },
     [focusAfterInsert, getEditor, inlineGroupKey],
+  )
+
+  /**
+   * 长文本粘贴：生成 .md 附件并插入正文。
+   *
+   * 标题用 extractTaskTitle 从粘贴文本提取；节点展示标题，服务端文件名是 标题.md。
+   * 返回 true 表示已拦截（ProseMirror 不再插入原文）；false 交给默认粘贴。
+   */
+  const handleLongTextPaste = useCallback(
+    (text: string): boolean => {
+      const editor = getEditor()
+      if (!editor || !getClient()) return false
+      if (new TextEncoder().encode(text).length > ATTACHMENT_UPLOAD_MAX_BYTES) return false
+      const { file, displayName } = createPastedTextAttachment(text)
+      // 先写一行再粘贴时，链接要独立成行：任务标题才能稳定取第一行
+      editor.ensureLongTextPasteSeparator()
+      void uploadInline([file], { displayName }).then((keys) => {
+        const key = keys[0]
+        if (!key) return
+        toast.info('长文本已转为附件', {
+          action: {
+            label: '粘贴为文本',
+            onClick: () => editorRef.current?.replaceAttachmentWithText(key, text),
+          },
+        })
+      })
+      return true
+    },
+    [editorRef, getEditor, uploadInline],
   )
 
   /** 插入一张图片占位并后台上传；返回节点 key（占位已插入），失败返回 null */
@@ -415,6 +450,7 @@ export function useInlineAttachmentUploads({
       hasInlineEntry(inlineGroupKey, key) ||
       replacingKeysRef.current.has(key) ||
       pendingFilesRef.current.has(key),
+    ...(longTextPaste ? { onLongTextPaste: handleLongTextPaste } : {}),
   }
 
   return {

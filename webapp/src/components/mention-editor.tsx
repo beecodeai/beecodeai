@@ -228,6 +228,10 @@ export interface MentionEditorRef {
   updateAttachment: (key: string, patch: Partial<InlineAttachmentAttrs>) => void
   /** 按 key 删掉节点（详情层的「移除 / 取消上传」用）；找不到就什么都不做 */
   removeAttachment: (key: string) => void
+  /** 把指定附件节点替换成原文（长文本粘贴撤销）；找不到节点就什么都不做 */
+  replaceAttachmentWithText: (key: string, text: string) => void
+  /** 长文本粘贴前：光标前有正文时先另起一段，让附件链接独立成行 */
+  ensureLongTextPasteSeparator: () => void
   /** 按 key 取节点当前展示名（详情层兜底：登记表里已经没有这一项时也要能显示 / 移除） */
   getAttachment: (key: string) => { name: string; status: InlineAttachmentAttrs['status'] } | null
   /** 按 canonical 引用找已就绪的图片节点 key；找不到返回 null */
@@ -805,6 +809,38 @@ export const MentionEditor = forwardRef<MentionEditorRef, MentionEditorProps>(
         // 删节点不进撤销栈：详情层移除是明确动作，撤销不该把失败节点翻回来
         tr.setMeta('addToHistory', false)
         editor.view.dispatch(tr)
+      },
+      ensureLongTextPasteSeparator: () => {
+        if (!editor) return
+        const { $from } = editor.state.selection
+        const textBefore = $from.parent.textContent.slice(0, $from.parentOffset)
+        if (!textBefore.trim()) return
+        // 另起一段，附件链接从新段落开始；任务标题才能稳定取第一行
+        editor.chain().splitBlock().run()
+      },
+      replaceAttachmentWithText: (key, text) => {
+        if (!editor || !text) return
+        let target: { pos: number; size: number } | null = null
+        editor.state.doc.descendants((node, pos) => {
+          if (target) return false
+          if (!isInlineAttachmentType(node.type.name)) return
+          if (node.attrs.key !== key) return
+          target = { pos, size: node.nodeSize }
+          return false
+        })
+        if (!target) return
+        const { pos, size } = target as { pos: number; size: number }
+        // 先删节点再插文本：删节点不进撤销栈，避免撤销恢复一个已中止上传的死节点
+        const tr = editor.state.tr.delete(pos, pos + size)
+        tr.setMeta('addToHistory', false)
+        editor.view.dispatch(tr)
+        const nodes: Array<Record<string, unknown>> = []
+        for (const [index, line] of text.replace(/\r\n?/g, '\n').split('\n').entries()) {
+          if (index > 0) nodes.push({ type: 'hardBreak' })
+          if (line) nodes.push({ type: 'text', text: line })
+        }
+        if (nodes.length === 0) return
+        editor.chain().focus().insertContentAt(pos, nodes).run()
       },
       appendText: (text) => {
         if (!editor || !text) return

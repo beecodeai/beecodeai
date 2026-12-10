@@ -33,6 +33,8 @@ export interface TaskMessageEditorRef {
   replaceInlineImage: (key: string, file: File, signal?: AbortSignal) => Promise<boolean>
   /** 按 key 删除节点（取消本次新建的图） */
   removeAttachment: (key: string) => void
+  /** 把指定附件节点替换成原文（长文本粘贴撤销） */
+  replaceAttachmentWithText: (key: string, text: string) => void
   /** 主动收起输入焦点（截图后进标注页时用，避免键盘把内容区压小） */
   blur: () => void
   /** Insert an agent mention chip at the current cursor position */
@@ -65,6 +67,8 @@ export interface TaskMessageEditorProps {
   onAttachmentsChange?: (attachments: TaskDraftAttachment[]) => void
   /** Disable editor and buttons */
   disabled?: boolean
+  /** 长文本粘贴自动转附件；默认开启（评论 / 新建任务 / 编辑描述统一） */
+  longTextPaste?: boolean
   /** Restrict mention categories. undefined = allow all. */
   allowedCategories?: ('agent' | 'credential' | 'repo' | 'user')[]
   /** Current task's repo ID — used to gray out in picker */

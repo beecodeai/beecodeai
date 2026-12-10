@@ -73,6 +73,8 @@ export interface IngestInlineFilesOptions {
   files: File[]
   /** 原图上传：不压缩 */
   original: boolean
+  /** 展示名（长文本粘贴的标题）；只作用于第一个文件 */
+  displayName?: string
   /** 内联附件的分组键 */
   groupKey: string
   /** 取当前编辑器（卸载后为空，后续步骤全部跳过写节点） */
@@ -85,12 +87,16 @@ export interface IngestInlineFilesOptions {
 export async function ingestInlineFiles({
   files,
   original,
+  displayName,
   groupKey,
   getEditor,
   focusAfterInsert,
-}: IngestInlineFilesOptions): Promise<{ compressionFailed: boolean }> {
+}: IngestInlineFilesOptions): Promise<{
+  compressionFailed: boolean
+  entries: InlineUploadEntry[]
+}> {
   const editor = getEditor()
-  if (!editor) return { compressionFailed: false }
+  if (!editor) return { compressionFailed: false, entries: [] }
 
   // 只有能解码的图片才进图片节点；HEIC/TIFF/PSD 等走文件节点，避免点进白屏标注。
   const classified = await Promise.all(
@@ -99,8 +105,14 @@ export async function ingestInlineFiles({
       type: (await isAnnotatableImage(file)) ? ('image' as const) : ('file' as const),
     })),
   )
-  const entries = classified.map(({ file, type }) =>
-    registerInlineUpload(groupKey, { name: file.name, type, file }),
+  const entries = classified.map(({ file, type }, index) =>
+    registerInlineUpload(groupKey, {
+      // 长文本粘贴只有一个文件：节点展示标题，服务端文件名仍是清洗后的标题 + .md
+      name: index === 0 && displayName ? displayName : file.name,
+      ...(index === 0 && displayName ? { displayName } : {}),
+      type,
+      file,
+    }),
   )
 
   // 评论：不抢焦点（从工具栏选文件时键盘本来收着，插入不该弹）；
@@ -140,5 +152,5 @@ export async function ingestInlineFiles({
     }
   })
   await Promise.all(workers)
-  return { compressionFailed }
+  return { compressionFailed, entries }
 }

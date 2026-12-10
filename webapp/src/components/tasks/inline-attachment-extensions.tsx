@@ -18,6 +18,7 @@ import { NodeViewWrapper, ReactNodeViewRenderer } from '@tiptap/react'
 import { type RefObject, useEffect, useState } from 'react'
 import { getFileIcon } from '@/components/tasks/attachment-utils.js'
 import { getFileResourceUrl } from '@/utils/file-resource-url'
+import { shouldConvertPastedText } from './long-text-paste.js'
 
 export const INLINE_ATTACHMENT_IMAGE = 'attachmentImage'
 export const INLINE_ATTACHMENT_FILE = 'attachmentFile'
@@ -60,6 +61,8 @@ export interface InlineAttachmentActions {
   onAnchored?: (key: string, anchor: number) => void
   /** 这个 key 还有没有在途上传；插件用它把「对不上」的 uploading 节点标成失败 */
   isLiveUpload: (key: string) => boolean
+  /** 长文本粘贴：返回 true 表示已拦截（转附件），false 交给默认粘贴 */
+  onLongTextPaste?: (text: string) => boolean
 }
 
 export interface InlineAttachmentRuntime {
@@ -488,6 +491,37 @@ const Reconcile = Extension.create({
   },
 })
 
+/**
+ * 长文本粘贴：ProseMirror 默认会插入原文，React 容器的冒泡 onPaste 在它之后，
+ * preventDefault 拦不住。这里在默认粘贴前拦截，交给上传登记表转附件。
+ *
+ * 含图片时放行：图片仍走现有 React onPaste 链路，避免同一次粘贴两处处理。
+ */
+function createLongTextPastePlugin(runtime: InlineAttachmentRuntime) {
+  return new Plugin({
+    props: {
+      handlePaste(view, event) {
+        if (!view.editable) return false
+        const data = event.clipboardData
+        if (!data) return false
+        const items = data.items ? Array.from(data.items) : []
+        if (items.some((item) => item.type.startsWith('image/'))) return false
+        const text = data.getData('text/plain')
+        if (!text || !shouldConvertPastedText(text)) return false
+        return runtime.actions.current?.onLongTextPaste?.(text) ?? false
+      },
+    },
+  })
+}
+
+const LongTextPaste = Extension.create({
+  name: 'inlineAttachmentLongTextPaste',
+  addProseMirrorPlugins() {
+    const runtime = this.options.runtime as InlineAttachmentRuntime
+    return [createLongTextPastePlugin(runtime)]
+  },
+})
+
 /** 内联附件需要的全部扩展（开启时追加到编辑器） */
 export function createInlineAttachmentExtensions(runtime: InlineAttachmentRuntime) {
   const ImageView = (props: NodeViewProps) => (
@@ -527,5 +561,5 @@ export function createInlineAttachmentExtensions(runtime: InlineAttachmentRuntim
     addNodeView: () => ReactNodeViewRenderer(FileView),
   })
 
-  return [image, file, Reconcile.configure({ runtime })]
+  return [image, file, Reconcile.configure({ runtime }), LongTextPaste.configure({ runtime })]
 }

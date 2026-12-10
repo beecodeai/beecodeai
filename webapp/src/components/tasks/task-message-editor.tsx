@@ -57,6 +57,7 @@ export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEdi
       attachments = [],
       onAttachmentsChange,
       disabled = false,
+      longTextPaste = true,
       allowedCategories,
       repoId,
       teamId,
@@ -94,6 +95,7 @@ export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEdi
       onInlineImageAnnotate,
       onInlineImageRemoved,
       onAttachmentPreview,
+      longTextPaste,
     })
     const intake = useTaskMessageEditorFileIntake({
       taskId,
@@ -204,6 +206,9 @@ export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEdi
       uploadPendingImage: inline.uploadPendingImage,
       replaceInlineImage: inline.replaceInlineImage,
       removeAttachment: inline.removeAttachment,
+      replaceAttachmentWithText: (key: string, text: string) => {
+        editorRef.current?.replaceAttachmentWithText(key, text)
+      },
       insertMention: (agentId: number, label?: string) => {
         editorRef.current?.insertMention(agentId, label)
       },

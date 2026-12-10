@@ -26,7 +26,10 @@ export interface TaskMessageEditorFileIntakeOptions {
   taskId?: number
   disabled: boolean
   /** 内联附件上传（含大小检查与提示） */
-  uploadInline: (files: File[], options?: { original?: boolean }) => Promise<void>
+  uploadInline: (
+    files: File[],
+    options?: { original?: boolean; displayName?: string },
+  ) => Promise<string[]>
   /** >10 MiB 的文件进「上传大文件」确认抽屉 */
   onLargeFiles: (files: File[]) => void
 }
