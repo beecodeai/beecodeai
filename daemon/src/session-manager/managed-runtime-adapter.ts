@@ -15,7 +15,7 @@ import type { WorkerInitialization } from '../services/worker-initialization'
 import type { SessionRegistry } from '../session/registry'
 import type { QueuedTaskEvent, TurnQueue } from '../session/turn-queue'
 import { resolveRuntimeModelConfig } from './resolved-model-config'
-import type { EnsureSessionRequest, PreparedRuntime } from './session-manager'
+import type { EnsureSessionRequest, PreparedRuntime } from './session-manager-contract'
 import type { SessionMaterialization } from './session-prepare'
 
 export interface ManagedRuntimeCheckpointBinding {

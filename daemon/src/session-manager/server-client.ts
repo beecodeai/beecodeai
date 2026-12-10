@@ -22,7 +22,7 @@ import {
   type SessionBinding,
   sessionBindingSchema,
 } from './server-client-contract'
-import type { EnsureSessionRequest } from './session-manager'
+import type { EnsureSessionRequest } from './session-manager-contract'
 
 export type {
   CredentialMaterialization,

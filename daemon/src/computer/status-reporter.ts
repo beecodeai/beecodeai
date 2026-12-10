@@ -1,6 +1,6 @@
 import { RpcError } from '../errors'
 import { SERVER_REQUEST_RETRY_DELAYS_MS } from '../session-manager/server-client'
-import type { PublicSessionStatus } from '../session-manager/session-manager'
+import type { PublicSessionStatus } from '../session-manager/session-manager-contract'
 
 export interface ComputerStatusSnapshot {
   reportSeq: number

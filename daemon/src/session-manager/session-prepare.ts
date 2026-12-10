@@ -10,7 +10,7 @@ import type {
   ProviderMaterialization,
   SessionServerClient,
 } from './server-client'
-import type { EnsureSessionRequest, PreparedRuntime } from './session-manager'
+import type { EnsureSessionRequest, PreparedRuntime } from './session-manager-contract'
 
 /** 资源熔断恢复时，任务已关闭或 Agent 已停用：收敛 ended，不按 prepare 失败处理。 */
 export class RecoveryTargetEndedError extends Error {

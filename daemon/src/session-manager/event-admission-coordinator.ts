@@ -4,7 +4,7 @@ import { selectOpeningHistory } from '../services/opening-history-selector'
 import { CONTEXT_RELOAD_TOKEN_BUDGET } from '../session/context-reset'
 import type { QueuedTaskEvent, TurnQueue } from '../session/turn-queue'
 import { type CatchUpPage, EventCatchUpLane } from './event-catch-up-lane'
-import type { EnsureSessionRequest } from './session-manager'
+import type { EnsureSessionRequest } from './session-manager-contract'
 
 /** catch-up 页里跟随事件一起下发的身份信息（旧 Server 可能缺席其余字段）。 */
 export interface CatchUpPageIdentities {

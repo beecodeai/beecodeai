@@ -3,7 +3,7 @@ import { isControlEvent, isSelfAuthoredEvent } from '../services/event-consumer'
 import type { EventDeliveryContext } from '../services/event-delivery-context'
 import { formatBatch } from '../services/event-formatter'
 import type { CatchUpPageIdentities } from './event-admission-coordinator'
-import type { EnsureSessionRequest } from './session-manager'
+import type { EnsureSessionRequest } from './session-manager-contract'
 
 export interface ReplyBarrierSelection {
   /** 别人的、非控制事件的可见事件（按 id 升序）。 */
