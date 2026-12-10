@@ -447,6 +447,22 @@ node deploy/build-app-server.mjs --deployment prod --without-artifacts --assets-
 
 `deploy/build-all.mjs` 只出标准版，不含这个包。
 
+## 云盘资产的提交时机
+
+云盘是**公共目录**，而且只是 PR 合并之后的一个步骤：**开发与提交 PR 不依赖它**。分支里只改
+`packages.lock.json` 与代码，构建读本机缓存即可；PR 门禁不访问云盘，只有夜间的全量门禁会按锁
+对照云盘。
+
+推送顺序：PR 合并 → 再同步云盘（同名替换先 `cloud139 rm -y`，再 `cloud139 upload`）→ 用
+`node deploy/ci/check-cloud-assets.mjs` 自检一遍。不要在分支阶段上传尚未验收的产物，
+否则公共目录里会出现还没验收的文件。
+
+不把同步放进部署任务：部分资产（如 libbun 三件）每次构建的哈希都不同，而锁文件固定了 sha256，
+部署时重新同步会和锁对不上。
+
+夜间「构建依赖一致性」只做一件事：用锁对照云盘，不一致就报出来。绝大多数是漏了同步，补传即可；
+具体按情况判断，不做自动同步。
+
 ## 升级契约
 
 运行时的 PostgreSQL 大版本是升级契约的一部分：手机上已有的 pgdata 由旧大版本初始化，

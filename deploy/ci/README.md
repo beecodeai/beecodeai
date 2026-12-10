@@ -109,6 +109,8 @@ sudo systemctl daemon-reload && sudo systemctl enable --now beecodeai-ci-runner
 
 构建依赖一致性检查同样只在夜间跑：`node deploy/ci/check-cloud-assets.mjs`——按 `deploy/android-runtime/packages.lock.json` 从团队云盘同步运行时资产，逐文件核对大小与 sha256，不一致即失败（约 30 秒）。deploy 单测与 RPC 契约检查也在夜间（`deploy/test-metrics.mjs` 的 deploy 阶段）。
 
+报不一致时按 `deploy/android-runtime/README.md` 的「云盘资产的提交时机」补传：云盘是 PR 合并之后的步骤，开发和 PR 门禁都不访问它；绝大多数不一致是合并后漏了同步，按具体情况补传，不做自动同步。
+
 ### 行数门禁的口径
 
 只判**产品代码**、只判**本次改动**：`ts/tsx/mjs/js/java/rs/py`，排除测试（`tests/`、`*.test.*`、`*.spec.*`、`test_*.py`）与生成物（`*.d.ts`、`dist/`、`build/`、`generated/`、`gen/`、`vendor/`、`third_party/`）。豁免只有这两类，按文件性质表达，**不维护单文件白名单**。
