@@ -27,37 +27,37 @@
 
     <application>
         <!-- specialUse：dataSync 在 Android 15 有 6 小时/24 小时上限，常驻服务不能用它。 -->
-        <!-- 受管进程 :server：前台服务、通知、看护、PG、搜索/接入器绑定、备份编排。
+        <!-- 监护进程 :supervisor：前台服务、通知、看护、Database、搜索/接入器绑定、备份编排。
              独立进程的原因：Android 12+ 的幽灵进程清理只杀 App 拉起的原生子进程，声明进程由
              AMS 管理、不计入幽灵进程；同时 UI 进程被杀也不影响它继续服务。 -->
         <service
-            android:name=".server.ServerRuntimeService"
+            android:name=".server.RuntimeSupervisorService"
             android:exported="false"
-            android:process=":server"
+            android:process=":supervisor"
             android:foregroundServiceType="specialUse">
             <property
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="phone_server_runtime" />
         </service>
 
-        <!-- Server VM：独立 :servervm 进程里由 libbun 跑 Server bundle。
+        <!-- Server：独立 :server 进程里由 libbun 跑 Server bundle。
              必须独立进程：libbun 一个进程只能起一次 VM，且停止 VM 会结束整个进程（实测 exit(0)）；
-             和 :server 同进程会把前台服务、数据库、备份一起带走，备份的「停服务→导出→恢复」
+             和 :supervisor 同进程会把前台服务、数据库、备份一起带走，备份的「停服务→导出→恢复」
              也起不来第二个 VM。 -->
         <service
             android:name=".server.ServerService"
             android:exported="false"
-            android:process=":servervm" />
+            android:process=":server" />
 
-        <!-- 数据库：独立 :db 进程里由 libbun 跑 PGlite + 官方 PG wire，只监听 127.0.0.1。
+        <!-- 数据库：独立 :database 进程里由 libbun 跑 PGlite + 官方 PG wire，只监听 127.0.0.1。
              必须独立进程：PGlite 的查询在 WASM 里同步执行，和 Server 同进程会把 HTTP/WS/心跳
-             一起冻住，且引擎内没有任何可用的超时。独立后慢查询只占 :db 的线程；卡死由 :server
-             的心跳看护杀掉重拉。只有 :server bind，不 startService：:server 被杀时一起销毁，
-             不留没人看护的库。 -->
+             一起冻住，且引擎内没有任何可用的超时。独立后慢查询只占 :database 的线程；卡死由
+             :supervisor 的心跳看护杀掉重拉。只有 :supervisor bind，不 startService：
+             监护人被杀时一起销毁，不留没人看护的库。 -->
         <service
-            android:name=".server.DbService"
+            android:name=".server.DatabaseService"
             android:exported="false"
-            android:process=":db" />
+            android:process=":database" />
 
         <!-- 搜索：独立 :search 进程加载 libmeilisearch.so，跑完整 Meilisearch。
              声明进程由 AMS 管理，不计入幽灵进程；单独进程让引擎崩溃不波及 Server/DB。 -->

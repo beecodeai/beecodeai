@@ -60,14 +60,14 @@ final class RuntimePorts {
     private static volatile RuntimePorts resolved;
 
     final int server;
-    final int postgres;
-    final int meilisearch;
+    final int database;
+    final int search;
     final int adb;
 
-    private RuntimePorts(int server, int postgres, int meilisearch, int adb) {
+    private RuntimePorts(int server, int database, int search, int adb) {
         this.server = server;
-        this.postgres = postgres;
-        this.meilisearch = meilisearch;
+        this.database = database;
+        this.search = search;
         this.adb = adb;
     }
 
@@ -113,13 +113,13 @@ final class RuntimePorts {
         return new int[]{OTHER_SERVER, OTHER_SERVER_END};
     }
 
-    static int[] postgresRange(String deployment) {
+    static int[] databaseRange(String deployment) {
         return isProd(deployment)
                 ? new int[]{PROD_POSTGRES, PROD_POSTGRES_END}
                 : new int[]{NONPROD_POSTGRES, NONPROD_POSTGRES_END};
     }
 
-    static int[] meilisearchRange(String deployment) {
+    static int[] searchRange(String deployment) {
         return isProd(deployment)
                 ? new int[]{PROD_MEILISEARCH, PROD_MEILISEARCH_END}
                 : new int[]{NONPROD_MEILISEARCH, NONPROD_MEILISEARCH_END};
@@ -153,11 +153,11 @@ final class RuntimePorts {
             server = selectServer(deployment, preferred.server);
         }
 
-        int postgres = selectPort(preferred.postgres, postgresRange(deployment), true);
-        int meilisearch = selectPort(preferred.meilisearch, meilisearchRange(deployment), true);
+        int database = selectPort(preferred.database, databaseRange(deployment), true);
+        int search = selectPort(preferred.search, searchRange(deployment), true);
         int adb = selectPort(preferred.adb, adbRange(deployment), true);
 
-        RuntimePorts value = new RuntimePorts(server, postgres, meilisearch, adb);
+        RuntimePorts value = new RuntimePorts(server, database, search, adb);
         if (server != preferred.server) {
             write(dataRoot, server);
         }
@@ -177,7 +177,7 @@ final class RuntimePorts {
         RuntimePorts preferred = preferred(deployment);
         int saved = readServer(dataRoot);
         value = saved > 0
-                ? new RuntimePorts(saved, preferred.postgres, preferred.meilisearch, preferred.adb)
+                ? new RuntimePorts(saved, preferred.database, preferred.search, preferred.adb)
                 : preferred;
         resolved = value;
         return value;
@@ -241,7 +241,7 @@ final class RuntimePorts {
     }
 
     String describe() {
-        return server + "/" + postgres + "/" + meilisearch + "/" + adb;
+        return server + "/" + database + "/" + search + "/" + adb;
     }
 
     /** 读并校验 data/ports.json；只认 deployment + server。 */

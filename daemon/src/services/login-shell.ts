@@ -117,7 +117,7 @@ interface BuildLoginSeedOptions {
 }
 
 /**
- * App 运行时（Android 由 ServerRuntimeService 注入）必须一路传到 Agent shell 的变量。
+ * App 运行时（Android 由 RuntimeEnvironment 注入）必须一路传到 Agent shell 的变量。
  *
  * 登录 shell 不会自己产生这些：LD_PRELOAD 与 TERMUX__PREFIX 决定 `#!/usr/bin/env node`
  * 这类 shebang 能否执行（Android 没有 /usr/bin/env，靠 termux-exec 改写），CA 变量决定 HTTPS
@@ -173,7 +173,7 @@ export function buildLoginSeed(options: BuildLoginSeedOptions = {}): Record<stri
     copyIfPresent(source, seed, key)
   }
   for (const key of RUNTIME_ENV_KEYS) copyIfPresent(source, seed, key)
-  // OPENSSL_CONF 只由 Android 运行时（ServerRuntimeService）注入，用来绕开 Node 被编译死的
+  // OPENSSL_CONF 只由 Android 运行时（RuntimeEnvironment）注入，用来绕开 Node 被编译死的
   // Termux 默认配置目录；只对 Android 透传，其它平台登录 shell 环境与改动前完全一致。
   if (platform === 'android') copyIfPresent(source, seed, 'OPENSSL_CONF')
   return seed

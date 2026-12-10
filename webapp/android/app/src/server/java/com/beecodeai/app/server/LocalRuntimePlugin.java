@@ -24,17 +24,19 @@ import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 /**
  * 手机服务端版的控制面桥：WebView 里的「本机」页通过它读取/操作本机服务端与接入器。
  *
- * <p>它自己<b>不再是</b>本机状态的持有者：{@code ServerRuntimeService} 声明在 {@code :server}
- * 受管进程后，服务状态、接入器状态、adb/查看器状态都只存在于那个进程。这里的读与写统一经
- * {@link RuntimeIpc} 转到 {@code :server}，本进程只保留「必须发生在 UI 进程」的动作：
+ * <p>它自己<b>不再是</b>本机状态的持有者：监护服务声明在 {@code :supervisor} 进程后，服务状态、
+ * 接入器状态、adb/查看器状态都只存在于那个进程。这里的读与写统一经 {@link RuntimeIpc} 转到
+ * {@code :supervisor}，本进程只保留「必须发生在 UI 进程」的动作：
  * 权限申请、系统设置跳转、{@code notifyListeners}、日志文件读取与导出。
  *
- * <p>状态不做整页轮询：本机页只在进入 / 操作后 / 回到前台读一次，「启动中」才按秒读；
- * 设备控制的配对对话框自己做受控短轮询。
+ * <p>参数只在宿主校验（{@link RuntimeContract}），这里只做 Capacitor 参数到 JSON 的适配，
+ * 不重复校验、不解释结果。
  */
 @CapacitorPlugin(
         name = "LocalRuntime",
@@ -48,14 +50,21 @@ import java.nio.charset.StandardCharsets;
         })
 public class LocalRuntimePlugin extends Plugin {
     private static final String TAG = "BeeLocalRuntime";
-    private static final String SOURCE_SCREEN = "screen";
-    private static final String SOURCE_BROWSER = "browser";
     private static final String PLATFORM_HUAWEI = "huawei";
     private static final String HUAWEI_MANAGER_PACKAGE = "com.huawei.systemmanager";
     private static final String HUAWEI_MANAGER_ACTION = "huawei.intent.action.PHONE_MANAGER";
 
-    /** 到 {@code :server} 的命令通道；本进程不持有任何服务状态。 */
+    /** 到 {@code :supervisor} 的命令通道；本进程不持有任何服务状态。 */
     private RuntimeIpc ipc;
+    /**
+     * 插件方法在 UI 主线程被调用；IPC 等待不能占主线程，否则 refresh/connect 这类长命令
+     * 会把 WebView 冻住，后面的停止命令也发不出去。每条命令一个短命 worker。
+     */
+    private final ExecutorService workers = Executors.newCachedThreadPool(runnable -> {
+        Thread thread = new Thread(runnable, "BeeLocalRuntimeCall");
+        thread.setDaemon(true);
+        return thread;
+    });
 
     @Override
     public void load() {
@@ -77,12 +86,13 @@ public class LocalRuntimePlugin extends Plugin {
 
     @Override
     protected void handleOnDestroy() {
+        workers.shutdownNow();
         ipc.setListener(null);
         ipc.unbind();
         super.handleOnDestroy();
     }
 
-    /** 把 :server 返回的 JSON 解成页面要的对象；数值/布尔原样透传。 */
+    /** 把宿主返回的 JSON 解成页面要的对象；数值/布尔原样透传。 */
     private void resolve(PluginCall call, JSONObject result) {
         JSObject out = new JSObject();
         java.util.Iterator<String> names = result.keys();
@@ -95,111 +105,119 @@ public class LocalRuntimePlugin extends Plugin {
     }
 
     /**
-     * 转一条命令到 {@code :server}。失败按原生侧的 code/message 回给页面：
+     * 转一条命令到 {@code :supervisor}。失败按宿主的 code/message 回给页面：
      * 「服务未运行」这类失败要能被页面区分，不能都压成一句通用错误。
      */
-    private void forward(PluginCall call, String method, JSONObject args) {
-        try {
-            resolve(call, ipc.call(method, args));
-        } catch (RuntimeIpc.IpcException error) {
-            // 命令失败要能在日志里定位是哪一条，但不按秒刷屏：「启动中」时页面会轮询 getStatus。
-            Log.w(TAG, "command " + method + " failed: " + error.code + " " + error.getMessage());
-            call.reject(error.getMessage(), error.code);
-        } catch (Exception error) {
-            call.reject(error.getMessage() == null ? "操作失败" : error.getMessage(), "Failed");
-        }
+    private void forward(PluginCall call, String method, JSONObject params) {
+        workers.execute(() -> {
+            try {
+                resolve(call, ipc.call(method, params));
+            } catch (RuntimeContract.IpcException error) {
+                // 命令失败要能在日志里定位是哪一条，但不按秒刷屏：「启动中」时页面会轮询状态。
+                Log.w(TAG, "command " + method + " failed: " + error.code + " " + error.getMessage());
+                call.reject(error.getMessage(), error.code);
+            } catch (Exception error) {
+                call.reject(error.getMessage() == null ? "操作失败" : error.getMessage(), "Failed");
+            }
+        });
     }
 
-    private static JSONObject args() {
+    private static JSONObject params() {
         return new JSONObject();
     }
 
     @PluginMethod
-    public void getStatus(PluginCall call) {
-        forward(call, RuntimeIpc.M_GET_STATUS, args());
+    public void getRuntimeStatus(PluginCall call) {
+        forward(call, RuntimeCommands.GET_RUNTIME_STATUS, params());
     }
 
     @PluginMethod
-    public void status(PluginCall call) {
-        forward(call, RuntimeIpc.M_STATUS, args());
+    public void startRuntime(PluginCall call) {
+        forward(call, RuntimeCommands.START_RUNTIME, params());
     }
 
     @PluginMethod
-    public void setPhantomGuard(PluginCall call) {
-        Boolean enabled = call.getBoolean("enabled");
-        if (enabled == null) {
-            call.reject("enabled 必填", "InvalidParams");
-            return;
-        }
-        JSONObject payload = new JSONObject();
-        try {
-            payload.put("enabled", enabled);
-        } catch (Exception ignored) {
-            // 布尔值不会序列化失败。
-        }
-        forward(call, RuntimeIpc.M_SET_PHANTOM_GUARD, payload);
+    public void stopRuntime(PluginCall call) {
+        // 停止顺序在监护人进程里完成：先回复，再停接入器/PG/Server 并撤通知。
+        // 服务可能在回复送达前退出：这种情况说明「已经停了」，按成功返回。
+        workers.execute(() -> {
+            try {
+                resolve(call, ipc.call(RuntimeCommands.STOP_RUNTIME, params()));
+            } catch (RuntimeContract.IpcException error) {
+                if (RuntimeContract.SERVICE_UNAVAILABLE.equals(error.code)) {
+                    call.resolve(new JSObject());
+                    return;
+                }
+                Log.w(TAG, "command stopRuntime failed: " + error.code + " " + error.getMessage());
+                call.reject(error.getMessage(), error.code);
+            } catch (Exception error) {
+                call.reject(error.getMessage() == null ? "操作失败" : error.getMessage(), "Failed");
+            }
+        });
+    }
+
+    @PluginMethod
+    public void getViewerStatus(PluginCall call) {
+        forward(call, ViewerCommands.GET_VIEWER_STATUS, params());
     }
 
     @PluginMethod
     public void startViewer(PluginCall call) {
-        String source = call.getString("source");
-        if (!isViewerSource(source)) {
-            call.reject("source 必须是 screen 或 browser", "InvalidSource");
-            return;
-        }
         JSONObject payload = new JSONObject();
         try {
-            payload.put("source", source);
+            payload.put("source", call.getString("source"));
         } catch (Exception ignored) {
-            // 字符串不会序列化失败。
+            // 参数缺失由宿主按 InvalidParams 返回。
         }
-        forward(call, RuntimeIpc.M_START_VIEWER, payload);
+        forward(call, ViewerCommands.START_VIEWER, payload);
     }
 
     @PluginMethod
     public void stopViewer(PluginCall call) {
-        String source = call.getString("source");
-        if (!isViewerSource(source)) {
-            call.reject("source 必须是 screen 或 browser", "InvalidSource");
-            return;
-        }
         JSONObject payload = new JSONObject();
         try {
-            payload.put("source", source);
+            payload.put("source", call.getString("source"));
         } catch (Exception ignored) {
             // 同上。
         }
-        forward(call, RuntimeIpc.M_STOP_VIEWER, payload);
-    }
-
-    private boolean isViewerSource(String source) {
-        return SOURCE_SCREEN.equals(source) || SOURCE_BROWSER.equals(source);
+        forward(call, ViewerCommands.STOP_VIEWER, payload);
     }
 
     @PluginMethod
-    public void startServer(PluginCall call) {
-        // 用户点了「启动服务」：从接入用法切回单独使用（接入失败留下的标记不能挡住启动）。
-        HostMode.clear(getContext());
-        forward(call, RuntimeIpc.M_START_SERVER, args());
-    }
-
-    @PluginMethod
-    public void stopServer(PluginCall call) {
-        // 停止顺序在 :server 内部完成：先停接入器、再停 PG/Server、最后 stopSelf。
-        // 服务进程会在停止后退出，回复可能来不及送达：这种情况说明「已经停了」，
-        // 按成功返回，不能把真实结果报成「服务已停止」的失败。
+    public void setPhantomGuard(PluginCall call) {
+        JSONObject payload = new JSONObject();
         try {
-            resolve(call, ipc.call(RuntimeIpc.M_STOP_SERVER, args()));
-        } catch (RuntimeIpc.IpcException error) {
-            if ("ServiceUnavailable".equals(error.code)) {
-                call.resolve(new JSObject());
-                return;
-            }
-            Log.w(TAG, "command stopServer failed: " + error.code + " " + error.getMessage());
-            call.reject(error.getMessage(), error.code);
-        } catch (Exception error) {
-            call.reject(error.getMessage() == null ? "操作失败" : error.getMessage(), "Failed");
+            payload.put("enabled", call.getBoolean("enabled"));
+        } catch (Exception ignored) {
+            // 参数缺失由宿主按 InvalidParams 返回。
         }
+        forward(call, DeviceCommands.SET_PHANTOM_GUARD, payload);
+    }
+
+    @PluginMethod
+    public void refreshAdb(PluginCall call) {
+        forward(call, DeviceCommands.REFRESH_ADB, params());
+    }
+
+    @PluginMethod
+    public void enableAdb(PluginCall call) {
+        forward(call, DeviceCommands.ENABLE_ADB, params());
+    }
+
+    @PluginMethod
+    public void disableAdb(PluginCall call) {
+        forward(call, DeviceCommands.DISABLE_ADB, params());
+    }
+
+    @PluginMethod
+    public void pairAdb(PluginCall call) {
+        JSONObject payload = new JSONObject();
+        try {
+            payload.put("code", call.getString("code"));
+        } catch (Exception ignored) {
+            // 参数缺失由宿主按 InvalidParams 返回。
+        }
+        forward(call, DeviceCommands.PAIR_ADB, payload);
     }
 
     @PluginMethod
@@ -207,62 +225,31 @@ public class LocalRuntimePlugin extends Plugin {
         JSONObject payload = new JSONObject();
         try {
             payload.put("code", call.getString("code"));
-            payload.put("host", call.getString("host", "daemon"));
+            payload.put("host", call.getString("host"));
         } catch (Exception ignored) {
             // 字符串不会序列化失败。
         }
-        forward(call, RuntimeIpc.M_CONNECT_DAEMON, payload);
+        forward(call, DaemonCommands.CONNECT_DAEMON, payload);
     }
 
     @PluginMethod
-    public void refreshComputerInfo(PluginCall call) {
-        forward(call, RuntimeIpc.M_REFRESH_COMPUTER_INFO, args());
+    public void refreshDaemonInfo(PluginCall call) {
+        forward(call, DaemonCommands.REFRESH_DAEMON_INFO, params());
     }
 
     @PluginMethod
     public void startDaemon(PluginCall call) {
-        forward(call, RuntimeIpc.M_START_DAEMON, args());
+        forward(call, DaemonCommands.START_DAEMON, params());
     }
 
     @PluginMethod
     public void stopDaemon(PluginCall call) {
-        forward(call, RuntimeIpc.M_STOP_DAEMON, args());
+        forward(call, DaemonCommands.STOP_DAEMON, params());
     }
 
     @PluginMethod
     public void uninstallDaemon(PluginCall call) {
-        forward(call, RuntimeIpc.M_UNINSTALL_DAEMON, args());
-    }
-
-    @PluginMethod
-    public void refreshAdb(PluginCall call) {
-        forward(call, RuntimeIpc.M_REFRESH_ADB, args());
-    }
-
-    @PluginMethod
-    public void enableAdb(PluginCall call) {
-        forward(call, RuntimeIpc.M_ENABLE_ADB, args());
-    }
-
-    @PluginMethod
-    public void disableAdb(PluginCall call) {
-        forward(call, RuntimeIpc.M_DISABLE_ADB, args());
-    }
-
-    @PluginMethod
-    public void pairAdb(PluginCall call) {
-        String code = call.getString("code");
-        if (code == null || !code.trim().matches("\\d{6}")) {
-            call.reject("配对码是 6 位数字", "InvalidPairingCode");
-            return;
-        }
-        JSONObject payload = new JSONObject();
-        try {
-            payload.put("code", code);
-        } catch (Exception ignored) {
-            // 字符串不会序列化失败。
-        }
-        forward(call, RuntimeIpc.M_PAIR_ADB, payload);
+        forward(call, DaemonCommands.UNINSTALL_DAEMON, params());
     }
 
     /**
@@ -272,7 +259,7 @@ public class LocalRuntimePlugin extends Plugin {
      * 拒绝就直接回错误，服务保持运行。
      */
     @PluginMethod
-    public void backupExport(PluginCall call) {
+    public void exportBackup(PluginCall call) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q
                 && getPermissionState("storage") != PermissionState.GRANTED) {
             requestPermissionForAlias("storage", call, "backupStoragePermission");
@@ -296,19 +283,19 @@ public class LocalRuntimePlugin extends Plugin {
         try {
             payload.put("password", call.getString("password"));
         } catch (Exception ignored) {
-            // 字符串不会序列化失败。
+            // 参数缺失由宿主按 InvalidParams 返回。
         }
-        forward(call, RuntimeIpc.M_BACKUP_EXPORT, payload);
+        forward(call, BackupCommands.EXPORT_BACKUP, payload);
     }
 
     @PluginMethod
-    public void backupStatus(PluginCall call) {
-        forward(call, RuntimeIpc.M_BACKUP_STATUS, args());
+    public void getBackupStatus(PluginCall call) {
+        forward(call, BackupCommands.GET_BACKUP_STATUS, params());
     }
 
     @PluginMethod
-    public void backupCancel(PluginCall call) {
-        forward(call, RuntimeIpc.M_BACKUP_CANCEL, args());
+    public void cancelBackup(PluginCall call) {
+        forward(call, BackupCommands.CANCEL_BACKUP, params());
     }
 
     /**
@@ -922,4 +909,3 @@ public class LocalRuntimePlugin extends Plugin {
         return text.toString();
     }
 }
-

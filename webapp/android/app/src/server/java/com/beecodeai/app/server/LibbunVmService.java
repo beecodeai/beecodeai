@@ -16,11 +16,11 @@ import java.nio.charset.StandardCharsets;
  * 在独立受管进程里用 libbun 跑一个 Bun bundle 的服务基类。
  *
  * <p>为什么必须单独一个进程：libbun 一个进程只能起一次 VM，而且停止 VM 会结束整个进程
- * （真机实测：请求退出后进程 exit(0)）。所以每个 bundle 一个声明进程，由 :server（前台服务）
+ * （真机实测：请求退出后进程 exit(0)）。所以每个 bundle 一个声明进程，由 :supervisor（前台服务）
  * bind；绑定方是前台服务，被绑进程随之获得前台优先级；进程崩溃/被杀时绑定方收到
  * onServiceDisconnected，按「只重拉一次」处理。
  *
- * <p>argv/env 由绑定方算好传进来：端口、数据库地址都以 :server 的 {@code RuntimePorts.current()}
+ * <p>argv/env 由绑定方算好传进来：端口、数据库地址都以 :supervisor 的 {@code RuntimePorts.current()}
  * 为准，在 VM 进程里重算会拿到首选值。
  */
 abstract class LibbunVmService extends Service {
@@ -33,8 +33,6 @@ abstract class LibbunVmService extends Service {
     /** 宿主 dlopen 的运行时（libbun.so）。两个库不能混：宿主只导出 JNI，运行时才有 bun_embed_*。 */
     static final String EXTRA_LIB = "lib";
 
-    /** 主动停止时给 Bun 的 drain 预算；超时再兜底强制退出。 */
-    private static final long STOP_TIMEOUT_MS = 3_000L;
     /** VM 起不来的判定窗口：够 dlopen + Bun 初始化，又不至于让界面一直停在「启动中」。 */
     private static final long START_TIMEOUT_MS = 15_000L;
 
@@ -47,6 +45,16 @@ abstract class LibbunVmService extends Service {
     abstract String processLabel();
 
     abstract String logTag();
+
+    /**
+     * 主动停止时给 Bun 的 drain 预算；超时再兜底强制退出。
+     *
+     * <p>Daemon 需要在 onDestroy 里同步等完（1.5s），否则进程被 stopService 后 AMS 会很快
+     * 杀掉整个进程，连 shutdown 日志都来不及写；Server / Database 用默认 3s。
+     */
+    long stopTimeoutMs() {
+        return 3_000L;
+    }
 
     /** 绑定方读取本进程 pid 的交易码；只传一个 int，不引入 AIDL。 */
     static final int TRANSACTION_PID = 0x0db1d;
@@ -152,7 +160,7 @@ abstract class LibbunVmService extends Service {
         if (loaded) {
             // 自己在独立进程里，SIGTERM 是安全的：Bun 走自己的停机、写日志，再退出。
             BunHost.nativeStop();
-            long deadline = System.currentTimeMillis() + STOP_TIMEOUT_MS;
+            long deadline = System.currentTimeMillis() + stopTimeoutMs();
             while (System.currentTimeMillis() < deadline) {
                 if (BunHost.nativeStatus() != BunHost.STATE_RUNNING) break;
                 sleep(50);

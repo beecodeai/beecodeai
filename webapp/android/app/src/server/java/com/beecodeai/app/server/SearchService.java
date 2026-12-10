@@ -18,7 +18,7 @@ import java.nio.file.Files;
  * 管理，不计入幽灵进程。搜索整条 server 编成 .so 在这个进程里 {@link System#load(String)}，
  * 因此没有可被清理的原生子进程。
  *
- * <p>为什么由 {@code ServerRuntimeService} bind 而不是 startService：绑定方是前台服务，
+ * <p>为什么由 {@code :supervisor} bind 而不是 startService：绑定方是前台服务，
  * {@code :search} 进程随之获得前台优先级；客户端断开（进程被杀/崩溃）也能立刻感知并做一次重绑。
  */
 public class SearchService extends Service {
