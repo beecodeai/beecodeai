@@ -65,18 +65,13 @@ export function DataBackupCard({ onExport }: { onExport: () => void }) {
   )
 }
 
-/** 启动页的一次性提示：上次导出被打断/服务没起来时告诉用户有没有备份。 */
+/** 启动页的一次性提示：这次会话里导出写入成功、但本机服务没起来时，告诉用户备份在哪。 */
 export function StartupBackupNotice({ lastResult }: { lastResult: LocalBackupResult | null }) {
-  if (!lastResult || lastResult === 'completed') return null
-  const saved = lastResult === 'saved_service_down'
+  if (lastResult !== 'saved_service_down') return null
   return (
     <div className="mt-6 flex w-full max-w-[310px] items-start gap-2 rounded-xl bg-amber-500/10 px-3 py-2.5 text-left text-[14px] leading-5 text-amber-800">
       <AlertTriangle size={16} className="mt-0.5 shrink-0" />
-      <span>
-        {saved
-          ? '上次导出已完成，但本机服务没有启动。备份在「下载/BeecodeAI」。请点「启动服务」。'
-          : '上次导出中断，没有生成备份。请重新启动后再试。'}
-      </span>
+      <span>上次导出已完成，但本机服务没有启动。备份在「下载/BeecodeAI」。请点「启动服务」。</span>
     </div>
   )
 }
@@ -106,10 +101,20 @@ export function DataBackupDialog({
   /** 本次打开是否已经进入过导出：上一次的完成结果不要在本页重开后自动弹出来。 */
   const activeRef = useRef(false)
   const openedRef = useRef(false)
+  /** 上一次读到的原生状态：用来判断「导出中途进程没了」（running → idle）。 */
+  const lastStateRef = useRef<string | null>(null)
+  /** 当前视图：收口只对还在进度页的导出生效，已经显示结果时 idle 不许覆盖。 */
+  const viewRef = useRef<View>('form')
+
+  useEffect(() => {
+    viewRef.current = view
+  }, [view])
 
   // 原生状态是唯一真源：进程被杀后重开、切后台回来都按它接回。
   useEffect(() => {
     if (!open || !status) return
+    const previous = lastStateRef.current
+    lastStateRef.current = status.state
     if (status.state === 'running') {
       activeRef.current = true
       setView('progress')
@@ -117,6 +122,18 @@ export function DataBackupDialog({
       return
     }
     if (!activeRef.current) return
+    if (status.state === 'idle' && previous === 'running' && viewRef.current === 'progress') {
+      // 导出中途 :server 进程没了：状态归零，界面必须收口，不能停在一个永远走不完的进度页。
+      // 进程可能在文件写完之后才死（归档已完整躺在下载目录），所以这里不说「没有生成备份」。
+      activeRef.current = false
+      setCancelling(false)
+      setView('form')
+      localStorage.removeItem(BACKUP_ACTIVE_FLAG)
+      toast.error('导出没有正常结束。请到「下载/BeecodeAI」确认是否已生成备份。')
+      onClose()
+      void refresh()
+      return
+    }
     if (status.state === 'done') {
       setView('done')
       return
@@ -161,7 +178,7 @@ export function DataBackupDialog({
   }, [open, status])
 
   // 导出中且恢复服务、或正在取消时，X / 底部 / 返回键都不能再发起取消。
-  // 完成 / 失败态即使 phase 还停在 restoring，也必须有 X 可关。
+  // 恢复服务这一步不能再取消；完成 / 失败态没有进行中的阶段，X 可关。
   const canCancel = !(view === 'progress' && status?.phase === 'restoring') && !cancelling
 
   const close = useCallback(() => {
@@ -208,12 +225,18 @@ export function DataBackupDialog({
     setConfirmCancel(false)
     setCancelling(true)
     try {
-      await localRuntime.backupCancel()
+      const { cancelled } = await localRuntime.backupCancel()
+      if (cancelled) return
+      // 没被受理：文件已写完（写得完就不能再取消）或这次导出已经结束。
+      setCancelling(false)
+      const next = await localRuntime.backupStatus()
+      if (next.state === 'running') toast.error('文件已写完，不能取消')
+      else void refresh()
     } catch (cause) {
       setError(errorText(cause))
       setCancelling(false)
     }
-  }, [])
+  }, [refresh])
 
   const savedDown = status?.lastResult === 'saved_service_down'
   const displayPath = status?.displayPath ?? null

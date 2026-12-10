@@ -1,13 +1,14 @@
 package com.beecodeai.app.server;
 
 import android.content.ContentResolver;
+import android.content.ContentUris;
 import android.content.ContentValues;
 import android.content.Context;
-import android.content.SharedPreferences;
 import android.database.Cursor;
 import android.media.MediaScannerConnection;
 import android.net.Uri;
 import android.os.Build;
+import android.os.Bundle;
 import android.os.Environment;
 import android.provider.MediaStore;
 import android.util.Log;
@@ -50,17 +51,12 @@ import javax.crypto.spec.SecretKeySpec;
  * OpenSSL 兼容的加密文件，落到手机的公共下载目录；恢复不在产品内（见 docs/android-app.md）。
  *
  * 跑在监护人进程里：导出期间服务还在，只是 PG / Server / 接入器停掉，
- * 通知复用同一条前台通知。phase 持久化到本地偏好，进程被杀后据此区分「没写完」和「已写完」。
+ * 通知复用同一条前台通知。导出状态只在内存里：进程死了这次导出就结束，不落盘。
  */
 final class BackupJob {
     private static final String TAG = "BeeBackup";
-    private static final String PREFS = "backup-job";
-    private static final String P_STATE = "state";
-    private static final String P_PHASE = "phase";
-    private static final String P_OUTPUT = "output";
-    private static final String P_DISPLAY = "displayPath";
-    private static final String P_ERROR = "error";
-    private static final String P_LAST = "lastResult";
+    /** 上一版把导出状态写在偏好里，已废弃；进程启动时清掉，避免后来的人误读。 */
+    private static final String LEGACY_PREFS = "backup-job";
 
     private static final String STATE_IDLE = "idle";
     private static final String STATE_RUNNING = "running";
@@ -75,7 +71,6 @@ final class BackupJob {
 
     private static final String LAST_COMPLETED = "completed";
     private static final String LAST_SERVICE_DOWN = "saved_service_down";
-    private static final String LAST_INTERRUPTED = "interrupted";
 
     private static final String[] SERVER_FILES = {
             "server-secret", "server-id", "bootstrap-code", "host-mode"
@@ -97,7 +92,8 @@ final class BackupJob {
     private static volatile String displayPath;
     private static volatile String error;
     private static volatile String lastResult;
-    private static volatile String output;
+    /** 文件是否已写完：写完就不能再取消（界面文案「写入完成后不可取消」）。 */
+    private static volatile boolean written;
     private static volatile long lastNotifyAt;
     private static Thread worker;
 
@@ -131,7 +127,6 @@ final class BackupJob {
             throw new Failure("BACKUP_RUNTIME_BUSY", "本机服务没有运行，无法导出");
         }
         Context app = context.getApplicationContext();
-        reconcile(app);
 
         File dataRoot = new File(app.getFilesDir(), "data");
         File pgliteData = new File(dataRoot, "home/pglite");
@@ -141,6 +136,7 @@ final class BackupJob {
 
         running = true;
         cancelRequested = false;
+        written = false;
         state = STATE_RUNNING;
         phase = PHASE_STOPPING;
         processed = 0;
@@ -148,19 +144,22 @@ final class BackupJob {
         displayPath = null;
         error = null;
         lastResult = null;
-        persist(app);
         worker = new Thread(() -> run(app, password), "bee-backup");
         worker.start();
     }
 
-    static void cancel() {
-        if (!running) return;
-        if (PHASE_RESTORING.equals(phase)) return;
+    /**
+     * 请求取消：只在文件还没写完时有效。
+     *
+     * @return true 表示取消已受理；false 表示没有导出在跑，或者文件已经写完（写完再取消会删掉一份完整备份）
+     */
+    static boolean cancel() {
+        if (!running || written) return false;
         cancelRequested = true;
+        return true;
     }
 
-    static JSONObject status(Context context) {
-        reconcile(context);
+    static JSONObject status() {
         JSONObject result = new JSONObject();
         try {
             result.put("state", state);
@@ -177,95 +176,128 @@ final class BackupJob {
         return result;
     }
 
-    /**
-     * 进程被杀后恢复判定：prefs 里还是 running 说明上次没走完。
-     * 写文件之前断的删半成品并记 interrupted；写文件之后断的保留文件并记 saved_service_down。
-     */
-    static void reconcile(Context context) {
+    /** 服务起来后清掉「备份已保存、服务未启动」的提示：用户已经按提示启动服务了。 */
+    static void onServerRunning() {
+        // 导出自己恢复服务时也会走到这里：终态由导出写，不能在这里改。
         if (running) return;
-        SharedPreferences prefs = prefs(context);
-        if (!STATE_RUNNING.equals(prefs.getString(P_STATE, STATE_IDLE))) {
-            loadPersisted(prefs);
-            return;
-        }
-        String storedPhase = prefs.getString(P_PHASE, "");
-        String output = prefs.getString(P_OUTPUT, null);
-        String storedDisplay = prefs.getString(P_DISPLAY, null);
-        if (PHASE_RESTORING.equals(storedPhase)) {
-            state = STATE_FAILED;
-            error = "本机服务没有启动";
-            lastResult = LAST_SERVICE_DOWN;
-            displayPath = storedDisplay;
+        // 只清这一条提示对应的终态。完成 / 取消 / 普通失败的结果保持不动，否则同一个动作的
+        // 终态会取决于「服务先 ready 还是导出线程先收尾」，验收读数跟着变。
+        if (!LAST_SERVICE_DOWN.equals(lastResult)) return;
+        lastResult = null;
+        state = STATE_IDLE;
+        phase = null;
+        error = null;
+        displayPath = null;
+    }
+
+    /**
+     * 清理上次导出被打断留下的残骸：导出独占的临时目录、没写完的输出、已废弃的状态偏好。
+     *
+     * <p>只在 {@code :supervisor} 进程启动时调用：此时不可能有导出在跑，且方法同步执行完才让
+     * 命令通道就绪，所以不存在「清理删到正在写的文件」的窗口。不要挪到服务运行回调里——
+     * 导出自己恢复服务时也会走到那里。
+     */
+    static void cleanupResidue(Context context) {
+        deleteTree(new File(new File(context.getFilesDir(), "data"), "tmp/backup"));
+        context.deleteSharedPreferences(LEGACY_PREFS);
+        deleteUnfinishedDownloads(context);
+    }
+
+    /**
+     * 删掉没写完的备份。
+     *
+     * <p>10+ 走 MediaStore 的 pending 条目：{@code media} 默认不返回 pending 行，必须显式
+     * {@code setIncludePending}（API 29–32）或 {@code QUERY_ARG_MATCH_PENDING}（30+），
+     * 否则查询恒为 0 条、清理静默失效。8/9 直接落盘，按 {@code .part} 名字删。
+     */
+    private static void deleteUnfinishedDownloads(Context context) {
+        int deleted = 0;
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            // 限定本应用：API 29–32 声明了 READ_EXTERNAL_STORAGE，只按目录过滤会看到别的应用的条目。
+            String selection = MediaStore.Downloads.RELATIVE_PATH + " LIKE ? AND "
+                    + MediaStore.Downloads.IS_PENDING + "=1 AND "
+                    + MediaStore.Downloads.OWNER_PACKAGE_NAME + "=?";
+            String[] args = {
+                    Environment.DIRECTORY_DOWNLOADS + "/BeecodeAI%",
+                    context.getPackageName()
+            };
+            Uri collection = MediaStore.Downloads.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY);
+            try (Cursor cursor = queryIncludingPending(context, collection, selection, args)) {
+                if (cursor == null) return;
+                while (cursor.moveToNext()) {
+                    Uri entry = ContentUris.withAppendedId(collection, cursor.getLong(0));
+                    deleted += context.getContentResolver().delete(entry, null, null);
+                }
+            } catch (Exception error) {
+                // 清理是尽力而为：provider 异常时下次启动还会再试，不影响主流程。
+                Log.w(TAG, "clear unfinished backup entries failed", error);
+            }
         } else {
-            abortOutput(context, output);
-            state = STATE_IDLE;
-            phase = null;
-            error = null;
-            displayPath = null;
-            lastResult = LAST_INTERRUPTED;
+            File dir = new File(Environment.getExternalStoragePublicDirectory(
+                    Environment.DIRECTORY_DOWNLOADS), "BeecodeAI");
+            deleted = BackupFiles.deleteParts(dir);
         }
-        persistNow(context);
+        // 被杀时可能没走到这里，这行日志用来确认清理真的跑过（删 0 条也算跑过）。
+        Log.i(TAG, "unfinished backups deleted=" + deleted);
     }
 
-    /** 系统重启前台服务（intent 为空）时调用：上次导出没结束就不要把服务器拉起来。 */
-    static boolean onSystemRestart(Context context) {
-        SharedPreferences prefs = prefs(context);
-        if (!STATE_RUNNING.equals(prefs.getString(P_STATE, STATE_IDLE))) return false;
-        reconcile(context);
-        return true;
-    }
-
-    /** 服务起来后清掉中断/失败提示：用户已经按提示启动服务了。 */
-    static void onServerRunning(Context context) {
-        SharedPreferences prefs = prefs(context);
-        if (prefs.getString(P_LAST, null) == null) return;
-        prefs.edit().remove(P_LAST).putString(P_STATE, STATE_IDLE).apply();
-        if (!running) {
-            lastResult = null;
-            state = STATE_IDLE;
-            phase = null;
-            error = null;
-            displayPath = null;
+    /**
+     * 查 Downloads，并且**带上 pending 条目**。
+     *
+     * <p>media 默认把 pending 行滤掉：API 30+ 要 {@code QUERY_ARG_MATCH_PENDING=MATCH_INCLUDE}，
+     * API 29 要 {@code MediaStore.setIncludePending}。少了这一步，清理会恒删 0 条且静默失效。
+     */
+    private static Cursor queryIncludingPending(Context context, Uri collection, String selection,
+                                                String[] args) {
+        String[] projection = {MediaStore.Downloads._ID};
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            Bundle queryArgs = new Bundle();
+            queryArgs.putInt(MediaStore.QUERY_ARG_MATCH_PENDING, MediaStore.MATCH_INCLUDE);
+            queryArgs.putString(ContentResolver.QUERY_ARG_SQL_SELECTION, selection);
+            queryArgs.putStringArray(ContentResolver.QUERY_ARG_SQL_SELECTION_ARGS, args);
+            return context.getContentResolver().query(collection, projection, queryArgs, null);
         }
+        //noinspection deprecation
+        return context.getContentResolver().query(
+                MediaStore.setIncludePending(collection), projection, selection, args, null);
     }
 
     private static void run(Context context, String password) {
         File dataRoot = new File(context.getFilesDir(), "data");
-        File tmp = new File(dataRoot, "tmp");
+        // 导出独占 tmp/backup：data/tmp 是 runtime 子进程的 TMPDIR，不能按名字删里面的文件。
+        File tmp = new File(dataRoot, "tmp/backup");
         tmp.mkdirs();
         String name = "backup-" + new SimpleDateFormat("yyyyMMdd-HHmm", Locale.US).format(new Date()) + ".enc";
-        File stage = new File(tmp, "backup-stage");
+        File stage = new File(tmp, "stage");
         File dump = new File(tmp, "postgres.sql");
         Target target = null;
-        boolean written = false;
         try {
-            updatePhase(context, PHASE_STOPPING);
+            updatePhase(PHASE_STOPPING);
             BackupHost.prepareForBackup();
             waitPortClosed(RuntimePorts.current().database, 15_000);
 
-            updatePhase(context, PHASE_DUMPING);
+            updatePhase(PHASE_DUMPING);
             BackupHost.startDatabaseForBackup();
             dumpDatabase(context, dump);
             BackupHost.stopDatabaseForBackup();
             waitPortClosed(RuntimePorts.current().database, 15_000);
 
             buildStage(dataRoot, stage);
-            updatePhase(context, PHASE_WRITING);
+            updatePhase(PHASE_WRITING);
             long plainSize = archiveSize(dataRoot, stage, dump);
             checkDownloadSpace(plainSize);
             target = openTarget(context, name);
-            output = target.stored();
-            persist(context);
             total = Math.max(1, plainSize);
             // tar 会重新读一遍 dump；写入阶段从 0 计，避免把 dump 算两遍出现「已处理 > 总量」。
             processed = 0;
             writeEncryptedArchive(context, stage, password, target, dump);
             target.finish();
             written = true;
+            // 文件已写完：此前点的取消不再生效，接下来只剩恢复服务。
+            cancelRequested = false;
             displayPath = target.displayPath();
-            persist(context);
 
-            updatePhase(context, PHASE_RESTORING);
+            updatePhase(PHASE_RESTORING);
             boolean up = restoreServer(context);
             if (!up) {
                 state = STATE_FAILED;
@@ -278,40 +310,35 @@ final class BackupJob {
             }
         } catch (Cancelled cancelled) {
             BackupHost.stopDatabaseForBackup();
-            if (target != null) target.abort();
-            output = null;
+            abortUnlessWritten(target);
             state = STATE_CANCELLED;
             error = null;
             lastResult = null;
         } catch (Failure failure) {
             BackupHost.stopDatabaseForBackup();
-            if (target != null) target.abort();
-            output = null;
+            abortUnlessWritten(target);
             state = STATE_FAILED;
             error = failure.getMessage();
             lastResult = null;
             restoreQuiet(context);
-            written = false;
         } catch (Throwable failure) {
             Log.e(TAG, "backup failed", failure);
             BackupHost.stopDatabaseForBackup();
-            if (target != null) target.abort();
-            output = null;
+            abortUnlessWritten(target);
             state = STATE_FAILED;
             error = "导出失败：" + shortMessage(failure);
             lastResult = null;
             restoreQuiet(context);
-            written = false;
         } finally {
-            deleteTree(stage);
-            if (dump.exists()) dump.delete();
+            deleteTree(tmp);
             running = false;
             cancelRequested = false;
+            // 导出结束（完成 / 失败 / 取消）就没有当前阶段了。
+            phase = null;
             // 备份结束（成功/失败/取消）都恢复心跳看护；备份期间它是整体跳过的。
             BackupHost.endBackup();
             BackupHost.setRestoring(false);
             if (state == STATE_CANCELLED) restoreQuiet(context);
-            persistNow(context);
             finishNotification();
             notifyListener(true);
         }
@@ -494,7 +521,6 @@ final class BackupJob {
             String current = RuntimeState.serverState();
             if (RuntimeState.SERVER_RUNNING.equals(current)) return true;
             if (RuntimeState.SERVER_FAILED.equals(current)) return false;
-            if (cancelRequested) return false;
             try {
                 Thread.sleep(500);
             } catch (InterruptedException interrupted) {
@@ -536,9 +562,8 @@ final class BackupJob {
         }
     }
 
-    private static void updatePhase(Context context, String next) {
+    private static void updatePhase(String next) {
         phase = next;
-        persist(context);
         String text = "正在导出备份 · 停止服务";
         if (PHASE_DUMPING.equals(next)) text = "正在导出备份 · 打包数据";
         if (PHASE_WRITING.equals(next)) text = "正在导出备份 · 写入文件";
@@ -582,46 +607,6 @@ final class BackupJob {
         } catch (Exception ignored) {
         }
         return result;
-    }
-
-    private static void persist(Context context) {
-        prefs(context).edit()
-                .putString(P_STATE, state)
-                .putString(P_PHASE, phase == null ? "" : phase)
-                .putString(P_DISPLAY, displayPath == null ? "" : displayPath)
-                .putString(P_ERROR, error == null ? "" : error)
-                .putString(P_LAST, lastResult == null ? "" : lastResult)
-                .putString(P_OUTPUT, output == null ? "" : output)
-                .apply();
-    }
-
-    private static void persistNow(Context context) {
-        prefs(context).edit()
-                .putString(P_STATE, state)
-                .putString(P_PHASE, phase == null ? "" : phase)
-                .putString(P_DISPLAY, displayPath == null ? "" : displayPath)
-                .putString(P_ERROR, error == null ? "" : error)
-                .putString(P_LAST, lastResult == null ? "" : lastResult)
-                .putString(P_OUTPUT, output == null ? "" : output)
-                .commit();
-    }
-
-    private static void loadPersisted(SharedPreferences prefs) {
-        String stored = prefs.getString(P_STATE, STATE_IDLE);
-        if (STATE_RUNNING.equals(stored)) return;
-        state = stored;
-        phase = emptyToNull(prefs.getString(P_PHASE, ""));
-        displayPath = emptyToNull(prefs.getString(P_DISPLAY, ""));
-        error = emptyToNull(prefs.getString(P_ERROR, ""));
-        lastResult = emptyToNull(prefs.getString(P_LAST, ""));
-    }
-
-    private static String emptyToNull(String value) {
-        return value == null || value.isEmpty() ? null : value;
-    }
-
-    private static SharedPreferences prefs(Context context) {
-        return context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
     }
 
     private static long estimateSize(File dataRoot) {
@@ -703,22 +688,10 @@ final class BackupJob {
         return size;
     }
 
-    private static void abortOutput(Context context, String output) {
-        if (output == null || output.isEmpty()) return;
-        try {
-            if (output.startsWith("content://")) {
-                context.getContentResolver().delete(Uri.parse(output), null, null);
-            } else {
-                File file = new File(output);
-                if (file.exists()) file.delete();
-            }
-        } catch (Exception failure) {
-            Log.w(TAG, "delete partial backup failed", failure);
-        }
+    /** 文件已经写完就不能删：写完的归档是用户唯一的数据副本。 */
+    private static void abortUnlessWritten(Target target) {
+        if (target != null && !written) target.abort();
     }
-
-
-
 
     private static void deleteTree(File file) {
         if (file == null || !file.exists()) return;
@@ -766,38 +739,36 @@ final class BackupJob {
         void abort();
 
         String displayPath();
-
-        String stored();
     }
 
+    /** Android 8/9：直接写公共下载目录。写入期间带 .part，写完再改名，半个文件不会冒充备份。 */
     private static final class FileTarget implements Target {
         private final Context context;
-        private final File file;
+        private final File dir;
+        private final File part;
+        private final String name;
+        private File file;
         private OutputStream stream;
 
         FileTarget(Context context, String name) throws IOException {
             this.context = context;
-            File dir = new File(Environment.getExternalStoragePublicDirectory(
+            this.name = name;
+            dir = new File(Environment.getExternalStoragePublicDirectory(
                     Environment.DIRECTORY_DOWNLOADS), "BeecodeAI");
             if (!dir.isDirectory() && !dir.mkdirs()) throw new IOException("无法创建下载目录");
-            File candidate = new File(dir, name);
-            int suffix = 1;
-            while (candidate.exists()) {
-                candidate = new File(dir, name.replace(".enc", " (" + suffix + ").enc"));
-                suffix++;
-            }
-            file = candidate;
+            part = new File(dir, BackupFiles.uniqueName(dir, name) + BackupFiles.PART);
         }
 
         @Override
         public OutputStream open() throws IOException {
-            stream = new FileOutputStream(file);
+            stream = new FileOutputStream(part);
             return stream;
         }
 
         @Override
         public void finish() throws IOException {
             closeQuietly(stream);
+            file = new File(dir, BackupFiles.commit(dir, part, name));
             MediaScannerConnection.scanFile(context, new String[]{file.getAbsolutePath()},
                     new String[]{"application/octet-stream"}, null);
         }
@@ -805,17 +776,12 @@ final class BackupJob {
         @Override
         public void abort() {
             closeQuietly(stream);
-            if (file.exists()) file.delete();
+            if (part.exists()) part.delete();
         }
 
         @Override
         public String displayPath() {
-            return "下载/BeecodeAI/" + file.getName();
-        }
-
-        @Override
-        public String stored() {
-            return file.getAbsolutePath();
+            return "下载/BeecodeAI/" + (file == null ? part.getName() : file.getName());
         }
     }
 
@@ -830,6 +796,8 @@ final class BackupJob {
             this.context = context;
             this.name = name;
             ContentValues values = new ContentValues();
+            // 10+ 用 pending 条目：写入期间用户看不到，不靠 .part 名字。清理查询必须
+            // include pending，否则读不到这一行、删除恒为 0 条。
             values.put(MediaStore.Downloads.DISPLAY_NAME, name);
             values.put(MediaStore.Downloads.MIME_TYPE, "application/octet-stream");
             values.put(MediaStore.Downloads.RELATIVE_PATH,
@@ -875,11 +843,6 @@ final class BackupJob {
         @Override
         public String displayPath() {
             return "下载/BeecodeAI/" + actualName;
-        }
-
-        @Override
-        public String stored() {
-            return uri.toString();
         }
     }
 

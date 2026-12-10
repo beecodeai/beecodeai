@@ -75,8 +75,8 @@ public class LocalRuntimePlugin extends Plugin {
             java.util.Iterator<String> names = payload.keys();
             while (names.hasNext()) {
                 String key = names.next();
-                Object value = payload.opt(key);
-                status.put(key, value == JSONObject.NULL ? null : value);
+                // 显式 null 要保留成 null：put(key, null) 会删键，页面就看不出「字段存在且为空」。
+                status.put(key, payload.isNull(key) ? JSONObject.NULL : payload.opt(key));
             }
             if (!payload.has("progress")) status.put("progress", new JSObject());
             getActivity().runOnUiThread(() -> notifyListeners(name, status));
@@ -98,8 +98,8 @@ public class LocalRuntimePlugin extends Plugin {
         java.util.Iterator<String> names = result.keys();
         while (names.hasNext()) {
             String key = names.next();
-            Object value = result.opt(key);
-            out.put(key, value == JSONObject.NULL ? null : value);
+            // 显式 null 要保留成 null：put(key, null) 会删键，页面就看不出「字段存在且为空」。
+            out.put(key, result.isNull(key) ? JSONObject.NULL : result.opt(key));
         }
         call.resolve(out);
     }

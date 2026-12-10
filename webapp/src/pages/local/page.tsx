@@ -227,7 +227,7 @@ export function LocalPage({ standalone = false }: { standalone?: boolean }) {
       const before = (await localRuntime.status().catch(() => null))?.server.state ?? 'idle'
       await localRuntime.startServer()
       await waitForStateChange(before)
-      // 启动成功后原生会清掉上次导出的中断提示，这里同步一次状态。
+      // 启动成功后原生会清掉上次导出的「服务未启动」提示，这里同步一次状态。
       await backup.refresh()
     })
   }, [runAction, waitForStateChange, backup])
@@ -245,16 +245,19 @@ export function LocalPage({ standalone = false }: { standalone?: boolean }) {
       setBackupOpen(true)
       return
     }
-    if (backupState === 'idle' && backup.status?.lastResult) {
+    // 状态回到 idle 就说明这次导出已经结束（含进程被杀后重新读到 idle），标记不再有意义。
+    if (backupState === 'idle') {
       localStorage.removeItem(BACKUP_ACTIVE_FLAG)
     }
-  }, [backup.status?.state, backup.status?.lastResult])
+  }, [backup.status?.state])
 
   const closeBackup = useCallback(() => {
     localStorage.removeItem(BACKUP_ACTIVE_FLAG)
     setBackupOpen(false)
     void backup.refresh()
-  }, [backup])
+    // 导出会停掉再拉起本机服务，页面在弹层后面不会收到这次状态变化，关掉弹层时补读一次。
+    void refresh()
+  }, [backup, refresh])
 
   const stop = useCallback(() => {
     void runAction('stop', async () => {
