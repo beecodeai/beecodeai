@@ -250,7 +250,7 @@ final class BrowserInstance {
             try {
                 sheet.dismiss();
             } catch (Throwable error) {
-                Log.w(AgentBrowserService.TAG, "dismiss owner.presentation failed", error);
+                Log.w(AgentBrowserService.TAG, "dismiss presentation failed", error);
             }
         }
         if (view != null) {

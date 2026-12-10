@@ -96,7 +96,7 @@ final class BrowserViewer {
             // 等 init 就绪再把票据交出去（见 AgentBrowserService.VIEWER_INIT_WAIT_MS）；等不到就照常返回，
             // 页面拿到的仍是同一条流，只是少了这层保护。
             if (!pipeline.awaitConfigured(AgentBrowserService.VIEWER_INIT_WAIT_MS)) {
-                Log.w(AgentBrowserService.TAG, "owner.encoder init not ready in " + AgentBrowserService.VIEWER_INIT_WAIT_MS + "ms");
+                Log.w(AgentBrowserService.TAG, "encoder init not ready in " + AgentBrowserService.VIEWER_INIT_WAIT_MS + "ms");
             }
         } catch (Throwable error) {
             owner.viewer.stopViewer();
@@ -129,19 +129,19 @@ final class BrowserViewer {
             try {
                 codec.stop();
             } catch (Throwable error) {
-                Log.w(AgentBrowserService.TAG, "stop owner.encoder failed", error);
+                Log.w(AgentBrowserService.TAG, "stop encoder failed", error);
             }
             try {
                 codec.release();
             } catch (Throwable error) {
-                Log.w(AgentBrowserService.TAG, "release owner.encoder failed", error);
+                Log.w(AgentBrowserService.TAG, "release encoder failed", error);
             }
         }
         if (surface != null) {
             try {
                 surface.release();
             } catch (Throwable error) {
-                Log.w(AgentBrowserService.TAG, "release owner.encoder surface failed", error);
+                Log.w(AgentBrowserService.TAG, "release encoder surface failed", error);
             }
         }
         if (!wasOn) return;
@@ -181,7 +181,7 @@ final class BrowserViewer {
         private final CountDownLatch configured = new CountDownLatch(1);
 
         EncoderPipeline(MediaCodec codec, Fmp4Muxer muxer) {
-            super("bee-browser-owner.encoder");
+            super("bee-browser-encoder");
             this.codec = codec;
             this.muxer = muxer;
             setDaemon(true);
@@ -226,7 +226,7 @@ final class BrowserViewer {
                     // 编码器已被 stop/release：正常收尾路径。
                     return;
                 } catch (Throwable error) {
-                    Log.w(AgentBrowserService.TAG, "owner.encoder drain failed", error);
+                    Log.w(AgentBrowserService.TAG, "encoder drain failed", error);
                     return;
                 }
             }

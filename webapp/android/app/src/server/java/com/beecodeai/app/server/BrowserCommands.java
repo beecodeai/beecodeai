@@ -61,8 +61,8 @@ final class BrowserCommands {
                 return startResult();
             }
             case "/api/browser/acquire": {
-                request.requireOnly("owner.holder", "timeoutMs", "force", "width", "height");
-                String caller = request.requireNonEmptyString("owner.holder");
+                request.requireOnly("holder", "timeoutMs", "force", "width", "height");
+                String caller = request.requireNonEmptyString("holder");
                 long timeout = request.optionalPositiveLong("timeoutMs", AgentBrowserService.DEFAULT_TIMEOUT_MS);
                 boolean force = request.optionalBoolean("force", false);
                 Integer width = request.optionalPositiveInt("width");
@@ -73,8 +73,8 @@ final class BrowserCommands {
                 return acquireResult(caller, timeout, force);
             }
             case "/api/browser/release": {
-                request.requireOnly("owner.holder", "close");
-                String caller = request.requireNonEmptyString("owner.holder");
+                request.requireOnly("holder", "close");
+                String caller = request.requireNonEmptyString("holder");
                 boolean close = request.optionalBoolean("close", false);
                 return releaseResult(caller, close);
             }
@@ -106,7 +106,7 @@ final class BrowserCommands {
         synchronized (owner.stateLock) {
             JSONObject result = new JSONObject();
             result.put("url", currentUrlLocked());
-            result.put("owner.holder", owner.holder == null ? JSONObject.NULL : owner.holder);
+            result.put("holder", owner.holder == null ? JSONObject.NULL : owner.holder);
             putViewportLocked(result);
             return result;
         }
@@ -125,7 +125,7 @@ final class BrowserCommands {
             boolean heldByOther = !force && owner.holder != null && !owner.holder.equals(caller) && now < owner.holderExpiresAt;
             if (heldByOther) {
                 JSONObject data = new JSONObject();
-                data.put("owner.holder", owner.holder);
+                data.put("holder", owner.holder);
                 data.put("expiresAt", owner.holderExpiresAtEpoch);
                 throw new BrowserControlProtocol.ApiException(400, "BrowserBusy", "实例已被占用：" + owner.holder, data);
             }
@@ -136,7 +136,7 @@ final class BrowserCommands {
             owner.lastTrafficAt = now;
             JSONObject result = new JSONObject();
             result.put("url", currentUrlLocked());
-            result.put("owner.holder", owner.holder);
+            result.put("holder", owner.holder);
             result.put("expiresAt", owner.holderExpiresAtEpoch);
             putViewportLocked(result);
             return result;
@@ -149,7 +149,7 @@ final class BrowserCommands {
             JSONObject result = new JSONObject();
             result.put("released", true);
             result.put("closed", true);
-            result.put("owner.holder", JSONObject.NULL);
+            result.put("holder", JSONObject.NULL);
             result.put("expiresAt", JSONObject.NULL);
             return result;
         }
@@ -162,10 +162,10 @@ final class BrowserCommands {
                 owner.holderExpiresAtEpoch = 0;
                 // 从释放这一刻开始算空闲：不能拿很久以前的流量时间立刻判空闲关闭。
                 owner.lastTrafficAt = SystemClock.elapsedRealtime();
-                result.put("owner.holder", JSONObject.NULL);
+                result.put("holder", JSONObject.NULL);
                 result.put("expiresAt", JSONObject.NULL);
             } else {
-                result.put("owner.holder", owner.holder == null ? JSONObject.NULL : owner.holder);
+                result.put("holder", owner.holder == null ? JSONObject.NULL : owner.holder);
                 result.put("expiresAt", owner.holder == null ? JSONObject.NULL : owner.holderExpiresAtEpoch);
             }
             result.put("released", released);
@@ -194,7 +194,7 @@ final class BrowserCommands {
         }
         if (result == BrowserViewport.ProbeResult.PROBE_FAILED) {
             // 试编本身没跑起来（codec 忙 / 没有编码器）：放行，真编不出来由 viewer/on 报。
-            Log.w(AgentBrowserService.TAG, "owner.viewport probe failed, allowing " + target + " (viewer/on 会给出真实结果)");
+            Log.w(AgentBrowserService.TAG, "viewport probe failed, allowing " + target + " (viewer/on 会给出真实结果)");
         }
         owner.instance.closeInstance();
         owner.instance.createInstance(target);
@@ -211,7 +211,7 @@ final class BrowserCommands {
         }
         if (other == null) return;
         JSONObject data = new JSONObject();
-        data.put("owner.holder", other);
+        data.put("holder", other);
         data.put("expiresAt", expiresAt);
         throw new BrowserControlProtocol.ApiException(400, "BrowserBusy", "实例已被占用：" + other, data);
     }

@@ -293,7 +293,7 @@ final class AdbConnector {
     }
 
     boolean isDevice(String target) {
-        return "device".equals(exec(2, "-s", target, "get-AdbController.state").trim());
+        return "device".equals(exec(2, "-s", target, "get-state").trim());
     }
 
     String exec(String... args) {

@@ -102,12 +102,12 @@ final class BrowserControlServer {
             }
             String provided = request.bearerToken();
             if (provided == null || provided.isEmpty()) {
-                BrowserControlProtocol.respond(socket, 401, BrowserControlProtocol.errorBody("AuthenticationRequired", "缺少 owner.controlToken"));
+                BrowserControlProtocol.respond(socket, 401, BrowserControlProtocol.errorBody("AuthenticationRequired", "缺少 controlToken"));
                 return;
             }
             if (!MessageDigest.isEqual(provided.getBytes(StandardCharsets.UTF_8),
                     owner.controlToken.getBytes(StandardCharsets.UTF_8))) {
-                BrowserControlProtocol.respond(socket, 401, BrowserControlProtocol.errorBody("AuthenticationRequired", "owner.controlToken 不匹配"));
+                BrowserControlProtocol.respond(socket, 401, BrowserControlProtocol.errorBody("AuthenticationRequired", "controlToken 不匹配"));
                 return;
             }
             // 状态在 owner.manager 队列外读 volatile：建 WebView 要 15 秒，排队读状态会让页面超时白屏。
