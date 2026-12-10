@@ -14,10 +14,6 @@ import { verifyBootstrapAlignment } from './build-elf.mjs'
 import { bootstrapFileNameProblem, sha256File } from './build-lock.mjs'
 
 /**
- * 按 lock 校验本地资产目录。所有问题一次列全，避免"改一个再跑一次"。
- * 返回解包/拷贝要用的绝对路径。
- */
-/**
  * 读 zip 的中央目录，返回 名称 → unix 权限位（来自 external attributes）。
  *
  * bootstrap 是 Termux 官方产物（3.7k 条目、33 MB），只用来做构建期校验：
@@ -159,6 +155,10 @@ export function verifyBootstrapZip({ path }) {
 	return { entries: entries.size, executables }
 }
 
+/**
+ * 按 lock 校验本地资产目录。所有问题一次列全，避免"改一个再跑一次"。
+ * 返回解包/拷贝要用的绝对路径。
+ */
 export function verifyAssets({ assetsDir, lock }) {
 	const bootstrapNameProblem = bootstrapFileNameProblem(lock)
 	if (bootstrapNameProblem) fail(bootstrapNameProblem)
