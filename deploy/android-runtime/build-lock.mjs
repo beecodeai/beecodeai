@@ -198,7 +198,7 @@ export function prebuiltFiles(lock) {
 }
 
 /**
- * 给这次构建分配一个 prebuilt 标签目录：<termux-exec 版本>-<日期>[-序号]。
+ * 给这次构建分配一个 prebuilt 标签目录：<termux-exec 版本>-<termux-exec 提交>-termux-core-<版本>-<termux-core 提交>-<日期>[-序号]。
  *
  * 目标目录不存在 → 新建；存在且两件字节一致 → 复用（幂等）；存在但字节不同 → 取下一个序号。
  * 只看本地资产目录，不读云盘：云盘以已合并的 PR 为准。
