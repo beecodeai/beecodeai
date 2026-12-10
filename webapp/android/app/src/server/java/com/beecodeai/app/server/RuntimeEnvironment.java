@@ -63,7 +63,7 @@ final class RuntimeEnvironment {
         // git 的 exec-path 不通过环境变量注入：usr/bin/git 是安装期生成的包装脚本，
         // 自己按核心前缀给 GIT_EXEC_PATH / GIT_TEMPLATE_DIR，谁执行都成立。这里只兜
         // 「包装被清掉 / 安装没收尾」。
-        RuntimeInstaller.ensureGitShim(new File(prefix, "bin"), prefix);
+        TermuxCompat.ensureGitShim(new File(prefix, "bin"), prefix);
         // 镜像：文件配置见 ensurePackageConfig()，这里再给一份环境变量，
         // 覆盖用户改了 $HOME 下配置、或 shell 里直接调用包管理器的情况。
         env.put("npm_config_registry", NPM_REGISTRY);
