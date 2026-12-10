@@ -1,5 +1,7 @@
+# check=skip=InvalidDefaultArgInFrom
+#
 # 不用 # syntax=docker/dockerfile:1：BuildKit 会从 Docker Hub 解析 frontend，夜间 CI 网络不通会直接失败。
-# 本文件只用经典指令，内置 frontend 足够；ARG 在 FROM 前会有 InvalidDefaultArgInFrom 警告，属预期。
+# 本文件只用经典指令，check 指令由内置 frontend 解析，不需要外部 frontend。
 #
 # 镜像只做装配：web 前端、server bundle 与 /dl 制品都由 deploy/build-all.mjs 在宿主构建好，这里只 COPY。
 # 镜像内没有任何编译步骤，所以两个架构的耗时几乎相同——之前 arm64 慢，是因为 web 构建与 bun 打包
