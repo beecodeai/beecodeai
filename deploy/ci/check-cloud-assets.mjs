@@ -131,7 +131,7 @@ function main() {
 		console.error(`FAIL: ${diffs.length} 个文件与 packages.lock.json 不一致（前 10 条）：`)
 		for (const diff of diffs.slice(0, 10)) console.error('  - ' + diff)
 		console.error('')
-		console.error('云盘以已合并的 PR 为准：如果是刚合并、还没上传，按 ⑤ 的口径补传即可；')
+		console.error('云盘以已合并的 PR 为准：如果是刚合并、还没上传，见 deploy/android-runtime/README.md 的「云盘资产的提交时机」，补传即可；')
 		console.error('本地文件与清单不符时，删掉对应文件再跑 node deploy/ci/check-cloud-assets.mjs --pull。')
 		process.exitCode = 1
 		return

@@ -14,7 +14,7 @@
 | --- | --- |
 | `usr/` | Termux aarch64 包解包 + `patchelf` 重写 RUNPATH |
 | `usr/lib/bee-sysroot/` | Debian 13 arm64 的最小 glibc 运行库（合并 `/usr` 布局：`usr/lib` 下的 loader/常用 .so、`etc` 模板、两处 CA），供兼容层绑定 |
-| `usr/bin/linux-run`、`usr/lib/libtermux-exec-direct-ld-preload.so` | 兼容层预编译产物（`native/prebuilt/`，源码与重建脚本在 `native/`） |
+| `usr/bin/linux-run`、`usr/lib/libtermux-exec-direct-ld-preload.so` | 兼容层产物（在资产目录 `prebuilt/<标签>/`，随清单校验；源码与重建脚本在 `native/`） |
 | `pi/` | Pi 运行时归档（`@earendil-works/pi-coding-agent` 1.5.2，离线；拼装时去掉 source map、类型声明、docs 截图与 CHANGELOG，保留 docs 的 md 与许可证） |
 | `usr/bin/ccusage` | 用量统计工具 ccusage 20.1.2（静态二进制，来自 `@ccusage/ccusage-linux-arm64`） |
 | `usr/share/zoneinfo/` | IANA 时区数据（Debian `tzdata`，`all` 架构）；Android 没有区域文件，ccusage 的 `--timezone` 靠 `TZDIR` 指向这里 |
@@ -475,7 +475,7 @@ node deploy/build-app-server.mjs --deployment prod --without-artifacts --assets-
 `node deploy/ci/check-cloud-assets.mjs` 自检一遍。不要在分支阶段上传尚未验收的产物，
 否则公共目录里会出现还没验收的文件。
 
-`prebuilt/` 每次构建都是新标签目录，正常流程用不到删除：直接把 `prebuilt/<标签>/` 传上去即可。
+`prebuilt/` 只有内容变了才是新标签目录（同内容复用已有标签），正常流程用不到删除：直接把 `prebuilt/<标签>/` 传上去即可。
 两个分支同时改同一处，清单里会是同一路径不同 sha，合并时 git 直接冲突，解冲突时把标签 +1。
 
 不把同步放进部署任务：部分资产（如 libbun 三件）每次构建的哈希都不同，而清单固定了 sha256，
