@@ -84,6 +84,11 @@ final class BrowserDisplayOutput implements SurfaceTexture.OnFrameAvailableListe
     private FloatBuffer videoQuad;
     private FloatBuffer overlayQuad;
     private Bitmap overlayBitmap;
+    private Canvas overlayCanvas;
+    private Paint overlayPaint;
+    /** 送帧热路径：格式化和日期对象缓存复用，不每帧新建。 */
+    private final SimpleDateFormat timeFormat = new SimpleDateFormat("HH:mm:ss", Locale.CHINA);
+    private final Date timeValue = new Date();
     private String overlayText = "";
     private long contentWallTime;
     private long contentElapsed;
@@ -387,7 +392,8 @@ final class BrowserDisplayOutput implements SurfaceTexture.OnFrameAvailableListe
 
     private void drawOverlay() {
         // 只显示这一帧的采集时间：页面不动时时间不跳，避免让人误以为画面在动。
-        String text = new SimpleDateFormat("HH:mm:ss", Locale.CHINA).format(new Date(contentWallTime));
+        timeValue.setTime(contentWallTime);
+        String text = timeFormat.format(timeValue);
         if (!text.equals(overlayText)) {
             overlayText = text;
             uploadOverlay(text);
@@ -432,17 +438,26 @@ final class BrowserDisplayOutput implements SurfaceTexture.OnFrameAvailableListe
 
     private void uploadOverlay(String text) {
         float textSize = Math.max(16f, width * WATERMARK_TEXT_RATIO);
-        Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        paint.setTextSize(textSize);
-        paint.setColor(Color.WHITE);
-        int pad = Math.round(textSize * 0.2f);
-        float textWidth = paint.measureText(text);
-        int bw = (int) Math.ceil(textWidth) + pad * 2;
-        int bh = Math.round(textSize * 2.0f);
-        Bitmap bitmap = Bitmap.createBitmap(Math.max(1, bw), bh, Bitmap.Config.ARGB_8888);
-        Canvas canvas = new Canvas(bitmap);
-        // 基线按 FontMetrics 居中：用 bounds.height()/2 会把字形底部推出位图、被切平。
+        if (overlayPaint == null) {
+            overlayPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+            overlayPaint.setTextSize(textSize);
+        }
+        Paint paint = overlayPaint;
         Paint.FontMetrics metrics = paint.getFontMetrics();
+        // 底板按字形行高收：只留一点内边距，不做成一块比字高一倍的灰砖。
+        int pad = Math.round(textSize * 0.15f);
+        int lineHeight = Math.round(metrics.descent - metrics.ascent);
+        int bw = (int) Math.ceil(paint.measureText(text)) + pad * 2;
+        int bh = lineHeight + Math.round(textSize * 0.3f);
+        if (overlayBitmap == null || overlayBitmap.getWidth() != bw || overlayBitmap.getHeight() != bh) {
+            overlayBitmap = Bitmap.createBitmap(Math.max(1, bw), Math.max(1, bh), Bitmap.Config.ARGB_8888);
+            overlayCanvas = new Canvas(overlayBitmap);
+        } else {
+            // 尺寸没变就复用同一块位图和画布：每秒换一块新 bitmap 只带来 GC 抖动。
+            overlayCanvas.setBitmap(overlayBitmap);
+        }
+        Canvas canvas = overlayCanvas;
+        // 基线按 FontMetrics 居中：用 bounds.height()/2 会把字形底部推出位图、被切平。
         float baseline = bh / 2f - (metrics.ascent + metrics.descent) / 2f;
         // 极淡底色（15%）+ 白字黑描边：纯白页面也能读，又不至于糊一块灰。
         canvas.drawColor(0x26000000);
@@ -453,13 +468,12 @@ final class BrowserDisplayOutput implements SurfaceTexture.OnFrameAvailableListe
         paint.setStyle(Paint.Style.FILL);
         paint.setColor(Color.WHITE);
         canvas.drawText(text, pad, baseline, paint);
-        overlayBitmap = bitmap;
         GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, overlayTexture);
         GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MIN_FILTER, GLES20.GL_LINEAR);
         GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MAG_FILTER, GLES20.GL_LINEAR);
         GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_S, GLES20.GL_CLAMP_TO_EDGE);
         GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_T, GLES20.GL_CLAMP_TO_EDGE);
-        GLUtils.texImage2D(GLES20.GL_TEXTURE_2D, 0, bitmap, 0);
+        GLUtils.texImage2D(GLES20.GL_TEXTURE_2D, 0, overlayBitmap, 0);
     }
 
     private static int buildProgram(String vertex, String fragment) {
