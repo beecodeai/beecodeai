@@ -1,20 +1,21 @@
 import assert from 'node:assert/strict'
 import { execFileSync, spawn, spawnSync } from 'node:child_process'
+import { createHash } from 'node:crypto'
 import test from 'node:test'
 import { checkApkRuntimeAssets } from '../webapp/scripts/check-apk-runtime-assets.mjs'
 import { chmodSync, copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { join, relative, sep } from 'node:path'
 import {
 	ELF_ALIGNMENT_ALLOWLIST,
 	RuntimeBuildError,
 	classifyElf,
 	patchElfRpaths,
 	readElfDynamicInfo,
-	bootstrapFileName,
-	bootstrapFileNameProblem,
-	bootstrapZstdFileName,
+	allocatePrebuiltLabel,
+	bootstrapFiles,
 	buildBootstrapCheckList,
+	debPackageName,
 	copyPrefixFiles,
 	installScreen,
 	isCriticalBootstrapPath,
@@ -23,25 +24,27 @@ import {
 	normalizeAssetName,
 	packRuntimeAssets,
 	parseDebFileList,
-	parseDebFileName,
 	extractPrefix,
 	extractSysroot,
 	materializeCache,
 	parseSymlinkList,
+	prebuiltFiles,
 	readLock,
 	readZipEntries,
 	readZipEntryText,
 	sha256File,
+	singleFile,
 	sysrootCacheKey,
 	verifyAssets,
 	verifyBootstrapZip,
 	verifyElfAlignment,
-	verifyPrebuilt,
 	verifyPackedArchive,
+	verifyLockShape,
 	verifyRuntime,
 	materializePrefixLinks,
+	writeLock,
 } from './android-runtime/build.mjs'
-import { buildLock, parseDebs } from './android-runtime/update-lock.mjs'
+import { applyChanges } from './android-runtime/update-lock.mjs'
 
 /** 最小 bootstrap zip（4 个条目，stored）：用例只关心条目与权限位，不关心真实内容。 */
 const BOOTSTRAP_ZIP = Buffer.from(
@@ -49,8 +52,8 @@ const BOOTSTRAP_ZIP = Buffer.from(
 	'base64',
 )
 
-/** verifyRuntime 的 lock 最小夹具：这一组用例只关心其它校验，vision 模型用空列表。 */
-const EMPTY_VISION_LOCK = { vision: { models: [] } }
+/** verifyRuntime 的 lock 最小夹具：这一组用例只关心其它校验，清单里没有 vision 模型。 */
+const EMPTY_VISION_LOCK = { schemaVersion: 2, files: [] }
 
 /** 最小 ELF：一个 PT_LOAD，指定 p_align；用来验证 16 KB 对齐扫描。 */
 function fakeElf(align, { elfClass = 2, elfType = 2 } = {}) {
@@ -132,87 +135,120 @@ function makeAssets(t) {
 		0o644,
 	)
 	const version = '2026.11.29-r1+apt.android-7'
-	const bootstrapFile = bootstrapFileName(version)
-	write(join(assetsDir, 'bootstrap/' + bootstrapFile), BOOTSTRAP_ZIP)
-	// zst 文件名按内容 sha 派生：先落到临时名算 sha，再改成正式名。
+	write(join(assetsDir, 'bootstrap/bootstrap-aarch64-' + version + '.zip'), BOOTSTRAP_ZIP)
 	const zstdTemp = join(assetsDir, 'bootstrap/.zstd-temp')
 	write(zstdTemp, 'bootstrap-zstd-bytes')
 	const zstdSha256 = sha256File(zstdTemp)
-	const bootstrapZstdFile = bootstrapZstdFileName(version, zstdSha256)
-	renameSync(zstdTemp, join(assetsDir, 'bootstrap/' + bootstrapZstdFile))
-	const lock = {
-		schemaVersion: 1,
-		termuxBootstrap: {
-			version,
-			file: bootstrapFile,
-			size: BOOTSTRAP_ZIP.length,
-			sha256: sha256File(join(assetsDir, 'bootstrap/' + bootstrapFile)),
-			zstdFile: bootstrapZstdFile,
-			zstdSize: 20,
-			zstdSha256,
-		},
-		termux: { packages: [{ package: 'demo', version: '1.0', arch: 'aarch64', file: 'demo_1.0_aarch64.deb', size: 9, sha256: sha256File(join(assetsDir, 'debs/demo_1.0_aarch64.deb')) }] },
-		pi: { version: '1.4.0', file: 'pi-1.4.0-node_modules.tar.zst', size: 8, sha256: sha256File(join(assetsDir, 'pi/pi-1.4.0-node_modules.tar.zst')) },
-		ccusage: { version: '20.1.2', file: 'ccusage-linux-arm64-20.1.2.tgz', size: 13, sha256: sha256File(join(assetsDir, 'ccusage/ccusage-linux-arm64-20.1.2.tgz')) },
-		tzdata: { version: '2026f-0+deb13u1', file: 'tzdata_2026f-0+deb13u1_all.deb', size: 12, sha256: sha256File(join(assetsDir, 'tzdata/tzdata_2026f-0+deb13u1_all.deb')) },
-		meilisearch: { version: 'v1.56.1', artifact: 'libmeilisearch.so', size: 11, sha256: sha256File(join(assetsDir, 'meilisearch/v1.56.1/libmeilisearch.so')) },
-		libbun: { version: libbunVersion, buildId: libbunBuildId, target: 'aarch64-linux-android28', artifacts: libbunArtifacts },
-		vision: { models: [] },
-		sysroot: { packages: [] },
-		prebuilt: { files: [] },
+	renameSync(zstdTemp, join(assetsDir, 'bootstrap/bootstrap-aarch64-' + version + '-' + zstdSha256.slice(0, 12) + '.zip.zst'))
+	write(join(assetsDir, 'vision/det.onnx'), 'det-bytes', 0o644)
+	// 兼容层产物：一次构建一个标签目录，目录里是运行时名。
+	const prebuiltLabel = 'termux-exec-2.5.0-20261208'
+	write(join(assetsDir, 'prebuilt', prebuiltLabel, 'linux-run'), 'linux-run-byte', 0o755)
+	write(join(assetsDir, 'prebuilt', prebuiltLabel, 'libtermux-exec-direct-ld-preload.so'), 'shim-bytes', 0o755)
+	// 清单 = 资产目录的逐文件快照（一个条目一个文件）。
+	const files = []
+	const walk = (dir) => {
+		for (const entry of readdirSync(dir, { withFileTypes: true })) {
+			const absolute = join(dir, entry.name)
+			if (entry.isDirectory()) walk(absolute)
+			else {
+				files.push({
+					path: relative(assetsDir, absolute).split(sep).join('/'),
+					size: statSync(absolute).size,
+					sha256: sha256File(absolute),
+				})
+			}
+		}
 	}
-	return { root, assetsDir, lock }
+	walk(assetsDir)
+	files.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0))
+	return { root, assetsDir, lock: { schemaVersion: 2, files } }
 }
 
-test('update-lock 只替换重算段，保留 bootstrap/sysroot/prebuilt', () => {
-	const previous = {
-		schemaVersion: 1,
-		termuxBootstrap: { version: 'x', file: 'bootstrap.zip', size: 1, sha256: 'a' },
-		sysroot: { packages: [{ package: 'sysroot-demo' }] },
-		prebuilt: { files: [{ file: 'linux-run' }] },
-		termux: { source: 'https://example.invalid', architecture: 'aarch64', packages: [] },
-		pi: { file: 'pi-old.tar.zst' },
-		ccusage: { file: 'ccusage-old.tgz' },
-		tzdata: { file: 'tzdata-old.deb' },
-		meilisearch: { version: 'v1.0.0' },
-		vision: { models: [] },
-	}
-	const lock = buildLock(previous, {
-		packages: [{ package: 'demo', version: '1.0' }],
-		pi: { file: 'pi-new.tar.zst' },
-		ccusage: { file: 'ccusage-new.tgz' },
-		tzdata: { file: 'tzdata-new.deb' },
-		meilisearch: { version: 'v2.0.0' },
-		vision: { models: [] },
-	})
-	assert.deepEqual(lock.termuxBootstrap, previous.termuxBootstrap)
-	assert.deepEqual(lock.sysroot, previous.sysroot)
-	assert.deepEqual(lock.prebuilt, previous.prebuilt)
-	assert.equal(lock.termux.packages[0].package, 'demo')
-	assert.equal(lock.pi.file, 'pi-new.tar.zst')
-	assert.equal(lock.ccusage.file, 'ccusage-new.tgz')
-	assert.equal(lock.tzdata.file, 'tzdata-new.deb')
-	assert.equal(lock.meilisearch.version, 'v2.0.0')
+test('allocatePrebuiltLabel：不存在新建、同内容复用、不同内容取下一个序号', (t) => {
+	const assetsDir = workspace(t)
+	const files = [
+		{ name: 'linux-run', data: Buffer.from('linux-run-byte') },
+		{ name: 'libtermux-exec-direct-ld-preload.so', data: Buffer.from('shim-bytes') },
+	]
+	const first = allocatePrebuiltLabel({ assetsDir, version: 'termux-exec-2.5.0', date: '20261210', files })
+	assert.equal(first.label, 'termux-exec-2.5.0-20261210')
+	write(join(first.dir, 'linux-run'), files[0].data, 0o755)
+	write(join(first.dir, 'libtermux-exec-direct-ld-preload.so'), files[1].data, 0o755)
+
+	// 同内容：复用，不新建目录。
+	assert.equal(allocatePrebuiltLabel({ assetsDir, version: 'termux-exec-2.5.0', date: '20261210', files }).label, first.label)
+
+	// 不同内容：取下一个序号，已有目录不动。
+	const changed = [files[0], { name: files[1].name, data: Buffer.from('shim-bytes-v2') }]
+	const second = allocatePrebuiltLabel({ assetsDir, version: 'termux-exec-2.5.0', date: '20261210', files: changed })
+	assert.equal(second.label, 'termux-exec-2.5.0-20261210-2')
+	write(join(second.dir, 'linux-run'), changed[0].data, 0o755)
+	write(join(second.dir, changed[1].name), changed[1].data, 0o755)
+	assert.equal(readFileSync(join(first.dir, 'linux-run'), 'utf8'), 'linux-run-byte')
+
+	const third = allocatePrebuiltLabel({ assetsDir, version: 'termux-exec-2.5.0', date: '20261210', files: changed })
+	assert.equal(third.label, second.label)
 })
 
-test('bootstrap 文件名由版本与内容派生，构建校验拒绝固定名', (t) => {
-	assert.equal(bootstrapFileName('2026.11.29-r1+apt.android-7'), 'bootstrap-aarch64-2026.11.29-r1+apt.android-7.zip')
-	// zst 文件名带内容 sha 前 12 位：同一官方版本重打包时靠内容区分，不往版本号上叠自造序号。
-	assert.equal(
-		bootstrapZstdFileName('2026.11.29-r1+apt.android-7', 'da648794745ee5a25941f22f86f603fb019e59138e6992d59e69e7b471df6b48'),
-		'bootstrap-aarch64-2026.11.29-r1+apt.android-7-da648794745e.zip.zst',
-	)
+test('writeLock 一个文件一行、按 path 排序；verifyLockShape 拒绝重复与乱序', (t) => {
+	const root = workspace(t)
+	const path = join(root, 'packages.lock.json')
+	const files = [
+		{ path: 'vision/det.onnx', size: 3, sha256: 'a'.repeat(64) },
+		{ path: 'debs/demo_1.0_aarch64.deb', size: 9, sha256: 'b'.repeat(64) },
+	]
+	const written = writeLock(path, files)
+	assert.deepEqual(written.map((entry) => entry.path), ['debs/demo_1.0_aarch64.deb', 'vision/det.onnx'])
+	const lines = readFileSync(path, 'utf8').trimEnd().split('\n')
+	// 固定骨架 5 行 + 一个文件一行：diff 里一行就是一个文件的增删改。
+	assert.equal(lines.length, 7)
+	assert.match(lines[3], /"path": "debs\/demo_1\.0_aarch64\.deb", "size": 9, "sha256": "b{64}"/)
+	assert.match(lines[4], /"path": "vision\/det\.onnx"/)
+	const parsed = JSON.parse(readFileSync(path, 'utf8'))
+	assert.equal(parsed.schemaVersion, 2)
+	assert.doesNotThrow(() => verifyLockShape(parsed))
 
+	assert.throws(
+		() => verifyLockShape({ schemaVersion: 2, files: [files[0], files[1]] }),
+		/必须按 path 升序排列/,
+	)
+	assert.throws(
+		() => verifyLockShape({ schemaVersion: 2, files: [files[0], files[0]] }),
+		/有重复条目/,
+	)
+	assert.throws(() => verifyLockShape({ schemaVersion: 1, files }), /schemaVersion 不支持/)
+	assert.throws(
+		() => verifyLockShape({ schemaVersion: 2, files: [{ path: 'debs/x.deb', size: 1, sha256: 'not-a-hash' }] }),
+		/缺少合法 sha256/,
+	)
+})
+
+test('bootstrap 名称由版本与内容派生：清单里两条必须自洽', (t) => {
 	const { assetsDir, lock } = makeAssets(t)
 	assert.doesNotThrow(() => verifyAssets({ assetsDir, lock }))
+	const bootstrap = bootstrapFiles(lock)
+	assert.equal(bootstrap.version, '2026.11.29-r1+apt.android-7')
 
-	// 云盘 bootstrap/ 全体分支共用：固定名会被别的分支的升级覆盖，用资产之前就拒绝。
-	const fixedName = { ...lock, termuxBootstrap: { ...lock.termuxBootstrap, file: 'bootstrap-aarch64.zip' } }
-	assert.match(bootstrapFileNameProblem(fixedName), /termuxBootstrap\.file 应为 bootstrap-aarch64-/)
-	assert.throws(() => verifyAssets({ assetsDir, lock: fixedName }), /termuxBootstrap\.file 应为/)
+	// 固定名（不带版本）会让别的分支的升级互相覆盖：清单里读不出来，构建前就失败。
+	const fixedName = {
+		schemaVersion: 2,
+		files: lock.files.map((entry) =>
+			entry.path.endsWith('.zip') ? { ...entry, path: 'bootstrap/bootstrap-aarch64.zip' } : entry,
+		),
+	}
+	assert.throws(() => bootstrapFiles(fixedName), /bootstrap 官方 ZIP 必须恰好 1 个/)
 
-	const wrongZstd = { ...lock, termuxBootstrap: { ...lock.termuxBootstrap, zstdFile: 'bootstrap-aarch64.zip.zst' } }
-	assert.throws(() => verifyAssets({ assetsDir, lock: wrongZstd }), /termuxBootstrap\.zstdFile 应为/)
+	// zst 名里的 sha12 必须等于它自己的 sha256 前 12 位。
+	const wrongZstd = {
+		schemaVersion: 2,
+		files: lock.files.map((entry) =>
+			entry.path.endsWith('.zip.zst')
+				? { ...entry, path: 'bootstrap/bootstrap-aarch64-2026.11.29-r1+apt.android-7-000000000000.zip.zst' }
+				: entry,
+		),
+	}
+	assert.throws(() => bootstrapFiles(wrongZstd), /sha12 与内容 sha256 不一致/)
 })
 
 test('自检清单包含没有任何文件的空目录', (t) => {
@@ -241,26 +277,6 @@ test('自检清单包含没有任何文件的空目录', (t) => {
 	assert.ok(list.includes('bin/bash'))
 })
 
-test('升级中间态（version 已是新版、file 还是上一版）能通过 readLock', (t) => {
-	const { lock } = makeAssets(t)
-	const repoRoot = workspace(t)
-	const lockDir = join(repoRoot, 'deploy/android-runtime')
-	mkdirSync(lockDir, { recursive: true })
-	writeFileSync(
-		join(lockDir, 'packages.lock.json'),
-		JSON.stringify({
-			...lock,
-			termuxBootstrap: {
-				...lock.termuxBootstrap,
-				file: 'bootstrap-aarch64-2026.11.15-r1+apt.android-7.zip',
-				zstdFile: 'bootstrap-aarch64-2026.11.15-r1+apt.android-7.zip.zst',
-			},
-		}),
-	)
-	// pack-bootstrap.mjs 读锁就是为了回填这两个字段，这里不能拦。
-	assert.doesNotThrow(() => readLock(repoRoot))
-})
-
 test('verifyAssets 通过并返回解包/拷贝要用的路径', (t) => {
 	const { assetsDir, lock } = makeAssets(t)
 	const result = verifyAssets({ assetsDir, lock })
@@ -270,8 +286,12 @@ test('verifyAssets 通过并返回解包/拷贝要用的路径', (t) => {
 	assert.ok(result.tzdataPath.endsWith('tzdata_2026f-0+deb13u1_all.deb'))
 	assert.ok(result.meiliArtifact.endsWith('libmeilisearch.so'))
 	assert.ok(result.bootstrapPath.endsWith('bootstrap/bootstrap-aarch64-2026.11.29-r1+apt.android-7.zip'))
-	assert.ok(result.bootstrapZstdPath.endsWith('bootstrap/' + lock.termuxBootstrap.zstdFile))
+	assert.equal(result.bootstrapVersion, '2026.11.29-r1+apt.android-7')
+	assert.ok(result.bootstrapZstdPath.endsWith('.zip.zst'))
 	assert.deepEqual(result.bootstrapCheckList, ['bin/apt', 'bin/bash', 'bin/dpkg'])
+	// prebuilt 走清单：verifyAssets 直接把那个标签目录交出去，安装方不解析文件名。
+	assert.equal(result.prebuiltDir, join(assetsDir, 'prebuilt/termux-exec-2.5.0-20261208'))
+	assert.deepEqual(result.visionModels.map((model) => model.file), ['det.onnx'])
 })
 
 test('verifyBootstrapZip 校验必需条目与权限位', (t) => {
@@ -319,21 +339,30 @@ test('verifyAssets 一次列出全部问题（缺件、sha256 不符、缺 build
 		() => verifyAssets({ assetsDir, lock }),
 		(error) => {
 			assert.ok(error instanceof RuntimeBuildError)
-			assert.match(error.message, /缺少 deb/)
-			assert.match(error.message, /缺少 meilisearch\/v1\.56\.1\/build-info\.json/)
-			assert.match(error.message, /缺少 ccusage 归档/)
-			assert.match(error.message, /缺少 tzdata 包/)
-			assert.match(error.message, /Pi 归档大小不符/)
-			assert.match(error.message, /cloud139 sync/)
+			assert.match(error.message, /缺少文件：debs\/demo_1\.0_aarch64\.deb/)
+			assert.match(error.message, /缺少文件：meilisearch\/v1\.56\.1\/build-info\.json/)
+			assert.match(error.message, /缺少文件：ccusage\/ccusage-linux-arm64-20\.1\.2\.tgz/)
+			assert.match(error.message, /缺少文件：tzdata\/tzdata_2026f-0\+deb13u1_all\.deb/)
+			assert.match(error.message, /大小不符：pi\/pi-1\.4\.0-node_modules\.tar\.zst/)
+			assert.match(error.message, /check-cloud-assets\.mjs --pull/)
 			return true
 		},
 	)
 })
 
-test('verifyAssets 拒绝 lock 与安装目录不一致的 ccusage 版本', (t) => {
+test('verifyAssets 拒绝归档名与安装目录不一致的 ccusage 版本', (t) => {
 	const { assetsDir, lock } = makeAssets(t)
-	lock.ccusage = { ...lock.ccusage, version: '20.0.0' }
-	assert.throws(() => verifyAssets({ assetsDir, lock }), /ccusage 版本与安装目录不一致/)
+	const renamed = {
+		schemaVersion: 2,
+		files: lock.files.map((entry) =>
+			entry.path.startsWith('ccusage/')
+				? { ...entry, path: 'ccusage/ccusage-linux-arm64-20.0.0.tgz' }
+				: entry,
+		),
+	}
+	rmSync(join(assetsDir, 'ccusage/ccusage-linux-arm64-20.1.2.tgz'))
+	write(join(assetsDir, 'ccusage/ccusage-linux-arm64-20.0.0.tgz'), 'ccusage-bytes', 0o644)
+	assert.throws(() => verifyAssets({ assetsDir, lock: renamed }), /ccusage 版本与安装目录不一致/)
 })
 
 test('verifyRuntime 要求随包带 IANA 时区数据', (t) => {
@@ -352,23 +381,12 @@ test('normalizeAssetName 把 epoch 冒号改成下划线，其余名字不变', 
 	assert.equal(normalizeAssetName('abseil-cpp_20260817.0_aarch64.deb'), 'abseil-cpp_20260817.0_aarch64.deb')
 })
 
-test('parseDebFileName 还原 epoch，按包名/版本/架构切分', () => {
-	assert.deepEqual(parseDebFileName('openssl_1_3.6.5_aarch64.deb'), {
-		package: 'openssl',
-		version: '1:3.6.5',
-		arch: 'aarch64',
-	})
-	assert.deepEqual(parseDebFileName('libcap-ng_2_0.9.6_aarch64.deb'), {
-		package: 'libcap-ng',
-		version: '2:0.9.6',
-		arch: 'aarch64',
-	})
-	assert.deepEqual(parseDebFileName('termux-licenses_2.2_all.deb'), {
-		package: 'termux-licenses',
-		version: '2.2',
-		arch: 'all',
-	})
-	assert.equal(parseDebFileName('termux-licenses.deb'), null)
+test('debPackageName 取第一个下划线之前的包名（Debian 包名字符集不含下划线）', () => {
+	assert.equal(debPackageName('debs/openssl_1_3.6.5_aarch64.deb'), 'openssl')
+	assert.equal(debPackageName('debs/libcap-ng_2_0.9.6_aarch64.deb'), 'libcap-ng')
+	assert.equal(debPackageName('debs/termux-licenses_2.2_all.deb'), 'termux-licenses')
+	assert.equal(debPackageName('debs/ca-certificates_1_2026.10.20-1_all.deb'), 'ca-certificates')
+	assert.equal(debPackageName('debs/termux-licenses.deb'), null)
 })
 
 test('parseDebFileList 只取 prefix 下的相对路径', () => {
@@ -597,22 +615,30 @@ test('verifyRuntime 支持链式解析：链接指向的目录本身也是软链
 	assert.doesNotThrow(() => verifyRuntime({ runtimeRoot, lock: EMPTY_VISION_LOCK }))
 })
 
-test('verifyPrebuilt 校验预编译产物的 sha256', (t) => {
-	const root = workspace(t)
-	write(join(root, 'libtermux-exec-direct-ld-preload.so'), 'shim-bytes')
-	write(join(root, 'linux-run'), 'linux-run-byte')
-	const lock = {
-		prebuilt: {
-			files: [
-				{ file: 'libtermux-exec-direct-ld-preload.so', size: 10, sha256: sha256File(join(root, 'libtermux-exec-direct-ld-preload.so')) },
-				{ file: 'linux-run', size: 14, sha256: sha256File(join(root, 'linux-run')) },
-			],
-		},
+test('prebuilt 在清单里恒为 2 条、同一个标签目录，且按 sha256 校验', (t) => {
+	const { assetsDir, lock } = makeAssets(t)
+	const prebuilt = prebuiltFiles(lock)
+	assert.equal(prebuilt.label, 'termux-exec-2.5.0-20261208')
+	assert.deepEqual([...prebuilt.files.keys()].sort(), ['libtermux-exec-direct-ld-preload.so', 'linux-run'])
+	assert.equal(prebuilt.dir, 'prebuilt/termux-exec-2.5.0-20261208')
+
+	// 保持大小不变、只改内容：由清单的 sha256 拦住。
+	write(join(assetsDir, prebuilt.dir, 'linux-run'), 'linux-run-bYte')
+	assert.throws(() => verifyAssets({ assetsDir, lock }), /sha256 不符：prebuilt\/termux-exec-2\.5\.0-20261208\/linux-run/)
+
+	// 清单里 2 条却分属两个标签目录：读不出来（旧标签只留在云盘，不进清单）。
+	const twoLabels = {
+		schemaVersion: 2,
+		files: [
+			{ path: 'prebuilt/termux-exec-2.5.0-20261208/linux-run', size: 1, sha256: 'a'.repeat(64) },
+			{ path: 'prebuilt/termux-exec-2.5.0-20261209/libtermux-exec-direct-ld-preload.so', size: 1, sha256: 'b'.repeat(64) },
+		],
 	}
-	assert.equal(verifyPrebuilt({ lock, dir: root }).length, 2)
-	// 保持大小不变、只改内容：必须由 sha256 拦住。
-	write(join(root, 'linux-run'), 'tampered-byte!')
-	assert.throws(() => verifyPrebuilt({ lock, dir: root }), /sha256 不符：linux-run/)
+	assert.throws(() => prebuiltFiles(twoLabels), /只能有一个标签目录/)
+	assert.throws(
+		() => prebuiltFiles({ schemaVersion: 2, files: lock.files.filter((entry) => !entry.path.endsWith('linux-run')) }),
+		/恰好 2 条/,
+	)
 })
 
 test('verifyRuntime 拦下未打补丁的 termux-exec shim', (t) => {
@@ -900,7 +926,7 @@ test('extractSysroot 把 musl 的 loader 落成真实文件（不建链接、不
 
 test('verifyRuntime 校验 vision 模型：缺失或大小不符都失败', (t) => {
 	const { runtimeRoot } = makeRuntime(t)
-	const lock = { vision: { models: [{ file: 'det.onnx', size: 3 }] } }
+	const lock = { schemaVersion: 2, files: [{ path: 'vision/det.onnx', size: 3, sha256: 'a'.repeat(64) }] }
 	assert.throws(() => verifyRuntime({ runtimeRoot, lock }), /缺少模型：usr\/share\/vision\/models\/det\.onnx/)
 	write(join(runtimeRoot, 'usr/share/vision/models/det.onnx'), 'abc')
 	assert.doesNotThrow(() => verifyRuntime({ runtimeRoot, lock }))
@@ -1144,118 +1170,3 @@ test('verifyPackedArchive 拦下与运行树不一致的归档', (t) => {
 	writeFileSync(join(runtime, 'usr/bin/extra'), 'extra')
 	assert.throws(() => verifyPackedArchive({ runtimeRoot: runtime, tarPath }), /归档多 1 个条目：usr\/bin\/node/)
 })
-
-test('update-lock 以 lock 为准：带旧副本的缓存不会把已下线的包写回', (t) => {
-	const root = workspace(t)
-	const debs = join(root, 'assets/debs')
-	write(join(debs, 'keep_1.0_aarch64.deb'), 'keep', 0o644)
-	write(join(debs, 'other_2.0_aarch64.deb'), 'other', 0o644)
-	// 旧缓存里残留的已下线包：不在 lock 里，重建时只能告警，不能进 lock。
-	write(join(debs, 'retired_0.9_aarch64.deb'), 'retired', 0o644)
-	const previous = [
-		{ package: 'keep', version: '1.0', file: 'keep_1.0_aarch64.deb' },
-		{ package: 'other', version: '2.0', file: 'other_2.0_aarch64.deb' },
-	]
-	const packages = parseDebs(join(root, 'assets'), previous)
-	assert.deepEqual(packages.map((item) => item.package).sort(), ['keep', 'other'])
-})
-
-test('update-lock --add 升级同包时替换旧版本，--remove 换包名', (t) => {
-	const root = workspace(t)
-	const debs = join(root, 'assets/debs')
-	write(join(debs, 'pkg_1.0_aarch64.deb'), 'old', 0o644)
-	write(join(debs, 'pkg_1.1_aarch64.deb'), 'new', 0o644)
-	write(join(debs, 'renamed_1.0_aarch64.deb'), 'renamed', 0o644)
-	const previous = [{ package: 'pkg', version: '1.0', file: 'pkg_1.0_aarch64.deb' }]
-
-	const upgraded = parseDebs(join(root, 'assets'), previous, ['pkg_1.1_aarch64.deb'])
-	assert.deepEqual(upgraded.map((item) => item.version), ['1.1'])
-
-	const renamed = parseDebs(
-		join(root, 'assets'),
-		previous,
-		['renamed_1.0_aarch64.deb'],
-		['pkg'],
-	)
-	assert.deepEqual(renamed.map((item) => item.package), ['renamed'])
-})
-
-test('update-lock 缺 lock 登记的 deb 时直接失败', (t) => {
-	const root = workspace(t)
-	write(join(root, 'assets/debs/keep_1.0_aarch64.deb'), 'keep', 0o644)
-	assert.throws(
-		() => parseDebs(join(root, 'assets'), [
-			{ package: 'keep', version: '1.0', file: 'keep_1.0_aarch64.deb' },
-			{ package: 'gone', version: '1.0', file: 'gone_1.0_aarch64.deb' },
-		]),
-		/lock 登记的 deb 不在目录里/,
-	)
-})
-
-
-test('classifyElf 用正标记判 bionic / 外来 / 歧义 / 判不出', () => {
-	const base = { interp: '', needed: [], runpath: '', hasAndroidNote: false }
-	assert.equal(classifyElf({ ...base, interp: '/system/bin/linker64' }).kind, 'bionic')
-	assert.equal(classifyElf({ ...base, hasAndroidNote: true }).kind, 'bionic')
-	assert.equal(classifyElf({ ...base, needed: ['libc.so', 'libdl.so'] }).kind, 'bionic')
-	// libicudata 这类数据 so：没有 note、没有 NEEDED，只有假前缀 RUNPATH。
-	assert.equal(classifyElf({ ...base, runpath: '/data/data/com.termux/files/usr/lib' }).kind, 'bionic')
-	assert.equal(classifyElf({ ...base, interp: '/lib/ld-linux-aarch64.so.1' }).kind, 'foreign')
-	assert.equal(classifyElf({ ...base, needed: ['libc.so.6'] }).kind, 'foreign')
-	assert.equal(classifyElf({ ...base, needed: ['libc.musl-aarch64.so.1'] }).kind, 'foreign')
-	// 两边都命中：不能猜，交给调用方失败。
-	const ambiguous = classifyElf({
-		...base,
-		interp: '/lib/ld-linux-aarch64.so.1',
-		needed: ['libc.so'],
-	})
-	assert.equal(ambiguous.kind, 'ambiguous')
-	assert.equal(classifyElf(base).kind, 'unknown')
-})
-
-test('readElfDynamicInfo 读 interp / NEEDED / RUNPATH，非 ELF 返回 null', (t) => {
-	const root = workspace(t)
-	write(join(root, 'not-elf'), 'hello', 0o644)
-	assert.equal(readElfDynamicInfo(join(root, 'not-elf')), null)
-})
-
-test('patchElfRpaths 给 bionic 加假前缀兜底、给 glibc 只写 $ORIGIN，歧义直接失败', (t) => {
-	if (spawnSync('patchelf', ['--version']).status !== 0) {
-		t.skip('没有 patchelf')
-		return
-	}
-	const sample = ['/bin/true', '/usr/bin/true', '/bin/false'].find(
-		(path) => existsSync(path) && readElfDynamicInfo(path)?.bits === 64,
-	)
-	if (sample === undefined) {
-		t.skip('宿主机没有可用的 64 位 ELF 样本')
-		return
-	}
-	const root = workspace(t)
-	mkdirSync(join(root, 'usr/bin'), { recursive: true })
-	mkdirSync(join(root, 'usr/lib'), { recursive: true })
-	const foreign = join(root, 'usr/bin/foreign')
-	const bionic = join(root, 'usr/bin/bionic')
-	copyFileSync(sample, foreign)
-	copyFileSync(sample, bionic)
-	// 把 glibc 的 NEEDED 换成 bionic 的 libc.so：样本变成 bionic，且不再有 libc.so.6。
-	const replaced = spawnSync('patchelf', ['--replace-needed', 'libc.so.6', 'libc.so', bionic], {
-		encoding: 'utf8',
-	})
-	if (replaced.status !== 0) {
-		t.skip('样本没有 libc.so.6 可替换')
-		return
-	}
-	const rpathOf = (path) => spawnSync('patchelf', ['--print-rpath', path], { encoding: 'utf8' }).stdout.trim()
-
-	patchElfRpaths({ runtimeRoot: root })
-	assert.equal(rpathOf(foreign), '$ORIGIN/../lib')
-	assert.equal(rpathOf(bionic), '$ORIGIN/../lib:/data/data/com.termux/files/usr/lib')
-
-	// 歧义：既有外来 NEEDED 又有假前缀 RUNPATH → 构建失败，不猜。
-	const ambiguous = join(root, 'usr/bin/ambiguous')
-	copyFileSync(sample, ambiguous)
-	spawnSync('patchelf', ['--set-rpath', '/data/data/com.termux/files/usr/lib', ambiguous])
-	assert.throws(() => patchElfRpaths({ runtimeRoot: root }), /无法判定 ELF/)
-})
-

@@ -162,7 +162,8 @@ export const ENGINE_INSTALL_CATALOG = Object.freeze({
   },
   ccusage: {
     // 报表解析契约按 20.1.2 验证：pi 的 modelBreakdowns 等 JSON 字段依赖该版本。
-    // 桌面安装与手机内置都钉 20.1.2，升级时同时改这里和 Android 的 packages.lock.json。
+    // 桌面安装与手机内置都钉 20.1.2，升级时同时改这里和 Android 清单里的归档名（ccusage-linux-arm64-<版本>.tgz），
+    // 构建会断言两者一致。
     kind: 'npm',
     package: 'ccusage',
     registry: NPM_REGISTRY,

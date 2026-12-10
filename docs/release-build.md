@@ -114,10 +114,10 @@ Rust 编译与 Android 解包缓存放宿主机目录，跨任务工作区复用
 补一条 `app-server` 成为 14 条。APK 内嵌的始终是 13 条运行期制品（它自己的 sha256 打不出来），
 14 条只用于 CDN 发布。
 
-资产放在团队中国移动云盘 `/构建依赖/beecodeai/android-runtime`，用 cloud139 同步到本机全局缓存
-`~/.cache/beecodeai/android-runtime`，再由 `--assets-dir` 指过去；包名、版本与 sha256 固定在
-`deploy/android-runtime/packages.lock.json`，构建时逐个校验。准备步骤、没有 cloud139 时的替代路径、
-升级流程见 [deploy/android-runtime/README.md](../deploy/android-runtime/README.md)。
+资产放在团队中国移动云盘 `/构建依赖/beecodeai/android-runtime`，同步到本机全局缓存
+`~/.cache/beecodeai/android-runtime`（`node deploy/ci/check-cloud-assets.mjs --pull`），再由 `--assets-dir` 指过去；
+每个文件的大小与 sha256 固定在 `deploy/android-runtime/packages.lock.json`（一个条目一个文件），构建时逐个校验。
+准备步骤、没有 cloud139 时的替代路径、升级流程见 [deploy/android-runtime/README.md](../deploy/android-runtime/README.md)。
 
 这套资产以前是手工拼的快照：主干新增迁移不会进清单（空库首启崩在 `passwordHash`）、
 adb 及其依赖从未放进去、清单可执行位靠手改。现在由 `deploy/android-runtime/build.mjs` 每次从

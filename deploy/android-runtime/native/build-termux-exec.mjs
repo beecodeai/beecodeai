@@ -1,25 +1,40 @@
 #!/usr/bin/env node
 import { spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { chmodSync, cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
-import { homedir } from 'node:os'
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync } from 'node:fs'
+import { homedir, tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+
+import { DEFAULT_ASSETS_DIR } from '../build-common.mjs'
+import { PREBUILT_NAMES, allocatePrebuiltLabel, readLock, writeLock } from '../build-lock.mjs'
 
 /**
  * 重建兼容层产物：补丁版 libtermux-exec-direct-ld-preload.so 与 linux-run。
  *
- * APK 构建不依赖 NDK：产物随仓库提交在 native/prebuilt/，由本脚本在升级 termux-exec
- * 或修改 bee-exec-foreign.c 后重新生成。用法见 README「兼容层维护」。
+ * APK 构建不依赖 NDK：产物放在本地资产目录的 prebuilt/<构建标签>/ 里（随清单校验，合并后上传云盘），
+ * 由本脚本在升级 termux-exec 或修改 bee-exec-foreign.c 后重新生成。用法见 README「兼容层维护」。
+ *
+ * 构建标签 = termux-exec-<上游版本>-<日期>[-序号]：文件名保持运行时名，标签只出现在目录上；
+ * 同一天构建出不同内容自动取下一个序号，不会覆盖已有目录。
  *
  * 需要：
  *   - termux-exec 2.5.0 源码（--source，解开 v2.5.0 tag 的 tarball）
- *   - termux-core 的 include/ 与 lib/（--termux-core，从 packages.lock.json 的 termux-core deb 解包）
+ *   - termux-core 的 include/ 与 lib/（--termux-core，从 termux-core deb 解包后自行编静态库）
  *   - NDK（--ndk 或 ANDROID_NDK_HOME），用 aarch64-linux-android26 目标
  */
 
 const HERE = dirname(fileURLToPath(import.meta.url))
 const PATCH = join(HERE, 'termux-exec-bee.patch')
+const LOCK_PATH = join(HERE, '../../../deploy/android-runtime/packages.lock.json')
+
+/** 上游 termux-exec 版本：同时用于编译宏与云盘构建标签。 */
+const TERMUX_EXEC_VERSION = '2.5.0'
+
+function today() {
+	const now = new Date()
+	return `${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, '0')}${String(now.getDate()).padStart(2, '0')}`
+}
 
 function fail(message) {
 	console.error(message)
@@ -53,7 +68,8 @@ function run(command, args, options = {}) {
 const source = resolve(arg('--source') || fail('缺少 --source <termux-exec 源码目录>'))
 const termuxCore = resolve(arg('--termux-core') || fail('缺少 --termux-core <termux-core 前缀>'))
 const ndk = findNdk()
-const out = resolve(arg('--out', join(HERE, 'prebuilt')))
+// 先构建到临时目录：产物要按构建标签放进资产目录，不写进仓库。
+const out = mkdtempSync(join(tmpdir(), 'bee-prebuilt-build-'))
 const toolchain = join(ndk, 'toolchains/llvm/prebuilt/linux-x86_64/bin')
 const clang = join(toolchain, 'clang')
 const ar = join(toolchain, 'llvm-ar')
@@ -65,14 +81,13 @@ if (!existsSync(join(termuxCore, 'lib/libtermux-core_nos_c_tre.a'))) fail('--ter
 const work = join(out, '.build')
 rmSync(work, { recursive: true, force: true })
 mkdirSync(join(work, 'obj'), { recursive: true })
-mkdirSync(out, { recursive: true })
 
 // 补丁是相对 termux-exec 源码根的，已经打过就跳过（幂等）。
 const check = spawnSync('patch', ['-p1', '--dry-run', '-i', PATCH], { cwd: source, encoding: 'utf8' })
 if (check.status === 0) run('patch', ['-p1', '-i', PATCH], { cwd: source })
 
 const defines = [
-	'-DTERMUX_EXEC_PKG__VERSION="2.5.0"',
+	'-DTERMUX_EXEC_PKG__VERSION="' + TERMUX_EXEC_VERSION + '"',
 	'-DTERMUX__NAME="Termux"',
 	'-DTERMUX__LNAME="termux"',
 	'-DTERMUX__REPOS_HOST_ORG_NAME="termux"',
@@ -138,21 +153,45 @@ run(clang, [
 ])
 run(clang, ['--target=aarch64-linux-android26', '-O2', '-I', HERE, ...pageAlign, '-o', join(out, 'linux-run'), join(HERE, 'linux-run.c'), bee, beePrefix])
 run(strip, ['--strip-unneeded', join(out, 'libtermux-exec-direct-ld-preload.so'), join(out, 'linux-run')])
+rmSync(work, { recursive: true, force: true })
 chmodSync(join(out, 'linux-run'), 0o755)
 chmodSync(join(out, 'libtermux-exec-direct-ld-preload.so'), 0o755)
-rmSync(work, { recursive: true, force: true })
 
-// --update-lock：把新产物的 size/sha256 写回 packages.lock.json 的 prebuilt 段。
-// 只改 prebuilt，其余段（deb、bootstrap、sysroot…）原样保留，避免手抄哈希抄错。
-if (process.argv.includes('--update-lock')) {
-	const lockPath = join(HERE, '../../../deploy/android-runtime/packages.lock.json')
-	const lock = JSON.parse(readFileSync(lockPath, 'utf8'))
-	const files = ['libtermux-exec-direct-ld-preload.so', 'linux-run'].map((file) => {
-		const path = join(out, file)
-		return { file, size: statSync(path).size, sha256: createHash('sha256').update(readFileSync(path)).digest('hex') }
-	})
-	lock.prebuilt = { ...(lock.prebuilt ?? {}), files }
-	writeFileSync(lockPath, JSON.stringify(lock, null, 2) + '\n')
-	console.log('已更新 lock 的 prebuilt 段：' + lockPath)
+// 产物按构建标签放进本地资产目录：prebuilt/<termux-exec 版本>-<日期>[-序号]/，文件名保持运行时名。
+const assetsDir = resolve(arg('--assets-dir', DEFAULT_ASSETS_DIR))
+const files = PREBUILT_NAMES.map((name) => ({ name, data: readFileSync(join(out, name)) }))
+const explicitOut = arg('--out')
+let target
+let label = null
+if (explicitOut) {
+	target = resolve(explicitOut)
+	mkdirSync(target, { recursive: true })
+} else {
+	const allocated = allocatePrebuiltLabel({ assetsDir, version: 'termux-exec-' + TERMUX_EXEC_VERSION, date: today(), files })
+	label = allocated.label
+	target = allocated.dir
+	mkdirSync(target, { recursive: true })
 }
-console.log('完成：' + out)
+for (const file of files) {
+	const destination = join(target, file.name)
+	cpSync(join(out, file.name), destination)
+	chmodSync(destination, 0o755)
+}
+rmSync(out, { recursive: true, force: true })
+console.log('产物目录：' + target)
+
+// --update-lock：把清单里的 prebuilt 两条替换成本次产物（清单里恒为 2 条、指向一个标签）。
+if (process.argv.includes('--update-lock')) {
+	if (!label) fail('--update-lock 只能配合构建标签使用：去掉 --out，产物会进资产目录 prebuilt/<标签>/')
+	const lock = readLock()
+	const entries = lock.files.filter((entry) => !entry.path.startsWith('prebuilt/'))
+	for (const file of files) {
+		entries.push({
+			path: 'prebuilt/' + label + '/' + file.name,
+			size: statSync(join(target, file.name)).size,
+			sha256: createHash('sha256').update(file.data).digest('hex'),
+		})
+	}
+	writeLock(LOCK_PATH, entries)
+	console.log('已更新清单的 prebuilt 两条：' + label)
+}

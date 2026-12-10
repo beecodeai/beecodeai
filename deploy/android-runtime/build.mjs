@@ -29,10 +29,29 @@ import { assemble, packRuntimeAssets } from './build-assemble.mjs'
 
 // 对外接口保持不变：下面逐个转发原有导出名，调用方仍然只认 build.mjs。
 export { RuntimeBuildError, REMOTE_ASSETS_DIR, DEFAULT_ASSETS_DIR, DEFAULT_BUILD_CACHE_DIR } from './build-common.mjs'
-export { sha256File, normalizeAssetName, parseDebFileName, bootstrapFileName, bootstrapZstdFileName, bootstrapFileNameProblem, readLock } from './build-lock.mjs'
+export {
+	allocatePrebuiltLabel,
+	sha256File,
+	normalizeAssetName,
+	debPackageName,
+	debVersion,
+	bootstrapFiles,
+	ccusageFile,
+	libbunDir,
+	lockDirs,
+	lockEntriesUnder,
+	lockEntry,
+	meilisearchFiles,
+	prebuiltFiles,
+	readLock,
+	singleFile,
+	verifyLockShape,
+	visionModels,
+	writeLock,
+} from './build-lock.mjs'
 export { readZipEntryTable, readZipEntries, readZipEntryText, parseSymlinkList, isCriticalBootstrapPath, buildBootstrapCheckList, verifyBootstrapZip, verifyAssets } from './build-assets.mjs'
 export { materializeCache, extractPrefix, extractSysroot, sysrootCacheKey, parseDebFileList, androidToolsSkipList } from './build-cache.mjs'
-export { verifyPrebuilt, copyPrefixFiles, materializePrefixLinks } from './build-prefix.mjs'
+export { copyPrefixFiles, materializePrefixLinks } from './build-prefix.mjs'
 export { ELF_PAGE_ALIGNMENT, ELF_ALIGNMENT_ALLOWLIST, readElfLoadAligns, verifyElfAlignment, verifyBootstrapAlignment, readElfDynamicInfo, classifyElf, patchElfRpaths } from './build-elf.mjs'
 export { prunePiRuntime, installScreen } from './build-commands.mjs'
 export { resolveAndroidSdk, installAndroidJars } from './build-android-jars.mjs'
