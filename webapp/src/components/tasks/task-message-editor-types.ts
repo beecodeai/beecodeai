@@ -65,6 +65,8 @@ export interface TaskMessageEditorProps {
   onAttachmentsChange?: (attachments: TaskDraftAttachment[]) => void
   /** Disable editor and buttons */
   disabled?: boolean
+  /** 长文本粘贴自动转附件；默认开启（评论 / 新建任务 / 编辑描述统一） */
+  longTextPaste?: boolean
   /** Restrict mention categories. undefined = allow all. */
   allowedCategories?: ('agent' | 'credential' | 'repo' | 'user')[]
   /** Current task's repo ID — used to gray out in picker */

@@ -57,6 +57,7 @@ export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEdi
       attachments = [],
       onAttachmentsChange,
       disabled = false,
+      longTextPaste = true,
       allowedCategories,
       repoId,
       teamId,
@@ -94,6 +95,7 @@ export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEdi
       onInlineImageAnnotate,
       onInlineImageRemoved,
       onAttachmentPreview,
+      longTextPaste,
     })
     const intake = useTaskMessageEditorFileIntake({
       taskId,

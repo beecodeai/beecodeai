@@ -228,6 +228,8 @@ export interface MentionEditorRef {
   updateAttachment: (key: string, patch: Partial<InlineAttachmentAttrs>) => void
   /** 按 key 删掉节点（详情层的「移除 / 取消上传」用）；找不到就什么都不做 */
   removeAttachment: (key: string) => void
+  /** 长文本粘贴前：光标前有正文时先另起一段，让附件链接独立成行 */
+  ensureLongTextPasteSeparator: () => void
   /** 按 key 取节点当前展示名（详情层兜底：登记表里已经没有这一项时也要能显示 / 移除） */
   getAttachment: (key: string) => { name: string; status: InlineAttachmentAttrs['status'] } | null
   /** 按 canonical 引用找已就绪的图片节点 key；找不到返回 null */
@@ -805,6 +807,14 @@ export const MentionEditor = forwardRef<MentionEditorRef, MentionEditorProps>(
         // 删节点不进撤销栈：详情层移除是明确动作，撤销不该把失败节点翻回来
         tr.setMeta('addToHistory', false)
         editor.view.dispatch(tr)
+      },
+      ensureLongTextPasteSeparator: () => {
+        if (!editor) return
+        const { $from } = editor.state.selection
+        // 只看段落里光标之前有没有内容（文字或已插入的附件节点，附件不算 textContent）
+        if ($from.parentOffset === 0) return
+        // 另起一段，附件链接从新段落开始；任务标题才能稳定取第一行
+        editor.chain().splitBlock().run()
       },
       appendText: (text) => {
         if (!editor || !text) return

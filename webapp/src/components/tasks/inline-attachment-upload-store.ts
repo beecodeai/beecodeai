@@ -27,6 +27,8 @@ export interface InlineUploadEntry {
   /** 占位之前的内容长度（文档坐标：文字字符 + 每个内联节点算 1）；-1 表示还没插进文档 */
   anchor: number
   name: string
+  /** 展示名（长文本粘贴的标题）；就绪后节点名用它，服务端文件名仍用 file.name */
+  displayName?: string
   type: 'image' | 'file'
   /** 本地缩略图 data URL，不落盘、不写进 Markdown */
   preview: string | null
@@ -217,7 +219,13 @@ export function restoreMissingInlineEntries(
 /** 新登记一项（还没插进文档，anchor=-1；插进去后由对账插件写回 anchor） */
 export function registerInlineUpload(
   key: string,
-  item: { name: string; type: 'image' | 'file'; file: File | null; preview?: string | null },
+  item: {
+    name: string
+    displayName?: string
+    type: 'image' | 'file'
+    file: File | null
+    preview?: string | null
+  },
 ): InlineUploadEntry {
   const group = ensureGroup(key, { persist: true })
   group.seq += 1
@@ -226,6 +234,7 @@ export function registerInlineUpload(
     seq: group.seq,
     anchor: -1,
     name: item.name,
+    displayName: item.displayName,
     type: item.type,
     preview: item.preview ?? null,
     loaded: 0,
@@ -371,7 +380,8 @@ async function runUpload(group: InlineUploadGroup, entry: InlineUploadEntry): Pr
     if (findEntry(group, entry.key) !== entry) return
     entry.status = 'ready'
     entry.src = result.attachmentRef
-    entry.name = result.filename
+    // 长文本粘贴：节点名保留提取的标题；服务端文件名仍是 标题.md
+    entry.name = entry.displayName ?? result.filename
     entry.loaded = result.sizeBytes
     entry.size = result.sizeBytes
     entry.file = null
