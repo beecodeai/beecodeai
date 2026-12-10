@@ -381,6 +381,45 @@ test('normalizeAssetName 把 epoch 冒号改成下划线，其余名字不变', 
 	assert.equal(normalizeAssetName('abseil-cpp_20260817.0_aarch64.deb'), 'abseil-cpp_20260817.0_aarch64.deb')
 })
 
+test('update-lock 的 applyChanges：--add 只收单个文件，deb 同包替换旧条目并返回替换记录', (t) => {
+	const assetsDir = workspace(t)
+	write(join(assetsDir, 'debs/demo_1.0_aarch64.deb'), 'deb-1')
+	write(join(assetsDir, 'debs/demo_2.0_aarch64.deb'), 'deb-2')
+	write(join(assetsDir, 'pi/pi-1.4.0-node_modules.tar.zst'), 'pi')
+	const lock = {
+		schemaVersion: 2,
+		files: [
+			{ path: 'debs/demo_1.0_aarch64.deb', size: 0, sha256: '' },
+			{ path: 'pi/pi-1.4.0-node_modules.tar.zst', size: 0, sha256: '' },
+		],
+	}
+
+	const { files, replaced } = applyChanges({ lock, assetsDir, add: 'debs/demo_2.0_aarch64.deb' })
+	assert.deepEqual(files.map((entry) => entry.path), ['debs/demo_2.0_aarch64.deb', 'pi/pi-1.4.0-node_modules.tar.zst'])
+	assert.deepEqual(replaced, [{ from: 'debs/demo_1.0_aarch64.deb', to: 'debs/demo_2.0_aarch64.deb' }])
+	const entry = files.find((item) => item.path === 'debs/demo_2.0_aarch64.deb')
+	assert.equal(entry.size, statSync(join(assetsDir, 'debs/demo_2.0_aarch64.deb')).size)
+	assert.equal(entry.sha256, sha256File(join(assetsDir, 'debs/demo_2.0_aarch64.deb')))
+})
+
+test('update-lock 的 applyChanges：--remove 只删指定条目，目录/缺件/找不到都报错', (t) => {
+	const assetsDir = workspace(t)
+	write(join(assetsDir, 'debs/demo_1.0_aarch64.deb'), 'deb-1')
+	const lock = { schemaVersion: 2, files: [{ path: 'debs/demo_1.0_aarch64.deb', size: 0, sha256: '' }] }
+
+	assert.deepEqual(applyChanges({ lock, assetsDir, remove: 'debs/demo_1.0_aarch64.deb' }).files, [])
+	assert.throws(() => applyChanges({ lock, assetsDir, remove: 'debs' }), /找不到已登记的条目/)
+	assert.throws(() => applyChanges({ lock, assetsDir, add: 'debs' }), /一次只加一个文件/)
+	assert.throws(() => applyChanges({ lock, assetsDir, add: 'debs/nope.deb' }), /不在本地资产目录/)
+})
+
+test('update-lock CLI 有入口：参数错误直接失败，不再静默退出 0', () => {
+	const script = join(import.meta.dirname, 'android-runtime/update-lock.mjs')
+	const result = spawnSync(process.execPath, [script, '--addx', 'x'], { encoding: 'utf8' })
+	assert.equal(result.status, 1)
+	assert.match(result.stderr, /不认识的参数：--addx（支持 --assets-dir、--add、--remove）/)
+})
+
 test('debPackageName 取第一个下划线之前的包名（Debian 包名字符集不含下划线）', () => {
 	assert.equal(debPackageName('debs/openssl_1_3.6.5_aarch64.deb'), 'openssl')
 	assert.equal(debPackageName('debs/libcap-ng_2_0.9.6_aarch64.deb'), 'libcap-ng')

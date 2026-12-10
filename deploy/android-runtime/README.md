@@ -437,6 +437,7 @@ bee-build: termux-exec 2.5.0@2cd0ba6 termux-core 0.4.0@efbbd0d ndk 27.1.12297006
 已有标签。不传 `--update-lock` 就只生成产物，清单元数据留给下一步登记。
 
 产物随 PR 走「本地 → 合并 → 上传云盘」：**合并之前不要上传**，否则云盘上会出现未验收的产物。
+上传新标签后旧标签默认保留（回滚素材）；只有换实现时才按「云盘资产的提交时机」的口径清理。
 
 补丁在 `native/termux-exec-bee.patch`（只在 `ExecIntercept.c` 的单一入口加一行调用）；
 termux-exec 是 Apache-2.0，修改说明与源码一起提供。
@@ -505,6 +506,11 @@ node deploy/build-app-server.mjs --deployment prod --without-artifacts --assets-
 夜间「构建依赖一致性」只做一件事：用清单对照云盘，不一致就报出来。绝大多数是漏了同步，补传即可；
 具体按情况判断，不做自动同步。
 
+云盘上多出来的旧版本、旧标签是回滚素材，默认保留，脚本不删也不自动清理。只有**实现被整体替换**
+（不是版本升级，例如 bun deb 换成 libbun、独立 Meilisearch 换成内嵌 `libmeilisearch.so`）时，
+旧产物确认不再需要从云盘重建后，才人工删掉；删之前在任务里写清删了什么、为什么、还能从哪里恢复
+（本机缓存通常有同 sha256 副本，`cloud139 rm` 也会进云盘回收站）。
+
 ## 升级契约
 
 运行时的 PostgreSQL 大版本是升级契约的一部分：手机上已有的 pgdata 由旧大版本初始化，
@@ -524,8 +530,8 @@ node deploy/build-app-server.mjs --deployment prod --without-artifacts --assets-
    （`upload -f` 不会替换，会加时间戳另存）；
 3. 上传新文件：`cloud139 upload <文件> /构建依赖/beecodeai/android-runtime/debs`；
 4. 更新清单：`node deploy/android-runtime/update-lock.mjs --add debs/<新文件名>`
-   （登记新文件并重算大小、sha256；同一个包只保留一个版本，旧条目自动替换）。
-   换包名（例如 `nodejs-lts` → `nodejs`）时再带 `--remove debs/<旧文件名>`；
+   （一次只加这一个文件，登记并重算大小、sha256；同一个包只保留一个版本，旧条目自动替换并打印替换了谁）。
+   换包名（例如 `nodejs-lts` → `nodejs`）时再带 `--remove debs/<旧文件名>`（一次只删这一条）；
 5. 跑一次打包命令，校验不过会直接失败并列出全部问题。
 
 `update-lock` 以清单为准：本地 debs 目录里多出来的 deb 不会被自动写回（缓存是每台机器一份，
@@ -592,7 +598,8 @@ release 即可。
    再 `zstd -19`，校验条目/权限/解压回读一致后按内容 sha 命名写
    `bootstrap/bootstrap-aarch64-<版本>-<sha12>.zip.zst`，再替换清单里 `bootstrap/` 的两条；
 3. 合并之后传云盘 `bootstrap/`：两个文件按清单里的名字上传，**不要**再传固定名 `bootstrap-aarch64.zip`
-   （全体分支共用同一目录，固定名会让别的分支的升级覆盖这一版）。旧版本文件留在云盘，升级不覆盖；
+   （全体分支共用同一目录，固定名会让别的分支的升级覆盖这一版）。旧版本文件留在云盘，升级不覆盖
+   （只有换实现时才按「云盘资产的提交时机」的口径清理）；
 4. 跑一次打包命令：必需条目（`SYMLINKS.txt`、`bin/bash`、`bin/apt`、`bin/dpkg`）、路径合法性、
    `bin/bash` 可执行位都在构建期检查；`termux-bootstrap.exec.txt` 和 `termux-bootstrap.check.txt`
    由构建从 ZIP 生成，不手写、不进仓库；
