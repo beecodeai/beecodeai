@@ -206,14 +206,6 @@ export function materializePrefixLinks({ prefixRoot, runtimeRoot }) {
 }
 
 /**
- * 覆盖运行时里的 termux-exec shim，并放入 linux-run（两者都由 native/build-termux-exec.mjs 产出）。
- *
- * proot 需要 Termux 的 libandroid-shmem（用到 libandroid_shmdt_fd 等新符号），而运行时里
- * usr/lib/libandroid-shmem.so 稍后会被 install-runtime-shim 换成给 PostgreSQL 用的 memfd 版，
- * 那个版本没有这些符号。这里把 Termux 版另存为 libbee-android-shmem.so，并把 proot 的
- * DT_NEEDED 改过去，两个消费者互不影响。
- */
-/**
  * 校验随仓库提交的预编译产物：文件名、大小、sha256 都必须与 lock 一致。
  *
  * 这两个文件会拦截所有 exec（shim）或直接决定外部程序怎么跑（linux-run），
@@ -246,6 +238,14 @@ export function verifyPrebuilt({ lock, dir = join(NATIVE_SOURCE_DIR, 'prebuilt')
 	return entries
 }
 
+/**
+ * 覆盖运行时里的 termux-exec shim，并放入 linux-run（两者都由 native/build-termux-exec.mjs 产出）。
+ *
+ * proot 需要 Termux 的 libandroid-shmem（用到 libandroid_shmdt_fd 等新符号），而运行时里
+ * usr/lib/libandroid-shmem.so 稍后会被 install-runtime-shim 换成给 PostgreSQL 用的 memfd 版，
+ * 那个版本没有这些符号。这里把 Termux 版另存为 libbee-android-shmem.so，并把 proot 的
+ * DT_NEEDED 改过去，两个消费者互不影响。
+ */
 export function installNativePrebuilt({ runtimeRoot, prefixRoot, lock }) {
 	verifyPrebuilt({ lock })
 	const termuxShmem = join(prefixRoot, 'lib/libandroid-shmem.so')
