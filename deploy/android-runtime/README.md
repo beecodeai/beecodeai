@@ -67,8 +67,10 @@ bootstrap 文件名按 Termux 官方 release tag 派生（`bootstrap-aarch64-<�
 内容 sha 前 12 位（`...-<sha12>.zip.zst`）：云盘 `bootstrap/` 是全体分支共用的一份，固定名会被别的
 分支的升级覆盖；同一官方版本重打包时内容会变，靠 sha 区分，不往版本号上叠自造序号。旧版本文件留在云盘，升级不覆盖。
 
-`prebuilt/` 是兼容层产物：一次构建一个目录（`prebuilt/termux-exec-<版本>-<日期>[-序号]/`），目录里保持
-运行时名。清单里恒为这 2 条、只指向一个标签；重建就替换这 2 条，旧标签留在云盘但不在清单里。
+`prebuilt/` 是兼容层产物：一次构建一个目录（
+`prebuilt/termux-exec-<版本>-<termux-exec 提交>-termux-core-<版本>-<termux-core 提交>-<日期>[-序号]/`），
+目录里保持运行时名——两个上游提交直接写在目录名上，配对的两件产物也各带一行同样的出处（见「兼容层维护」）。
+清单里恒为这 2 条、只指向一个标签；重建就替换这 2 条，旧标签留在云盘但不在清单里。
 
 Gitea CLI `tea` 不内置（45252）：与桌面端一致，在「配置 Gitea 身份」时由 daemon 从
 `dl.gitea.com` 下载官方 `linux-arm64` 制品到 `~/.local/bin/tea`。官方是关闭 CGO 的静态 Go
@@ -398,19 +400,38 @@ GNU `tar -h`（`-h` 就是解引用；运行时自带 GNU tar 1.35）。`ls`/`ls
 `native/bee-exec-foreign.c`、`native/bee-prefix.c` 后重新生成：
 
 ```sh
-# 1) termux-exec 2.5.0 源码（tag v2.5.0）
-curl -L https://github.com/termux/termux-exec/archive/refs/tags/v2.5.0.tar.gz | tar xz
-# 2) termux-core：头文件从 0.4.0 的 deb 解包
-dpkg-deb -x ~/.cache/beecodeai/android-runtime/debs/termux-core_0.4.0-1_aarch64.deb /tmp/tcore
-#    静态库 libtermux-core_nos_c_tre.a 目前不在 deb 里，需要从源码编（Makefile 里的 SOURCE_FILES）：
-#    https://github.com/termux/termux-core-package 0.4.0，用 NDK clang（--target=aarch64-linux-android26）
-#    按 Makefile 的 TERMUX__CONSTANTS__MACRO_FLAGS 定义宏，编出 .o 后用 llvm-ar 打成 .a，
-#    放进 /tmp/tcore/data/data/com.termux/files/usr/lib/。
-# 3) 重新构建：产物按 <termux-exec 版本>-<日期>[-序号] 放进资产目录的 prebuilt/，
+# 1) 两份上游源码：用 git clone（产物的出处是脚本从 HEAD 读出来的，tarball 里没有 .git）
+git clone --depth 1 --branch v2.5.0 https://github.com/termux/termux-exec-package.git termux-exec-2.5.0
+git clone --depth 1 --branch v0.4.0 https://github.com/termux/termux-core-package.git termux-core-0.4.0
+
+# 2) 一次构建：termux-core 的静态库由脚本按上游 Makefile 的源文件与常量宏自己编；
+#    产物按 <termux-exec 版本>-<两个短提交>-<日期>[-序号] 放进资产目录的 prebuilt/，
 #    --update-lock 替换清单里的那 2 条（清单里恒为 2 条）
 node deploy/android-runtime/native/build-termux-exec.mjs \
-  --source ./termux-exec-2.5.0 --termux-core /tmp/tcore/data/data/com.termux/files/usr --update-lock
+  --source ./termux-exec-2.5.0 \
+  --termux-core-src ./termux-core-0.4.0 \
+  --update-lock
 ```
+
+`libtermux-core_nos_c_tre.a` 不在 termux-core 的 deb 里（deb 只有 `.so`），必须从源码编；
+编译选项固定为 `-O2 -fPIC -fvisibility=default` 加上游 `TERMUX__CONSTANTS__MACRO_FLAGS` 那 13 个宏。
+**换选项、或拿一个空/不全的静态库照样能编过**：空库产出的 `.so` 比正确的小约 26 KB（60 多 KB 对
+90 多 KB），编、链、跑都不报错，只有到设备上加载时才 `cannot locate symbol "sFileLoggerImpl"`。
+所以这一步由脚本做，不要手工编、也不要手工替换那个 `.a`。尺寸会随 `native/` 的代码变，
+别拿精确字节数当判据。
+
+产物带出处，拿到任何一个包都能倒查：
+
+- 目录标签：`prebuilt/termux-exec-2.5.0-2cd0ba6-termux-core-0.4.0-efbbd0d-<日期>/`；
+- 两件产物里各有一行（`strings <文件> | grep bee-build`）：
+
+```text
+bee-build: termux-exec 2.5.0@2cd0ba6 termux-core 0.4.0@efbbd0d ndk 27.1.12297006
+```
+
+不写本仓库提交号：产物字节不该随与之无关的提交变化，否则换个提交重建就换一套哈希。
+`native/dirty` 表示构建时 `native/` 下有未提交改动（这种产物不要提交）。NDK 用 27.1.12297006（实测能把
+`linux-run` 复现到与清单逐字节一致）；换 NDK 版本两件字节都会变，需要重新登记。
 
 同一天构建出不同内容会自动取下一个序号（`-2`、`-3`），不会覆盖已有目录；两件字节完全一致时复用
 已有标签。不传 `--update-lock` 就只生成产物，清单元数据留给下一步登记。
