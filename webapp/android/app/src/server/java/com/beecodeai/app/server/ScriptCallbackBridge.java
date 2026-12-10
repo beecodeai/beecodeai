@@ -56,6 +56,7 @@ public final class ScriptCallbackBridge {
         };
         synchronized (GENERATION_LOCK) {
             try {
+                Log.i(TAG, "create proxy for " + type.getName() + " tag=" + eventTag);
                 return ProxyBuilder.forClass(type)
                         .handler(handler)
                         .dexCache(dexCache)

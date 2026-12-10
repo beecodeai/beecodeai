@@ -43,6 +43,7 @@ final class ScriptExecutor {
         long startedAt = System.currentTimeMillis();
         ScriptRunRecord record = new ScriptRunRecord(jobId, timeoutMs);
         records.put(jobId, record);
+        Log.i(TAG, "run job=" + jobId + " timeoutMs=" + timeoutMs);
         ByteArrayOutputStream outBytes = new ByteArrayOutputStream();
         ByteArrayOutputStream errBytes = new ByteArrayOutputStream();
         PrintStream out = new PrintStream(outBytes, true, "UTF-8");
@@ -129,6 +130,9 @@ final class ScriptExecutor {
                         : failure == null ? ScriptRunRecord.SUCCEEDED : ScriptRunRecord.FAILED,
                 resultFile.getAbsolutePath(),
                 failure == null ? "" : messageOf(failure));
+        Log.i(TAG, "done job=" + jobId + " state=" + record.state
+                + " durationMs=" + (System.currentTimeMillis() - startedAt)
+                + " stdoutBytes=" + outBytes.size());
         records.remove(jobId);
         return resultFile.getAbsolutePath();
     }
