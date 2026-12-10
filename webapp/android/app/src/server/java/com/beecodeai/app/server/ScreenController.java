@@ -30,28 +30,31 @@ import java.util.Map;
  * 打进来，这里负责占用语义（超时、--force、被接管报占用）和虚拟屏幕服务的起停。
  */
 public final class ScreenController {
-    private static final String TAG = "ScreenController";
+    static final String TAG = "ScreenController";
     private static final long DEFAULT_TIMEOUT_MS = 30 * 60 * 1000L;
 
-    private final Context context;
-    private final File adbBinary;
-    private final File runtimeRoot;
-    private final File dataRoot;
-    private final String applicationId;
+    final Context context;
+    final File adbBinary;
+    final File runtimeRoot;
+    final File dataRoot;
+    final String applicationId;
 
     private static volatile ScreenController instance;
 
-    private final Object lock = new Object();
+    final Object lock = new Object();
     private int displayId = -1;
     private int width;
     private int height;
     private String holder;
     private long expiresAt;
-    private int servicePort;
-    private String serviceToken;
-    private Process serviceProcess;
-    private String workDir;
+    int servicePort;
+    String serviceToken;
+    Process serviceProcess;
+    String workDir;
     private BrowserCoordinator browserCoordinator;
+
+    /** 服务进程与 HTTP 控制面的实现；状态仍在本类。 */
+    private final ScreenServiceClient service = new ScreenServiceClient(this);
 
     public void setBrowserCoordinator(BrowserCoordinator coordinator) {
         this.browserCoordinator = coordinator;
@@ -197,7 +200,7 @@ public final class ScreenController {
         }
         synchronized (lock) {
             // 服务被系统杀了 → 屏也没了：清状态，下面重建（只探一次，不是每条命令都探）。
-            if (displayId > 0 && !probe(servicePort)) {
+            if (displayId > 0 && !service.probe(servicePort)) {
                 displayId = -1;
                 holder = null;
                 expiresAt = 0;
@@ -208,7 +211,7 @@ public final class ScreenController {
                         + Math.max(0, expiresAt - System.currentTimeMillis()) / 1000 + " 秒");
             }
             if (displayId <= 0) {
-                openService();
+                service.openService();
                 displayId = callAcquire();
             }
             holder = who;
@@ -235,7 +238,7 @@ public final class ScreenController {
             }
             if (displayId > 0) {
                 try {
-                    post("POST", "/api/screen/close", "{\"holder\":\"" + who + "\"}");
+                    service.post("POST", "/api/screen/close", "{\"holder\":\"" + who + "\"}");
                 } catch (Throwable error) {
                     Log.w(TAG, "close failed", error);
                 }
@@ -243,12 +246,7 @@ public final class ScreenController {
             displayId = -1;
             holder = null;
             expiresAt = 0;
-            servicePort = 0;
-            serviceToken = null;
-            if (serviceProcess != null) {
-                serviceProcess.destroy();
-                serviceProcess = null;
-            }
+            service.resetService();
         }
     }
 
@@ -261,7 +259,7 @@ public final class ScreenController {
             port = servicePort;
             token = serviceToken;
         }
-        byte[] body = getBytes(port, "/api/screen/frame?token=" + token);
+        byte[] body = service.getBytes(port, "/api/screen/frame?token=" + token);
         return body;
     }
 
@@ -274,15 +272,15 @@ public final class ScreenController {
             port = servicePort;
             token = serviceToken;
         }
-        String body = post("POST", "/api/screen/viewer", "{\"holder\":\"" + who + "\"}");
-        String ticket = json(body, "ticket");
+        String body = service.post("POST", "/api/screen/viewer", "{\"holder\":\"" + who + "\"}");
+        String ticket = service.json(body, "ticket");
         if (ticket == null) return null;
         return "http://127.0.0.1:" + port + "/api/screen/stream?ticket=" + ticket + "&token=" + token;
     }
 
     private void stopScreenViewer() {
         try {
-            post("DELETE", "/api/screen/viewer", "{}");
+            service.post("DELETE", "/api/screen/viewer", "{}");
         } catch (Throwable error) {
             Log.w(TAG, "stopViewer failed", error);
         }
@@ -294,38 +292,12 @@ public final class ScreenController {
         manager.getDefaultDisplay().getRealMetrics(metrics);
         width = metrics.widthPixels;
         height = metrics.heightPixels;
-        String body = post("POST", "/api/screen/acquire",
+        String body = service.post("POST", "/api/screen/acquire",
                 "{\"width\":" + metrics.widthPixels + ",\"height\":" + metrics.heightPixels
                         + ",\"densityDpi\":" + metrics.densityDpi + "}");
         int id = StreamServer.intField(body, "displayId");
         if (id <= 0) throw new ScreenException("ScreenStartFailed", "虚拟屏幕没有建起来");
         return id;
-    }
-
-    /** 起服务：连不上就清本包残留、重拉、读端口和 token。只做一次重试。 */
-    private void openService() throws ScreenException {
-        if (servicePort > 0 && probe(servicePort)) return;
-        cleanupService();
-        for (int attempt = 0; attempt < 2; attempt++) {
-            try {
-                startService();
-                return;
-            } catch (Throwable error) {
-                Log.w(TAG, "start service failed attempt=" + attempt, error);
-                cleanupService();
-            }
-        }
-        throw new ScreenException("ScreenStartFailed", "虚拟屏幕服务起不来");
-    }
-
-    private void cleanupService() {
-        servicePort = 0;
-        serviceToken = null;
-        if (serviceProcess != null) {
-            serviceProcess.destroy();
-            serviceProcess = null;
-        }
-        killStaleService();
     }
 
     /** 本机服务停止：把屏、shell 侧的屏幕服务进程和推进去的 jar 一起收掉，状态回到没开过。 */
@@ -334,236 +306,14 @@ public final class ScreenController {
             displayId = -1;
             holder = null;
             expiresAt = 0;
-            servicePort = 0;
-            serviceToken = null;
-            if (serviceProcess != null) {
-                serviceProcess.destroy();
-                serviceProcess = null;
-            }
+            service.resetService();
         }
-        killStaleService();
+        service.killStaleService();
     }
 
     /** 启动时清一次上次没走 onDestroy 的残留（App 进程被系统直接杀掉）。 */
     public void cleanupStale() {
-        killStaleService();
-    }
-
-    /** 按包名锚定，只清本构建的进程和目录；另一个构建的屏不受影响。 */
-    private void killStaleService() {
-        String target = readAdbTarget();
-        runShell(target, "pkill -f 'screen-service-" + applicationId + "$'");
-        runShell(target, "rm -rf /data/local/tmp/beecodeai/" + applicationId);
-    }
-
-    private void runShell(String target, String command) {
-        try {
-            List<String> args = new ArrayList<>();
-            args.add(adbBinary.getAbsolutePath());
-            if (target != null) {
-                args.add("-s");
-                args.add(target);
-            }
-            args.add("shell");
-            args.add(command);
-            Process process = adb(args);
-            if (!process.waitFor(5, java.util.concurrent.TimeUnit.SECONDS)) process.destroyForcibly();
-        } catch (Throwable error) {
-            Log.w(TAG, "adb shell failed: " + command, error);
-        }
-    }
-
-    /** 所有 adb 调用都带运行时环境（HOME/PATH 等），否则 adb 会去建 termux 家目录并崩。 */
-    private Process adb(List<String> args) throws Exception {
-        ProcessBuilder builder = new ProcessBuilder(args);
-        builder.redirectErrorStream(true);
-        builder.environment().putAll(RuntimeEnvironment.build(runtimeRoot, dataRoot));
-        return builder.start();
-    }
-
-    private String readAdbTarget() {
-        File file = new File(new File(dataRoot, "home/.beecodeai"), "adb-target");
-        if (!file.isFile()) return null;
-        try {
-            String text = new String(java.nio.file.Files.readAllBytes(file.toPath()), StandardCharsets.UTF_8).trim();
-            return text.isEmpty() ? null : text;
-        } catch (Throwable error) {
-            return null;
-        }
-    }
-
-    private void startService() throws Exception {
-        pushJar();
-        List<String> command = new ArrayList<>();
-        command.add(adbBinary.getAbsolutePath());
-        String target = readAdbTarget();
-        if (target != null) {
-            command.add("-s");
-            command.add(target);
-        }
-        command.add("shell");
-        command.add("CLASSPATH=" + workDir + "/screen-service.jar app_process /system/bin "
-                + "com.beecodeai.vision.ScreenService --port 0 --name screen-service-" + applicationId);
-        Process process = adb(command);
-        BufferedReader reader = new BufferedReader(new InputStreamReader(process.getInputStream(), StandardCharsets.UTF_8));
-        long deadline = SystemClock.elapsedRealtime() + 15_000;
-        int port = 0;
-        String token = null;
-        while (SystemClock.elapsedRealtime() < deadline) {
-            String line = reader.readLine();
-            if (line == null) break;
-            Log.i(TAG, "service: " + line);
-            int portAt = line.indexOf("SCREEN_SERVICE_PORT=");
-            if (portAt >= 0) port = Integer.parseInt(line.substring(portAt + "SCREEN_SERVICE_PORT=".length()).trim());
-            int tokenAt = line.indexOf("SCREEN_SERVICE_TOKEN=");
-            if (tokenAt >= 0) token = line.substring(tokenAt + "SCREEN_SERVICE_TOKEN=".length()).trim();
-            if (port > 0 && token != null) break;
-        }
-        if (port <= 0 || token == null) {
-            process.destroy();
-            throw new IllegalStateException("service did not print port/token");
-        }
-        serviceProcess = process;
-        servicePort = port;
-        serviceToken = token;
-        // 拿到端口和 token 后继续把服务的 stdout 读到日志里：出片帧数、异常都从这里出来，
-        // 不读的话管道写满后服务会被阻塞，也看不到任何诊断信息。
-        final BufferedReader tail = reader;
-        Thread pump = new Thread(() -> {
-            try {
-                String line;
-                while ((line = tail.readLine()) != null) Log.i(TAG, "service: " + line);
-            } catch (Throwable ignored) {
-                // 服务退出，管道关闭
-            }
-        }, "screen-service-log");
-        pump.setDaemon(true);
-        pump.start();
-    }
-
-    private void pushJar() throws Exception {
-        File cache = new File(context.getCacheDir(), "screen-service.jar");
-        try (InputStream in = context.getAssets().open("android/screen-service.jar");
-                OutputStream out = new FileOutputStream(cache)) {
-            byte[] buffer = new byte[64 * 1024];
-            int read;
-            while ((read = in.read(buffer)) > 0) out.write(buffer, 0, read);
-        }
-        List<String> command = new ArrayList<>();
-        command.add(adbBinary.getAbsolutePath());
-        String target = readAdbTarget();
-        if (target != null) {
-            command.add("-s");
-            command.add(target);
-        }
-        command.add("shell");
-        command.add("mkdir -p " + workDir + " && echo ok");
-        adb(command).waitFor();
-        List<String> push = new ArrayList<>();
-        push.add(adbBinary.getAbsolutePath());
-        if (target != null) {
-            push.add("-s");
-            push.add(target);
-        }
-        push.add("push");
-        push.add(cache.getAbsolutePath());
-        push.add(workDir + "/screen-service.jar");
-        adb(push).waitFor();
-    }
-
-    private boolean probe(int port) {
-        try (Socket socket = new Socket()) {
-            socket.connect(new InetSocketAddress("127.0.0.1", port), 500);
-            return true;
-        } catch (Throwable error) {
-            return false;
-        }
-    }
-
-    private String post(String method, String path, String body) throws ScreenException {
-        int port;
-        String token;
-        synchronized (lock) {
-            port = servicePort;
-            token = serviceToken;
-        }
-        if (port <= 0) throw new ScreenException("ScreenStartFailed", "虚拟屏幕服务没有启动");
-        try {
-            HttpURLConnection connection = (HttpURLConnection) new URL(
-                    "http://127.0.0.1:" + port + path).openConnection();
-            connection.setRequestMethod(method);
-            connection.setRequestProperty("Authorization", "Bearer " + token);
-            connection.setConnectTimeout(3000);
-            connection.setReadTimeout(5000);
-            if (body != null) {
-                connection.setDoOutput(true);
-                connection.setRequestProperty("Content-Type", "application/json");
-                try (OutputStream out = connection.getOutputStream()) {
-                    out.write(body.getBytes(StandardCharsets.UTF_8));
-                }
-            }
-            int status = connection.getResponseCode();
-            InputStream in = status >= 400 ? connection.getErrorStream() : connection.getInputStream();
-            String text = readAll(in);
-            if (status >= 400) {
-                String code = json(text, "code");
-                String message = json(text, "message");
-                throw new ScreenException(code != null ? code : "ScreenStartFailed",
-                        message != null ? message : "控制面返回 " + status);
-            }
-            return text;
-        } catch (ScreenException error) {
-            throw error;
-        } catch (Throwable error) {
-            throw new ScreenException("ScreenStartFailed", "连不上虚拟屏幕服务：" + error);
-        }
-    }
-
-    private byte[] getBytes(int port, String path) throws ScreenException {
-        try {
-            HttpURLConnection connection = (HttpURLConnection) new URL(
-                    "http://127.0.0.1:" + port + path).openConnection();
-            connection.setConnectTimeout(3000);
-            connection.setReadTimeout(5000);
-            int status = connection.getResponseCode();
-            try (InputStream in = status >= 400 ? connection.getErrorStream() : connection.getInputStream()) {
-                if (status >= 400) throw new ScreenException("ScreenStartFailed", "取帧失败：" + status);
-                return readAllBytes(in);
-            }
-        } catch (ScreenException error) {
-            throw error;
-        } catch (Throwable error) {
-            throw new ScreenException("ScreenStartFailed", "取帧失败：" + error);
-        }
-    }
-
-    private static String readAll(InputStream in) throws Exception {
-        if (in == null) return "";
-        return new String(readAllBytes(in), StandardCharsets.UTF_8);
-    }
-
-    private static byte[] readAllBytes(InputStream in) throws Exception {
-        java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
-        byte[] buffer = new byte[8192];
-        int read;
-        while ((read = in.read(buffer)) > 0) out.write(buffer, 0, read);
-        return out.toByteArray();
-    }
-
-    private static String json(String body, String key) {
-        if (body == null) return null;
-        String needle = "\"" + key + "\":";
-        int index = body.indexOf(needle);
-        if (index < 0) return null;
-        int start = index + needle.length();
-        while (start < body.length() && body.charAt(start) == ' ') start++;
-        if (start < body.length() && body.charAt(start) == '"') {
-            int end = body.indexOf('"', start + 1);
-            return end > start ? body.substring(start + 1, end) : null;
-        }
-        int end = start;
-        while (end < body.length() && (Character.isDigit(body.charAt(end)) || body.charAt(end) == '-')) end++;
-        return end > start ? body.substring(start, end) : null;
+        service.killStaleService();
     }
 
     /** 控制面业务错误：code 直接映射 CLI 退出码。 */

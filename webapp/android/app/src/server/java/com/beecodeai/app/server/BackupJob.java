@@ -54,48 +54,48 @@ import javax.crypto.spec.SecretKeySpec;
  * 通知复用同一条前台通知。导出状态只在内存里：进程死了这次导出就结束，不落盘。
  */
 final class BackupJob {
-    private static final String TAG = "BeeBackup";
+    static final String TAG = "BeeBackup";
     /** 上一版把导出状态写在偏好里，已废弃；进程启动时清掉，避免后来的人误读。 */
     private static final String LEGACY_PREFS = "backup-job";
 
-    private static final String STATE_IDLE = "idle";
-    private static final String STATE_RUNNING = "running";
-    private static final String STATE_DONE = "done";
-    private static final String STATE_FAILED = "failed";
-    private static final String STATE_CANCELLED = "cancelled";
+    static final String STATE_IDLE = "idle";
+    static final String STATE_RUNNING = "running";
+    static final String STATE_DONE = "done";
+    static final String STATE_FAILED = "failed";
+    static final String STATE_CANCELLED = "cancelled";
 
-    private static final String PHASE_STOPPING = "stopping";
-    private static final String PHASE_DUMPING = "dumping";
-    private static final String PHASE_WRITING = "writing";
-    private static final String PHASE_RESTORING = "restoring";
+    static final String PHASE_STOPPING = "stopping";
+    static final String PHASE_DUMPING = "dumping";
+    static final String PHASE_WRITING = "writing";
+    static final String PHASE_RESTORING = "restoring";
 
-    private static final String LAST_COMPLETED = "completed";
-    private static final String LAST_SERVICE_DOWN = "saved_service_down";
+    static final String LAST_COMPLETED = "completed";
+    static final String LAST_SERVICE_DOWN = "saved_service_down";
 
-    private static final String[] SERVER_FILES = {
+    static final String[] SERVER_FILES = {
             "server-secret", "server-id", "bootstrap-code", "host-mode"
     };
-    private static final long MIN_FREE_MARGIN = 32L * 1024 * 1024;
-    private static final long PBKDF2_ITERATIONS = 200_000;
+    static final long MIN_FREE_MARGIN = 32L * 1024 * 1024;
+    static final long PBKDF2_ITERATIONS = 200_000;
 
     interface Listener {
         void onBackup(JSONObject status, boolean terminal);
     }
 
     private static volatile Listener listener;
-    private static volatile boolean running;
-    private static volatile boolean cancelRequested;
-    private static volatile String state = STATE_IDLE;
-    private static volatile String phase;
-    private static volatile long processed;
-    private static volatile long total;
-    private static volatile String displayPath;
-    private static volatile String error;
-    private static volatile String lastResult;
+    static volatile boolean running;
+    static volatile boolean cancelRequested;
+    static volatile String state = STATE_IDLE;
+    static volatile String phase;
+    static volatile long processed;
+    static volatile long total;
+    static volatile String displayPath;
+    static volatile String error;
+    static volatile String lastResult;
     /** 文件是否已写完：写完就不能再取消（界面文案「写入完成后不可取消」）。 */
-    private static volatile boolean written;
-    private static volatile long lastNotifyAt;
-    private static Thread worker;
+    static volatile boolean written;
+    static volatile long lastNotifyAt;
+    static Thread worker;
 
     private BackupJob() {
     }
@@ -130,7 +130,7 @@ final class BackupJob {
 
         File dataRoot = new File(app.getFilesDir(), "data");
         File pgliteData = new File(dataRoot, "home/pglite");
-        if (pgliteData.getUsableSpace() < dirSize(pgliteData) + MIN_FREE_MARGIN) {
+        if (pgliteData.getUsableSpace() < BackupSizing.dirSize(pgliteData) + MIN_FREE_MARGIN) {
             throw new Failure("BACKUP_NO_SPACE", "手机存储空间不足，无法导出");
         }
 
@@ -140,7 +140,7 @@ final class BackupJob {
         state = STATE_RUNNING;
         phase = PHASE_STOPPING;
         processed = 0;
-        total = Math.max(1, estimateSize(dataRoot));
+        total = Math.max(1, BackupSizing.estimateSize(dataRoot));
         displayPath = null;
         error = null;
         lastResult = null;
@@ -200,66 +200,7 @@ final class BackupJob {
     static void cleanupResidue(Context context) {
         deleteTree(new File(new File(context.getFilesDir(), "data"), "tmp/backup"));
         context.deleteSharedPreferences(LEGACY_PREFS);
-        deleteUnfinishedDownloads(context);
-    }
-
-    /**
-     * 删掉没写完的备份。
-     *
-     * <p>10+ 走 MediaStore 的 pending 条目：{@code media} 默认不返回 pending 行，必须显式
-     * {@code setIncludePending}（API 29–32）或 {@code QUERY_ARG_MATCH_PENDING}（30+），
-     * 否则查询恒为 0 条、清理静默失效。8/9 直接落盘，按 {@code .part} 名字删。
-     */
-    private static void deleteUnfinishedDownloads(Context context) {
-        int deleted = 0;
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            // 限定本应用：API 29–32 声明了 READ_EXTERNAL_STORAGE，只按目录过滤会看到别的应用的条目。
-            String selection = MediaStore.Downloads.RELATIVE_PATH + " LIKE ? AND "
-                    + MediaStore.Downloads.IS_PENDING + "=1 AND "
-                    + MediaStore.Downloads.OWNER_PACKAGE_NAME + "=?";
-            String[] args = {
-                    Environment.DIRECTORY_DOWNLOADS + "/BeecodeAI%",
-                    context.getPackageName()
-            };
-            Uri collection = MediaStore.Downloads.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY);
-            try (Cursor cursor = queryIncludingPending(context, collection, selection, args)) {
-                if (cursor == null) return;
-                while (cursor.moveToNext()) {
-                    Uri entry = ContentUris.withAppendedId(collection, cursor.getLong(0));
-                    deleted += context.getContentResolver().delete(entry, null, null);
-                }
-            } catch (Exception error) {
-                // 清理是尽力而为：provider 异常时下次启动还会再试，不影响主流程。
-                Log.w(TAG, "clear unfinished backup entries failed", error);
-            }
-        } else {
-            File dir = new File(Environment.getExternalStoragePublicDirectory(
-                    Environment.DIRECTORY_DOWNLOADS), "BeecodeAI");
-            deleted = BackupFiles.deleteParts(dir);
-        }
-        // 被杀时可能没走到这里，这行日志用来确认清理真的跑过（删 0 条也算跑过）。
-        Log.i(TAG, "unfinished backups deleted=" + deleted);
-    }
-
-    /**
-     * 查 Downloads，并且**带上 pending 条目**。
-     *
-     * <p>media 默认把 pending 行滤掉：API 30+ 要 {@code QUERY_ARG_MATCH_PENDING=MATCH_INCLUDE}，
-     * API 29 要 {@code MediaStore.setIncludePending}。少了这一步，清理会恒删 0 条且静默失效。
-     */
-    private static Cursor queryIncludingPending(Context context, Uri collection, String selection,
-                                                String[] args) {
-        String[] projection = {MediaStore.Downloads._ID};
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            Bundle queryArgs = new Bundle();
-            queryArgs.putInt(MediaStore.QUERY_ARG_MATCH_PENDING, MediaStore.MATCH_INCLUDE);
-            queryArgs.putString(ContentResolver.QUERY_ARG_SQL_SELECTION, selection);
-            queryArgs.putStringArray(ContentResolver.QUERY_ARG_SQL_SELECTION_ARGS, args);
-            return context.getContentResolver().query(collection, projection, queryArgs, null);
-        }
-        //noinspection deprecation
-        return context.getContentResolver().query(
-                MediaStore.setIncludePending(collection), projection, selection, args, null);
+        BackupOutput.deleteUnfinishedDownloads(context);
     }
 
     private static void run(Context context, String password) {
@@ -270,27 +211,27 @@ final class BackupJob {
         String name = "backup-" + new SimpleDateFormat("yyyyMMdd-HHmm", Locale.US).format(new Date()) + ".enc";
         File stage = new File(tmp, "stage");
         File dump = new File(tmp, "postgres.sql");
-        Target target = null;
+        BackupOutput.Target target = null;
         try {
             updatePhase(PHASE_STOPPING);
             BackupHost.prepareForBackup();
-            waitPortClosed(RuntimePorts.current().database, 15_000);
+            BackupDump.waitPortClosed(RuntimePorts.current().database, 15_000);
 
             updatePhase(PHASE_DUMPING);
             BackupHost.startDatabaseForBackup();
-            dumpDatabase(context, dump);
+            BackupDump.dumpDatabase(context, dump);
             BackupHost.stopDatabaseForBackup();
-            waitPortClosed(RuntimePorts.current().database, 15_000);
+            BackupDump.waitPortClosed(RuntimePorts.current().database, 15_000);
 
-            buildStage(dataRoot, stage);
+            BackupArchive.buildStage(dataRoot, stage);
             updatePhase(PHASE_WRITING);
-            long plainSize = archiveSize(dataRoot, stage, dump);
-            checkDownloadSpace(plainSize);
-            target = openTarget(context, name);
+            long plainSize = BackupArchive.archiveSize(dataRoot, stage, dump);
+            BackupSizing.checkDownloadSpace(plainSize);
+            target = BackupOutput.openTarget(context, name);
             total = Math.max(1, plainSize);
             // tar 会重新读一遍 dump；写入阶段从 0 计，避免把 dump 算两遍出现「已处理 > 总量」。
             processed = 0;
-            writeEncryptedArchive(context, stage, password, target, dump);
+            BackupArchive.writeEncryptedArchive(context, stage, password, target, dump);
             target.finish();
             written = true;
             // 文件已写完：此前点的取消不再生效，接下来只剩恢复服务。
@@ -310,13 +251,13 @@ final class BackupJob {
             }
         } catch (Cancelled cancelled) {
             BackupHost.stopDatabaseForBackup();
-            abortUnlessWritten(target);
+            BackupOutput.abortUnlessWritten(target);
             state = STATE_CANCELLED;
             error = null;
             lastResult = null;
         } catch (Failure failure) {
             BackupHost.stopDatabaseForBackup();
-            abortUnlessWritten(target);
+            BackupOutput.abortUnlessWritten(target);
             state = STATE_FAILED;
             error = failure.getMessage();
             lastResult = null;
@@ -324,7 +265,7 @@ final class BackupJob {
         } catch (Throwable failure) {
             Log.e(TAG, "backup failed", failure);
             BackupHost.stopDatabaseForBackup();
-            abortUnlessWritten(target);
+            BackupOutput.abortUnlessWritten(target);
             state = STATE_FAILED;
             error = "导出失败：" + shortMessage(failure);
             lastResult = null;
@@ -341,176 +282,6 @@ final class BackupJob {
             if (state == STATE_CANCELLED) restoreQuiet(context);
             finishNotification();
             notifyListener(true);
-        }
-    }
-
-    private static void dumpDatabase(Context context, File dump) throws Failure, Cancelled {
-        File root = RuntimeInstaller.runtimeDir(context);
-        File dataRoot = new File(context.getFilesDir(), "data");
-        // 纯 SQL（--inserts）而不是 -Fc：-Fc 的 COPY 恢复不回 PGlite；纯 SQL 既能回灌手机，
-        // 也能用 psql 恢复到 PostgreSQL 17/18。命令写死在这里，不随用户/版本变化。
-        List<String> command = Arrays.asList(
-                new File(root, "usr/bin/pg_dump").getAbsolutePath(),
-                "-Fp", "--inserts", "--clean", "--if-exists", "--no-owner", "--no-privileges",
-                "-w", "-h", "127.0.0.1",
-                "-p", String.valueOf(RuntimePorts.current().database),
-                "-U", "postgres", "-d", "postgres");
-        ProcessBuilder builder = new ProcessBuilder(command);
-        builder.directory(root);
-        builder.environment().putAll(RuntimeEnvironment.build(root, dataRoot));
-        Process process = null;
-        try {
-            process = builder.start();
-            ByteArrayOutputStream stderr = new ByteArrayOutputStream();
-            Process finalProcess = process;
-            Thread err = new Thread(() -> copy(finalProcess.getErrorStream(), stderr), "bee-backup-pg-err");
-            err.setDaemon(true);
-            err.start();
-            try (InputStream input = process.getInputStream();
-                 OutputStream output = new FileOutputStream(dump)) {
-                byte[] buffer = new byte[64 * 1024];
-                int read;
-                while ((read = input.read(buffer)) >= 0) {
-                    if (cancelRequested) throw new Cancelled();
-                    output.write(buffer, 0, read);
-                    processed += read;
-                    notifyThrottled();
-                }
-            }
-            if (!process.waitFor(10, TimeUnit.MINUTES)) {
-                process.destroyForcibly();
-                throw new Failure("BACKUP_PG_DUMP_FAILED", "数据库导出超时");
-            }
-            err.join(1000);
-            if (process.exitValue() != 0) {
-                String reason = stderr.toString("UTF-8").trim();
-                Log.e(TAG, "pg_dump exit " + process.exitValue() + ": " + reason);
-                throw new Failure("BACKUP_PG_DUMP_FAILED", "数据库导出失败");
-            }
-        } catch (IOException failure) {
-            throw new Failure("BACKUP_PG_DUMP_FAILED", "数据库导出失败：" + shortMessage(failure));
-        } catch (InterruptedException interrupted) {
-            Thread.currentThread().interrupt();
-            throw new Failure("BACKUP_PG_DUMP_FAILED", "数据库导出中断");
-        } finally {
-            if (process != null && process.isAlive()) process.destroyForcibly();
-        }
-    }
-
-    /**
-     * 暂存目录只放清单和改过名字的服务端密钥（archive 里要在 server/ 下）。
-     * 附件、会话库这些大目录不复制：tar 用多个 -C 直接从数据目录读，避免备份临时多占一份空间。
-     */
-    private static void buildStage(File dataRoot, File stage) throws Failure {
-        deleteTree(stage);
-        if (!stage.mkdirs()) throw new Failure("BACKUP_IO_FAILED", "无法创建临时目录");
-        try {
-            JSONObject manifest = new JSONObject();
-            manifest.put("schema", 1);
-            manifest.put("createdAt", new SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ssZ", Locale.US).format(new Date()));
-            manifest.put("buildId", com.beecodeai.app.BuildConfig.RUNTIME_BUILD_ID);
-            manifest.put("deployment", com.beecodeai.app.BuildConfig.DEPLOYMENT);
-            manifest.put("pgVersion", readText(new File(dataRoot, "home/pglite/PG_VERSION")).trim());
-            List<String> scope = new ArrayList<>(Arrays.asList(
-                    "manifest.json", "postgres.sql", "attachments", "daemon", "server", "home/.ssh"));
-            manifest.put("scope", new org.json.JSONArray(scope));
-            Files.write(new File(stage, "manifest.json").toPath(),
-                    manifest.toString().getBytes(StandardCharsets.UTF_8));
-
-            File server = new File(stage, "server");
-            if (!server.mkdirs() && !server.isDirectory()) throw new IOException("server dir");
-            for (String name : SERVER_FILES) {
-                File source = new File(dataRoot, name);
-                if (!source.isFile()) continue;
-                Files.copy(source.toPath(), new File(server, name).toPath(),
-                        StandardCopyOption.REPLACE_EXISTING);
-            }
-        } catch (Exception failure) {
-            Log.e(TAG, "build stage failed", failure);
-            throw new Failure("BACKUP_IO_FAILED", "打包备份内容失败：" + shortMessage(failure));
-        }
-    }
-
-    private static void writeEncryptedArchive(Context context, File stage, String password, Target target,
-                                              File dump)
-            throws Failure, Cancelled {
-        File root = RuntimeInstaller.runtimeDir(context);
-        File dataRoot = new File(context.getFilesDir(), "data");
-        List<String> command = new ArrayList<>(Arrays.asList(
-                new File(root, "usr/bin/tar").getAbsolutePath(), "-cf", "-",
-                "-C", stage.getPath(), "manifest.json", "server"));
-        command.add("-C");
-        command.add(dataRoot.getAbsolutePath());
-        if (new File(dataRoot, "attachments").isDirectory()) command.add("attachments");
-        File daemon = new File(dataRoot, "daemon");
-        for (String name : new String[]{"beecodeai-dev.db", "beecodeai-dev.db-wal",
-                "beecodeai-dev.db-shm", "daemon-config.json", "session-stores"}) {
-            if (new File(daemon, name).exists()) command.add("daemon/" + name);
-        }
-        if (new File(dataRoot, "home/.ssh").isDirectory()) command.add("home/.ssh");
-        command.add("-C");
-        command.add(dump.getParentFile().getAbsolutePath());
-        command.add(dump.getName());
-        ProcessBuilder builder = new ProcessBuilder(command);
-        builder.directory(root);
-        builder.environment().putAll(RuntimeEnvironment.build(root, dataRoot));
-        Process tar = null;
-        try {
-            tar = builder.start();
-            ByteArrayOutputStream stderr = new ByteArrayOutputStream();
-            Process finalTar = tar;
-            Thread err = new Thread(() -> copy(finalTar.getErrorStream(), stderr), "bee-backup-tar-err");
-            err.setDaemon(true);
-            err.start();
-            try (InputStream input = tar.getInputStream();
-                 OutputStream raw = target.open();
-                 OutputStream encrypted = openEncrypted(raw, password);
-                 GZIPOutputStream gzip = new GZIPOutputStream(encrypted, 64 * 1024)) {
-                byte[] buffer = new byte[64 * 1024];
-                int read;
-                while ((read = input.read(buffer)) >= 0) {
-                    if (cancelRequested) throw new Cancelled();
-                    gzip.write(buffer, 0, read);
-                    processed += read;
-                    notifyThrottled();
-                }
-            }
-            if (!tar.waitFor(10, TimeUnit.MINUTES)) {
-                tar.destroyForcibly();
-                throw new Failure("BACKUP_IO_FAILED", "写入备份文件超时");
-            }
-            if (tar.exitValue() != 0) {
-                String reason = stderr.toString("UTF-8").trim();
-                Log.e(TAG, "tar exit " + tar.exitValue() + ": " + reason);
-                throw new Failure("BACKUP_IO_FAILED", "打包备份内容失败");
-            }
-        } catch (IOException failure) {
-            throw new Failure("BACKUP_IO_FAILED", "写入备份文件失败：" + shortMessage(failure));
-        } catch (InterruptedException interrupted) {
-            Thread.currentThread().interrupt();
-            throw new Failure("BACKUP_IO_FAILED", "写入备份文件中断");
-        } finally {
-            if (tar != null && tar.isAlive()) tar.destroyForcibly();
-        }
-    }
-
-    /** OpenSSL enc 兼容：Salted__ + 8 字节 salt + AES-256-CBC 密文。 */
-    private static OutputStream openEncrypted(OutputStream raw, String password) throws IOException {
-        try {
-            byte[] salt = new byte[8];
-            new SecureRandom().nextBytes(salt);
-            SecretKeyFactory factory = SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256");
-            PBEKeySpec spec = new PBEKeySpec(password.toCharArray(), salt, (int) PBKDF2_ITERATIONS, 48 * 8);
-            byte[] keyAndIv = factory.generateSecret(spec).getEncoded();
-            SecretKeySpec key = new SecretKeySpec(Arrays.copyOfRange(keyAndIv, 0, 32), "AES");
-            IvParameterSpec iv = new IvParameterSpec(Arrays.copyOfRange(keyAndIv, 32, 48));
-            Cipher cipher = Cipher.getInstance("AES/CBC/PKCS5Padding");
-            cipher.init(Cipher.ENCRYPT_MODE, key, iv);
-            raw.write("Salted__".getBytes(StandardCharsets.US_ASCII));
-            raw.write(salt);
-            return new CipherOutputStream(raw, cipher);
-        } catch (Exception failure) {
-            throw new IOException("加密初始化失败", failure);
         }
     }
 
@@ -562,7 +333,7 @@ final class BackupJob {
         }
     }
 
-    private static void updatePhase(String next) {
+    static void updatePhase(String next) {
         phase = next;
         String text = "正在导出备份 · 停止服务";
         if (PHASE_DUMPING.equals(next)) text = "正在导出备份 · 打包数据";
@@ -575,14 +346,14 @@ final class BackupJob {
         notifyListener(false);
     }
 
-    private static void notifyThrottled() {
+    static void notifyThrottled() {
         long now = System.currentTimeMillis();
         if (now - lastNotifyAt < 500) return;
         lastNotifyAt = now;
         notifyListener(false);
     }
 
-    private static void notifyListener(boolean terminal) {
+    static void notifyListener(boolean terminal) {
         Listener current = listener;
         if (current == null) return;
         try {
@@ -609,91 +380,7 @@ final class BackupJob {
         return result;
     }
 
-    private static long estimateSize(File dataRoot) {
-        // 备份产物是 pg_dump 的纯 SQL，体积与库内数据相关，不由 PGlite 目录大小决定；
-        // 保留数据目录作为量级基准（与原实现一致）。
-        long size = dirSize(new File(dataRoot, "home/pglite"))
-                + dirSize(new File(dataRoot, "attachments"))
-                + dirSize(new File(dataRoot, "daemon/session-stores"))
-                + dirSize(new File(dataRoot, "home/.ssh"));
-        for (String name : SERVER_FILES) {
-            size += new File(dataRoot, name).length();
-        }
-        return size;
-    }
-
-    private static long dirSize(File file) {
-        if (file == null || !file.exists()) return 0;
-        if (file.isFile()) return file.length();
-        File[] children = file.listFiles();
-        if (children == null) return 0;
-        long sum = 0;
-        for (File child : children) sum += dirSize(child);
-        return sum;
-    }
-
-    private static void checkDownloadSpace(long plainSize) throws Failure {
-        File downloads = new File(Environment.getExternalStorageDirectory(), Environment.DIRECTORY_DOWNLOADS);
-        long free = downloads.getUsableSpace();
-        long needed = plainSize + MIN_FREE_MARGIN;
-        if (free > 0 && free < needed) {
-            throw new Failure("BACKUP_NO_SPACE", "手机存储空间不足，无法保存备份");
-        }
-    }
-
-    private static void waitPortClosed(int port, long timeoutMs) {
-        long deadline = System.currentTimeMillis() + timeoutMs;
-        while (System.currentTimeMillis() < deadline) {
-            if (!portOpen(port)) return;
-            try {
-                Thread.sleep(200);
-            } catch (InterruptedException interrupted) {
-                Thread.currentThread().interrupt();
-                return;
-            }
-        }
-    }
-
-    private static boolean portOpen(int port) {
-        try (Socket socket = new Socket()) {
-            socket.connect(new InetSocketAddress("127.0.0.1", port), 300);
-            return true;
-        } catch (Exception ignored) {
-            return false;
-        }
-    }
-
-    private static Target openTarget(Context context, String name) throws Failure {
-        try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                return new MediaStoreTarget(context, name);
-            }
-            return new FileTarget(context, name);
-        } catch (Exception failure) {
-            throw new Failure("BACKUP_IO_FAILED", "无法创建备份文件：" + shortMessage(failure));
-        }
-    }
-
-    /** 备份明文总量：tar 会读到的所有文件长度，用来估空间和进度。 */
-    private static long archiveSize(File dataRoot, File stage, File dump) {
-        long size = dump.length() + dirSize(stage);
-        size += dirSize(new File(dataRoot, "attachments"));
-        File daemon = new File(dataRoot, "daemon");
-        for (String name : new String[]{"beecodeai-dev.db", "beecodeai-dev.db-wal",
-                "beecodeai-dev.db-shm", "daemon-config.json"}) {
-            size += new File(daemon, name).length();
-        }
-        size += dirSize(new File(daemon, "session-stores"));
-        size += dirSize(new File(dataRoot, "home/.ssh"));
-        return size;
-    }
-
-    /** 文件已经写完就不能删：写完的归档是用户唯一的数据副本。 */
-    private static void abortUnlessWritten(Target target) {
-        if (target != null && !written) target.abort();
-    }
-
-    private static void deleteTree(File file) {
+    static void deleteTree(File file) {
         if (file == null || !file.exists()) return;
         if (file.isDirectory()) {
             File[] children = file.listFiles();
@@ -704,7 +391,7 @@ final class BackupJob {
         if (!file.delete()) Log.w(TAG, "delete failed: " + file);
     }
 
-    private static String readText(File file) {
+    static String readText(File file) {
         try (InputStream input = new FileInputStream(file)) {
             byte[] buffer = new byte[(int) Math.max(1, Math.min(file.length(), 1024))];
             int read = input.read(buffer);
@@ -714,143 +401,12 @@ final class BackupJob {
         }
     }
 
-    private static void copy(InputStream input, OutputStream output) {
-        byte[] buffer = new byte[8192];
-        try {
-            int read;
-            while ((read = input.read(buffer)) >= 0) output.write(buffer, 0, read);
-        } catch (Exception ignored) {
-        }
-    }
-
-    private static String shortMessage(Throwable failure) {
+    static String shortMessage(Throwable failure) {
         String message = failure.getMessage();
         return message == null || message.isEmpty() ? failure.getClass().getSimpleName() : message;
     }
 
-    private static final class Cancelled extends Exception {
+    static final class Cancelled extends Exception {
     }
 
-    private interface Target {
-        OutputStream open() throws IOException;
-
-        void finish() throws IOException;
-
-        void abort();
-
-        String displayPath();
-    }
-
-    /** Android 8/9：直接写公共下载目录。写入期间带 .part，写完再改名，半个文件不会冒充备份。 */
-    private static final class FileTarget implements Target {
-        private final Context context;
-        private final File dir;
-        private final File part;
-        private final String name;
-        private File file;
-        private OutputStream stream;
-
-        FileTarget(Context context, String name) throws IOException {
-            this.context = context;
-            this.name = name;
-            dir = new File(Environment.getExternalStoragePublicDirectory(
-                    Environment.DIRECTORY_DOWNLOADS), "BeecodeAI");
-            if (!dir.isDirectory() && !dir.mkdirs()) throw new IOException("无法创建下载目录");
-            part = new File(dir, BackupFiles.uniqueName(dir, name) + BackupFiles.PART);
-        }
-
-        @Override
-        public OutputStream open() throws IOException {
-            stream = new FileOutputStream(part);
-            return stream;
-        }
-
-        @Override
-        public void finish() throws IOException {
-            closeQuietly(stream);
-            file = new File(dir, BackupFiles.commit(dir, part, name));
-            MediaScannerConnection.scanFile(context, new String[]{file.getAbsolutePath()},
-                    new String[]{"application/octet-stream"}, null);
-        }
-
-        @Override
-        public void abort() {
-            closeQuietly(stream);
-            if (part.exists()) part.delete();
-        }
-
-        @Override
-        public String displayPath() {
-            return "下载/BeecodeAI/" + (file == null ? part.getName() : file.getName());
-        }
-    }
-
-    private static final class MediaStoreTarget implements Target {
-        private final Context context;
-        private final Uri uri;
-        private OutputStream stream;
-        private String actualName;
-        private final String name;
-
-        MediaStoreTarget(Context context, String name) throws IOException {
-            this.context = context;
-            this.name = name;
-            ContentValues values = new ContentValues();
-            // 10+ 用 pending 条目：写入期间用户看不到，不靠 .part 名字。清理查询必须
-            // include pending，否则读不到这一行、删除恒为 0 条。
-            values.put(MediaStore.Downloads.DISPLAY_NAME, name);
-            values.put(MediaStore.Downloads.MIME_TYPE, "application/octet-stream");
-            values.put(MediaStore.Downloads.RELATIVE_PATH,
-                    Environment.DIRECTORY_DOWNLOADS + "/BeecodeAI");
-            values.put(MediaStore.Downloads.IS_PENDING, 1);
-            Uri collection = MediaStore.Downloads.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY);
-            uri = context.getContentResolver().insert(collection, values);
-            if (uri == null) throw new IOException("无法创建下载条目");
-            actualName = name;
-        }
-
-        @Override
-        public OutputStream open() throws IOException {
-            stream = context.getContentResolver().openOutputStream(uri);
-            if (stream == null) throw new IOException("无法写入下载目录");
-            return stream;
-        }
-
-        @Override
-        public void finish() throws IOException {
-            closeQuietly(stream);
-            ContentValues done = new ContentValues();
-            done.put(MediaStore.Downloads.IS_PENDING, 0);
-            context.getContentResolver().update(uri, done, null, null);
-            try (Cursor cursor = context.getContentResolver().query(uri,
-                    new String[]{MediaStore.Downloads.DISPLAY_NAME}, null, null, null)) {
-                if (cursor != null && cursor.moveToFirst()) {
-                    String queried = cursor.getString(0);
-                    if (queried != null && !queried.isEmpty()) actualName = queried;
-                }
-            }
-        }
-
-        @Override
-        public void abort() {
-            closeQuietly(stream);
-            try {
-                context.getContentResolver().delete(uri, null, null);
-            } catch (Exception ignored) {
-            }
-        }
-
-        @Override
-        public String displayPath() {
-            return "下载/BeecodeAI/" + actualName;
-        }
-    }
-
-    private static void closeQuietly(OutputStream stream) {
-        if (stream == null) return;
-        try {
-            stream.close();
-        } catch (Exception ignored) {
-        }
-    }
 }

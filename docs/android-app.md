@@ -38,7 +38,7 @@
 - 系统可能拦自启动：MIUI 等机型的开关在系统「应用信息」里；华为在「手机管家 → 应用启动管理」里（关闭自动管理后允许「自启动」和「后台活动」）。开关打开时，界面按平台把用户带到对应入口：华为打开手机管家，其余打开应用信息；只在 EMUI 13 实测，其他版本可能不同。
 - 用户点「停止」或「退出当前服务器」会同时关闭开关；失败页的「重启服务」和备份导出不会。
 - 边界：非 direct-boot 应用在解锁后才收到开机广播；强行停止（应用信息 → 结束运行）后系统不再投递，直到再次打开 App。
-- 代码：`BootReceiver`（开机/更新广播）、`AutoStart`（开关存储）、`RuntimeSupervisorService.hasUsableDaemonConfig`（接入配置判据）、`LocalRuntimePlugin`（`autoStart` / `setAutoStart` / `autoStartPlatform` / `openAutoStartSettings`）。
+- 代码：`BootReceiver`（开机/更新广播）、`AutoStart`（开关存储）、`RuntimeSupervisorService.hasUsableDaemonConfig`（接入配置判据）、`LocalRuntimePlugin`（`autoStart` / `setAutoStart` / `openAutoStartSettings`）、`LocalSettingsIntents`（`autoStartPlatform` 与设置页 Intent）。
 
 ## 主机版：接入器版本与更新
 
@@ -84,7 +84,7 @@ psql -h 127.0.0.1 -p <port> -U postgres -d postgres \
 - 目标 PostgreSQL 版本 17/18；psql 需支持 `\restrict`（16.16 / 18.7 实测可用，APK 自带 18.7）。
 - 不要把 `\restrict` / `\unrestrict` 按行过滤：`--inserts` 的文本保留真实换行，数据行可能以它们开头，按行过滤会删数据。
 
-代码位置：`webapp/android/app/src/server/java/com/beecodeai/app/server/BackupJob.java`（导出与加密）、`BackupFiles.java`（下载目录里的落盘与改名规则）、`BackupHost.java`（导出与运行时的接缝）、`LocalRuntimePlugin.java`（`exportBackup` / `getBackupStatus` / `cancelBackup`）、`webapp/src/pages/local/data-backup.tsx`（界面）。
+代码位置：`webapp/android/app/src/server/java/com/beecodeai/app/server/BackupJob.java`（状态机与导出顺序）、`BackupArchive.java`（清单/tar/加密）、`BackupOutput.java`（下载目录与相册目标）、`BackupDump.java`（pg_dump）、`BackupSizing.java`（容量估算）、`BackupFiles.java`（下载目录里的落盘与改名规则）、`BackupHost.java`（导出与运行时的接缝）、`LocalRuntimePlugin.java`（`exportBackup` / `getBackupStatus` / `cancelBackup`）、`webapp/src/pages/local/data-backup.tsx`（界面）。
 
 导出状态只在 `:supervisor` 进程内存里，不落盘：进程被杀这次导出就结束（备份不能续跑），下次打开 App 重新导出。进程启动时清掉上次留下的残骸——导出独占的 `data/tmp/backup/`、没写完的输出（Android 10+ 是用户看不到的 pending 条目；8/9 是 `下载/BeecodeAI/backup-*.part`）——清理在 `onCreate` 同步跑完再开放命令通道，不会删到正在写的文件。
 
@@ -205,7 +205,7 @@ App 不自动发评论。
 - WebSocket 建连超时/退避：`webapp/src/lib/sdk/ws-transport.ts`
 - 标准版原生入口（无前台服务）：`webapp/android/app/src/main/java/com/beecodeai/app/MainActivity.java`
 - 前台服务 / 监护人进程（主机版、接入器模式都跑它）：`webapp/android/app/src/server/java/com/beecodeai/app/server/RuntimeSupervisorService.java`
-- 隐藏浏览器服务（控制 API、CDP 桥、虚拟显示器）：`webapp/android/app/src/server/java/com/beecodeai/app/server/AgentBrowserService.java`
+- 隐藏浏览器服务（控制 API、CDP 桥、虚拟显示器）：`webapp/android/app/src/server/java/com/beecodeai/app/server/AgentBrowserService.java`（壳：生命周期/租约/看护）、`BrowserControlServer.java`（监听与三条特殊路径）、`BrowserControlProtocol.java`（HTTP 与 `Request`/`ApiException`）、`BrowserCommands.java`（命令语义）、`BrowserInstance.java`（WebView/虚拟屏）、`BrowserViewer.java`（H.264 与 fMP4）、`BrowserCdpBridge.java`（CDP 透传）、`BrowserEncoderProbe.java`（编码探测）、`BrowserInternalFile.java`（内部通道文件）
 - 隐藏浏览器命令：`deploy/android-runtime/browser/browser.mjs`；技能：`deploy/android-runtime/skills/android-browser/SKILL.md`
 - 虚拟屏幕服务与 vtree 源码：`deploy/android-runtime/screen/`、`deploy/android-runtime/vision/vtree/`；命令：`deploy/android-runtime/screen/screen.mjs`
 - 本机控制面：监护人进程 `LocalControlServer`（唯一对环境的控制端口）；技能：`deploy/android-runtime/skills/android-device-control/SKILL.md`
