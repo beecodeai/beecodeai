@@ -6,7 +6,7 @@ import {
   formatCompactionSummary,
   normalizeCompactionPercent,
   resolveCompactionBounds,
-} from '@/pages/agents/form'
+} from '@/pages/agents/form-compaction'
 
 const cap = (
   overrides: Partial<Extract<ContextCompactionCapability, { supported: true }>> = {},
@@ -71,11 +71,16 @@ describe('Agent compaction bounds', () => {
   })
 
   it('drawer copy contains no implementation instructions', () => {
-    const source = readFileSync(resolve(process.cwd(), 'src/pages/agents/form.tsx'), 'utf8')
-    expect(source).not.toContain('确认只更新表单')
-    expect(source).not.toContain('保存落库')
-    expect(source).not.toContain('有效窗口')
-    expect(source).not.toContain('buffer')
+    for (const path of [
+      'src/pages/agents/form-model-fields.tsx',
+      'src/pages/agents/form-compaction.ts',
+    ]) {
+      const source = readFileSync(resolve(process.cwd(), path), 'utf8')
+      expect(source, path).not.toContain('确认只更新表单')
+      expect(source, path).not.toContain('保存落库')
+      expect(source, path).not.toContain('有效窗口')
+      expect(source, path).not.toContain('buffer')
+    }
   })
 
   it('Goose 1M uses 225K effective window', () => {
