@@ -9,6 +9,8 @@ import android.os.Build;
 import android.os.Environment;
 import android.provider.MediaStore;
 
+import androidx.annotation.RequiresApi;
+
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
@@ -76,6 +78,7 @@ public final class DownloadsSaver {
         return saveToAppDocuments(context, filename, source);
     }
 
+    @RequiresApi(Build.VERSION_CODES.Q)
     private static Saved saveToDownloads(Context context, String filename, String mimeType, Source source)
             throws IOException {
         ContentResolver resolver = context.getContentResolver();

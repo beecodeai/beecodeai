@@ -2,6 +2,8 @@
 
 本文说明安卓标准版（客户端）和主机版（手机服务端）在后台行为上的差异，以及用 Tailscale 访问 Server 时的已知网络现象。
 
+版本要求：标准版 Android 8.0+（API 26，由 in-app browser 依赖决定）；主机版 Android 9.0+（API 28，内置 Bun 运行时要求）。主机版 APK 不会安装到低于 9.0 的设备。
+
 ## 标准版：纯客户端，不常驻
 
 - 标准版只连接一个外部 Server，没有本机 Server、本机 Daemon 或 `LocalRuntime`；任务与 Agent 在 Server / Daemon 上运行。

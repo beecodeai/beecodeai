@@ -12,6 +12,8 @@ import android.os.Environment;
 import android.provider.MediaStore;
 import android.util.Log;
 
+import androidx.annotation.RequiresApi;
+
 import org.json.JSONObject;
 
 import java.io.ByteArrayOutputStream;
@@ -819,6 +821,7 @@ final class BackupJob {
         }
     }
 
+    @RequiresApi(Build.VERSION_CODES.Q)
     private static final class MediaStoreTarget implements Target {
         private final Context context;
         private final Uri uri;

@@ -71,6 +71,14 @@ android {
 
     buildFeatures { buildConfig true }
 
+    // API 兼容门禁：构建入口传 -PbeecodeaiLintNewApiOnly 时只查 NewApi。
+    // 其它 lint 规则（含存量误报）不进发布门禁；完整报告仍可用 ./gradlew lint* 生成。
+    lint {
+        if (project.hasProperty('beecodeaiLintNewApiOnly')) {
+            checkOnly.add('NewApi')
+        }
+    }
+
     flavorDimensions = ["edition"]
 
     productFlavors {
@@ -82,6 +90,9 @@ android {
         server {
             dimension "edition"
             applicationIdSuffix ".server"
+            // 主机版内置的 Bun 运行时按 Android 9（API 28）编译（libbun.so 依赖 getrandom@LIBC_P），
+            // 低于 9.0 能装上但运行时起不来；安装门槛跟真实运行门槛保持一致。
+            minSdkVersion 28
             targetSdkVersion 28
             buildConfigField "boolean", "SERVER_EDITION", "true"
             buildConfigField "String", "INSTALL_API_ORIGIN", "\"${installApiOrigin}\""
