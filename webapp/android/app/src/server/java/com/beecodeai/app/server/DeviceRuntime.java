@@ -31,6 +31,7 @@ final class DeviceRuntime {
     private final Context context;
     private final Runnable onStateChanged;
     private final ManagedProcess browserProcess;
+    private final ScriptRuntime script;
 
     private PowerManager.WakeLock wakeLock;
     private WifiManager.WifiLock wifiLock;
@@ -39,9 +40,10 @@ final class DeviceRuntime {
     private LocalControlServer localControlServer;
     private volatile boolean pairInFlight;
 
-    DeviceRuntime(Context context, Runnable onStateChanged) {
+    DeviceRuntime(Context context, Runnable onStateChanged, ScriptRuntime script) {
         this.context = context;
         this.onStateChanged = onStateChanged;
+        this.script = script;
         this.browserProcess = new ManagedProcess(context, "browser", new ManagedProcess.Listener() {
             @Override
             public void onConnected(ManagedProcess source, IBinder binder) {
@@ -91,8 +93,9 @@ final class DeviceRuntime {
         screenController = ScreenController.get();
         browserCoordinator = new BrowserCoordinator(context);
         screenController.setBrowserCoordinator(browserCoordinator);
-        localControlServer = new LocalControlServer(context, screenController, browserCoordinator);
+        localControlServer = new LocalControlServer(context, screenController, browserCoordinator, script);
         localControlServer.start();
+        script.ensureStarted();
         // 上次进程被系统直接杀掉时没走 onDestroy：清掉 shell 侧的虚拟屏幕服务和 jar，别让旧屏一直活着。
         Thread cleanup = new Thread(screenController::cleanupStale, "screen-stale-cleanup");
         cleanup.setDaemon(true);
@@ -248,6 +251,7 @@ final class DeviceRuntime {
 
     void shutdown() {
         stopBrowser();
+        if (script != null) script.shutdown();
         if (localControlServer != null) localControlServer.stop();
         if (screenController != null) {
             Thread cleanup = new Thread(screenController::shutdown, "screen-shutdown");

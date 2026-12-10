@@ -14,6 +14,8 @@ import java.net.ServerSocket;
 import java.net.Socket;
 import java.nio.charset.StandardCharsets;
 
+import org.json.JSONObject;
+
 /**
  * 环境里唯一可见的控制端口（App 主进程）：screen 和 browser 命令都打到这里。
  *
@@ -26,13 +28,16 @@ public final class LocalControlServer {
     private final Context context;
     private final ScreenController screen;
     private final BrowserCoordinator browser;
+    private final ScriptRuntime script;
     private final String token = StreamServer.randomToken();
     private ServerSocket server;
 
-    public LocalControlServer(Context context, ScreenController screen, BrowserCoordinator browser) {
+    public LocalControlServer(Context context, ScreenController screen, BrowserCoordinator browser,
+                              ScriptRuntime script) {
         this.context = context;
         this.screen = screen;
         this.browser = browser;
+        this.script = script;
     }
 
     public void start() {
@@ -106,6 +111,10 @@ public final class LocalControlServer {
             routeScreen(socket, method, path, query, body);
             return;
         }
+        if (path.startsWith("/api/script/")) {
+            routeScript(socket, method, path, body);
+            return;
+        }
         if (path.startsWith("/api/browser/")) {
             try {
                 String response = browser.forward(method, path, body);
@@ -118,6 +127,37 @@ public final class LocalControlServer {
         }
         StreamServer.respondJson(socket, "404 Not Found",
                 "{\"code\":\"InvalidParams\",\"message\":\"unknown path\"}");
+    }
+
+    private void routeScript(Socket socket, String method, String path, String body) throws Exception {
+        if (!"/api/script/run".equals(path) || !"POST".equalsIgnoreCase(method)) {
+            StreamServer.respondJson(socket, "404 Not Found",
+                    "{\"code\":\"InvalidParams\",\"message\":\"unknown script path\"}");
+            return;
+        }
+        try {
+            JSONObject request = new JSONObject(body == null || body.isEmpty() ? "{}" : body);
+            String code = request.optString("code", null);
+            String cwd = request.optString("cwd", "");
+            long timeoutMs = request.optLong("timeoutMs", 0L);
+            if (code == null || code.isEmpty()) {
+                StreamServer.respondJson(socket, "400 Bad Request",
+                        "{\"code\":\"InvalidParams\",\"message\":\"code 不能为空\"}");
+                return;
+            }
+            JSONObject result = script.run(code, cwd, timeoutMs);
+            StreamServer.respondJson(socket, "200 OK", result.toString());
+        } catch (ScriptRuntime.ScriptException error) {
+            String status = error.status == 501 ? "501 Not Implemented"
+                    : error.status == 503 ? "503 Service Unavailable" : "400 Bad Request";
+            StreamServer.respondJson(socket, status,
+                    "{\"code\":\"" + escape(error.code) + "\",\"message\":\""
+                            + escape(error.getMessage()) + "\"}");
+        } catch (Exception error) {
+            Log.w(TAG, "script request failed", error);
+            StreamServer.respondJson(socket, "500 Internal Server Error",
+                    "{\"code\":\"ScriptUnavailable\",\"message\":\"脚本引擎不可用\"}");
+        }
     }
 
     private void routeScreen(Socket socket, String method, String path, String query, String body) throws Exception {

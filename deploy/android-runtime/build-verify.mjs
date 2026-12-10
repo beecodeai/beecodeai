@@ -24,6 +24,7 @@ const REQUIRED_EXECUTABLES = [
 	'usr/bin/adb',
 	'usr/bin/vision',
 	'usr/bin/screen',
+	'usr/bin/beanshell',
 	'usr/bin/linux-run',
 	'usr/bin/ccusage',
 	// 备份导出用：保留 pg_dump/psql（来自 postgresql 包），只删「起 postgres 服务端」的路径。
@@ -197,6 +198,7 @@ export function verifyRuntime({ runtimeRoot, lock }) {
 	// 内置技能：SKILL.md 是入口，参考文档由 Agent 按需加载；缺一个都算打包漏文件。
 	for (const path of [
 		'skills/android-runtime/SKILL.md',
+		'skills/android-script/SKILL.md',
 		'skills/android-browser/SKILL.md',
 		'skills/android-device-control/SKILL.md',
 		'skills/android-device-control/references/device-control.md',
@@ -222,6 +224,7 @@ export function verifyRuntime({ runtimeRoot, lock }) {
 		'usr/bin/dig',
 		'usr/bin/browser',
 		'usr/bin/screen',
+		'usr/bin/beanshell',
 	]) {
 		if (!existsSync(join(runtimeRoot, required))) {
 			problems.push(`缺少必需工具：${required}`)

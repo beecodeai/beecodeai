@@ -24,6 +24,7 @@
 | `skills/` | 内置技能（`deploy/android-runtime/skills/`），启动时复制到 `data/home/.agents/skills` |
 | `usr/bin/browser` | 隐藏浏览器管理命令（`deploy/android-runtime/browser/`，Node，无依赖） |
 | `usr/bin/screen` | 虚拟屏幕管理命令（`deploy/android-runtime/screen/`，Node，无依赖） |
+| `usr/bin/beanshell` | BeanShell 脚本命令（`deploy/android-runtime/beanshell/`，Node，无依赖；仅 Android 14+） |
 | `server-artifacts/<buildId>/metadata.json` | 本 build 的制品清单（只有 JSON，几 KB；二进制按需从 CDN 拉） |
 | `runtime.tar.zst` | 运行树整包（放在 assets 根，不进 `runtime/`）：目录、权限位、符号链接随 tar 条目走；安装器与自愈都只读它 |
 | `runtime/integrity.json` | 启动自愈的"必需集"策略表（要检查哪些文件/链接、size/sha256），不是安装成员表 |

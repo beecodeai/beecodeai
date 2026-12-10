@@ -7,7 +7,7 @@
 import { tmpdir } from 'node:os'
 import { chmodSync, copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync } from 'node:fs'
 import { dirname, join, relative } from 'node:path'
-import { BROWSER_SOURCE_DIR, REPO_ROOT, SCREEN_SOURCE_DIR, VISION_SOURCE_DIR, fail, log, run } from './build-common.mjs'
+import { BEANSHELL_SOURCE_DIR, BROWSER_SOURCE_DIR, REPO_ROOT, SCREEN_SOURCE_DIR, VISION_SOURCE_DIR, fail, log, run } from './build-common.mjs'
 
 /**
  * Pi 归档里只给开发/调试用的文件不进包：source map、类型声明、docs 下的截图、CHANGELOG。
@@ -81,6 +81,24 @@ export function installScreen({ runtimeRoot, sourceDir = SCREEN_SOURCE_DIR }) {
 	cpSync(source, launcher)
 	chmodSync(launcher, 0o755)
 	log(`screen: 安装命令（${modules.length} 个模块）`)
+}
+
+/** 安装 beanshell 命令：Node 脚本放 usr/lib/beanshell，入口放 usr/bin。 */
+export function installBeanshell({ runtimeRoot, sourceDir = BEANSHELL_SOURCE_DIR }) {
+	if (!existsSync(sourceDir)) fail(`beanshell 命令源码目录不存在：${relative(REPO_ROOT, sourceDir)}`)
+	const modules = readdirSync(sourceDir).filter((entry) => entry.endsWith('.mjs'))
+	if (modules.length === 0) fail(`beanshell 命令没有 .mjs 模块：${sourceDir}`)
+	const libDir = join(runtimeRoot, 'usr/lib/beanshell')
+	mkdirSync(libDir, { recursive: true })
+	for (const entry of modules) cpSync(join(sourceDir, entry), join(libDir, entry))
+	const source = join(sourceDir, 'beanshell')
+	if (!existsSync(source)) fail(`beanshell 命令缺少入口脚本：${relative(REPO_ROOT, source)}`)
+	const binDir = join(runtimeRoot, 'usr/bin')
+	mkdirSync(binDir, { recursive: true })
+	const launcher = join(binDir, 'beanshell')
+	cpSync(source, launcher)
+	chmodSync(launcher, 0o755)
+	log(`beanshell: 安装命令（${modules.length} 个模块）`)
 }
 
 /** 安装 vision：代码、入口脚本、模型与许可文本。放在生成清单之前，清单会自动收录。 */

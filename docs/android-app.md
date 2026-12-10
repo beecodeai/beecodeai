@@ -211,3 +211,16 @@ App 不自动发评论。
 - 隐藏浏览器命令：`deploy/android-runtime/browser/browser.mjs`；技能：`deploy/android-runtime/skills/android-browser/SKILL.md`
 - 虚拟屏幕服务与 vtree 源码：`deploy/android-runtime/screen/`、`deploy/android-runtime/vision/vtree/`；命令：`deploy/android-runtime/screen/screen.mjs`
 - 本机控制面：监护人进程 `LocalControlServer`（唯一对环境的控制端口）；技能：`deploy/android-runtime/skills/android-device-control/SKILL.md`
+
+## BeanShell（Android 14+）
+
+主机版内置 BeanShell 3.0，Agent 可以写 Java 代码直接使用 App 的 context 和公开 Android API。默认开启，没有开关/卡片/偏好；Android 14（API 34）以下不启动 :script，CLI 报「需要 Android 14 及以上」。
+
+- 进程：独立 :script，由 :supervisor 用 ManagedProcess 绑定；只提供 Binder，不监听 HTTP。Binder 只传 codePath/resultPath/jobId/cwd/timeout，脚本和结果走 App 私有临时文件。
+- 控制面：beanshell CLI 读 ~/.beecodeai/local-control.json，打 :supervisor 的 LocalControlServer /api/script/run；和 screen/browser 共用端口/token。
+- 命令：beanshell run <codefile> [--timeout 3m] [--json]；不支持 stdin；code 最大 1MB；timeout 默认 3m、上限 1h；超时先 Thread.interrupt，3 秒后杀 :script 重启。
+- 方案 B：DexMaker 2.28.6 运行时生成抽象类子类（ScanCallback/BluetoothGattCallback 等）；回调只入队，脚本用 callbacks.create(Class, tag) + callbacks.poll(ms) 取事件，避免跨线程调 Interpreter。
+- 权限：只加 manifest（蓝牙 legacy + 位置、Wi-Fi、安装、悬浮窗、FGS 配套）；没有权限 UI，用户去系统设置手动授予。无障碍/通知读取/屏幕录制不在本功能内。
+- 不补 ClassValue；Android 10-13 直接不支持。
+
+代码：ScriptService.java、ScriptExecutor.java、ScriptRuntime.java、ScriptCallbackBridge.java；命令 deploy/android-runtime/beanshell/beanshell.mjs；技能 deploy/android-runtime/skills/android-script/SKILL.md。

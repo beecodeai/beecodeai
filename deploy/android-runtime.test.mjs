@@ -18,6 +18,7 @@ import {
 	debPackageName,
 	copyPrefixFiles,
 	installScreen,
+	installBeanshell,
 	isCriticalBootstrapPath,
 	prunePiRuntime,
 	readElfLoadAligns,
@@ -580,6 +581,17 @@ test('installScreen 装命令：usr/bin/screen 可执行，模块落在 usr/lib/
 	assert.equal(readFileSync(launcher, 'utf8'), readFileSync(source, 'utf8'))
 })
 
+test('installBeanshell 装命令：usr/bin/beanshell 可执行，模块落在 usr/lib/beanshell', (t) => {
+	const { runtimeRoot } = makeRuntime(t)
+	installBeanshell({ runtimeRoot })
+	const launcher = join(runtimeRoot, 'usr/bin/beanshell')
+	assert.ok(existsSync(launcher), '缺少 usr/bin/beanshell')
+	assert.equal(statMode(launcher), 0o755, 'usr/bin/beanshell 必须是 0755')
+	assert.ok(readdirSync(join(runtimeRoot, 'usr/lib/beanshell')).includes('beanshell.mjs'), 'usr/lib/beanshell 下缺 beanshell.mjs')
+	const source = new URL('./android-runtime/beanshell/beanshell', import.meta.url)
+	assert.equal(readFileSync(launcher, 'utf8'), readFileSync(source, 'utf8'))
+})
+
 test('verifyRuntime 拦下缺失的迁移目录、可执行位不一致与断链', (t) => {
 	const missingDrizzle = makeRuntime(t, (root) => {
 		rmSync(join(root, 'server/drizzle'), { recursive: true, force: true })
@@ -790,6 +802,8 @@ function makeRuntime(t, mutate) {
 		'usr/bin/pip',
 		'usr/bin/browser',
 		'usr/bin/screen',
+		'usr/bin/beanshell',
+		'usr/lib/beanshell/beanshell.mjs',
 		'usr/lib/node_modules/npm/bin/npm-cli.js',
 		'pi/node_modules/@earendil-works/pi-coding-agent/dist/bundle/cli.js',
 		'usr/bin/linux-run',
@@ -820,6 +834,7 @@ function makeRuntime(t, mutate) {
 	write(join(runtimeRoot, 'usr/lib/libtermux-exec-direct-ld-preload.so'), 'bee-exec patched')
 	write(join(runtimeRoot, 'usr/lib/libtalloc.so.2'), 'talloc')
 	write(join(runtimeRoot, 'skills/android-runtime/SKILL.md'), '---\nname: android-runtime\n---\n')
+	write(join(runtimeRoot, 'skills/android-script/SKILL.md'), '---\nname: android-script\n---\n')
 	write(join(runtimeRoot, 'skills/android-browser/SKILL.md'), '---\nname: android-browser\n---\n')
 	write(join(runtimeRoot, 'usr/lib/libc++_shared.so'), 'lib')
 	write(join(runtimeRoot, 'usr/share/zoneinfo/UTC'), 'TZif')
