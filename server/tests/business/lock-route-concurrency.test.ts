@@ -274,3 +274,149 @@ describe('并发：上下文重置与关闭会话（改序为任务 → 会话�
     expect(rows.filter((row) => row.desiredState === 'active').length).toBeLessThanOrEqual(1)
   })
 })
+
+describe('并发：删库时的任务加锁顺序（ADR-004 任务按 id 升序）', () => {
+  /**
+   * repo/delete 逐个锁任务时按索引顺序（updatedAt）取锁，撤权是 `ORDER BY tasks.id`
+   * 一次批量锁。两边的任务集合重叠、方向相反时会 40P01（接口层 409 ObjectInUse）。
+   *
+   * 构造方式：任务 id 倒序插入（heap 顺序 = id 降序），updatedAt 也随 id 递减
+   * （索引顺序 = id 降序），所以不论走顺序扫描还是索引扫描，repo/delete 都是降序加锁。
+   */
+  it('repo/delete ↔ user/disable：30 轮都不出现 409 死锁', async () => {
+    const TASK_COUNT = 12
+    for (let round = 1; round <= 30; round += 1) {
+      const victim = await seedUser(`lock-repo-delete-${round}`)
+      const computerId = 9100 + round
+      const agentId = 9100 + round
+      const repoId = 20000 + round
+      const taskBase = 21000 + round * 100
+      await db.orm.insert(computers).values({
+        id: computerId,
+        ownerUserId: victim.id,
+        name: `Lock PC ${round}`,
+        instanceId: `lock-inst-${round}`,
+        tokenHash: computerTokenHash(`9100.${Buffer.alloc(32, 0x94).toString('base64url')}`),
+        createdAt: 1,
+        updatedAt: 1,
+      })
+      await db.orm.insert(agents).values({
+        id: agentId,
+        computerId,
+        name: `Lock Agent ${round}`,
+        runtimeType: 'claude',
+        createdAt: 1,
+        updatedAt: 1,
+      })
+      await db.orm.insert(repos).values({
+        id: repoId,
+        teamId: 1,
+        name: `Lock delete repo ${round}`,
+        repoType: 'git',
+        gitUrl: `git@example/delete${round}.git`,
+        createdAt: 1,
+        updatedAt: 1,
+      })
+      // 倒序插入 + updatedAt 随 id 递减：heap 顺序与索引顺序都是 id 降序。
+      const taskIds = Array.from(
+        { length: TASK_COUNT },
+        (_, index) => taskBase + TASK_COUNT - 1 - index,
+      )
+      await db.orm.insert(tasks).values(
+        taskIds.map((taskId) => ({
+          id: taskId,
+          teamId: 1,
+          repoId,
+          title: `Lock delete task ${taskId}`,
+          status: 'open',
+          agentIds: [agentId],
+          createdByUserId: A.id,
+          createdAt: 1,
+          updatedAt: 1_000_000 - taskId,
+        })),
+      )
+      const results = await Promise.all([
+        rpc('repo/delete', { id: repoId }, A.token),
+        rpc('user/disable', { id: victim.id, disabled: true }, A.token),
+      ])
+      const resultCodes = codes(results)
+      expect(resultCodes, `round ${round} 出现死锁：${JSON.stringify(resultCodes)}`).not.toContain(
+        'ObjectInUse',
+      )
+      expect(results[0]?.response.status, `round ${round} 删库失败`).toBe(200)
+      expect(results[1]?.response.status, `round ${round} 停用失败`).toBe(200)
+      const repo = await target.one<{ deletedAt: string | null }>(
+        `SELECT "deletedAt"::text AS "deletedAt" FROM "repos" WHERE "id"=${repoId}`,
+      )
+      expect(repo?.deletedAt, `round ${round} 库未删除`).not.toBeNull()
+    }
+  }, 120_000)
+
+  it('repo/update 换团队 ↔ user/disable：30 轮都不出现 409 死锁', async () => {
+    const TASK_COUNT = 12
+    for (let round = 1; round <= 30; round += 1) {
+      const victim = await seedUser(`lock-repo-move-${round}`)
+      const computerId = 9300 + round
+      const agentId = 9300 + round
+      const repoId = 30000 + round
+      const taskBase = 31000 + round * 100
+      await db.orm.insert(computers).values({
+        id: computerId,
+        ownerUserId: victim.id,
+        name: `Lock PC move ${round}`,
+        instanceId: `lock-inst-move-${round}`,
+        tokenHash: computerTokenHash(`9300.${Buffer.alloc(32, 0x95).toString('base64url')}`),
+        createdAt: 1,
+        updatedAt: 1,
+      })
+      await db.orm.insert(agents).values({
+        id: agentId,
+        computerId,
+        name: `Lock Agent move ${round}`,
+        runtimeType: 'claude',
+        createdAt: 1,
+        updatedAt: 1,
+      })
+      await db.orm.insert(repos).values({
+        id: repoId,
+        teamId: 1,
+        name: `Lock move repo ${round}`,
+        repoType: 'git',
+        gitUrl: `git@example/move${round}.git`,
+        createdAt: 1,
+        updatedAt: 1,
+      })
+      const taskIds = Array.from(
+        { length: TASK_COUNT },
+        (_, index) => taskBase + TASK_COUNT - 1 - index,
+      )
+      await db.orm.insert(tasks).values(
+        taskIds.map((taskId) => ({
+          id: taskId,
+          teamId: 1,
+          repoId,
+          title: `Lock move task ${taskId}`,
+          status: 'open',
+          agentIds: [agentId],
+          createdByUserId: A.id,
+          createdAt: 1,
+          updatedAt: 1_000_000 - taskId,
+        })),
+      )
+      const results = await Promise.all([
+        rpc('repo/update', { id: repoId, teamId: 100 }, A.token),
+        rpc('user/disable', { id: victim.id, disabled: true }, A.token),
+      ])
+      const resultCodes = codes(results)
+      expect(resultCodes, `round ${round} 出现死锁：${JSON.stringify(resultCodes)}`).not.toContain(
+        'ObjectInUse',
+      )
+      expect(results[0]?.response.status, `round ${round} 换团队失败`).toBe(200)
+      expect(results[1]?.response.status, `round ${round} 停用失败`).toBe(200)
+      const repo = await target.one<{ teamId: number }>(
+        `SELECT "teamId"::int AS "teamId" FROM "repos" WHERE "id"=${repoId}`,
+      )
+      expect(repo?.teamId, `round ${round} 库未换团队`).toBe(100)
+    }
+  }, 120_000)
+})

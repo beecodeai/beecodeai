@@ -631,6 +631,14 @@ const repoUpdate: RpcHandler = async (ctx, raw) => {
           .select({ id: tasks.id, title: tasks.title, ownerUserId: tasks.ownerUserId })
           .from(tasks)
           .where(and(eq(tasks.repoId, p.id), eq(tasks.status, 'open')))
+          .orderBy(asc(tasks.id))
+        // 先按 id 升序锁住该库的开放任务（ADR-004「任务 ↔ 任务按 id 升序」）：
+        // 下面的 `UPDATE tasks SET "teamId" = ...` 会按执行计划（updatedAt 索引）拿行锁，
+        // 与撤权/删 Agent 的 `ORDER BY tasks.id FOR UPDATE` 方向相反时会 40P01。
+        await lockTaskRows(
+          tx,
+          openTasks.map((task) => task.id),
+        )
         // 迁移的是该库全部任务（含已关闭）；openTasks 只用于负责人前置校验
         const [taskCountRow] = await tx
           .select({ count: sql<number>`count(*)::int` })
@@ -964,10 +972,14 @@ const repoDelete: RpcHandler = async (ctx, raw) => {
         .select({ id: tasks.id })
         .from(tasks)
         .where(and(eq(tasks.repoId, p.id), eq(tasks.status, 'open')))
-      for (const task of openTasks) {
-        await lockTaskRows(tx, [task.id])
-        await deleteTaskCredentials(tx, task.id, at)
-      }
+      // 一次按 id 升序锁全量任务（lockTaskRows 去重 + 升序）。逐个加锁会按索引顺序
+      // （idx_tasks_repo_status_updated_id 的 updatedAt）取锁，与撤权的
+      // `ORDER BY tasks.id FOR UPDATE` 方向相反，两边交错时 40P01。
+      await lockTaskRows(
+        tx,
+        openTasks.map((task) => task.id),
+      )
+      for (const task of openTasks) await deleteTaskCredentials(tx, task.id, at)
       for (const task of openTasks) {
         await closeTaskAndChainRecurring(tx, changes, task.id, at, author, true)
       }
