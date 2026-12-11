@@ -1,7 +1,7 @@
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   probeEngineLogin,
   readEngineCredential,
@@ -214,6 +214,77 @@ describe('engine credentials', () => {
       }
     } finally {
       process.env.PATH = originalPath
+    }
+  })
+
+  it('android：登录探测经登录 shell 的 exec 入口启动引擎，不直接 spawn 裸命令名', async () => {
+    const root = await makeHome()
+    const prefix = join(root, 'runtime/usr')
+    const home = join(root, 'home')
+    const argvLog = join(root, 'argv.log')
+    const bash = join(prefix, 'bin/bash')
+    const codex = join(home, '.local/bin/codex')
+    // 假登录 shell：把收到的 argv 原样记下来再退出，模拟「shell 换成目标程序」这一步。
+    await write(bash, '#!/bin/sh\nprintf \'%s\\n\' "$@" > "' + argvLog + '"\nexit 0\n')
+    await chmod(bash, 0o755)
+    await write(codex, '#!/bin/sh\nexit 0\n')
+    await chmod(codex, 0o755)
+
+    const previousPrefix = process.env.PREFIX
+    const previousHome = process.env.HOME
+    process.env.PREFIX = prefix
+    process.env.HOME = home
+    // daemon 跑在 ART 进程里，process.platform 就是 android（兼容层只对登录 shell 生效）。
+    const platform = vi.spyOn(process, 'platform', 'get').mockReturnValue('android')
+    try {
+      await expect(probeEngineLogin('codex')).resolves.toMatchObject({ ok: true })
+      const argv = (await readFile(argvLog, 'utf8')).trim().split('\n')
+      expect(argv).toEqual([
+        '-c',
+        'exec "$@"',
+        'beecodeai-external-product',
+        codex,
+        'exec',
+        '--skip-git-repo-check',
+        '--sandbox',
+        'read-only',
+        '--color',
+        'never',
+        '只回复 OK',
+      ])
+    } finally {
+      platform.mockRestore()
+      if (previousPrefix === undefined) delete process.env.PREFIX
+      else process.env.PREFIX = previousPrefix
+      if (previousHome === undefined) delete process.env.HOME
+      else process.env.HOME = previousHome
+    }
+  })
+
+  it('探测不到引擎时返回 Unknown（发现走登录 shell 的 command -v，不建探测目录）', async () => {
+    const root = await makeHome()
+    const prefix = join(root, 'runtime/usr')
+    const bash = join(prefix, 'bin/bash')
+    // 登录 shell 找不到命令时退出码非 0、无输出：探测应当返回 Unknown 而不是抛错。
+    await write(bash, '#!/bin/sh\nexit 1\n')
+    await chmod(bash, 0o755)
+
+    const previousPrefix = process.env.PREFIX
+    const previousHome = process.env.HOME
+    process.env.PREFIX = prefix
+    process.env.HOME = join(root, 'home')
+    const platform = vi.spyOn(process, 'platform', 'get').mockReturnValue('android')
+    try {
+      await expect(probeEngineLogin('claude')).resolves.toMatchObject({
+        ok: false,
+        code: 'Unknown',
+      })
+    } finally {
+      platform.mockRestore()
+      if (previousPrefix === undefined) delete process.env.PREFIX
+      else process.env.PREFIX = previousPrefix
+      if (previousHome === undefined) delete process.env.HOME
+      else process.env.HOME = previousHome
     }
   })
 

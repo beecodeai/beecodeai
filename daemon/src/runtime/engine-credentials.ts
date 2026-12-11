@@ -13,6 +13,10 @@ import { parse as parseToml } from 'smol-toml'
 import { parse as parseYaml } from 'yaml'
 import { createCodeBuddySdkLaunch, resolveCodeBuddyIdentity } from '../runtime/codebuddy/context'
 import { readCodeBuddyLoginState } from '../runtime/codebuddy/login-state'
+import {
+  buildExternalProductSpawnInvocation,
+  resolveExternalProductPath,
+} from '../runtime/external-product'
 import { parseModelWithContextWindow } from '../services/model-utils'
 import type { ManagedRuntimeType } from './managed-runtime-manifest'
 import { stripRuntimeProviderEnv } from './provider-env'
@@ -459,16 +463,23 @@ async function runProbe(
   timeoutMs = PROBE_TIMEOUT_MS,
 ): Promise<ProbeResult> {
   const started = Date.now()
-  const cwd = await mkdtemp(join(tmpdir(), 'beecodeai-probe-'))
   // 继承环境里的 provider 变量会让「只有 OAuth」的引擎拿别人的 Key 假通过；
   // ELECTRON_RUN_AS_NODE 会让 Electron 客户端被当成 Node 脚本静默退出。
   const env = stripRuntimeProviderEnv(process.env as Record<string, string>)
   delete env.ELECTRON_RUN_AS_NODE
+  // 与安装校验、Agent 运行同一条入口：Android 的 daemon 在 ART 进程里，兼容层只有登录 shell
+  // 能触发；用绝对路径而不是裸命令名（daemon 的 PATH 里没有 ~/.local/bin）。
+  // 发现用探测自己的环境（已去掉 provider 变量），和下面真正启动引擎的那份保持一致。
+  // 发现必须放在建临时目录之前：没装这个引擎时这里直接返回，不能留下没人清理的空目录。
+  const executable = await resolveExternalProductPath(command, { resolvedEnv: env })
+  if (!executable) return { ok: false, code: 'Unknown', latencyMs: Date.now() - started }
+  const invocation = buildExternalProductSpawnInvocation(process.platform, executable, args, env)
+  const cwd = await mkdtemp(join(tmpdir(), 'beecodeai-probe-'))
   let timedOut = false
   let stdout = ''
   let stderr = ''
   try {
-    const child = spawn(command, args, {
+    const child = spawn(invocation.executable, invocation.args, {
       cwd,
       env,
       stdio: ['ignore', 'pipe', 'pipe'],
@@ -492,6 +503,10 @@ async function runProbe(
     const latencyMs = Date.now() - started
     if (timedOut) return { ok: false, code: 'Timeout', latencyMs }
     if (exitCode === 0) return { ok: true, latencyMs }
+    // 126/127 = 兼容层/登录 shell 说「这个程序起不来」，不是引擎回的业务错误。
+    if (process.platform === 'android' && (exitCode === 126 || exitCode === 127)) {
+      return { ok: false, code: 'Unknown', latencyMs }
+    }
     return { ok: false, code: classifyProbeFailure(`${stdout}\n${stderr}`), latencyMs }
   } finally {
     await rm(cwd, { recursive: true, force: true }).catch(() => {
