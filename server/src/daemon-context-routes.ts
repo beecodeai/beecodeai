@@ -34,6 +34,7 @@ import {
   users,
   workfiles,
 } from './db/schema.js'
+import { gitIdentityForComputerOwner } from './device-git-identity.js'
 import { extractMentions } from './markdown-mentions.js'
 import { isPrivilegedExecutorByTask } from './privileged-executor.js'
 import { resolveRepoReadActorForUser } from './repo-visibility.js'
@@ -273,6 +274,13 @@ const context: RpcHandler = async (ctx, raw) => {
   const db = sql(ctx)
   await assertSessionComputer(ctx, p.sessionId)
   const authority = await sessionAuthority(db, p.sessionId)
+  // 设备 owner 的全局 git 提交身份：Daemon 在会话启动时只补缺失地写入，
+  // 与 Gitea 配置流程同一数据源。owner 行不存在时不下发。
+  const [gitOwner] = await db
+    .select({ displayName: users.displayName, account: users.account })
+    .from(users)
+    .where(eq(users.id, Number(authority.computer.ownerUserId)))
+    .limit(1)
   const ownerUserId =
     authority.task.ownerUserId === null || authority.task.ownerUserId === undefined
       ? null
@@ -363,6 +371,7 @@ const context: RpcHandler = async (ctx, raw) => {
     referencedRepos,
     agentMemory,
     credentialCatalog,
+    ...gitIdentityForComputerOwner(gitOwner),
   }
 }
 

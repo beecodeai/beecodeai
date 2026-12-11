@@ -18,6 +18,7 @@ import {
 } from '../services/context-reset-candidate'
 import { formatCredentialAvailableContext } from '../services/event-delivery-context'
 import type { FirstPromptContext } from '../services/event-first-prompt'
+import { ensureDeviceGitIdentity } from '../services/git-identity'
 import { startDriver } from '../services/runtime-session-factory'
 import { sessionStorePath, taskAgentCredentialsDir } from '../services/task-paths'
 import type { prepareWorkdir, prepareWorkdirForAgent } from '../services/workdir'
@@ -182,6 +183,12 @@ export function createSessionComposition(options: SessionCompositionOptions): {
         assertSessionCheckpointOwnership(options.db, {
           ...request,
           runtimeType: materialization.context.agent.runtimeType,
+        })
+        // 没有全局 git 身份的设备（安卓主机版新装等）在任务开始前补齐设备 owner 身份；
+        // 只补缺失、不覆盖，失败只记日志，不阻断会话。
+        await ensureDeviceGitIdentity({
+          name: materialization.context.gitUserName,
+          email: materialization.context.gitUserEmail,
         })
         const guard = getResourceGuard()
         const preparedWorkdir = await (options.prepareWorkdir ?? prepareExecutionWorkdir)(
