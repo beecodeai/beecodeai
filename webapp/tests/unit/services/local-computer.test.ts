@@ -142,6 +142,7 @@ describe('ensureLocalComputerAccess', () => {
       },
       daemon: { state: 'running', computerId: 3, serverUrl: 'http://192.168.1.10:9630' },
     })
+    mocks.getComputer.mockResolvedValue({ id: 3, lastSeenAt: 1_700_000_000_000 })
     localStorage.setItem('beecodeai.localComputerId:http://127.0.0.1:9630', '3')
 
     await ensureLocalComputerAccess('http://127.0.0.1:9630')
@@ -149,6 +150,27 @@ describe('ensureLocalComputerAccess', () => {
     expect(mocks.getComputer).toHaveBeenCalledWith({ id: 3 })
     expect(mocks.installConfig).not.toHaveBeenCalled()
     expect(mocks.connectDaemon).not.toHaveBeenCalled()
+  })
+
+  it('重新下发配置：服务端从未见过这台电脑（本机库被重建，令牌是旧的）', async () => {
+    mocks.isTauri.mockReturnValue(false)
+    mocks.hasLocalRuntime.mockReturnValue(true)
+    mocks.localStatus.mockResolvedValue({
+      server: {
+        state: 'running',
+        loopbackUrl: 'http://127.0.0.1:9630',
+        addresses: [{ url: 'http://192.168.1.10:9630', type: 'wifi' }],
+      },
+      daemon: { state: 'running', computerId: 3, serverUrl: 'http://192.168.1.10:9630' },
+    })
+    // 本地 daemon-config.json 还是旧库的令牌：computerId 对得上，但服务端从没收到过它的 enroll。
+    mocks.getComputer.mockResolvedValue({ id: 3, lastSeenAt: null })
+    localStorage.setItem('beecodeai.localComputerId:http://127.0.0.1:9630', '3')
+
+    await ensureLocalComputerAccess('http://127.0.0.1:9630')
+
+    expect(mocks.installConfig).toHaveBeenCalledWith({ id: 3 })
+    expect(mocks.connectDaemon).toHaveBeenCalledWith('beecodeai_cfg', 'server')
   })
 
   it('配置本机接入器时不把手机切成接入模式', async () => {

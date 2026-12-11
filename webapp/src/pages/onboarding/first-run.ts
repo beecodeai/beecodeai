@@ -25,19 +25,3 @@ export function shouldShowOnboarding(input: FirstRunInput): boolean {
     input.providerCount === 0
   )
 }
-
-/** 主机首跑/首跑数据未就绪时隐藏底部 tab；标准版/桌面不受影响。 */
-export function shouldHideTabBar(input: {
-  host: boolean
-  isHomePage: boolean
-  activeTab: string
-  firstRun: boolean
-  onboardingPending: boolean
-}): boolean {
-  return (
-    input.host &&
-    input.isHomePage &&
-    input.activeTab === 'tasks' &&
-    (input.firstRun || input.onboardingPending)
-  )
-}

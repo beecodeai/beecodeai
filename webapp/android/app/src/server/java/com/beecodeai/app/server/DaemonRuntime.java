@@ -177,6 +177,8 @@ final class DaemonRuntime {
         }
         try {
             DaemonConnection.Config config = DaemonConnection.decode(raw);
+            // 本机服务模式下接入器只连本机 Server：地址恒为回环（见 loopbackServerUrl）。
+            if (HostMode.SERVER.equals(HostMode.read(context))) config = loopbackConfig(config);
             String token = DaemonConnection.enroll(config);
             DaemonConfig.write(context, new DaemonConfig.Config(
                     config.serverUrl, config.computerId, token));
@@ -189,6 +191,23 @@ final class DaemonRuntime {
             notifyChanged();
             return false;
         }
+    }
+
+    /**
+     * 本机服务模式下接入器回连用的地址：恒为本机回环 + 当前 Server 端口。
+     *
+     * <p>不能用 PUBLIC_URL（局域网 / 热点 / VPN 地址）：接入器和 Server 在同一台手机里，
+     * 走公共地址要依赖那个网卡当下可用。蜂窝 + VPN（fake-ip 代理）、热点、换网都会让它失效，
+     * 表现是 enroll 发不出去、服务端永远「电脑未注册」。PUBLIC_URL 只给其他设备访问用。
+     */
+    private static String loopbackServerUrl() {
+        return "http://127.0.0.1:" + RuntimePorts.current().server;
+    }
+
+    /** 把配置里的 serverUrl 换成回环：只用于「接入本机服务器」这一种情况。 */
+    private static DaemonConnection.Config loopbackConfig(DaemonConnection.Config config) {
+        return new DaemonConnection.Config(
+                loopbackServerUrl(), config.computerId, config.enrollmentCode);
     }
 
     /**
@@ -256,8 +275,10 @@ final class DaemonRuntime {
             String token;
             try {
                 config = DaemonConnection.decode(code);
+                // host=server：接入器只连本机 Server，地址恒为回环（此时 HostMode 还是旧值，按参数判）。
+                if ("server".equals(host)) config = loopbackConfig(config);
                 prepared = DaemonConnection.prepare(config, code);
-                config = prepared.config;
+                config = "server".equals(host) ? loopbackConfig(prepared.config) : prepared.config;
                 token = DaemonConnection.enroll(config);
             } catch (DaemonConnection.Failure failure) {
                 throw new RuntimeContract.IpcException(RuntimeContract.FAILED, failure.getMessage());
@@ -326,14 +347,17 @@ final class DaemonRuntime {
         controller.maybeStopSupervisor();
     }
 
-    /** host=server 模式下，把配置的 serverUrl 对齐到当前 PUBLIC_URL。 */
+    /**
+     * host=server 模式下，把配置的 serverUrl 对齐到本机回环地址。
+     *
+     * <p>历史版本写的是 PUBLIC_URL（局域网 / VPN 地址），网络一变就回连不上；这里顺带把它归一到
+     * 回环，已经配过接入器的手机下次启动就能恢复，不需要用户重新接入。
+     */
     void syncServerUrl(File dataRoot, FileOutputStream log) {
         if (!HostMode.SERVER.equals(HostMode.read(context))) return;
         DaemonConfig.Config existing = DaemonConfig.read(context);
         if (existing == null) return;
-        String address = LocalAddresses.primary(context, RuntimePorts.current().server);
-        String expected = address == null
-                ? "http://127.0.0.1:" + RuntimePorts.current().server : address;
+        String expected = loopbackServerUrl();
         if (expected.equals(existing.serverUrl)) return;
         try {
             File configFile = DaemonConfig.file(context);

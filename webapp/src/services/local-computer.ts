@@ -1,3 +1,4 @@
+import type { Computer } from '@/lib/schemas/computers-api'
 import { getClient } from '@/services/agent-client'
 import { controlPlane, type LocalServerStatus } from '@/services/control-plane'
 import { hasLocalRuntime, localRuntime, resolveLocalServerUrl } from '@/services/local-runtime'
@@ -126,10 +127,11 @@ export async function ensureLocalComputerAccess(serverUrl: string): Promise<void
 
   const cacheKey = CACHE_PREFIX + new URL(serverUrl).origin
   let computerId = Number(localStorage.getItem(cacheKey)) || null
+  let computer: Computer | null = null
 
   if (computerId) {
     try {
-      await client.computer.get({ id: computerId })
+      computer = await client.computer.get({ id: computerId })
     } catch {
       computerId = null
       localStorage.removeItem(cacheKey)
@@ -142,8 +144,10 @@ export async function ensureLocalComputerAccess(serverUrl: string): Promise<void
 
   if (!computerId) {
     const computers = await client.computer.list()
-    if (computers.length === 1) computerId = computers[0]!.id
-    else if (computers.length === 0) {
+    if (computers.length === 1) {
+      computerId = computers[0]!.id
+      computer = computers[0]!
+    } else if (computers.length === 0) {
       const created = await client.computer.create({ name: '本机' })
       computerId = created.computerId
     } else {
@@ -151,15 +155,24 @@ export async function ensureLocalComputerAccess(serverUrl: string): Promise<void
     }
   }
 
+  if (computer === null) computer = await client.computer.get({ id: computerId }).catch(() => null)
+
   // 本机接入器已经配置到这台电脑和这个服务器时，不要重新下发配置：
   // 手机版的 connectDaemon 会先停掉运行中的接入器再起新的，而服务端在旧实例
   // 断开前会以 4409 拒绝新实例，升级后会出现「已配置但接入器离线」。
+  //
+  // 唯一的例外：服务端从未见过这台电脑（lastSeenAt 为空）。这时的「已配置」是假的——
+  // 本地 daemon-config.json 里的令牌不属于当前这个库（典型是数据库被重建），隧道会被
+  // 服务端拒掉，界面永远停在「电脑未注册」。必须重新下发配置换一次令牌才能恢复。
+  // 查不到电脑记录时不猜，按原来的「已配置」处理，避免网络抖动就把接入器重接一遍。
+  const seenByServer = computer === null || computer.lastSeenAt !== null
   const alreadyConfigured =
     hasLocalRuntime() &&
     target.configured &&
     target.computerId !== null &&
     target.computerId === computerId &&
-    target.configuredForThisServer === true
+    target.configuredForThisServer === true &&
+    seenByServer
   if (alreadyConfigured) {
     localStorage.setItem(cacheKey, String(computerId))
     return

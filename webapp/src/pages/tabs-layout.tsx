@@ -20,7 +20,7 @@ import { useCreateTaskStore } from '@/services/create-task-store'
 import { hasLocalRuntime } from '@/services/local-runtime'
 import { useProviderStore } from '@/services/provider-store'
 import { isTauri } from '@/utils/platform'
-import { shouldHideTabBar, shouldShowOnboarding } from './onboarding/first-run'
+import { shouldShowOnboarding } from './onboarding/first-run'
 import { useHostOnboardingRun } from './onboarding/host-onboarding-draft'
 import { OnboardingPage } from './onboarding/onboarding-page'
 import { Profile, type ProfileKey } from './profile'
@@ -118,13 +118,6 @@ export function TabsLayout({ children }: { children?: ReactNode }) {
     agentsError === null &&
     providersError === null &&
     !readOnly
-  const hostFirstRun = shouldHideTabBar({
-    host: hasLocalRuntime(),
-    isHomePage,
-    activeTab,
-    firstRun,
-    onboardingPending,
-  })
 
   // C 键唤起创建任务层：焦点在输入区、输入法组合、有修饰键、已有浮层时不触发。
   // 只在真正的桌面宽度（≥1024）或桌面壳里接管：768—1023 的窄窗口留给浏览器自己的快捷键。
@@ -219,7 +212,7 @@ export function TabsLayout({ children }: { children?: ReactNode }) {
         </div>
 
         {/* 手机底部 Tab — 仅首页显示；桌面由壳层 AppNav 承担，不渲染 */}
-        {!isTauri() && isHomePage && !hostFirstRun && (
+        {!isTauri() && isHomePage && (
           <nav
             data-testid="mobile-tab-bar"
             className="flex shrink-0 border-t border-border bg-background lg:hidden"
