@@ -359,6 +359,17 @@ describe('repo/create builtin_gitea', () => {
     const synced = await rpc('team/syncGiteaAccess', { teamId })
     expect(synced.response.status).toBe(200)
     expect([...(fake.repoTeams.get(fakeRepo.id) ?? [])]).not.toContain(teamA.id)
+
+    // 反向：库属于团队 B 但 Gitea 上掉挂载，团队同步会挂回去。
+    const teamBId = Number(teamB.id)
+    const teamBRow = [...fake.teams.values()].find(
+      (entry) => entry.name === giteaTeamName('另一团队', teamBId),
+    )
+    if (!teamBRow) throw new Error('team B missing in gitea')
+    fake.repoTeams.get(fakeRepo.id)?.delete(teamBRow.id)
+    const syncedB = await rpc('team/syncGiteaAccess', { teamId: teamBId })
+    expect(syncedB.response.status).toBe(200)
+    expect([...(fake.repoTeams.get(fakeRepo.id) ?? [])]).toContain(teamBRow.id)
   })
 
   it('basic tab 带未变化的 name 只改描述：不登记 outbox、不调 Gitea', async () => {
