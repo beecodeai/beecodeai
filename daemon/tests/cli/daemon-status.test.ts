@@ -251,6 +251,136 @@ describe('daemon status desktop section', () => {
   })
 })
 
+describe('daemon status (android host build)', () => {
+  const dataRoots: string[] = []
+  afterEach(() => {
+    vi.unstubAllEnvs()
+    for (const dir of dataRoots) rmSync(dir, { recursive: true, force: true })
+    dataRoots.length = 0
+  })
+
+  /** Android 数据根由宿主注入 BEECODEAI_DIR；getBeecodeaiDir() 读的是进程环境。 */
+  function prepareDataRoot(): string {
+    const dir = mkdtempSync(join(tmpdir(), 'bcai-android-'))
+    dataRoots.push(dir)
+    vi.stubEnv('BEECODEAI_DIR', dir)
+    return dir
+  }
+
+  function publishRuntimeState(dir: string, port: number, instanceId: string): void {
+    writeFileSync(
+      join(dir, 'daemon.runtime.json'),
+      JSON.stringify({ port, instanceId, pid: 7, buildId: 'build-android', startedAt: 0 }),
+    )
+  }
+
+  const androidStatusBody = {
+    instanceId: 'inst-1',
+    buildId: 'build-android',
+    sdkVersion: '0.3.241',
+    activeQueries: 0,
+    computerControl: { register: { state: 'registered' } },
+  }
+
+  it('reports the running daemon from the published runtime state', async () => {
+    const dir = prepareDataRoot()
+    publishRuntimeState(dir, 43210, 'inst-1')
+    const { result, requests } = await runWithJsonResponse(
+      ['daemon', 'status'],
+      androidStatusBody,
+      { env: { BEECODEAI_SESSION_CONTEXT: undefined }, platform: 'android' },
+    )
+
+    expect(requests[0].request.url).toBe('http://127.0.0.1:43210/api/daemon/status')
+    expect(result.stdout).toContain('接入器: 运行中')
+    expect(result.stdout).toContain('端口: 43210')
+    expect(result.stdout).toContain('构建: build-android')
+    expect(result.stdout).toContain('SDK 版本: 0.3.241')
+    expect(result.stdout).toContain('注册: 已注册')
+    expect(result.exitCode).toBe(0)
+  })
+
+  it('keeps the json contract of the local daemon status endpoint', async () => {
+    const dir = prepareDataRoot()
+    publishRuntimeState(dir, 43210, 'inst-1')
+    const { result } = await runWithJsonResponse(
+      ['daemon', 'status', '--json'],
+      androidStatusBody,
+      { env: { BEECODEAI_SESSION_CONTEXT: undefined }, platform: 'android' },
+    )
+
+    const data = JSON.parse(result.stdout) as {
+      active: boolean
+      port: number
+      buildId: string
+      computerControl: { register: { state: string } }
+    }
+    expect(data).toMatchObject({
+      active: true,
+      port: 43210,
+      buildId: 'build-android',
+      computerControl: { register: { state: 'registered' } },
+    })
+  })
+
+  it('reports a missing runtime state without probing', async () => {
+    prepareDataRoot()
+    const { result, requests } = await runWithJsonResponse(
+      ['daemon', 'status'],
+      {},
+      { env: { BEECODEAI_SESSION_CONTEXT: undefined }, platform: 'android' },
+    )
+
+    expect(requests).toEqual([])
+    expect(result.stdout).toContain('接入器: 未运行')
+    expect(result.stdout).toContain('运行端口未发布')
+    expect(result.exitCode).toBe(0)
+  })
+
+  it('honours an explicit --port and ignores the published file', async () => {
+    const dir = prepareDataRoot()
+    publishRuntimeState(dir, 43210, 'inst-current')
+    const { result, requests } = await runWithJsonResponse(
+      ['daemon', 'status', '--port', '45555'],
+      { instanceId: 'inst-old', buildId: 'build-explicit' },
+      { env: { BEECODEAI_SESSION_CONTEXT: undefined }, platform: 'android' },
+    )
+
+    expect(requests[0].request.url).toBe('http://127.0.0.1:45555/api/daemon/status')
+    expect(result.stdout).toContain('构建: build-explicit')
+    expect(result.stdout).not.toContain('运行端口已过期')
+  })
+
+  it('reports a stale published port instead of a wrong daemon', async () => {
+    const dir = prepareDataRoot()
+    publishRuntimeState(dir, 43210, 'inst-current')
+    const { result } = await runWithJsonResponse(
+      ['daemon', 'status'],
+      { instanceId: 'inst-old', buildId: 'build-old' },
+      { env: { BEECODEAI_SESSION_CONTEXT: undefined }, platform: 'android' },
+    )
+
+    expect(result.stdout).toContain('运行端口已过期')
+    expect(result.stdout).not.toContain('构建: build-old')
+  })
+
+  it.each(['install', 'uninstall', 'start', 'stop', 'restart', 'logs'])(
+    'rejects the %s command with a client-hosted hint',
+    async (command) => {
+      const { result } = await runWithJsonResponse(
+        ['daemon', command],
+        {},
+        { env: { BEECODEAI_SESSION_CONTEXT: undefined }, platform: 'android' },
+      )
+
+      expect(result.stderr).toContain('Android 主机版由客户端托管接入器')
+      expect(result.stderr).toContain('beecodeai daemon status')
+      expect(result.stderr).not.toContain('~/.beecodeai-')
+      expect(result.exitCode).toBe(1)
+    },
+  )
+})
+
 describe('daemon logs host tailing', () => {
   it('tails both the daemon and host systemd units', async () => {
     const execFile = vi.mocked(execFileSync)

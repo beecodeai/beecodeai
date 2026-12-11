@@ -1,14 +1,23 @@
 /**
- * daemon status 子命令 — 三平台状态采集与人类可读输出。
+ * daemon status 子命令 — 各平台状态采集与人类可读输出。
  *
  * 来源：原 commands/daemon.ts 行 319–410（humanize/enrich）、1282–1454（status 注册链）；纯搬移，未改行为。
  * 配合：daemon-platform-*.ts（平台接线）、daemon-install-artifacts.ts（配置路径）、shared.ts（运行期发布文件）。
+ *
+ * Android 没有部署代号与系统服务：接入器跑在 App 进程里，数据根由宿主注入 BEECODEAI_DIR。
+ * 该分支只读本机发布的 daemon.runtime.json 并用 /api/daemon/status 核对，不经过 getDeployment()。
  */
 import { execSync } from 'node:child_process'
 import { homedir } from 'node:os'
 import type { Command } from 'commander'
 import { type ComputerConfigRead, readComputerConfig } from '../../computer/config'
-import { getDeployment, getDeploymentDir, linuxServiceName } from '../../env-config'
+import { daemonRuntimeStatePath, readDaemonRuntimeState } from '../../daemon-runtime-state'
+import {
+  getBeecodeaiDir,
+  getDeployment,
+  getDeploymentDir,
+  linuxServiceName,
+} from '../../env-config'
 import { installConfigPath } from '../daemon-install-artifacts'
 import { installedMacOSTarget, macOSInstallService } from '../daemon-platform-macos'
 import { windowsDaemonService, windowsDeployment } from '../daemon-platform-windows'
@@ -116,6 +125,74 @@ export function humanizeLinuxDaemonStatus(data: Record<string, unknown>): string
 }
 
 /**
+ * Android 主机版 `daemon status` 人类可读输出。
+ *
+ * 接入器由客户端进程托管，没有系统服务与桌面端：只报本机接入器自身的事实。
+ */
+export function humanizeAndroidDaemonStatus(data: Record<string, unknown>): string[] {
+  const lines = [`接入器: ${data.active ? '运行中' : '未运行'}`]
+  const port = data.port
+  if (port !== undefined) lines.push(`端口: ${port}`)
+  if (data.active) {
+    lines.push(
+      `构建: ${typeof data.buildId === 'string' && data.buildId ? data.buildId : '开发构建'}`,
+    )
+    if (data.sdkVersion !== undefined) lines.push(`SDK 版本: ${data.sdkVersion}`)
+    if (data.activeQueries !== undefined) lines.push(`活跃查询: ${data.activeQueries}`)
+    const register = (data.computerControl as { register?: { state?: unknown } } | undefined)
+      ?.register
+    if (register) lines.push(`注册: ${register.state === 'registered' ? '已注册' : '未注册'}`)
+  }
+  const psi = (data.resourceMonitor as { psi?: Record<string, unknown> } | undefined)?.psi
+  if (psi) lines.push(`PSI 健康: memory=${psi.memory ?? 'unknown'} io=${psi.io ?? 'unknown'}`)
+  if (typeof data.port_error === 'string') lines.push(`端口: ${data.port_error}`)
+  if (typeof data.http_error === 'string') lines.push(`HTTP: ${data.http_error}`)
+  if (typeof data.httpStatus === 'number') lines.push(`HTTP 状态: ${data.httpStatus}`)
+  return lines
+}
+
+/**
+ * Android 本机接入器状态：数据根由 App 注入（BEECODEAI_DIR），端口取自运行期发布文件；
+ * 显式 `--port` 优先且不读发布文件。探测成功才认为「运行中」，并核对 `instanceId`
+ * 避免把过期实例的端口当成当前接入器。
+ */
+export async function collectAndroidDaemonStatus(
+  explicitPort: number | undefined,
+  fetchImpl: (input: string | URL | Request, init?: RequestInit) => Promise<Response>,
+  dataDir: string = getBeecodeaiDir(),
+): Promise<Record<string, unknown>> {
+  const published =
+    explicitPort === undefined ? readDaemonRuntimeState(daemonRuntimeStatePath(dataDir)) : null
+  const port = explicitPort ?? published?.port
+  const status: Record<string, unknown> = { active: false }
+  if (port === undefined) {
+    status.port_error = '运行端口未发布（daemon.runtime.json 不存在）'
+    return status
+  }
+  status.port = port
+  try {
+    const response = await fetchImpl(`http://127.0.0.1:${port}/api/daemon/status`, {
+      signal: AbortSignal.timeout(3000),
+    })
+    if (!response.ok) {
+      status.httpStatus = response.status
+      return status
+    }
+    const body = (await response.json()) as Record<string, unknown>
+    if (published && body.instanceId !== published.instanceId) {
+      status.port_error = '运行端口已过期（instanceId 不匹配）'
+      return status
+    }
+    Object.assign(status, body)
+    status.active = true
+    return status
+  } catch {
+    status.http_error = `无法连接接入器 (端口 ${port})`
+    return status
+  }
+}
+
+/**
  * 显式 `--port` 优先：给出时绝不读发布文件，避免过期 `daemon.runtime.json`
  * （旧 instanceId）打败显式逃生门。只有未显式给端口时才读本部署发布文件。
  */
@@ -138,9 +215,18 @@ export function registerDaemonStatusCommand(daemon: Command, services: CliComman
     .description('查看接入器状态')
     .option('--port <port>', '显式端口；缺省读本部署 daemon.runtime.json')
     .action(async (opts: { port?: string }) => {
+      const explicitPort = parseDeploymentPort(opts.port)
+      if (runtime.platform === 'android') {
+        const statusData = await collectAndroidDaemonStatus(explicitPort, fetchImpl)
+        output(statusData, (data) => {
+          for (const line of humanizeAndroidDaemonStatus(data as Record<string, unknown>)) {
+            write(line)
+          }
+        })
+        return
+      }
       const deployment =
         runtime.platform === 'win32' ? windowsDeployment(runtime.env) : getDeployment()
-      const explicitPort = parseDeploymentPort(opts.port)
       if (runtime.platform === 'win32') {
         const statusData = await windowsDaemonService(deployment, undefined, runtime.fetch).status({
           explicitPort,

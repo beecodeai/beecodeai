@@ -4,7 +4,7 @@ Daemon 使用对应平台独立制品部署。构建使用现有 `bun deploy/bui
 
 Linux/macOS 使用对应平台的裸制品：daemon 为 `beecodeai-linux-x64` / `beecodeai-linux-arm64` / `beecodeai-macos-x64` / `beecodeai-macos-arm64`，桌面端为 `beecodeai-desktop-linux-x64` / `beecodeai-desktop-linux-arm64` / `beecodeai-desktop-macos-x64` / `beecodeai-desktop-macos-arm64`。把 daemon 与桌面端放到同一目录并命名为 `beecodeai` 与 `beecodeai-desktop`。直接从发布目录运行 `daemon install` 时，桌面端二进制解析顺序为：`--desktop-executable` → `BEECODEAI_DESKTOP_BINARY` → 与 `beecodeai` 同目录的 `beecodeai-desktop` → 已安装且 Build ID 与本次发布一致的 `/usr/local/libexec/beecodeai-desktop-<代号>/beecodeai-desktop`；都取不到时明确失败，不静默复用旧副本。
 
-所有平台使用同一 CLI 操作语义：
+Linux / macOS / Windows 使用同一 CLI 操作语义（Android 主机版见「Android 主机版」一节）：
 
 ```text
 beecodeai daemon install --deployment <代号> [--config <beecodeai_配置码>] [--port <端口>]
@@ -14,6 +14,13 @@ beecodeai daemon logs [-n N] [-f]
 ```
 
 CLI 会按平台选择 systemd、system LaunchDaemon 或 Windows Scheduled Task backend；服务名和日志位置由平台实现决定，不要在手册中复制另一套控制命令。
+
+## Android 主机版
+
+Android 主机版把 Server 与接入器跑在 App 进程里（libbun），没有部署代号，也没有 systemd / launchd / 计划任务，更没有 `~/.beecodeai-<代号>/`：
+
+- `beecodeai daemon status [--json]` 可用：数据根由 App 通过 `BEECODEAI_DIR` 注入，端口取自 `<数据根>/daemon.runtime.json`，再请求本机 `/api/daemon/status` 核对实例；`--port` 是显式逃生门。
+- `daemon install|uninstall|start|stop|restart|logs` 不适用：接入器由客户端进程托管，命令会直接返回这条说明，不提供系统服务操作。
 
 ## 平台启动、运行身份与安装权限
 
