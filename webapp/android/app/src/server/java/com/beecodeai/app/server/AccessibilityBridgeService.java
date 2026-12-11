@@ -5,6 +5,7 @@ import android.accessibilityservice.GestureDescription;
 import android.graphics.Path;
 import android.app.Service;
 import android.content.Intent;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.IBinder;
 import android.view.accessibility.AccessibilityNodeInfo;
@@ -76,6 +77,9 @@ public final class AccessibilityBridgeService extends Service {
             if (strokes == null || strokes.isEmpty()) return false;
             try {
                 GestureDescription.Builder builder = new GestureDescription.Builder();
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    builder.setDisplayId(gesture.getInt("displayId", 0));
+                }
                 for (Bundle item : strokes) {
                     if (item == null) continue;
                     float[] points = item.getFloatArray("points");

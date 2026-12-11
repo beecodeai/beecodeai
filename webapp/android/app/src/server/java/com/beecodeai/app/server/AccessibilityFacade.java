@@ -3,6 +3,7 @@ package com.beecodeai.app.server;
 import android.accessibilityservice.AccessibilityServiceInfo;
 import android.accessibilityservice.GestureDescription;
 import android.graphics.Path;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.RemoteException;
 import android.view.accessibility.AccessibilityNodeInfo;
@@ -65,12 +66,16 @@ public final class AccessibilityFacade {
         if (strokes.isEmpty()) return false;
         Bundle wire = new Bundle();
         wire.putParcelableArrayList("strokes", strokes);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            wire.putInt("displayId", gesture.getDisplayId());
+        }
         return bridge.dispatchGesture(wire);
     }
 
     private static float[] sample(Path path) {
         if (path == null) return null;
         try {
+            // 0.5px 误差把曲线采成折线；每条 stroke 只取一个 contour。
             float[] approximate = path.approximate(0.5f);
             if (approximate == null || approximate.length < 3) return null;
             float[] points = new float[approximate.length - 1];
