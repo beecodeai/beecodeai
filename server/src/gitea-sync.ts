@@ -11,8 +11,13 @@ import {
   probeGiteaOrg,
 } from './gitea-org.js'
 import * as gitea from './gitea-repo.js'
+import { writeRepoGiteaMapping } from './gitea-repo-mapping.js'
 import { enqueueGiteaSync, readGiteaSyncRevision, settleGiteaSync } from './gitea-sync-outbox.js'
-import { teamMemberUserIds } from './repo-visibility.js'
+import {
+  loadDesiredMembers,
+  type MemberReconcile,
+  reconcileTeamMembers,
+} from './gitea-team-members.js'
 import type { HandlerCtx } from './rpc.js'
 import type { SecretBox } from './secret-box.js'
 import { giteaRepoName, giteaTeamName } from './slug-name.js'
@@ -120,7 +125,8 @@ async function adoptExistingRepo(
       'gitea_name_conflict',
       gitea.GITEA_REPO_MESSAGES.nameConflict(found.name, 'repo'),
     )
-  if (found.name !== targetRepoName) return await gitea.renameRepo(ctx, found.name, targetRepoName)
+  if (found.name !== targetRepoName)
+    return await gitea.renameRepo(ctx, found.name, targetRepoName, found.id)
   return found
 }
 
@@ -232,7 +238,7 @@ export async function syncRepo(
     if (existing) {
       let current = existing
       if (current.name !== targetRepoName)
-        current = await gitea.renameRepo(ctx, current.name, targetRepoName)
+        current = await gitea.renameRepo(ctx, current.name, targetRepoName, current.id)
       repoName = current.name
       repoDefaultBranch = current.defaultBranch
       repoEmpty = current.empty
@@ -272,7 +278,7 @@ export async function syncRepo(
     }
 
     // ── 4. 挂当前团队；换团队时先挂新、再移旧 ──
-    await gitea.attachRepoToTeam(ctx, giteaTeamId, repoName)
+    await gitea.attachRepoToTeam(ctx, giteaTeamId, repoName, giteaRepoId)
     if (options.detachOtherTeams) await detachOtherMappedTeams(orm, ctx, repoName, giteaTeamId)
 
     // ── 5. 负责人先于 gitUrl，避免「页面正常但负责人进不去」 ──
@@ -281,44 +287,31 @@ export async function syncRepo(
     if (ownerUsername) await gitea.addTeamMember(ctx, giteaTeamId, ownerUsername)
     else pending.add(ownerUserId)
 
-    const branchToWrite =
-      row.repo.gitUrl === null || recreated
-        ? branchOf(repoDefaultBranch)
-        : branchOf(row.repo.branch)
+    const branchToWrite = branchOf(
+      row.repo.gitUrl === null || recreated ? repoDefaultBranch : row.repo.branch,
+    )
     const gitUrl = `${ctx.baseUrl}/${config.orgName}/${repoName}.git`
-    await orm
-      .update(repos)
-      .set({
-        giteaRepoId,
-        giteaRepoName: repoName,
-        branch: branchToWrite,
-        gitUrl,
-        giteaSyncError: null,
-        updatedAt: nowMs(),
-      })
-      .where(eq(repos.id, repoId))
-
-    // ── 6. 其余成员 ──
-    const memberIds = [...(await teamMemberUserIds(orm, Number(row.team.id)))]
-    const others = memberIds.filter((id) => id !== ownerUserId)
-    if (others.length > 0) {
-      const existingLogins = await gitea.listTeamMemberLogins(ctx, giteaTeamId)
-      for (const userId of others) {
-        if (gitea.remainingMs(options.deadline) <= 0)
-          throw new gitea.GiteaRepoError(
-            'gitea_unreachable',
-            gitea.GITEA_REPO_MESSAGES.timeout,
-            '成员同步超时',
-          )
-        const username = await gitea.resolveGiteaUsername(ctx, userId)
-        if (!username) {
-          pending.add(userId)
-          continue
-        }
-        if (existingLogins.has(username.toLowerCase())) continue
-        await gitea.addTeamMember(ctx, giteaTeamId, username)
-      }
+    const written = await writeRepoGiteaMapping(orm, {
+      repoId,
+      expectedName: existing === null ? String(row.repo.name) : null,
+      giteaRepoId,
+      giteaRepoName: repoName,
+      branch: branchToWrite,
+      gitUrl,
+      now: nowMs(),
+    })
+    if (!written) {
+      // 库在收敛期间被删：撤销刚建/刚接管的远端仓库，避免无映射孤儿（按 id 校验，防 ABA）。
+      await compensateOrphanRepo(ctx, giteaRepoId, repoName, giteaTeamId)
+      return { errorCode: null, pendingUserIds: [...pending] }
     }
+    // ── 6. 其余成员：按 DB 当前集合「加缺失、删多余」，与团队收敛共用一份实现 ──
+    const desired = await loadDesiredMembers(orm, Number(row.team.id))
+    const memberResult: MemberReconcile = { pendingLogins: [], membersAdded: 0, membersRemoved: 0 }
+    const memberFailures: gitea.GiteaRepoError[] = []
+    await reconcileTeamMembers(ctx, giteaTeamId, desired, memberResult, memberFailures)
+    for (const item of memberResult.pendingLogins) pending.add(item.userId)
+    if (memberFailures.length > 0) throw memberFailures[0] as gitea.GiteaRepoError
 
     await convergeLiveCollaborators(ctx, repoName, ownerUserId)
 
@@ -328,18 +321,16 @@ export async function syncRepo(
       const auditCtx = options.audit.ctx
       // 最终状态（映射 + gitUrl + 清 error）与成功审计同事务；成员已在上一步同步完，
       // 不放进事务，避免把网络调用包进 DB 事务。
-      await orm.transaction(async (tx) => {
-        await tx
-          .update(repos)
-          .set({
-            giteaRepoId,
-            giteaRepoName: repoName,
-            branch: branchToWrite,
-            gitUrl,
-            giteaSyncError: null,
-            updatedAt: nowMs(),
-          })
-          .where(eq(repos.id, repoId))
+      const mappingWritten = await orm.transaction(async (tx) => {
+        const written = await writeRepoGiteaMapping(tx, {
+          repoId,
+          expectedName: existing === null ? String(row.repo.name) : null,
+          giteaRepoId,
+          giteaRepoName: repoName,
+          branch: branchToWrite,
+          gitUrl,
+          now: nowMs(),
+        })
         await recordAudit(tx, {
           action: 'repo/provision',
           targetType: 'repo',
@@ -357,7 +348,12 @@ export async function syncRepo(
           sourceIp: auditCtx.sourceIp ?? null,
           requestId: auditCtx.requestId,
         })
+        return written
       })
+      if (!mappingWritten) {
+        await compensateOrphanRepo(ctx, giteaRepoId, repoName, giteaTeamId)
+        return { errorCode: null, pendingUserIds: [...pending] }
+      }
     }
 
     if (options.settleOutbox !== false && outboxRevision !== null)
@@ -417,6 +413,23 @@ export async function preflightBuiltinGitea(
     (status.reason === 'token-rejected' || status.reason === 'not-admin')
   )
     throw giteaOrgErrorFor(status)
+}
+
+/** 库已被并发删除时，按远端 id 校验后把它从团队摘掉并归档，避免留下无映射孤儿仓库。 */
+async function compensateOrphanRepo(
+  ctx: gitea.GiteaCallContext,
+  remoteId: number,
+  remoteName: string,
+  teamId: number,
+): Promise<void> {
+  try {
+    const found = await gitea.getRepoById(ctx, remoteId)
+    if (!found || found.name !== remoteName) return
+    await gitea.detachRepoFromTeam(ctx, teamId, remoteName)
+    await gitea.archiveRepo(ctx, remoteName)
+  } catch (error) {
+    console.warn('[gitea] 删除竞态补偿失败', { remoteId, remoteName, error })
+  }
 }
 
 /** 活库协作者收敛：负责人 admin，其他协作者全部删除；负责人没账号时只清其他人。 */

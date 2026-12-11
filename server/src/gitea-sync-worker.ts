@@ -1,7 +1,8 @@
 import type { ServerOrm } from './db/database.js'
 import { isGiteaConfigured, readGiteaOrgConfig } from './gitea-config.js'
-import { convergeComputer, convergeRepoRow, convergeTeam, convergeUser } from './gitea-converge.js'
-import { GITEA_SYNC_BUDGET_MS } from './gitea-repo.js'
+import { convergeComputer, convergeUser } from './gitea-converge.js'
+import { convergeRepoNow, convergeTeamNow } from './gitea-converge-runner.js'
+import { GITEA_SYNC_BUDGET_MS, GiteaRepoError } from './gitea-repo.js'
 import {
   claimNextGiteaSync,
   failGiteaSync,
@@ -145,12 +146,24 @@ export class GiteaSyncWorker {
         case 'computer':
           await convergeComputer(this.orm, this.box, targetId)
           break
-        case 'team':
-          await convergeTeam(this.orm, this.box, targetId)
+        case 'team': {
+          const teamResult = await convergeTeamNow(this.orm, this.box, targetId, {
+            deadline,
+            createTeam: true,
+          })
+          if (teamResult.error)
+            throw new GiteaRepoError(teamResult.error.code, teamResult.error.message)
           break
-        case 'repo':
-          await convergeRepoRow(this.orm, this.box, targetId, deadline)
+        }
+        case 'repo': {
+          const repoResult = await convergeRepoNow(this.orm, this.box, targetId, { deadline })
+          if (repoResult.errorCode)
+            throw new GiteaRepoError(
+              repoResult.errorCode,
+              repoResult.errorMessage ?? 'Gitea 同步失败，请稍后重试。',
+            )
           break
+        }
         default:
           throw new Error(`unknown target kind: ${String(row.targetKind)}`)
       }

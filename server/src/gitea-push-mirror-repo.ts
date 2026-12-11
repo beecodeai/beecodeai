@@ -21,7 +21,7 @@ import {
 import { loadMirrorRepo, type MirrorRepo, withRepoMirrorLock } from './gitea-push-mirror-lock.js'
 import { validatePushMirrorUrl } from './gitea-push-mirror-mapping.js'
 import { buildView, triggerSync } from './gitea-push-mirror-sync.js'
-import { getRepoByName } from './gitea-repo.js'
+import { type GiteaRepo, getRepoById, getRepoByName } from './gitea-repo.js'
 import { RpcError } from './rpc.js'
 import type { SecretBox } from './secret-box.js'
 
@@ -61,6 +61,19 @@ async function writeMirrorAudit(
   }
 }
 
+/**
+ * 按 id 定位镜像所属仓库：改名并发时按旧名查会 404，映射过的库以 giteaRepoId 为准。
+ * 只有从未映射过的行才退回按名查。
+ */
+async function resolveMirrorRepo(
+  ctx: Parameters<typeof getRepoById>[0],
+  repo: { giteaRepoId: number | null; giteaRepoName: string | null },
+): Promise<GiteaRepo | null> {
+  if (repo.giteaRepoId !== null) return await getRepoById(ctx, Number(repo.giteaRepoId))
+  if (repo.giteaRepoName === null) return null
+  return await getRepoByName(ctx, String(repo.giteaRepoName))
+}
+
 // ── RPC 入口 ──
 
 export async function readRepoPushMirrorView(params: {
@@ -76,7 +89,7 @@ export async function readRepoPushMirrorView(params: {
     Date.now() + GITEA_PUSH_MIRROR_BUDGET_MS,
   )
   try {
-    const found = await getRepoByName(ctx, String(params.repo.giteaRepoName))
+    const found = await resolveMirrorRepo(ctx, params.repo)
     // Gitea 仓不存在：正常返回 repoMissing，其它页签不受影响。
     if (!found) return buildView(repoId, true, false, [])
     const mirrors = await listMirrorsOrDisabled(ctx, found.name)
@@ -116,10 +129,14 @@ export async function addRepoPushMirror(params: {
       params.box,
       Date.now() + GITEA_PUSH_MIRROR_BUDGET_MS,
     )
-    const found = await getRepoByName(ctx, String(repo.giteaRepoName))
-    if (!found) throw repoMissing('添加前按名查询返回 404')
+    const found = await resolveMirrorRepo(ctx, repo)
+    if (!found) throw repoMissing('添加前按 id/名查询返回 404')
     if (found.archived) throw archived()
     const existing = await listMirrorsOrDisabled(ctx, found.name)
+    // 顺序重复添加：同一 URL 已存在就按已达成返回，不再建第二条。
+    const duplicate = existing.find((mirror) => mirror.remoteAddress === url)
+    if (duplicate !== undefined)
+      return { repo, mirrors: existing, createdRemoteName: duplicate.remoteName, duplicate: true }
     const created = await createGiteaPushMirror(ctx, found.name, {
       url,
       username,
@@ -143,21 +160,22 @@ export async function addRepoPushMirror(params: {
         console.error('[gitea] push mirror 创建后补拉列表失败', { repoId: repo.id, error })
       }
     }
-    return { repo, mirrors, createdRemoteName }
+    return { repo, mirrors, createdRemoteName, duplicate: false }
   })
 
-  await writeMirrorAudit(params.orm, {
-    action: 'repo/pushMirrorAdd',
-    repo: added.repo,
-    audit: params.audit,
-    before: null,
-    after: {
-      url,
-      // 拿不到 remote_name 时留空串，不猜；审计照样记录这次添加。
-      remoteName: added.createdRemoteName ?? '',
-      username,
-    },
-  })
+  if (!added.duplicate)
+    await writeMirrorAudit(params.orm, {
+      action: 'repo/pushMirrorAdd',
+      repo: added.repo,
+      audit: params.audit,
+      before: null,
+      after: {
+        url,
+        // 拿不到 remote_name 时留空串，不猜；审计照样记录这次添加。
+        remoteName: added.createdRemoteName ?? '',
+        username,
+      },
+    })
   // 后台触发一次同步全部；已有任务在跑就排队，当前结束后再跑一次。
   triggerSync(params.orm, params.box, Number(added.repo.id))
   return buildView(Number(added.repo.id), false, false, added.mirrors)
@@ -183,7 +201,7 @@ export async function deleteRepoPushMirror(params: {
       params.box,
       Date.now() + GITEA_PUSH_MIRROR_BUDGET_MS,
     )
-    const found = await getRepoByName(ctx, String(repo.giteaRepoName))
+    const found = await resolveMirrorRepo(ctx, repo)
     if (!found) return { repo, repoMissing: true, archived: false, target: null, mirrors: [] }
     const mirrors = await listMirrorsOrDisabled(ctx, found.name)
     const target = mirrors.find((mirror) => mirror.remoteName === params.remoteName) ?? null
@@ -221,8 +239,8 @@ export async function startRepoPushMirrorSync(params: {
     Date.now() + GITEA_PUSH_MIRROR_BUDGET_MS,
   )
   try {
-    const found = await getRepoByName(ctx, String(params.repo.giteaRepoName))
-    if (!found) throw repoMissing('同步前按名查询返回 404')
+    const found = await resolveMirrorRepo(ctx, params.repo)
+    if (!found) throw repoMissing('同步前按 id/名查询返回 404')
     if (found.archived) throw archived()
     const mirrors = await listMirrorsOrDisabled(ctx, found.name)
     if (mirrors.length === 0) throw notConfigured()
