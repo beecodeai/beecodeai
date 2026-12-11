@@ -66,7 +66,6 @@ final class DatabaseRuntime {
                 // 本次进程的起点：重绑后按新进程重新计启动宽限，不拿上一轮的基线判死。
                 startedAt = System.currentTimeMillis();
                 RuntimeState.setDatabase(RuntimeState.DATABASE_UP);
-                RuntimeState.setDatabaseExitCode(-1);
                 RuntimeLog.append(context, "db connected pid=" + pid);
                 if (events != null) events.onRecovered(DatabaseRuntime.this);
             }
@@ -87,6 +86,16 @@ final class DatabaseRuntime {
                 if (events != null) events.onUnavailable(DatabaseRuntime.this);
             }
         });
+    }
+
+    /** 绑定还在（含正在重拉）：重启时用它判断「进程是不是真的起不来了」。 */
+    boolean isBound() {
+        return process.isBound();
+    }
+
+    /** 正在等系统重连：这段时间进程暂时不在，但不是失败。 */
+    boolean isRebinding() {
+        return process.isRebinding();
     }
 
     /** 启动主数据库；heartbeat=false 时用于备份（不写心跳，不污染主看护）。 */
@@ -122,7 +131,6 @@ final class DatabaseRuntime {
                         new File(root, "usr/lib/libbunhost.so").getAbsolutePath())
                 .putExtra(LibbunVmService.EXTRA_LIB, new File(root, "usr/lib/libbun.so").getAbsolutePath());
         RuntimeState.setDatabase(RuntimeState.DATABASE_UP);
-        RuntimeState.setDatabaseExitCode(-1);
         boolean bound = process.bind(intent);
         if (!bound) RuntimeState.setDatabase(RuntimeState.DATABASE_DOWN);
         RuntimeLog.write(log, "pglite started (libbun), data=" + dataDir.getAbsolutePath());

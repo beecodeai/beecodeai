@@ -33,7 +33,6 @@ final class RuntimeState {
     private static volatile int daemonComputerId = -1;
     private static volatile long daemonStartedAt;
     private static volatile String databaseState = DATABASE_UNKNOWN;
-    private static volatile int databaseExitCode = -1;
     private static volatile boolean searchDown;
     /** 部署引导码：只给 bootstrap 页自动填入，不在控制面常显。 */
     static volatile String bootstrapCode = null;
@@ -68,7 +67,6 @@ final class RuntimeState {
         serverState = SERVER_IDLE;
         serverDetail = "";
         databaseState = DATABASE_UNKNOWN;
-        databaseExitCode = -1;
         searchDown = false;
     }
 
@@ -119,14 +117,6 @@ final class RuntimeState {
 
     static void setDatabase(String state) {
         databaseState = state;
-    }
-
-    static int databaseExitCode() {
-        return databaseExitCode;
-    }
-
-    static void setDatabaseExitCode(int code) {
-        databaseExitCode = code;
     }
 
     static boolean searchDown() {
@@ -186,7 +176,6 @@ final class RuntimeState {
         daemonComputerId = -1;
         daemonStartedAt = 0;
         databaseState = DATABASE_UNKNOWN;
-        databaseExitCode = -1;
         searchDown = false;
         bootstrapCode = null;
         backupActive = false;

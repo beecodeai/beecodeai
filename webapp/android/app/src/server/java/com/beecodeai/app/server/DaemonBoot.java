@@ -60,7 +60,7 @@ final class DaemonBoot {
             daemon.launch(root, dataRoot, log);
         } catch (Exception error) {
             Log.w("BeeDaemonBoot", "daemon start failed", error);
-            RuntimeState.setDaemon(RuntimeState.DAEMON_STOPPED, "接入器启动失败：" + error);
+            RuntimeState.setDaemon(RuntimeState.DAEMON_STOPPED, "启动失败：" + error);
             onStateChanged.run();
         } finally {
             if (log != null) {

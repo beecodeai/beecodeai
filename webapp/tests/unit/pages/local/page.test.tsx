@@ -10,6 +10,8 @@ const mocks = vi.hoisted(() => ({
   backupStatus: vi.fn(),
   onBackupChange: vi.fn(),
   stopServer: vi.fn(),
+  restartComponent: vi.fn(),
+  refreshServerHealth: vi.fn(),
   setAutoStart: vi.fn(),
   openAppSettings: vi.fn(),
   openAutoStartSettings: vi.fn(),
@@ -34,6 +36,7 @@ vi.mock('@/services/local-runtime', () => ({
     backupStatus: mocks.backupStatus,
     onBackupChange: mocks.onBackupChange,
     stopServer: mocks.stopServer,
+    restartComponent: mocks.restartComponent,
     setAutoStart: mocks.setAutoStart,
     openAppSettings: mocks.openAppSettings,
     openAutoStartSettings: mocks.openAutoStartSettings,
@@ -46,6 +49,13 @@ vi.mock('@/services/server-url', () => ({ getServerUrl: () => 'http://127.0.0.1:
 
 import { LocalPage } from '@/pages/local/page'
 import { adbDescription, adbInfo, addressHint } from '@/pages/local/shared'
+
+vi.mock('@/services/server-health-store', async () => {
+  const actual = await vi.importActual<typeof import('@/services/server-health-store')>(
+    '@/services/server-health-store',
+  )
+  return { ...actual, refreshServerHealth: mocks.refreshServerHealth }
+})
 
 function localStatus(adbState: string) {
   return {
@@ -222,44 +232,118 @@ describe('开机自启', () => {
   })
 })
 
-describe('接入状态行', () => {
+describe('接入器行', () => {
+  const daemonStatus = (state: string, detail = '') => ({
+    ...localStatus('connected'),
+    daemon: { state, detail, computerId: 1, serverUrl: 'http://127.0.0.1:9630' },
+  })
+
   beforeEach(() => {
     vi.clearAllMocks()
   })
 
-  it('未接入时显示「重新接入」按钮', async () => {
-    mocks.status.mockResolvedValue({
-      ...localStatus('connected'),
-      daemon: { state: 'unconfigured', detail: '', computerId: null, serverUrl: null },
-    })
+  it('没配置过时显示「重新接入」，不显示重启', async () => {
+    mocks.status.mockResolvedValue(daemonStatus('unconfigured'))
     renderPage()
-    expect(await screen.findByText('接入状态')).toBeInTheDocument()
+    expect(await screen.findByText('接入器')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '重新接入' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '重启' })).not.toBeInTheDocument()
   })
 
-  it('接入中不显示按钮，只显示转圈', async () => {
-    mocks.status.mockResolvedValue({
-      ...localStatus('connected'),
-      daemon: { state: 'starting', detail: '', computerId: null, serverUrl: null },
-    })
+  it('异常退出时只说原因，并显示「重启」', async () => {
+    mocks.status.mockResolvedValue(daemonStatus('stopped', '异常退出'))
+    renderPage()
+    expect(await screen.findByText('异常退出')).toBeInTheDocument()
+    // 不再压一行「未接入」：有具体原因时状态词让位
+    expect(screen.queryByText('未接入')).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '重启' })).toBeInTheDocument()
+  })
+
+  it('没有原因时退回「未接入」', async () => {
+    mocks.status.mockResolvedValue(daemonStatus('stopped'))
+    renderPage()
+    expect(await screen.findByText('未接入')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '重启' })).toBeInTheDocument()
+  })
+
+  it('接入中是正常中间态：只转圈，不给重启入口', async () => {
+    mocks.status.mockResolvedValue(daemonStatus('starting', '正在接入服务器…'))
     renderPage()
     expect(await screen.findByText('接入中')).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: '重新接入' })).not.toBeInTheDocument()
+    // 接入中保留「正在做什么」这一行，别把中间态变成只有状态词
+    expect(screen.getByText('正在接入服务器…')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '重启' })).not.toBeInTheDocument()
   })
 
-  it('已接入时不显示按钮', async () => {
-    mocks.status.mockResolvedValue({
-      ...localStatus('connected'),
-      daemon: {
-        state: 'running',
-        detail: '',
-        computerId: 1,
-        serverUrl: 'http://127.0.0.1:9630',
-      },
-    })
+  it('已接入时没有按钮', async () => {
+    mocks.status.mockResolvedValue(daemonStatus('running'))
     renderPage()
     expect(await screen.findByText('已接入')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '重启' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '重新接入' })).not.toBeInTheDocument()
+  })
+})
+
+describe('数据库与搜索的重启入口', () => {
+  const withServer = (over: Record<string, unknown>) => ({
+    ...localStatus('connected'),
+    server: { ...localStatus('connected').server, ...over },
+  })
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+    mocks.restartComponent.mockResolvedValue(undefined)
+    mocks.backupStatus.mockResolvedValue({
+      state: 'idle',
+      phase: null,
+      progress: { processed: 0, total: 0 },
+      displayPath: null,
+      error: null,
+      lastResult: null,
+    })
+    mocks.onBackupChange.mockReturnValue(() => undefined)
+  })
+
+  it('数据库进程退出时出现「重启」', async () => {
+    mocks.status.mockResolvedValue(withServer({ database: 'down' }))
+    renderPage()
+    expect(await screen.findByText('进程已退出')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '重启' })).toBeInTheDocument()
+  })
+
+  it('数据库启动中（初始化）不给重启入口', async () => {
+    // 冷启动窗口：进程已 up，但 health 还没取到 → 「状态读取中」是正常中间态
+    mocks.status.mockResolvedValue(withServer({ database: 'up' }))
+    renderPage()
+    expect(await screen.findByText('状态读取中')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '重启' })).not.toBeInTheDocument()
+  })
+
+  it('搜索降级时出现「重启」', async () => {
+    mocks.status.mockResolvedValue(withServer({ search: 'degraded' }))
+    renderPage()
+    expect(await screen.findByText('不可用')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '重启' })).toBeInTheDocument()
+  })
+
+  it('点「重启」会重启该组件并立刻补探健康结论', async () => {
+    mocks.status.mockResolvedValue(withServer({ search: 'degraded' }))
+    mocks.refreshServerHealth.mockResolvedValue(undefined)
+    renderPage()
+    const button = await screen.findByRole('button', { name: '重启' })
+    fireEvent.click(button)
+    await waitFor(() => expect(mocks.restartComponent).toHaveBeenCalledWith('search'))
+    await waitFor(() => expect(mocks.refreshServerHealth).toHaveBeenCalled())
+  })
+
+  it('三个都正常时卡里除了「停止」没有别的按钮', async () => {
+    mocks.status.mockResolvedValue(localStatus('connected'))
+    renderPage()
+    expect(await screen.findByText('运行状态')).toBeInTheDocument()
+    const card = screen.getByText('运行状态').closest('div')?.parentElement as HTMLElement
+    const buttons = within(card).getAllByRole('button')
+    expect(buttons).toHaveLength(1)
+    expect(buttons[0]).toHaveTextContent('停止')
   })
 })
 

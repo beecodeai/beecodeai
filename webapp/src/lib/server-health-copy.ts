@@ -37,13 +37,9 @@ export interface ServiceRowView {
 export function databaseRowView(input: {
   health: ServerHealth | null | undefined
   processState?: 'up' | 'down' | 'unknown'
-  exitCode?: number | null
 }): ServiceRowView {
-  if (input.processState === 'down')
-    return {
-      tone: 'bad',
-      label: input.exitCode ? `进程已退出（${input.exitCode}）` : '进程已退出',
-    }
+  // 只说事实：进程不在了。不去猜退出码（App 拿不到 :database 的退出码）。
+  if (input.processState === 'down') return { tone: 'bad', label: '进程已退出' }
   const health = input.health
   if (!health) return { tone: 'warn', label: input.processState === 'up' ? '状态读取中' : '未知' }
   switch (serverHealthState(health)) {

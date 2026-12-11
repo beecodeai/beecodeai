@@ -64,14 +64,12 @@ public class RuntimeStateTest {
     public void stopResetsComponentFacts() {
         RuntimeState.setServer(RuntimeState.SERVER_RUNNING, "服务已启动");
         RuntimeState.setDatabase(RuntimeState.DATABASE_DOWN);
-        RuntimeState.setDatabaseExitCode(137);
         RuntimeState.setSearchDown(true);
 
         RuntimeState.markServerStopped();
 
         assertEquals(RuntimeState.SERVER_IDLE, RuntimeState.serverState());
         assertEquals(RuntimeState.DATABASE_UNKNOWN, RuntimeState.databaseState());
-        assertEquals(-1, RuntimeState.databaseExitCode());
         assertEquals(false, RuntimeState.searchDown());
     }
 

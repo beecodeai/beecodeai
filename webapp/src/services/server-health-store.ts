@@ -66,6 +66,17 @@ export function startServerHealthPolling(fetchHealth: () => Promise<ServerHealth
   timer = setInterval(() => void pollOnce(), SERVER_HEALTH_POLL_MS)
 }
 
+/**
+ * 立刻补探一次健康结论。
+ *
+ * 轮询是 15 秒一次，而本机页的动作（停止/启动/重启单个组件）只重读原生状态：不补这一次，
+ * 动作完成后这一行会继续按动作前的结论渲染十几秒，看起来像「重启没生效」。
+ * 与轮询共用单飞标记；没有在轮询时（例如还没登录）什么都不做。
+ */
+export function refreshServerHealth(): Promise<void> {
+  return pollOnce()
+}
+
 export function stopServerHealthPolling(): void {
   if (timer) clearInterval(timer)
   timer = null

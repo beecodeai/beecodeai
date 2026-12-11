@@ -58,7 +58,7 @@ final class DaemonRuntime {
                 long uptime = RuntimeState.daemonStartedAt() == 0 ? 0
                         : Math.max(0, (System.currentTimeMillis() - RuntimeState.daemonStartedAt()) / 1000);
                 RuntimeLog.append(context, "daemon service disconnected uptime=" + uptime + "s");
-                RuntimeState.setDaemon(RuntimeState.DAEMON_STARTING, "接入器重启中…");
+                RuntimeState.setDaemon(RuntimeState.DAEMON_STARTING, "重启中…");
                 notifyChanged();
             }
 
@@ -66,7 +66,7 @@ final class DaemonRuntime {
             public void onLost(ManagedProcess source) {
                 // 不再拉起：解绑掉，免得 AMS 按 BIND_AUTO_CREATE 继续重建这个服务。
                 source.unbind();
-                RuntimeState.setDaemon(RuntimeState.DAEMON_STOPPED, "接入器异常退出");
+                RuntimeState.setDaemon(RuntimeState.DAEMON_STOPPED, "异常退出");
                 notifyChanged();
             }
         });
@@ -121,7 +121,7 @@ final class DaemonRuntime {
         RuntimeState.setDaemon(RuntimeState.DAEMON_STARTING, "");
         boolean bound = process.bind(intent);
         if (!bound) {
-            RuntimeState.setDaemon(RuntimeState.DAEMON_STOPPED, "接入器启动失败：无法绑定接入器进程");
+            RuntimeState.setDaemon(RuntimeState.DAEMON_STOPPED, "启动失败：无法绑定接入器进程");
             notifyChanged();
             throw new IllegalStateException("无法绑定接入器进程");
         }

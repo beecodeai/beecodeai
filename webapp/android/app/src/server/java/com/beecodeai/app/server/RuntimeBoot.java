@@ -17,6 +17,15 @@ import java.security.SecureRandom;
  * desired 由控制器保留/清除，等待重试。
  */
 final class RuntimeBoot {
+    /**
+     * 重启路径上等数据库就绪的上限。
+     *
+     * <p>比启动流水线的 90 秒短，是因为这条路径要给用户一个**组件级**的结论：命令侧只等
+     * 45 秒（{@code T_RESTART_COMPONENT - 5s}），就绪等待必须留在预算内、先结束，
+     * 否则用户收到的是笼统的「重启超时」，而组件可能随后自己起来——提示与事实不符。
+     * 停旧进程 + 端口真空最多 10 秒，25 + 10 仍在预算内；实测冷启 1～2 秒，25 秒是安全网。
+     */
+    private static final long RESTART_DATABASE_READY_MS = 25_000L;
     interface Callbacks {
         void onStateChanged();
 
@@ -74,32 +83,14 @@ final class RuntimeBoot {
             phase = "database";
             RuntimeState.setServerDetail("正在启动数据库…");
             callbacks.onStateChanged();
-            try {
-                database.start(root, true, log);
-            } catch (IOException seedError) {
-                // 种子缺失/不完整：说清是哪一种，别落到通用的「启动时出现异常」。
-                String reason = String.valueOf(seedError.getMessage());
-                throw new RuntimeProvisioner.Failed("database.start_failed", reason, reason);
-            }
-            database.startWatchdog();
             // 90s：心跳看护在 60s 判启动卡死并杀进程重拉一次，留 30s 给新进程起来。
-            if (!RuntimeExec.waitForPort("127.0.0.1", RuntimePorts.current().database,
-                    90_000, cancel)) {
-                if (cancelled(cancel)) return abort();
-                throw new RuntimeProvisioner.Failed("database.ready_timeout",
-                        "数据库启动超时", "数据库启动超时");
-            }
+            startDatabase(root, dataRoot, log, cancel, false, 90_000L);
             if (cancelled(cancel)) return abort();
-            RuntimeLog.write(log, "database ready on 127.0.0.1:" + RuntimePorts.current().database);
 
             phase = "search";
             RuntimeState.setServerDetail("正在启动搜索…");
             callbacks.onStateChanged();
-            // 搜索是可选能力：Meilisearch 起不来只降级，不阻断 Server。
-            if (!search.start(root, dataRoot, log)) {
-                RuntimeState.markSearchUnavailable();
-                RuntimeLog.write(log, "meilisearch unavailable, search degraded");
-            }
+            startSearch(root, dataRoot, log);
             if (cancelled(cancel)) return abort();
 
             phase = "server";
@@ -137,7 +128,7 @@ final class RuntimeBoot {
                 } catch (Exception daemonError) {
                     RuntimeLog.write(log, "daemon start failed: " + daemonError);
                     RuntimeState.setDaemon(RuntimeState.DAEMON_STOPPED,
-                            "接入器启动失败：" + daemonError);
+                            "启动失败：" + daemonError);
                     callbacks.onStateChanged();
                 }
             }
@@ -169,6 +160,118 @@ final class RuntimeBoot {
             fail(new RuntimeProvisioner.Failed(RuntimeProvisioner.phaseCode(phase),
                     "启动时出现异常", "运行环境启动失败，请查看日志"));
             return false;
+        } finally {
+            closeQuietly(log);
+        }
+    }
+
+    /** 起数据库并等端口就绪；启动流水线与「只重启数据库」共用这一份。 */
+    private void startDatabase(File root, File dataRoot, FileOutputStream log,
+                               RuntimeExec.Cancel cancel, boolean failWhenGone, long readyBudgetMs)
+            throws RuntimeProvisioner.Failed, RuntimeProvisioner.Cancelled {
+        try {
+            database.start(root, true, log);
+        } catch (IOException seedError) {
+            // 种子缺失/不完整：说清是哪一种，别落到通用的「启动时出现异常」。
+            String reason = String.valueOf(seedError.getMessage());
+            throw new RuntimeProvisioner.Failed("database.start_failed", reason, reason);
+        }
+        database.startWatchdog();
+        if (!awaitDatabaseReady(readyBudgetMs, cancel, failWhenGone)) {
+            if (cancelled(cancel)) throw new RuntimeProvisioner.Cancelled();
+            // 重启路径：进程每次都立刻退出（心跳重拉预算用完），再等端口不会有结果，直接给原因。
+            if (gone()) {
+                throw new RuntimeProvisioner.Failed("database.start_failed",
+                        "数据库没有启动起来，请查看运行日志", "数据库没有启动起来");
+            }
+            throw new RuntimeProvisioner.Failed("database.ready_timeout",
+                    "数据库启动超时", "数据库启动超时");
+        }
+        RuntimeLog.write(log, "database ready on 127.0.0.1:" + RuntimePorts.current().database);
+    }
+
+    /**
+     * 等数据库端口就绪。
+     *
+     * @param failWhenGone 进程已经彻底走了（没绑定、也不在等重连）就立刻判失败：重启时不能白等 90 秒
+     */
+    private boolean awaitDatabaseReady(long timeoutMs, RuntimeExec.Cancel cancel, boolean failWhenGone) {
+        long deadline = System.currentTimeMillis() + timeoutMs;
+        while (System.currentTimeMillis() < deadline) {
+            if (RuntimeExec.waitForPort("127.0.0.1", RuntimePorts.current().database, 500, cancel)) {
+                return true;
+            }
+            if (cancelled(cancel)) return false;
+            if (failWhenGone && gone()) return false;
+        }
+        return false;
+    }
+
+    /** 数据库进程真的不在了：没绑定、也不在等系统重连。 */
+    private boolean gone() {
+        return !database.isBound() && !database.isRebinding();
+    }
+
+    /** 起搜索并等端口就绪；搜索是可选能力，起不来只降级，不阻断 Server。 */
+    private boolean startSearch(File root, File dataRoot, FileOutputStream log) {
+        if (search.start(root, dataRoot, log)) return true;
+        RuntimeState.markSearchUnavailable();
+        RuntimeLog.write(log, "meilisearch unavailable, search degraded");
+        return false;
+    }
+
+    /**
+     * 只重启数据库：停旧进程、等端口真空、按当前运行环境重起。
+     *
+     * <p>不动 Server、不动搜索与接入器。返回给用户看的失败原因，成功返回 null。
+     * 等端口真空是必须的：旧进程还握着端口时新进程会 EADDRINUSE，表现为「启动超时」。
+     */
+    String restartDatabase(RuntimeExec.Cancel cancel) {
+        FileOutputStream log = null;
+        try {
+            log = RuntimeLog.open(context);
+            RuntimeLog.write(log, "\n===== restart database " + RuntimeLog.now() + " =====");
+            File root = RuntimeInstaller.runtimeDir(context);
+            File dataRoot = RuntimeExec.dataRoot(context);
+            database.stop();
+            RuntimeExec.waitForPortClosed(RuntimePorts.current().database, 10_000);
+            startDatabase(root, dataRoot, log, cancel, true, RESTART_DATABASE_READY_MS);
+            RuntimeState.setServerDetail(RuntimeState.runningDetail());
+            RuntimeLog.write(log, "database restarted");
+            return null;
+        } catch (RuntimeProvisioner.Cancelled cancelled) {
+            RuntimeLog.append(context, "restart database cancelled");
+            return "数据库重启被取消";
+        } catch (RuntimeProvisioner.Failed failure) {
+            RuntimeState.markDatabaseUnavailable();
+            RuntimeLog.append(context, "restart database failed: " + failure.getMessage());
+            return failure.getMessage();
+        } catch (Throwable error) {
+            RuntimeState.markDatabaseUnavailable();
+            RuntimeLog.append(context, "restart database failed: " + error);
+            return "数据库没有启动，请查看运行日志";
+        } finally {
+            closeQuietly(log);
+        }
+    }
+
+    /** 只重启搜索：停旧进程、等端口真空、重绑。失败返回给用户看的原因，成功返回 null。 */
+    String restartSearch(RuntimeExec.Cancel cancel) {
+        FileOutputStream log = null;
+        try {
+            log = RuntimeLog.open(context);
+            RuntimeLog.write(log, "\n===== restart search " + RuntimeLog.now() + " =====");
+            File root = RuntimeInstaller.runtimeDir(context);
+            search.stop();
+            RuntimeExec.waitForPortClosed(RuntimePorts.current().search, 10_000);
+            boolean started = startSearch(root, RuntimeExec.dataRoot(context), log);
+            RuntimeState.setServerDetail(RuntimeState.runningDetail());
+            RuntimeLog.write(log, "search restarted: " + started);
+            return started ? null : "搜索没有启动，请查看运行日志";
+        } catch (Throwable error) {
+            RuntimeState.markSearchUnavailable();
+            RuntimeLog.append(context, "restart search failed: " + error);
+            return "搜索没有启动，请查看运行日志";
         } finally {
             closeQuietly(log);
         }
