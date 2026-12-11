@@ -5,9 +5,22 @@ import type { ServerOrm } from './db/database.js'
 import { computers, sessions } from './db/schema.js'
 import { logCatch } from './log-catch.js'
 
+/** 调度一个会话所需的全部事实；批量唤醒时一次查回，省掉每个 job 的重复读。 */
+type SessionJobRow = {
+  taskId: number
+  agentId: number
+  desiredState: string
+  desiredReason: string | null
+  lastStatus: string | null
+  computerId: number
+  deletedAt: number | null
+}
+
 type Job = {
   dirty: boolean
   attempt: number
+  /** 批量唤醒预取的行：只用第一次尝试；重试/重跑重新读最新状态。 */
+  snapshot?: SessionJobRow | undefined
   timer?: NodeJS.Timeout
   controller?: AbortController
   running?: Promise<void>
@@ -27,35 +40,61 @@ export class SessionCoordinator {
   ) {}
 
   enqueueSession(sessionId: number) {
+    this.startJob(sessionId)
+  }
+
+  enqueueTask(taskId: number): Promise<void> {
+    return this.trackQuery(async () => {
+      const rows = await this.sessionRowsForTask(taskId, false)
+      for (const row of rows) this.startJob(row.id, row)
+    })
+  }
+
+  wakeTask(taskId: number): Promise<void> {
+    return this.trackQuery(async () => {
+      const rows = await this.sessionRowsForTask(taskId, true)
+      for (const row of rows) this.startJob(row.id, row)
+    })
+  }
+
+  /**
+   * 一次查回任务下所有（或仅 active）会话 + 电脑快照。批量入队后 job 不再各查一次；
+   * 快照只用于首次尝试，重试/重跑仍读库，状态变化不会被缓存住。
+   */
+  private sessionRowsForTask(
+    taskId: number,
+    activeOnly: boolean,
+  ): Promise<Array<SessionJobRow & { id: number }>> {
+    return this.db
+      .select({
+        id: sessions.id,
+        taskId: sessions.taskId,
+        agentId: sessions.agentId,
+        desiredState: sessions.desiredState,
+        desiredReason: sessions.desiredReason,
+        lastStatus: sessions.lastStatus,
+        computerId: sessions.computerId,
+        deletedAt: computers.deletedAt,
+      })
+      .from(sessions)
+      .innerJoin(computers, eq(computers.id, sessions.computerId))
+      .where(
+        activeOnly
+          ? and(eq(sessions.taskId, taskId), eq(sessions.desiredState, 'active'))
+          : eq(sessions.taskId, taskId),
+      )
+  }
+
+  private startJob(sessionId: number, snapshot?: SessionJobRow) {
     if (this.stopped) return
     const current = this.jobs.get(sessionId)
     if (current) {
       current.dirty = true
       return
     }
-    const job: Job = { dirty: false, attempt: 0 }
+    const job: Job = { dirty: false, attempt: 0, ...(snapshot ? { snapshot } : {}) }
     this.jobs.set(sessionId, job)
     this.launch(sessionId, job)
-  }
-
-  enqueueTask(taskId: number): Promise<void> {
-    return this.trackQuery(async () => {
-      const rows = await this.db
-        .select({ id: sessions.id })
-        .from(sessions)
-        .where(eq(sessions.taskId, taskId))
-      for (const row of rows) this.enqueueSession(row.id)
-    })
-  }
-
-  wakeTask(taskId: number): Promise<void> {
-    return this.trackQuery(async () => {
-      const rows = await this.db
-        .select({ id: sessions.id })
-        .from(sessions)
-        .where(and(eq(sessions.taskId, taskId), eq(sessions.desiredState, 'active')))
-      for (const row of rows) this.enqueueSession(row.id)
-    })
   }
 
   async endSession(sessionId: number, action: 'close' | 'abandon', requestId: string) {
@@ -165,40 +204,38 @@ export class SessionCoordinator {
   private async run(id: number, job: Job) {
     if (this.stopped || this.jobs.get(id) !== job) return
     job.dirty = false
-    let row:
-      | {
-          taskId: number
-          agentId: number
-          desiredState: string
-          desiredReason: string | null
-          lastStatus: string | null
-          computerId: number
-          deletedAt: number | null
-        }
-      | undefined
-    try {
-      const rows = await this.db
-        .select({
-          taskId: sessions.taskId,
-          agentId: sessions.agentId,
-          desiredState: sessions.desiredState,
-          desiredReason: sessions.desiredReason,
-          lastStatus: sessions.lastStatus,
-          computerId: sessions.computerId,
-          deletedAt: computers.deletedAt,
-        })
-        .from(sessions)
-        .innerJoin(computers, eq(computers.id, sessions.computerId))
-        .where(eq(sessions.id, id))
-      row = rows[0]
-    } catch {
-      // 数据源不可用（停机/测试清理）：放弃本次调度，后续 wake/enqueue 会重新入队。
-      this.jobs.delete(id)
-      return
-    }
-    if (!row) {
-      this.jobs.delete(id)
-      return
+    let row: SessionJobRow | undefined
+    if (job.snapshot !== undefined && job.attempt === 0) {
+      // 批量唤醒已经查过这一行；窗口是「读完后逐个投递」，N<=4，微秒级。
+      row = job.snapshot
+      job.snapshot = undefined
+    } else {
+      // 重试/重跑：重新读最新行，避免把过期状态重试出去。
+      job.snapshot = undefined
+      try {
+        const rows = await this.db
+          .select({
+            taskId: sessions.taskId,
+            agentId: sessions.agentId,
+            desiredState: sessions.desiredState,
+            desiredReason: sessions.desiredReason,
+            lastStatus: sessions.lastStatus,
+            computerId: sessions.computerId,
+            deletedAt: computers.deletedAt,
+          })
+          .from(sessions)
+          .innerJoin(computers, eq(computers.id, sessions.computerId))
+          .where(eq(sessions.id, id))
+        row = rows[0]
+      } catch {
+        // 数据源不可用（停机/测试清理）：放弃本次调度，后续 wake/enqueue 会重新入队。
+        this.jobs.delete(id)
+        return
+      }
+      if (!row) {
+        this.jobs.delete(id)
+        return
+      }
     }
     if (
       row.desiredState === 'ended' &&
