@@ -736,7 +736,7 @@ const taskLifecycle =
             if (isParentExecutorOf(author, authorTask, current)) allowed = true
             else if (
               (await canReadTeam(tx, actor, Number(current.teamId))) &&
-              (await isPrivilegedExecutorByOrm(ctx.deps.db.orm, author))
+              (await isPrivilegedExecutorByOrm(tx, author))
             )
               allowed = true
           }

@@ -1,6 +1,6 @@
 import { eq } from 'drizzle-orm'
 import { numberArray } from './business-shared.js'
-import type { ServerOrm } from './db/database.js'
+import type { ServerDbHandle } from './db/database.js'
 import { tasks } from './db/schema.js'
 import { isPrivilegedExecutorByTask } from './privileged-executor.js'
 import { RpcError, type RpcHandler } from './rpc.js'
@@ -26,7 +26,7 @@ export async function resolveRequestAuthor(ctx: Parameters<RpcHandler>[0]): Prom
   }
 }
 
-export async function isPrivilegedExecutor(db: ServerOrm, author: Author): Promise<boolean> {
+export async function isPrivilegedExecutor(db: ServerDbHandle, author: Author): Promise<boolean> {
   if (author.type !== 'agent' || author.taskId === null) return false
   return isPrivilegedExecutorByTask(db, author.id, author.taskId)
 }

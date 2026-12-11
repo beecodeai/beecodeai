@@ -105,6 +105,20 @@ jobs:
           export PATH="$HOME/.local/bin:$PATH"
           node deploy/ci/check-cloud-assets.mjs
 
+      # 主机版形态：Server 的数据库连接池上限被钉成 1（单连接 PGlite，见 ServerRuntime）。
+      # 事务里再向池要连接、或事务跨越 Gitea 网络 I/O，在这个形态下会占住唯一连接，
+      # 其它请求等到 10s 连接超时后 500；默认池（5）下这类缺陷看不出来，所以单独跑一遍。
+      - name: 主机版形态（单连接池）业务套件
+        if: always()
+        env:
+          PG_DATABASE_URL: ${{ secrets.PG_DATABASE_URL }}
+          PG_APP_DATABASE_URL: ${{ secrets.PG_APP_DATABASE_URL }}
+        run: |
+          export PG_DATABASE_URL="$(node -e 'const u=new URL(process.env.PG_DATABASE_URL);u.hostname="127.0.0.1";console.log(u.toString())')"
+          export PG_APP_DATABASE_URL="$(node -e 'const u=new URL(process.env.PG_APP_DATABASE_URL);u.hostname="127.0.0.1";console.log(u.toString())')"
+          cd server
+          BEECODEAI_SERVER_DATABASE_POOL_MAX=1 bunx --bun vitest run tests/business
+
       - name: 失败时输出各阶段日志
         if: failure()
         run: |

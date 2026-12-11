@@ -535,24 +535,29 @@ describe('search index rebuild', () => {
       now: () => 100,
     })
     const log = vi.spyOn(console, 'error').mockImplementation(() => undefined)
-    // 启动时 outbox 为空，先把服务拉起来（activeIndex = true）
-    await search.start()
+    // 先放工作项再 start：让 start 踢出的那一轮成为「卡住的那一轮」。
+    // 反过来（先 start 再插入、再直接 processOnce）会和后台 tick 抢同一条工作项：
+    // 单连接下数据库操作变慢，后台 tick 可能先取走工作项并卡住，直接调用的那一轮反而成功删掉它，
+    // 断言就随调度翻掉。这里让整个过程只有一轮在跑。
     await target.database.orm.insert(searchOutbox).values({
       kind: 'event',
       sourceId: 1,
       availableAt: 1,
       createdAt: 1,
     })
+    await search.start()
 
-    // 第一次：worker 卡在 addDocuments，看门狗超时后让出 tick（工作项仍在 outbox）
-    await search.processOnce()
-    expect(await target.database.orm.select().from(searchOutbox)).toHaveLength(1)
-
-    // 超时日志要指出真正卡住的阶段，而不是外层的 'tick'
-    expect(log).toHaveBeenCalledWith(
-      '[search] tick timed out',
-      expect.objectContaining({ phase: 'worker' }),
+    // worker 卡在 addDocuments，看门狗超时后让出 tick（工作项仍在 outbox）
+    await vi.waitFor(
+      async () => {
+        expect(log).toHaveBeenCalledWith(
+          '[search] tick timed out',
+          expect.objectContaining({ phase: 'worker' }),
+        )
+      },
+      { timeout: 3_000, interval: 25 },
     )
+    expect(await target.database.orm.select().from(searchOutbox)).toHaveLength(1)
 
     // 第二次：不再卡住，能正常消费并清掉工作项
     await search.processOnce()
@@ -577,13 +582,14 @@ describe('search index rebuild', () => {
       now: () => Date.now(),
     })
     const log = vi.spyOn(console, 'error').mockImplementation(() => undefined)
-    await search.start()
+    // 同上前缀：工作项先于 start 落库，第一轮 tick 才会稳定地卡在 addDocuments。
     await target.database.orm.insert(searchOutbox).values({
       kind: 'event',
       sourceId: 1,
       availableAt: 1,
       createdAt: 1,
     })
+    await search.start()
 
     // 第一次 tick 会卡在 addDocuments，看门狗超时后必须让后续 tick 继续消费
     await vi.waitFor(

@@ -72,8 +72,9 @@ export const taskSetParent: RpcHandler = async (ctx, raw) => {
     }),
     raw,
   )
+  // actor 与事务内容无关：必须在开事务前解析。主机版单连接下，事务内再走池查身份会占满唯一连接。
+  const actor = await requireResourceActor(ctx)
   const task = await ctx.deps.committedChanges.transaction(ctx.deps.db.orm, async (tx) => {
-    const actor = await requireResourceActor(ctx)
     await assertTaskAccess(tx, actor, input.id)
     await assertValidParentLink(tx, actor, input.id, input.parentTaskId)
     const [updated] = await tx

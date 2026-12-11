@@ -14,6 +14,7 @@ import {
   teamAgentsByIds,
   teamMembersByTeam,
 } from './business-shared.js'
+import type { ServerDbHandle } from './db/database.js'
 import {
   agents,
   computers,
@@ -332,28 +333,39 @@ const teamDelete: RpcHandler = async (ctx, raw) => {
   const auditActor = await requireAuditActor(ctx)
   const at = now()
   let outboxRevision: number | null = null
-  await orm.transaction(async (tx) => {
-    const [team] = await tx.select().from(teams).where(eq(teams.id, p.id)).for('update')
-    if (!team || team.deletedAt !== null || team.isSystem) objectNotFound('team', p.id)
-    // 只按未软删代码库拦截：任务团队随代码库同步，无活库即任务全在软删库下，视为已删除。
-    const [repoRow] = await tx
+  // 停代码同步是 Gitea 网络动作，必须放在事务外：主机版只有 1 个数据库连接，事务跨越网络
+  // 会把它占住，期间其它请求都会等到连接超时才失败。
+  // fail-closed 顺序不变：先挡「团队下还有活库」，再停镜像，任一条停失败就抛出，删除事务不会开始。
+  const liveRepoCount = async (handle: ServerDbHandle) => {
+    const [row] = await handle
       .select({ count: sql<number>`count(*)::int` })
       .from(repos)
       .where(and(eq(repos.teamId, p.id), isNull(repos.deletedAt)))
-    const repoCount = Number(repoRow?.count ?? 0)
+    return Number(row?.count ?? 0)
+  }
+  const [teamBefore] = await orm.select().from(teams).where(eq(teams.id, p.id)).limit(1)
+  if (!teamBefore || teamBefore.deletedAt !== null || teamBefore.isSystem)
+    objectNotFound('team', p.id)
+  const reposBefore = await liveRepoCount(orm)
+  if (reposBefore > 0)
+    throw new RpcError('TeamHasRepos', '团队下仍有代码库，不能删除', { repoCount: reposBefore })
+  try {
+    await stopPushMirrorsForTeam({
+      orm,
+      box: ctx.deps.secretBox,
+      teamId: p.id,
+      deadline: Date.now() + GITEA_PUSH_MIRROR_BUDGET_MS,
+    })
+  } catch (error) {
+    throw pushMirrorRpcError(error)
+  }
+  await orm.transaction(async (tx) => {
+    const [team] = await tx.select().from(teams).where(eq(teams.id, p.id)).for('update')
+    if (!team || team.deletedAt !== null || team.isSystem) objectNotFound('team', p.id)
+    // 停镜像期间可能有新库挂进来：进事务后再挡一次，避免把有活库的团队删掉。
+    const repoCount = await liveRepoCount(tx)
     if (repoCount > 0)
       throw new RpcError('TeamHasRepos', '团队下仍有代码库，不能删除', { repoCount })
-    // 删除团队前停掉该团队全部内置库（含已软删库）的代码同步；任一失败 fail-closed。
-    try {
-      await stopPushMirrorsForTeam({
-        orm,
-        box: ctx.deps.secretBox,
-        teamId: p.id,
-        deadline: Date.now() + GITEA_PUSH_MIRROR_BUDGET_MS,
-      })
-    } catch (error) {
-      throw pushMirrorRpcError(error)
-    }
     // 团队软删 = 删除：团队凭证一并软删并清空秘密；任务读侧过滤，不回写 tasks.credentialIds。
     const teamCredentialRows = await tx
       .select({ id: credentials.id })

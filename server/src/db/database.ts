@@ -5,6 +5,18 @@ import * as schema from './schema.js'
 
 export type ServerOrm = NodePgDatabase<typeof schema>
 
+/** drizzle 事务回调拿到的句柄；事务内必须用它，否则会向池再要一个连接。 */
+export type ServerTransaction = Parameters<Parameters<ServerOrm['transaction']>[0]>[0]
+
+/**
+ * 事务内外通用的数据库句柄。
+ *
+ * 主机版（Android）的数据库是单连接 PGlite（`pglite-server.ts` 的硬不变量，池上限也是 1）：
+ * 事务已经占住唯一连接时，事务里再走池查询会一直等到 connectionTimeoutMillis 才失败。
+ * 因此凡是可能在事务内被调用的读写函数，句柄都应声明成这个类型，由调用方传 tx。
+ */
+export type ServerDbHandle = ServerOrm | ServerTransaction
+
 export interface ServerDatabase {
   readonly orm: ServerOrm
   close(): Promise<void>

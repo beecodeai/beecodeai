@@ -12,6 +12,7 @@ import {
   parse,
   type Register,
 } from './business-shared.js'
+import type { ServerDbHandle } from './db/database.js'
 import { agents, computers, modelProviders, users } from './db/schema.js'
 import { type ModelApi, ModelApiSchema, providerModelApis } from './model-config.js'
 import { mapPostgresError } from './postgres-errors.js'
@@ -67,7 +68,7 @@ interface ModelSelection {
 }
 
 async function validateModelSelection(
-  ctx: Parameters<RpcHandler>[0],
+  orm: ServerDbHandle,
   selection: ModelSelection,
   computerOwnerUserId: number,
   runtimeType: string,
@@ -85,7 +86,7 @@ async function validateModelSelection(
   if (selection.builtinModel !== '')
     throw new RpcError('InvalidParams', '使用模型时不能同时填写内置模型')
   if (!selection.modelApi) throw new RpcError('InvalidParams', '使用模型时必须填写模型 API')
-  const [provider] = await db(ctx)
+  const [provider] = await orm
     .select()
     .from(modelProviders)
     .where(and(eq(modelProviders.id, selection.providerId), isNull(modelProviders.deletedAt)))
@@ -166,7 +167,7 @@ async function createAgent(ctx: Parameters<RpcHandler>[0], raw: unknown) {
         modelApi: p.providerId ? (p.modelApi ?? null) : null,
         reasoningEffort: p.reasoningEffort ?? null,
       }
-      await validateModelSelection(ctx, selection, computerOwnerUserId, p.runtimeType)
+      await validateModelSelection(tx, selection, computerOwnerUserId, p.runtimeType)
       const [created] = await tx
         .insert(agents)
         .values({
@@ -378,7 +379,7 @@ const agentUpdate: RpcHandler = async (ctx, raw) => {
     }
     const computer = await assertComputer(orm, current.computerId)
     await validateModelSelection(
-      ctx,
+      orm,
       modelSelection,
       Number(computer.ownerUserId),
       current.runtimeType,

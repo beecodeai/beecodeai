@@ -2,7 +2,7 @@
  * 记忆条目的管理动作：人工删除与恢复，以及两者的权限范围判定。
  */
 import { and, eq, inArray, isNull, ne } from 'drizzle-orm'
-import type { ServerOrm } from '../db/database.js'
+import type { ServerDbHandle, ServerOrm } from '../db/database.js'
 import { memoryEntries } from '../db/schema.js'
 import { RpcError } from '../errors.js'
 import { canReadTeam } from '../repo-visibility.js'
@@ -35,7 +35,7 @@ import {
  * 普通 Agent 只能恢复 `evicted`；人工删除 / 父条不可用仍只限负责人或特权 Agent。
  */
 async function assertCanManageMemory(
-  db: ServerOrm,
+  db: ServerDbHandle,
   entry: MemoryRow,
   parent: MemoryRow | undefined,
   actor: MemoryActor,
@@ -120,10 +120,10 @@ export async function restoreMemoryEntry(
       throw new RpcError('MEMORY_TARGET_INVALID', '只有已生效且被删除的记忆可以恢复')
     if (kind === 'reinforce' && (!parent || parent.deletedAt !== null))
       throw new RpcError('MEMORY_TARGET_GONE', '所属记忆已删除，请先恢复所属记忆')
-    // 删除原因在事务内取；权限判定仍走外层连接（与 delete 一致）。
+    // 删除原因与权限判定都在事务内取：主机版单连接下，事务里再走池会占满唯一连接。
     const deletedReason = await deletedReasonOf(tx, entry, parent)
     await assertCanManageMemory(
-      db,
+      tx,
       entry,
       parent,
       input.actor,
