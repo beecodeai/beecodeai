@@ -29,6 +29,12 @@ final class DatabaseRuntime {
     private static final String TAG = "BeeDatabase";
     private static final long HEARTBEAT_STALL_MS = 60_000L;
     private static final long START_GRACE_MS = 60_000L;
+    /**
+     * 看护自己的检查间隔（5s）。两次检查相隔超过它，说明看护线程自己也被挂起过
+     * （App 被系统冻结 / 设备休眠）——这段空窗不能归因给数据库，否则会拿冻结前的
+     * 旧心跳误杀一个健康的库。
+     */
+    private static final long WATCHDOG_PAUSE_MS = 30_000L;
 
     interface Events {
         /** 数据库不可用（重拉预算用完）：改组件状态与通知。 */
@@ -46,6 +52,8 @@ final class DatabaseRuntime {
     private volatile long startedAt;
     private volatile boolean watchdogStarted;
     private volatile boolean heartbeatEnabled;
+    /** 看护线程上一次检查的时刻；用来识别“看护自己也被挂起过”。 */
+    private volatile long lastCheckAt;
 
     DatabaseRuntime(Context context, Events events) {
         this.context = context;
@@ -55,6 +63,8 @@ final class DatabaseRuntime {
             @Override
             public void onConnected(ManagedProcess source, IBinder binder) {
                 pid = ManagedProcess.readPid(binder);
+                // 本次进程的起点：重绑后按新进程重新计启动宽限，不拿上一轮的基线判死。
+                startedAt = System.currentTimeMillis();
                 RuntimeState.setDatabase(RuntimeState.DATABASE_UP);
                 RuntimeState.setDatabaseExitCode(-1);
                 RuntimeLog.append(context, "db connected pid=" + pid);
@@ -140,6 +150,7 @@ final class DatabaseRuntime {
     void startWatchdog() {
         if (watchdogStarted) return;
         watchdogStarted = true;
+        lastCheckAt = System.currentTimeMillis();
         Thread watchdog = new Thread(() -> {
             while (true) {
                 try {
@@ -156,20 +167,30 @@ final class DatabaseRuntime {
     }
 
     private void checkHeartbeat() {
+        long now = System.currentTimeMillis();
+        long sinceLastCheck = now - lastCheckAt;
+        lastCheckAt = now;
         if (RuntimeState.backupActive) return;
         if (!heartbeatEnabled || !process.isAlive()) return;
         File heartbeat = heartbeatFile();
-        boolean exists = heartbeat.isFile();
-        long mtime = exists ? heartbeat.lastModified() : 0L;
-        long start = startedAt;
-        // 上一次进程留下的旧写入落在启动时刻之前，不算停滞。
-        if (exists && mtime > 0 && mtime <= start) return;
-        long reference = exists ? mtime : start;
-        if (System.currentTimeMillis() - reference <= (exists ? HEARTBEAT_STALL_MS : START_GRACE_MS)) {
+        long mtime = heartbeat.isFile() ? heartbeat.lastModified() : 0L;
+        if (watchdogPaused(sinceLastCheck)) {
+            // 看护自己也被挂起过：冻结/休眠期间的心跳空窗不能算数据库停滞。
+            // 从醒来的这一刻重新计，否则会拿冻结前的旧心跳杀掉一个健康的库。
+            long lastActivity = Math.max(startedAt, mtime);
+            startedAt = now;
+            RuntimeLog.append(context, "db heartbeat check skipped: watchdog paused "
+                    + (sinceLastCheck / 1000) + "s, last heartbeat "
+                    + (now - lastActivity) / 1000 + "s ago");
             return;
         }
-        int known = readHeartbeatPid(heartbeat);
-        if (known <= 0) known = pid;
+        // 只认本次 :database 进程写的心跳；更早的 mtime 是上一轮进程留下的。
+        long reference = Math.max(startedAt, mtime);
+        long budget = mtime > startedAt ? HEARTBEAT_STALL_MS : START_GRACE_MS;
+        if (now - reference <= budget) return;
+        // Binder 拿到的当前 pid 优先；心跳文件的 pid 只兜底。重启窗口里旧文件可能还在，
+        // 按旧 pid 杀会误伤一个被复用了 pid 的其他 App 进程。
+        int known = pid > 0 ? pid : readHeartbeatPid(heartbeat);
         if (known <= 0) {
             RuntimeLog.append(context, "db heartbeat stalled but pid unknown");
             return;
@@ -178,6 +199,11 @@ final class DatabaseRuntime {
         pid = -1;
         RuntimeState.setDatabase(RuntimeState.DATABASE_DOWN);
         android.os.Process.killProcess(known);
+    }
+
+    /** 看护两次检查的间隔超过阈值：它自己也被挂起过，不能据此判数据库。 */
+    static boolean watchdogPaused(long sinceLastCheckMs) {
+        return sinceLastCheckMs > WATCHDOG_PAUSE_MS;
     }
 
     private File heartbeatFile() {
