@@ -173,6 +173,8 @@ export async function applyWorkflow(
         ...(input.agentUpdate ? { agentUpdate: input.agentUpdate } : {}),
       },
       changes,
+      // task 已在本函数入口锁过（或由调用方锁过后传入），不必再锁一次。
+      task,
     )
     return {
       eventId,
@@ -318,7 +320,8 @@ export async function applyWorkflow(
     ...(input.agentUpdate ? { agentUpdate: input.agentUpdate } : {}),
     ...(decisionAccepted ? { awaitsOwnerConfirm: true } : {}),
   } as TaskEventInput
-  const eventId = await recordTaskEvent(tx, eventInput, changes)
+  // task 来自 taskSnapshot（调用方已在同一事务锁过）或本函数自己的 requiredTask，仍是当前值。
+  const eventId = await recordTaskEvent(tx, eventInput, changes, task)
 
   // 阶段变化照常写父任务流；accept 提案 / 验收时（即使阶段不变）也写一条决策通知。
   let childEventParentTaskId: number | null = null

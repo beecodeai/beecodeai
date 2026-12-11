@@ -2,7 +2,7 @@ import { and, desc, eq, isNull, notInArray, or } from 'drizzle-orm'
 import { type CommittedChangeSet, recordSessionChange } from './committed-changes.js'
 import type { ServerOrm } from './db/database.js'
 import { agents, computers, sessions, tasks } from './db/schema.js'
-import type { TaskTransaction } from './task-events.js'
+import type { LockedTask, TaskTransaction } from './task-events.js'
 
 export type EndReason = 'task_lifecycle' | 'agent_paused' | 'close' | 'abandon' | 'computer_deleted'
 export interface SessionEffect {
@@ -25,9 +25,13 @@ export async function planSessionTarget(
 ): Promise<SessionPlan> {
   if (changes)
     return planSessionTargetInTransaction(db as TaskTransaction, taskId, at, options, changes)
-  return (db as ServerOrm).transaction((tx) =>
-    planSessionTargetInTransaction(tx, taskId, at, options),
-  )
+  // 自开事务的入口要自己满足 planner 的前置条件：先锁任务行，再把行传下去。
+  // 45720 把 planner 改成普通读后，这个入口没有锁，并发规划会撞 idx_sessions_active_task_agent。
+  return (db as ServerOrm).transaction(async (tx) => {
+    const [task] = await tx.select().from(tasks).where(eq(tasks.id, taskId)).for('update')
+    if (!task) throw new Error('TaskNotFound')
+    return planSessionTargetInTransaction(tx, taskId, at, options, undefined, task)
+  })
 }
 
 /**
@@ -36,6 +40,9 @@ export async function planSessionTarget(
  * 前置条件：**调用方必须已在同一事务锁住该任务行**（`lockTaskRows` / `requiredTask`）。两个运行时
  * 调用方都满足：`recordTaskEvent` 经 `lockTaskRows`、`contextReset` 自己锁任务。这里再锁一次
  * 不会增加跨事务保证，只增加等待面，所以改成普通读。
+ *
+ * `lockedTask`：调用方已经把同一事务里锁过、且仍是当前值的任务行传进来时，跳过这次普通读。
+ * 只在确认行从加锁后没有被别的写改过时传；不传就保持一次读。
  */
 export async function planSessionTargetInTransaction(
   tx: TaskTransaction,
@@ -43,8 +50,9 @@ export async function planSessionTargetInTransaction(
   at: number,
   options: { endReason?: EndReason; forceNewSessionAgents?: number[] } = {},
   changes?: CommittedChangeSet,
+  lockedTask?: LockedTask,
 ): Promise<SessionPlan> {
-  const [task] = await tx.select().from(tasks).where(eq(tasks.id, taskId))
+  const task = lockedTask ?? (await tx.select().from(tasks).where(eq(tasks.id, taskId)))[0]
   if (!task) throw new Error('TaskNotFound')
 
   const ensure: SessionEffect[] = []

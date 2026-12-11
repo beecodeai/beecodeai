@@ -211,12 +211,19 @@ export async function inferTaskOwnerOnAgentAssignment(
   return null
 }
 
+/**
+ * 写一条任务事件并同步任务行。
+ *
+ * `lockedTask`：调用方已在同一事务锁过、且仍是当前值的任务行。传了就不再重复加锁；
+ * 只在确实持有该行锁、且之后没有别的写改过它时传，不传保持原来的加锁行为。
+ */
 export async function recordTaskEvent(
   tx: TaskTransaction,
   input: TaskEventInput,
   changes?: CommittedChangeSet,
+  lockedTask?: LockedTask,
 ): Promise<number> {
-  const [task] = await lockTaskRows(tx, [input.taskId])
+  const task = lockedTask ?? (await lockTaskRows(tx, [input.taskId]))[0]
   if (!task) throw new Error(`Task not found: ${input.taskId}`)
 
   const author: Author =
@@ -510,6 +517,7 @@ export async function recordTaskEvent(
             }
           : undefined,
       changes,
+      updated,
     )
   // 关闭满工作目录清理窗口后重开：把可复用会话标记为 abandon，planner 不再复用，
   // 恢复 Agent 时自动新建会话。放在 planner 之后：先把仍在活动的会话正常收口，

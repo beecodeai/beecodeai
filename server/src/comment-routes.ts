@@ -442,12 +442,17 @@ const commentCreate: RpcHandler = async (ctx, raw) => {
                 memberChanges,
               )
             : null
-      if (assignedOwnerUserId !== null)
-        await tx
+      // 负责人写入用 UPDATE ... RETURNING 直接拿最新行；行锁已在事务入口持有，不再重复锁。
+      let refreshedRoot = current
+      if (assignedOwnerUserId !== null) {
+        const [ownerUpdated] = await tx
           .update(tasks)
           .set({ ownerUserId: assignedOwnerUserId })
           .where(eq(tasks.id, input.taskId))
-      const refreshedRoot = (await lockTaskRows(tx, [input.taskId]))[0] ?? current
+          .returning()
+        if (!ownerUpdated) objectNotFound('task', input.taskId)
+        refreshedRoot = ownerUpdated
+      }
       // 谁能直接对用户说话：@ 用户必须锚定用户评论、用户创建的任务描述、流程动作或自动跟进。
       // 可回复目标（上一处）与这门禁是两套规则：用户创建的任务描述可以当锚点，Agent 创建的不行。
       // 门禁入参用正文解析出的 user id 原样，不走 activeUserIdsInOrder 的过滤。
@@ -513,6 +518,7 @@ const commentCreate: RpcHandler = async (ctx, raw) => {
                 ...(externalSourceKey === null ? {} : { externalSourceKey }),
               },
           changes,
+          refreshedRoot,
         )
       }
 
