@@ -75,11 +75,15 @@ public final class AccessibilityFacade {
     private static float[] sample(Path path) {
         if (path == null) return null;
         try {
-            // 0.5px 误差把曲线采成折线；每条 stroke 只取一个 contour。
+            // 0.5px 误差把曲线采成折线；approximate 是 (contour,x,y) 三元组。
             float[] approximate = path.approximate(0.5f);
             if (approximate == null || approximate.length < 3) return null;
-            float[] points = new float[approximate.length - 1];
-            System.arraycopy(approximate, 1, points, 0, points.length);
+            int count = approximate.length / 3;
+            float[] points = new float[count * 2];
+            for (int index = 0; index < count; index++) {
+                points[index * 2] = approximate[index * 3 + 1];
+                points[index * 2 + 1] = approximate[index * 3 + 2];
+            }
             return points;
         } catch (Throwable error) {
             return null;

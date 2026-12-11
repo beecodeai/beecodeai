@@ -118,7 +118,8 @@ print(accessibility.dispatchGesture(gesture));
 ~~~java
 import android.content.*;
 
-i = new Intent(context, Class.forName("com.beecodeai.app.server.PermissionActivity"));
+clazz = context.getClassLoader().loadClass("com.beecodeai.app.server.PermissionActivity");
+i = new Intent(context, clazz);
 i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
 i.putExtra("permissions", new String[]{"android.permission.POST_NOTIFICATIONS"});
 r = activity.startForResult(i, 60000);
@@ -140,7 +141,8 @@ cm.setPrimaryClip(ClipData.newPlainText("", "要粘贴的文字"));
 - 读需要前台焦点，用 `activity.startForResult`：
 
 ~~~java
-i = new Intent(context, Class.forName("com.beecodeai.app.server.ClipboardActivity"));
+clazz = context.getClassLoader().loadClass("com.beecodeai.app.server.ClipboardActivity");
+i = new Intent(context, clazz);
 i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
 r = activity.startForResult(i, 10000);
 print(r.getString("text"));   // 或 state=foreground-required/timeout/focus
