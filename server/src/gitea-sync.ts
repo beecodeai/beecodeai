@@ -1,4 +1,4 @@
-import { and, eq, isNotNull, isNull, ne } from 'drizzle-orm'
+import { and, eq, isNotNull, ne } from 'drizzle-orm'
 import { type AuditActor, recordAudit } from './audit.js'
 import type { ServerOrm } from './db/database.js'
 import { repos, teams } from './db/schema.js'
