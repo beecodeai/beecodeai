@@ -11,6 +11,7 @@ import {
   probeGiteaOrg,
 } from './gitea-org.js'
 import * as gitea from './gitea-repo.js'
+import { writeRepoGiteaMapping } from './gitea-repo-mapping.js'
 import { enqueueGiteaSync, readGiteaSyncRevision, settleGiteaSync } from './gitea-sync-outbox.js'
 import {
   loadDesiredMembers,
@@ -286,35 +287,24 @@ export async function syncRepo(
     if (ownerUsername) await gitea.addTeamMember(ctx, giteaTeamId, ownerUsername)
     else pending.add(ownerUserId)
 
-    const branchToWrite =
-      row.repo.gitUrl === null || recreated
-        ? branchOf(repoDefaultBranch)
-        : branchOf(row.repo.branch)
+    const branchToWrite = branchOf(
+      row.repo.gitUrl === null || recreated ? repoDefaultBranch : row.repo.branch,
+    )
     const gitUrl = `${ctx.baseUrl}/${config.orgName}/${repoName}.git`
-    // 本轮新建的远端仓库绑定了读到的目标名：期间库被并发改名时不能把旧名写回去，
-    // 否则新执行会按旧名再建/再改，最终撞上同名仓库永久冲突。
-    const writeWhere =
-      existing === null
-        ? and(eq(repos.id, repoId), isNull(repos.deletedAt), eq(repos.name, String(row.repo.name)))
-        : and(eq(repos.id, repoId), isNull(repos.deletedAt))
-    const [written] = await orm
-      .update(repos)
-      .set({
-        giteaRepoId,
-        giteaRepoName: repoName,
-        branch: branchToWrite,
-        gitUrl,
-        giteaSyncError: null,
-        updatedAt: nowMs(),
-      })
-      .where(writeWhere)
-      .returning({ id: repos.id })
+    const written = await writeRepoGiteaMapping(orm, {
+      repoId,
+      expectedName: existing === null ? String(row.repo.name) : null,
+      giteaRepoId,
+      giteaRepoName: repoName,
+      branch: branchToWrite,
+      gitUrl,
+      now: nowMs(),
+    })
     if (!written) {
       // 库在收敛期间被删：撤销刚建/刚接管的远端仓库，避免无映射孤儿（按 id 校验，防 ABA）。
       await compensateOrphanRepo(ctx, giteaRepoId, repoName, giteaTeamId)
       return { errorCode: null, pendingUserIds: [...pending] }
     }
-
     // ── 6. 其余成员：按 DB 当前集合「加缺失、删多余」，与团队收敛共用一份实现 ──
     const desired = await loadDesiredMembers(orm, Number(row.team.id))
     const memberResult: MemberReconcile = { pendingLogins: [], membersAdded: 0, membersRemoved: 0 }
@@ -332,18 +322,15 @@ export async function syncRepo(
       // 最终状态（映射 + gitUrl + 清 error）与成功审计同事务；成员已在上一步同步完，
       // 不放进事务，避免把网络调用包进 DB 事务。
       const mappingWritten = await orm.transaction(async (tx) => {
-        const [written] = await tx
-          .update(repos)
-          .set({
-            giteaRepoId,
-            giteaRepoName: repoName,
-            branch: branchToWrite,
-            gitUrl,
-            giteaSyncError: null,
-            updatedAt: nowMs(),
-          })
-          .where(writeWhere)
-          .returning({ id: repos.id })
+        const written = await writeRepoGiteaMapping(tx, {
+          repoId,
+          expectedName: existing === null ? String(row.repo.name) : null,
+          giteaRepoId,
+          giteaRepoName: repoName,
+          branch: branchToWrite,
+          gitUrl,
+          now: nowMs(),
+        })
         await recordAudit(tx, {
           action: 'repo/provision',
           targetType: 'repo',
@@ -361,7 +348,7 @@ export async function syncRepo(
           sourceIp: auditCtx.sourceIp ?? null,
           requestId: auditCtx.requestId,
         })
-        return written !== undefined
+        return written
       })
       if (!mappingWritten) {
         await compensateOrphanRepo(ctx, giteaRepoId, repoName, giteaTeamId)
