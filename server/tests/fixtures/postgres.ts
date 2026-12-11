@@ -68,6 +68,22 @@ export async function createTestDatabase(prefix: string): Promise<TestDatabase> 
   }
 }
 
+/** createDatabase 在构造时读池上限，所以只需在开库前后临时设置环境变量。 */
+async function openDatabaseWithPoolMax(
+  url: string,
+  poolMax: number | undefined,
+): Promise<ServerDatabase> {
+  if (poolMax === undefined) return await openDatabase(url)
+  const previous = process.env.BEECODEAI_SERVER_DATABASE_POOL_MAX
+  process.env.BEECODEAI_SERVER_DATABASE_POOL_MAX = String(poolMax)
+  try {
+    return await openDatabase(url)
+  } finally {
+    if (previous === undefined) delete process.env.BEECODEAI_SERVER_DATABASE_POOL_MAX
+    else process.env.BEECODEAI_SERVER_DATABASE_POOL_MAX = previous
+  }
+}
+
 export interface OpenTestDatabase extends TestDatabase {
   readonly database: ServerDatabase
   readonly client: Client
@@ -149,12 +165,20 @@ export async function installTestSessionScopeFill(database: ServerDatabase): Pro
   )
 }
 
-export async function openTestDatabase(prefix: string): Promise<OpenTestDatabase> {
+/**
+ * 测试可以按主机版形态（单连接）开库：Android 主机版的 PGlite 只有 1 个连接
+ * （`pglite-server.ts` 的 MAX_CONNECTIONS），Server 的池上限也被钉成 1。
+ * 事务内再走池查询这种缺陷只有在这个形态下才会暴露，所以需要能用同样形态跑用例。
+ */
+export async function openTestDatabase(
+  prefix: string,
+  options: { poolMax?: number } = {},
+): Promise<OpenTestDatabase> {
   const target = await createTestDatabase(prefix)
   let database: ServerDatabase | undefined
   let client: Client | undefined
   try {
-    database = await openDatabase(target.appUrl)
+    database = await openDatabaseWithPoolMax(target.appUrl, options.poolMax)
     const defaultTeamId = await seedTestTeamDefaults(database)
     await installTestSessionScopeFill(database)
     // 可见集缓存按 userId 进程内共享；每个测试库开始前清空，避免跨用例串扰。

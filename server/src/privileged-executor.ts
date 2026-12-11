@@ -1,5 +1,5 @@
 import { eq } from 'drizzle-orm'
-import type { ServerOrm } from './db/database.js'
+import type { ServerDbHandle } from './db/database.js'
 import { tasks } from './db/schema.js'
 
 /** 判定所需的 task 行最小字段；LockedTask / 完整 task 行结构兼容。 */
@@ -36,7 +36,7 @@ export type PrivilegedExecutorState =
 
 /** 读 task 行后的特权状态；任务负责人 id 仅在 privileged=true 时返回。 */
 export async function resolvePrivilegedExecutorState(
-  db: ServerOrm,
+  db: ServerDbHandle,
   agentId: number,
   taskId: number,
 ): Promise<PrivilegedExecutorState> {
@@ -46,7 +46,7 @@ export async function resolvePrivilegedExecutorState(
 }
 
 export async function isPrivilegedExecutorByTask(
-  db: ServerOrm,
+  db: ServerDbHandle,
   agentId: number,
   taskId: number,
 ): Promise<boolean> {

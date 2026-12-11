@@ -12,6 +12,7 @@ import {
   GiteaPushMirrorError,
   toGiteaPushMirrorError,
 } from './gitea-push-mirror-contract.js'
+import { withRepoMirrorLock } from './gitea-push-mirror-lock.js'
 import { type GiteaCallContext, getRepoByName } from './gitea-repo.js'
 import type { SecretBox } from './secret-box.js'
 
@@ -152,7 +153,7 @@ export async function stopPushMirrorsForTeam(params: {
   deadline: number
 }): Promise<void> {
   const rows = await params.orm
-    .select({ giteaRepoName: repos.giteaRepoName })
+    .select({ id: repos.id, giteaRepoName: repos.giteaRepoName })
     .from(repos)
     .where(
       and(
@@ -162,12 +163,15 @@ export async function stopPushMirrorsForTeam(params: {
       ),
     )
   for (const row of rows) {
-    await stopPushMirrorsForRepo({
-      orm: params.orm,
-      box: params.box,
-      repo: { giteaRepoName: row.giteaRepoName },
-      deadline: params.deadline,
-      noun: '团队',
-    })
+    // 每个库单独持代码同步锁：同一个库的停镜像要与并发的增删镜像互斥。
+    await withRepoMirrorLock(Number(row.id), () =>
+      stopPushMirrorsForRepo({
+        orm: params.orm,
+        box: params.box,
+        repo: { giteaRepoName: row.giteaRepoName },
+        deadline: params.deadline,
+        noun: '团队',
+      }),
+    )
   }
 }

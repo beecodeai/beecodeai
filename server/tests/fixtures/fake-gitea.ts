@@ -60,6 +60,10 @@ export class FakeGitea {
   /** null = 按每条 last_error 自动决定 200/422；其它值原样返回（模拟超时/异常）。 */
   pushMirrorSyncStatus: number | null = null
   pushMirrorSyncDelayMs = 0
+  /** 让列镜像变慢：验证「Gitea 慢时数据库连接不被事务占住」。 */
+  pushMirrorListDelayMs = 0
+  /** 让删镜像变慢：验证删除代码库/团队时其它请求不被堵住。 */
+  pushMirrorDeleteDelayMs = 0
 
   org = 'beecodeai'
   userStatus: number | null = null
@@ -307,6 +311,8 @@ export class FakeGitea {
         return json(200, this.repoBody(repo))
       }
       if (parts[6] === 'push_mirrors' && parts.length === 7 && method === 'GET') {
+        if (this.pushMirrorListDelayMs > 0)
+          await new Promise((resolve) => setTimeout(resolve, this.pushMirrorListDelayMs))
         if (this.pushMirrorListStatus !== null) return json(this.pushMirrorListStatus, {})
         return json(
           200,
@@ -331,6 +337,8 @@ export class FakeGitea {
         return json(201, this.pushMirrorBody(mirror))
       }
       if (parts[6] === 'push_mirrors' && parts.length === 8 && method === 'DELETE') {
+        if (this.pushMirrorDeleteDelayMs > 0)
+          await new Promise((resolve) => setTimeout(resolve, this.pushMirrorDeleteDelayMs))
         if (this.pushMirrorDeleteStatus !== null)
           return json(this.pushMirrorDeleteStatus, { message: 'delete rejected' })
         const remoteName = decodeURIComponent(parts[7] ?? '')

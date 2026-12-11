@@ -16,6 +16,7 @@ import {
 import { agents, computers, repos, sessions, tasks, teams, users } from './db/schema.js'
 import { GiteaOrgError } from './gitea-org.js'
 import { GITEA_PUSH_MIRROR_BUDGET_MS, pushMirrorRpcError } from './gitea-push-mirror-contract.js'
+import { acquireRepoMirrorLock } from './gitea-push-mirror-lock.js'
 import {
   addRepoPushMirror,
   deleteRepoPushMirror,
@@ -589,6 +590,9 @@ const repoUpdate: RpcHandler = async (ctx, raw) => {
   let activeSessionCount = 0
   let detachedAgentCount = 0
   let targetTeamName: string | null = null
+  // 改名/换团队与代码同步操作共用同一把代码同步锁：原来靠事务里的 repos FOR UPDATE 行锁把它们
+  // 串起来；现在行锁只覆盖事务本身（不再跨 Gitea 网络），改名与「停镜像/增删镜像」之间靠这把锁互斥。
+  const releaseUpdateLock = await acquireRepoMirrorLock(p.id)
   const updated = await orm
     .transaction(async (tx) => {
       const [lockedRepo] = await tx.select().from(repos).where(eq(repos.id, p.id)).for('update')
@@ -677,7 +681,7 @@ const repoUpdate: RpcHandler = async (ctx, raw) => {
         `)
         movedTaskCount = Number(taskCountRow?.count ?? 0)
         await enqueueRepoSearchRefresh(tx, p.id, now())
-        targetTeamName = await teamNameOf(orm, nextTeamId)
+        targetTeamName = await teamNameOf(tx, nextTeamId)
       }
       const [row] = await tx
         .update(repos)
@@ -722,6 +726,7 @@ const repoUpdate: RpcHandler = async (ctx, raw) => {
     .catch((error: unknown) => {
       throw mapRepoNameConflict(error)
     })
+    .finally(() => releaseUpdateLock())
   clearRepoVisibilityCache()
   publishRepoChange(ctx, Number(updated.id), Number(updated.teamId))
   // 换团队时旧团队成员也要收到，否则他们的仓库列表会一直留着这一条。
@@ -896,25 +901,33 @@ const repoDelete: RpcHandler = async (ctx, raw) => {
   const author = await Promise.resolve(resolveRequestAuthor(ctx))
   const at = Date.now()
   let result: { taskIds: number[]; affectedInTx: number[]; repoId: number; teamId: number }
+  // 停代码同步是 Gitea 网络动作，必须在事务外：主机版只有 1 个数据库连接，事务跨越网络会把它
+  // 占住，期间其它请求都要等到连接超时才失败。fail-closed 顺序不变：先停镜像，停失败就抛出，
+  // 下面的删除事务根本不会开始。代码同步锁把「停镜像 → 删除」串起来，避免停完之后又有并发的
+  // 加镜像把远端加回来。
+  const releaseDeleteLock = await acquireRepoMirrorLock(p.id)
   try {
+    const [before] = await orm.select().from(repos).where(eq(repos.id, p.id)).limit(1)
+    if (!before || before.deletedAt !== null) objectNotFound('repo', p.id)
+    if (before.repoType === 'builtin_gitea' && before.giteaRepoName !== null) {
+      try {
+        await stopPushMirrorsForRepo({
+          orm,
+          box: ctx.deps.secretBox,
+          repo: before,
+          deadline: Date.now() + GITEA_PUSH_MIRROR_BUDGET_MS,
+          failClosedOnConfig: true,
+        })
+      } catch (error) {
+        throw pushMirrorRpcError(error)
+      }
+    }
     result = await ctx.deps.committedChanges.transaction(ctx.deps.db.orm, async (tx, changes) => {
       const [repo] = await tx.select().from(repos).where(eq(repos.id, p.id)).for('update')
       if (!repo || repo.deletedAt !== null) objectNotFound('repo', p.id)
-      // 删除前先停掉全部代码同步（fail-closed）：Gitea 不可达 / 令牌失效 / 镜像功能关闭 /
-      // 任一条删除失败都中止，代码库不删。仓库不存在按已停止处理。
-      if (repo.repoType === 'builtin_gitea' && repo.giteaRepoName !== null) {
-        try {
-          await stopPushMirrorsForRepo({
-            orm,
-            box: ctx.deps.secretBox,
-            repo,
-            deadline: Date.now() + GITEA_PUSH_MIRROR_BUDGET_MS,
-            failClosedOnConfig: true,
-          })
-        } catch (error) {
-          throw pushMirrorRpcError(error)
-        }
-      }
+      // 停镜像之后库又被改名/重挂 Gitea：停的和要删的不是同一个远端仓库，中止让调用方重试。
+      if (repo.giteaRepoName !== before.giteaRepoName)
+        throw new RpcError('ObjectModified', '代码库的 Gitea 仓库刚刚发生变化，请重试')
       const affectedInTx = [...(await teamMemberUserIds(tx, Number(repo.teamId)))]
       const openTasks = await tx
         .select({ id: tasks.id })
@@ -957,6 +970,8 @@ const repoDelete: RpcHandler = async (ctx, raw) => {
     })
   } catch (error) {
     throw mapPostgresError(error)
+  } finally {
+    releaseDeleteLock()
   }
   clearRepoVisibilityCache()
   // 删除通知必须发出：其他客户端据此把该库从列表移除（判定侧不按「库是否已删」过滤）。

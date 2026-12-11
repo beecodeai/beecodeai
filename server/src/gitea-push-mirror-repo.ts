@@ -1,7 +1,5 @@
-import { eq } from 'drizzle-orm'
 import { type AuditFields, recordAuditStandalone } from './audit.js'
 import type { ServerOrm } from './db/database.js'
-import { repos, teams } from './db/schema.js'
 import {
   createCallContext,
   createGiteaPushMirror,
@@ -20,37 +18,18 @@ import {
   repoNotReady,
   toGiteaPushMirrorError,
 } from './gitea-push-mirror-contract.js'
+import { loadMirrorRepo, type MirrorRepo, withRepoMirrorLock } from './gitea-push-mirror-lock.js'
 import { validatePushMirrorUrl } from './gitea-push-mirror-mapping.js'
 import { buildView, triggerSync } from './gitea-push-mirror-sync.js'
 import { getRepoByName } from './gitea-repo.js'
 import { RpcError } from './rpc.js'
 import type { SecretBox } from './secret-box.js'
 
-type RepoRow = typeof repos.$inferSelect
-
-// ── 数据库行锁（顺序 team → repo；与 repo/delete、team/delete 共用） ──
-
-async function withMirrorLock<T>(
-  orm: ServerOrm,
-  repoId: number,
-  run: (repo: RepoRow) => Promise<T>,
-): Promise<T> {
-  const [preview] = await orm
-    .select({ teamId: repos.teamId })
-    .from(repos)
-    .where(eq(repos.id, repoId))
-    .limit(1)
-  if (!preview) throw new RpcError('ObjectNotFound', '对象不存在')
-  const teamId = Number(preview.teamId)
-  return await orm.transaction(async (tx) => {
-    await tx.select({ id: teams.id }).from(teams).where(eq(teams.id, teamId)).for('share')
-    const [repo] = await tx.select().from(repos).where(eq(repos.id, repoId)).for('update')
-    if (!repo || repo.deletedAt !== null) throw new RpcError('ObjectNotFound', '对象不存在')
-    if (repo.repoType !== 'builtin_gitea')
-      throw new RpcError('InvalidParams', '只有内置 Gitea 代码库支持代码同步')
-    if (repo.giteaRepoName === null || repo.giteaRepoId === null) throw repoNotReady()
-    return await run(repo)
-  })
+/** 只读取视图/触发同步用：调用方手里已有的代码库行，Gitea 字段可能还没就绪。 */
+export interface MirrorRepoTarget {
+  id: number
+  giteaRepoName: string | null
+  giteaRepoId: number | null
 }
 
 // ── 审计（写失败只记日志，不回滚已完成的 Gitea 操作） ──
@@ -59,7 +38,7 @@ async function writeMirrorAudit(
   orm: ServerOrm,
   input: {
     action: 'repo/pushMirrorAdd' | 'repo/pushMirrorDelete'
-    repo: RepoRow
+    repo: MirrorRepo
     audit: PushMirrorAuditContext
     before: AuditFields | null
     after: AuditFields | null
@@ -87,7 +66,7 @@ async function writeMirrorAudit(
 export async function readRepoPushMirrorView(params: {
   orm: ServerOrm
   box: SecretBox
-  repo: RepoRow
+  repo: MirrorRepoTarget
 }): Promise<RepoPushMirrorView> {
   const repoId = Number(params.repo.id)
   if (params.repo.giteaRepoName === null || params.repo.giteaRepoId === null) throw repoNotReady()
@@ -110,7 +89,8 @@ export async function readRepoPushMirrorView(params: {
 export async function addRepoPushMirror(params: {
   orm: ServerOrm
   box: SecretBox
-  repo: RepoRow
+  /** 只用 id：拿到代码同步锁后会重读该行，不信任调用方读到的快照。 */
+  repo: { id: number }
   url: string
   username: string
   token: string
@@ -128,7 +108,9 @@ export async function addRepoPushMirror(params: {
     )
   if (params.token === '') throw new RpcError('InvalidParams', '请填写访问令牌')
 
-  const added = await withMirrorLock(params.orm, Number(params.repo.id), async (repo) => {
+  const added = await withRepoMirrorLock(Number(params.repo.id), async () => {
+    // 等锁期间库可能已被删除/改名：拿到锁后重读一行，后面的 Gitea 调用都针对这次读到的对象。
+    const repo = await loadMirrorRepo(params.orm, Number(params.repo.id))
     const ctx = await createCallContext(
       params.orm,
       params.box,
@@ -189,11 +171,13 @@ function mergeMirror(existing: GiteaPushMirror[], created: GiteaPushMirror): Git
 export async function deleteRepoPushMirror(params: {
   orm: ServerOrm
   box: SecretBox
-  repo: RepoRow
+  /** 只用 id：拿到代码同步锁后会重读该行。 */
+  repo: { id: number }
   remoteName: string
   audit: PushMirrorAuditContext
 }): Promise<RepoPushMirrorView> {
-  const deleted = await withMirrorLock(params.orm, Number(params.repo.id), async (repo) => {
+  const deleted = await withRepoMirrorLock(Number(params.repo.id), async () => {
+    const repo = await loadMirrorRepo(params.orm, Number(params.repo.id))
     const ctx = await createCallContext(
       params.orm,
       params.box,
@@ -228,7 +212,7 @@ export async function deleteRepoPushMirror(params: {
 export async function startRepoPushMirrorSync(params: {
   orm: ServerOrm
   box: SecretBox
-  repo: RepoRow
+  repo: MirrorRepoTarget
 }): Promise<{ started: boolean; queued: boolean }> {
   if (params.repo.giteaRepoName === null || params.repo.giteaRepoId === null) throw repoNotReady()
   const ctx = await createCallContext(
