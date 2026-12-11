@@ -145,28 +145,41 @@ const programTokenRevoke: RpcHandler = async (ctx, raw) => {
   const orm = db(ctx)
   const auditActor = await requireAuditActor(ctx)
   return orm.transaction(async (tx) => {
+    // 不加行锁：写本身带谓词（属于自己 + 未撤销），并发时只有一个请求真正写入并写审计。
+    const revokedAt = stamp()
+    const [revoked] = await tx
+      .update(programTokens)
+      .set({ revokedAt })
+      .where(
+        and(
+          eq(programTokens.id, p.id),
+          eq(programTokens.ownerUserId, me.userId),
+          isNull(programTokens.revokedAt),
+        ),
+      )
+      .returning({ id: programTokens.id, name: programTokens.name })
+    if (revoked) {
+      await recordAudit(tx, {
+        action: 'programToken/revoke',
+        targetType: 'programToken',
+        targetId: Number(revoked.id),
+        targetName: String(revoked.name),
+        actor: auditActor,
+        before: { revokedAt: null },
+        after: { revokedAt },
+        sourceIp: ctx.sourceIp ?? null,
+        requestId: ctx.requestId,
+      })
+      return { id: Number(revoked.id), revokedAt }
+    }
+    // 未命中：已撤销的按现值返回 200（幂等）；不存在或不属于自己 → 404。
     const [row] = await tx
       .select()
       .from(programTokens)
       .where(and(eq(programTokens.id, p.id), eq(programTokens.ownerUserId, me.userId)))
-      .for('update')
       .limit(1)
     if (!row) objectNotFound('programToken', p.id)
-    if (row.revokedAt !== null) return { id: Number(row.id), revokedAt: Number(row.revokedAt) }
-    const revokedAt = stamp()
-    await tx.update(programTokens).set({ revokedAt }).where(eq(programTokens.id, p.id))
-    await recordAudit(tx, {
-      action: 'programToken/revoke',
-      targetType: 'programToken',
-      targetId: Number(row.id),
-      targetName: String(row.name),
-      actor: auditActor,
-      before: { revokedAt: null },
-      after: { revokedAt },
-      sourceIp: ctx.sourceIp ?? null,
-      requestId: ctx.requestId,
-    })
-    return { id: Number(row.id), revokedAt }
+    return { id: Number(row.id), revokedAt: Number(row.revokedAt) }
   })
 }
 

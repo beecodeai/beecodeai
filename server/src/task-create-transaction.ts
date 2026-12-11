@@ -433,12 +433,10 @@ async function resolveCreatePlacement(
   if (Number(repo.teamId) !== teamId)
     throw new RpcError('RepoNotInTeam', '目标代码库不属于该任务团队')
   if (!actor) throw new RpcError('AuthenticationRequired', '需要登录')
-  const [team] = await tx
-    .select({ id: teams.id })
-    .from(teams)
-    .where(eq(teams.id, teamId))
-    .limit(1)
-    .for('update')
+  // 不锁目标团队：上面已锁住要建任务的那个库，而团队只有在「没有未软删库」时才删得掉，
+  // 库的删除 / 换团队又都要先拿库行锁——库锁在手期间团队必然删不掉。团队行锁在这里
+  // 没有保护对象，留着只会与 team/removeMember（团队 → 任务）成环。
+  const [team] = await tx.select({ id: teams.id }).from(teams).where(eq(teams.id, teamId)).limit(1)
   if (!team) throw new RpcError('InvalidParams', '团队不存在')
   if (!(await canReadTeam(tx, actor, teamId)))
     throw new RpcError('PermissionDenied', '你没有权限在该团队创建任务')

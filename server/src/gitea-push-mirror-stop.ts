@@ -89,7 +89,7 @@ function stopFailed(
  * 停掉一个代码库的全部 mirror。返回表示已确认没有仍在推送的 mirror。
  *
  * - 仓库不存在（含 giteaRepoName 为空）→ 按已停止处理（合同 §十.4）。
- * - 已归档 → 无法安全停止，fail-closed。
+ * - 已归档 → 默认 fail-closed；但库在本产品里已软删时按已停止处理（见 repoDeleted）。
  * - Gitea 不可达 / 令牌失效 / 镜像功能关闭 / 任一条删除失败 → gitea_push_mirror_stop_failed，
  *   调用方必须中止 DB 删除。
  * - Gitea 未配置 / 地址非法（读不到配置）→ 默认按没有可停的 mirror 处理；传
@@ -103,6 +103,15 @@ export async function stopPushMirrorsForRepo(params: {
   noun?: string
   /** 代码库删除 / 已删库收尾：配置缺失必须失败，不能按“没有 mirror”跳过。 */
   failClosedOnConfig?: boolean
+  /**
+   * 该库在本产品里已软删（团队删除、已删库收尾传 true；删一个活库传 false）。
+   *
+   * 为什么需要它：删库只软删并保留 giteaRepoName，后台收敛会在停镜像后归档 Gitea 仓库；
+   * 之后删团队（要求该团队没有未软删库）必然撞到「已归档」，而软删库在界面上没有取消归档
+   * 的入口——不放行就是团队永久删不掉。库已不在产品里、远端仓库已归档，等于没有需要停的
+   * mirror，所以按已停止处理。活库归档仍然 fail-closed。
+   */
+  repoDeleted?: boolean
 }): Promise<void> {
   const repoName = params.repo.giteaRepoName
   if (repoName === null) return
@@ -129,7 +138,14 @@ export async function stopPushMirrorsForRepo(params: {
   try {
     const found = await getRepoByName(ctx, repoName)
     if (!found) return
-    if (found.archived) throw archived()
+    if (found.archived) {
+      if (params.repoDeleted === true) {
+        // 归档且库已软删：按已停止处理。留一条 warn，排查「归档仓库是否还有残留 mirror」时有迹可循。
+        console.warn('[gitea] 代码库已软删且 Gitea 仓库已归档，按已停止处理', { repoName })
+        return
+      }
+      throw archived()
+    }
     mirrors = await listMirrorsOrDisabled(ctx, found.name)
   } catch (error) {
     const mapped = toGiteaPushMirrorError(error)
@@ -153,7 +169,7 @@ export async function stopPushMirrorsForTeam(params: {
   deadline: number
 }): Promise<void> {
   const rows = await params.orm
-    .select({ id: repos.id, giteaRepoName: repos.giteaRepoName })
+    .select({ id: repos.id, giteaRepoName: repos.giteaRepoName, deletedAt: repos.deletedAt })
     .from(repos)
     .where(
       and(
@@ -171,6 +187,8 @@ export async function stopPushMirrorsForTeam(params: {
         repo: { giteaRepoName: row.giteaRepoName },
         deadline: params.deadline,
         noun: '团队',
+        // 已软删的库 + 已归档的 Gitea 仓库 → 按已停止处理，否则团队永久删不掉（见 repoDeleted）。
+        repoDeleted: row.deletedAt !== null,
       }),
     )
   }

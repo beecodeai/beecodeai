@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto'
-import { and, asc, eq, gt, isNull, ne, sql } from 'drizzle-orm'
+import { and, asc, eq, gt, isNull, ne } from 'drizzle-orm'
 import { normalizeAccount } from './account.js'
 import { type AuditFields, putChanged, recordAudit } from './audit.js'
 import type { ServerOrm } from './db/database.js'
@@ -38,7 +38,7 @@ import {
   revokeSessions,
   setSuperAdmin,
 } from './human-user-admin.js'
-import { hasLoginableSuperAdmin, OWNER_BOOTSTRAP_LOCK_ID } from './owner-provisioning.js'
+import { hasLoginableSuperAdmin } from './owner-provisioning.js'
 import { mapPostgresError } from './postgres-errors.js'
 import { type HumanPrincipal, RpcError } from './rpc.js'
 
@@ -122,7 +122,8 @@ export class HumanAuthService {
     const createdAt = Date.now()
     try {
       const result = await this.db.transaction(async (tx) => {
-        await tx.execute(sql`SELECT pg_advisory_xact_lock(${OWNER_BOOTSTRAP_LOCK_ID})`)
+        // 不加 advisory：并行认领由下面的行锁 + 条件更新串起来，只有一个能命中；
+        // 首次预创建（owner-provisioning）仍持有自己的 advisory，那条不在这里。
         const [owner] = await tx
           .select()
           .from(users)
@@ -420,12 +421,9 @@ export class HumanAuthService {
     const now = Date.now()
     let revokedSessionIds: number[] = []
     await this.db.transaction(async (tx) => {
-      const [user] = await tx
-        .select()
-        .from(users)
-        .where(eq(users.account, account))
-        .for('update')
-        .limit(1)
+      // 不加行锁：这次写是「以最后一次为准」的无条件覆盖，不依赖上一次读到的值；
+      // 读取只用于 404 判断与审计的 before/after。
+      const [user] = await tx.select().from(users).where(eq(users.account, account)).limit(1)
       if (!user) throw new RpcError('AccountNotFound', '账号不存在', undefined, 404)
       // 离线恢复无登录身份：按既有 anonymous actor 记录；before/after 只留状态变化。
       const before: AuditFields = {}

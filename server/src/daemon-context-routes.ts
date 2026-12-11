@@ -587,15 +587,13 @@ const contextReset: RpcHandler = async (ctx, raw) => {
   // 事务外也要用它做观测记录与 enqueueTask，因此在这里承接从会话行推导出的值。
   let resolvedTaskId: number | null = null
   const outcome = await ctx.deps.committedChanges.transaction(sql(ctx), async (tx, changes) => {
-    const [session] = await tx
-      .select()
-      .from(sessions)
-      .where(eq(sessions.id, p.sessionId))
-      .for('update')
-    if (!session) throw new RpcError('SessionNotFound', `会话 ${p.sessionId} 不存在`)
+    // 锁序：先任务、后会话（ADR 全局顺序）。sessions.taskId 不可变，所以先用普通读拿 taskId/agentId，
+    // 锁完任务再锁会话行；反过来（先会话后任务）会与事件写入「任务 → 会话」成环，并发时 40P01。
+    const [initial] = await tx.select().from(sessions).where(eq(sessions.id, p.sessionId)).limit(1)
+    if (!initial) throw new RpcError('SessionNotFound', `会话 ${p.sessionId} 不存在`)
     // task/agent 一律从会话行推导：调用方不再传，也不再拿同一份数据自己跟自己比。
-    const taskId = Number(session.taskId)
-    const agentId = Number(session.agentId)
+    const taskId = Number(initial.taskId)
+    const agentId = Number(initial.agentId)
     resolvedTaskId = taskId
 
     const [task] = await tx.select().from(tasks).where(eq(tasks.id, taskId)).for('update')
@@ -604,6 +602,14 @@ const contextReset: RpcHandler = async (ctx, raw) => {
     if (task.status !== 'open' || !task.agentIds.includes(agentId)) {
       return { status: 'not_applicable' as const }
     }
+
+    // 任务锁之后才锁会话行：锁定后再读一次，后续分支用的都是这把锁看到的状态。
+    const [session] = await tx
+      .select()
+      .from(sessions)
+      .where(eq(sessions.id, p.sessionId))
+      .for('update')
+    if (!session) throw new RpcError('SessionNotFound', `会话 ${p.sessionId} 不存在`)
 
     if (session.desiredState === 'active') {
       const [ended] = await tx

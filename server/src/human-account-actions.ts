@@ -224,19 +224,39 @@ export async function revokeAccountAction(
 ): Promise<{ revoked: true }> {
   const now = Date.now()
   await db.transaction(async (tx) => {
+    // 不加行锁：普通读只用于权限判断，成败由下面的条件 UPDATE 决定。
     const [action] = await tx
       .select()
       .from(accountActions)
       .where(eq(accountActions.id, id))
-      .for('update')
       .limit(1)
     if (!action) throw new RpcError('ActionCodeInvalid', '账号操作不存在')
     if (!principal.isSuperAdmin && action.createdByUserId !== principal.userId)
       throw new RpcError('PermissionDenied', '不能撤销其他用户创建的账号操作', undefined, 403)
-    if (action.consumedAt !== null) throw new RpcError('ActionAlreadyUsed', '该账号操作已被使用')
-    if (action.revokedAt !== null) return
-    if (action.expiresAt <= now) throw new RpcError('ActionExpired', '该账号操作已过期')
-    await tx.update(accountActions).set({ revokedAt: now }).where(eq(accountActions.id, id))
+    const [revokedRow] = await tx
+      .update(accountActions)
+      .set({ revokedAt: now })
+      .where(
+        and(
+          eq(accountActions.id, id),
+          isNull(accountActions.consumedAt),
+          isNull(accountActions.revokedAt),
+          gt(accountActions.expiresAt, now),
+        ),
+      )
+      .returning({ id: accountActions.id })
+    if (!revokedRow) {
+      // 未命中：读回真实状态。已撤销 → 幂等成功；已使用 / 已过期 → 与串行时一致的错误。
+      const [fresh] = await tx
+        .select()
+        .from(accountActions)
+        .where(eq(accountActions.id, id))
+        .limit(1)
+      if (!fresh) throw new RpcError('ActionCodeInvalid', '账号操作不存在')
+      if (fresh.consumedAt !== null) throw new RpcError('ActionAlreadyUsed', '该账号操作已被使用')
+      if (fresh.revokedAt !== null) return
+      throw new RpcError('ActionExpired', '该账号操作已过期')
+    }
     await recordAudit(tx, {
       action: 'user/revokeAccountAction',
       targetType: 'accountAction',

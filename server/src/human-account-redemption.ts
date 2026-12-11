@@ -154,13 +154,14 @@ export async function completePasswordReset(
   const now = Date.now()
   let revokedSessionIds: number[] = []
   const result = await db.transaction(async (tx) => {
+    // 不加行锁：把并发胜负交给下面的条件 UPDATE。这里的读只用于「重置码无效 / 账号不匹配」这类
+    // 与并发无关的判断，状态判断只是提前失败，最终以 UPDATE 是否命中为准。
     const [action] = await tx
       .select()
       .from(accountActions)
       .where(
         and(eq(accountActions.codeHash, codeHash), eq(accountActions.actionType, 'password_reset')),
       )
-      .for('update')
       .limit(1)
     if (!action) throw new RpcError('ActionCodeInvalid', '重置码无效')
     assertActionPending(action, now)
@@ -172,12 +173,31 @@ export async function completePasswordReset(
       .limit(1)
     if (!user) throw new RpcError('AccountNotFound', '账号不存在', undefined, 404)
     if (user.status === 'disabled') accountDisabled()
+    // 谓词必须同时判「未使用 / 未撤销 / 未过期」：删掉行锁后，撤销可能比兑换先提交，
+    // 只判 consumedAt 会让被撤销的码仍然改掉密码。
     const [consumed] = await tx
       .update(accountActions)
       .set({ consumedAt: now })
-      .where(and(eq(accountActions.id, action.id), isNull(accountActions.consumedAt)))
+      .where(
+        and(
+          eq(accountActions.id, action.id),
+          isNull(accountActions.consumedAt),
+          isNull(accountActions.revokedAt),
+          gt(accountActions.expiresAt, now),
+        ),
+      )
       .returning({ id: accountActions.id })
-    if (!consumed) throw new RpcError('ActionAlreadyUsed', '重置码已被使用')
+    if (!consumed) {
+      // 未命中：读回真实状态，给出与串行时一致的错误。
+      const [fresh] = await tx
+        .select()
+        .from(accountActions)
+        .where(eq(accountActions.id, action.id))
+        .limit(1)
+      if (!fresh) throw new RpcError('ActionCodeInvalid', '重置码无效')
+      assertActionPending(fresh, now)
+      throw new RpcError('ActionAlreadyUsed', '重置码已被使用')
+    }
     await tx.update(users).set({ passwordHash, updatedAt: now }).where(eq(users.id, user.id))
     await tx
       .update(accountActions)

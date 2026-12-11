@@ -226,11 +226,12 @@ const computerEnroll: RpcHandler = async (ctx, raw) => {
   if (!enrollmentCode) throw new RpcError('CredentialMissing', '缺少注册凭证', undefined, 401)
   const box = ctx.deps.secretBox
   const result = await db(ctx).transaction(async (tx) => {
+    // 不加行锁：并发两次注册的结局本来就是「后到者覆盖令牌」，加锁只是把两次串行，
+    // 结果完全相同。注册码校验与写入仍是同一个事务。
     const [computer] = await tx
       .select()
       .from(computers)
       .where(eq(computers.id, p.computerId))
-      .for('update')
       .limit(1)
     if (!computer)
       throw new RpcError('ComputerNotFound', '电脑不存在', {

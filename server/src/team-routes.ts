@@ -435,7 +435,9 @@ const teamAddMember: RpcHandler = async (ctx, raw) => {
   const at = now()
   let outboxRevision: number | null = null
   await orm.transaction(async (tx) => {
-    const [lockedTeam] = await tx
+    // 不加行锁：一人一行由唯一索引 idx_teamMembers_team_user 保证，并发插入只有一个真正写入，
+    // 也只有它写审计、登记同步待办。
+    const [currentTeam] = await tx
       .select({
         ownerUserId: teams.ownerUserId,
         deletedAt: teams.deletedAt,
@@ -443,24 +445,22 @@ const teamAddMember: RpcHandler = async (ctx, raw) => {
       })
       .from(teams)
       .where(eq(teams.id, p.teamId))
-      .for('update')
       .limit(1)
-    if (!lockedTeam || lockedTeam.deletedAt !== null || lockedTeam.isSystem)
+    if (!currentTeam || currentTeam.deletedAt !== null || currentTeam.isSystem)
       objectNotFound('team', p.teamId)
-    if (Number(lockedTeam.ownerUserId) === p.userId)
+    if (Number(currentTeam.ownerUserId) === p.userId)
       throw new RpcError('InvalidParams', '该用户是团队负责人，无需加入成员')
-    const [existing] = await tx
-      .select({ id: teamMembers.id })
-      .from(teamMembers)
-      .where(and(eq(teamMembers.teamId, p.teamId), eq(teamMembers.userId, p.userId)))
-      .limit(1)
-    if (!existing) {
-      await tx.insert(teamMembers).values({
+    const [insertedMember] = await tx
+      .insert(teamMembers)
+      .values({
         teamId: p.teamId,
         userId: p.userId,
         createdAt: at,
         updatedAt: at,
       })
+      .onConflictDoNothing()
+      .returning({ id: teamMembers.id })
+    if (insertedMember) {
       await recordAudit(tx, {
         action: 'team/addMember',
         targetType: 'team',
