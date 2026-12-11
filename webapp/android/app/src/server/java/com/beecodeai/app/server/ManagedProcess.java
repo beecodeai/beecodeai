@@ -43,6 +43,8 @@ final class ManagedProcess {
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private Intent intent;
     private boolean bound;
+    /** bindService 拿到的绑定是否还在；unbind 用它做幂等，避免同一次断开重复 unbindService。 */
+    private boolean bindingActive;
     private boolean alive;
     private boolean intentionalStop;
     private boolean destroyed;
@@ -79,8 +81,10 @@ final class ManagedProcess {
         try {
             bound = context.bindService(intent, connection,
                     Context.BIND_AUTO_CREATE | Context.BIND_ABOVE_CLIENT);
+            bindingActive = bound;
         } catch (Throwable error) {
             bound = false;
+            bindingActive = false;
             rebinding = false;
             Log.w(TAG, "bind " + name + " failed", error);
         }
@@ -107,7 +111,13 @@ final class ManagedProcess {
         stop();
     }
 
+    /**
+     * 解绑是幂等的：同一次断开可能先后走 onServiceDisconnected / onBindingDied，
+     * onLost 里也会再调一次；已经解绑过就不要再 unbindService，否则会打一条假的 failed。
+     */
     void unbind() {
+        if (!bindingActive) return;
+        bindingActive = false;
         bound = false;
         if (connection == null) return;
         try {
