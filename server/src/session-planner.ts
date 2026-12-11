@@ -30,6 +30,13 @@ export async function planSessionTarget(
   )
 }
 
+/**
+ * 事务内的会话规划。
+ *
+ * 前置条件：**调用方必须已在同一事务锁住该任务行**（`lockTaskRows` / `requiredTask`）。两个运行时
+ * 调用方都满足：`recordTaskEvent` 经 `lockTaskRows`、`contextReset` 自己锁任务。这里再锁一次
+ * 不会增加跨事务保证，只增加等待面，所以改成普通读。
+ */
 export async function planSessionTargetInTransaction(
   tx: TaskTransaction,
   taskId: number,
@@ -37,7 +44,7 @@ export async function planSessionTargetInTransaction(
   options: { endReason?: EndReason; forceNewSessionAgents?: number[] } = {},
   changes?: CommittedChangeSet,
 ): Promise<SessionPlan> {
-  const [task] = await tx.select().from(tasks).where(eq(tasks.id, taskId)).for('update')
+  const [task] = await tx.select().from(tasks).where(eq(tasks.id, taskId))
   if (!task) throw new Error('TaskNotFound')
 
   const ensure: SessionEffect[] = []

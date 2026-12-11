@@ -160,6 +160,8 @@ async function convergeDeletedRepo(
         deadline,
         noun: '代码库',
         failClosedOnConfig: true,
+        // 本函数只处理已软删的库。
+        repoDeleted: true,
       })
     }
     await gitea.archiveRepo(ctx, repoName)

@@ -30,15 +30,8 @@ async function applyTaskPlacement(
   task: LockedTask,
   target: TaskPlacement,
 ): Promise<typeof tasks.$inferSelect> {
-  // 目标库先锁，和 task/create 的锁序一致，避免并发换库 / 建任务死锁。
-  if (target.repoId !== undefined)
-    await tx
-      .select({ id: repos.id })
-      .from(repos)
-      .where(eq(repos.id, target.repoId))
-      .limit(1)
-      .for('update')
-
+  // 不在这里预锁目标库：调用方（workflow-routes）已在同一事务里锁过它，这里再锁是同事务重复加锁。
+  // 归属 / 未删除 / 未归档的校验由下面按 nextRepoId 的普通读完成。
   const [current] = await tx
     .select({
       teamId: tasks.teamId,
@@ -47,7 +40,8 @@ async function applyTaskPlacement(
     })
     .from(tasks)
     .where(eq(tasks.id, task.id))
-    .for('update')
+  // 前置条件：调用方必须已在同一事务锁住该任务行（lockTaskRows / workflow-routes 的 requiredTask）。
+  // 同事务内再锁一次不增加任何跨事务保证，只增加等待面。
   if (!current) objectNotFound('task', task.id)
 
   const currentTeamId = Number(current.teamId)
@@ -73,6 +67,12 @@ async function applyTaskPlacement(
   )
     throw new RpcError('TaskStarted', '任务已分配执行者或拥有会话，不能更换团队或代码库')
 
+  // 只换团队（没给 repoId）在今天也是必然失败：库只能属于一个团队，换完归属就对不上。
+  // 提前拒绝，避免先去锁库再报错，也避免与 repo/delete「锁库 → 锁任务」凑成环。
+  if (target.repoId === undefined && nextTeamId !== currentTeamId)
+    throw new RpcError('RepoNotInTeam', '目标代码库不属于该任务团队')
+
+  // 普通读：换库时调用方已锁该库；这里只做归属 / 未删除 / 未归档校验。
   const [targetRepo] = await tx
     .select({
       id: repos.id,
@@ -83,22 +83,16 @@ async function applyTaskPlacement(
     .from(repos)
     .where(eq(repos.id, nextRepoId))
     .limit(1)
-    .for('update')
   if (!targetRepo || targetRepo.deletedAt !== null) objectNotFound('repo', nextRepoId)
   if (Number(targetRepo.teamId) !== nextTeamId)
     throw new RpcError('RepoNotInTeam', '目标代码库不属于该任务团队')
   if (targetRepo.archivedAt !== null)
     throw new RpcError('RepoArchived', '代码库已归档，不能更换到该代码库')
 
-  // 锁目标团队行：与 team/delete 的「锁团队 → 数活库」串行化。上方已校验目标库未软删且属于
-  // 该团队，而有活库的团队删不掉，因此任务不会被移入正在删除的团队；团队行锁同时串行化
-  // 团队归属变更与删除。
-  await tx
-    .select({ id: teams.id })
-    .from(teams)
-    .where(eq(teams.id, nextTeamId))
-    .limit(1)
-    .for('update')
+  // 不锁目标团队：上面的目标库已校验未软删且属于该团队，而「有活库的团队删不掉」，
+  // 库锁在手期间团队必然删不掉，因此任务不会被移入正在删除的团队。团队行锁在这里没有
+  // 保护对象；保留它就会与 team/removeMember（团队 → 任务）形成反向锁序。
+  await tx.select({ id: teams.id }).from(teams).where(eq(teams.id, nextTeamId)).limit(1)
 
   if (!(await canReadTeam(tx, actor, currentTeamId)))
     throw new RpcError('PermissionDenied', '你没有权限更换该任务的团队或代码库')

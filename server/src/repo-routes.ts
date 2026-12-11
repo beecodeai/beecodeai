@@ -1,4 +1,4 @@
-import { and, asc, eq, inArray, isNull, sql } from 'drizzle-orm'
+import { and, asc, eq, inArray, isNotNull, isNull, sql } from 'drizzle-orm'
 import { z } from 'zod'
 import { type AuditFields, type AuditScalar, recordAudit, requireAuditActor } from './audit.js'
 import {
@@ -303,6 +303,14 @@ const repoCreate: RpcHandler = async (ctx, raw) => {
   const time = now()
   try {
     const created = await orm.transaction(async (tx) => {
+      // 锁序：团队 → 库（新行）。事务外只有 canReadTeam，挡不住「团队正在被删除」；在这里锁团队
+      // 并复核未软删，避免库挂到已删团队下（库和它的任务会从所有列表消失）。
+      const [createTeam] = await tx
+        .select({ id: teams.id })
+        .from(teams)
+        .where(and(eq(teams.id, p.teamId), isNull(teams.deletedAt)))
+        .for('update')
+      if (!createTeam) teamPermissionDenied()
       const [row] = await tx
         .insert(repos)
         .values({
@@ -435,14 +443,7 @@ const repoSetArchived: RpcHandler = async (ctx, raw) => {
   const at = now()
   const archiveEvent: { value: { repoId: number; teamId: number } | null } = { value: null }
   const result = await orm.transaction(async (tx) => {
-    const [locked] = await tx.select().from(repos).where(eq(repos.id, p.id)).for('update')
-    if (!locked || locked.deletedAt !== null) objectNotFound('repo', p.id)
-    const archivedBefore = locked.archivedAt !== null
-    if (archivedBefore === p.archived)
-      return {
-        archivedAt: locked.archivedAt === null ? null : Number(locked.archivedAt),
-        pinnedAt: locked.pinnedAt === null ? null : Number(locked.pinnedAt),
-      }
+    // 不加行锁：把「当前不是目标状态」直接写进 UPDATE 谓词，并发时只有一个请求真正写入并写审计。
     const [row] = await tx
       .update(repos)
       .set({
@@ -451,21 +452,40 @@ const repoSetArchived: RpcHandler = async (ctx, raw) => {
         ...(p.archived ? { pinnedAt: null } : {}),
         updatedAt: at,
       })
-      .where(eq(repos.id, p.id))
-      .returning({ archivedAt: repos.archivedAt, pinnedAt: repos.pinnedAt })
-    if (!row) objectNotFound('repo', p.id)
+      .where(
+        and(
+          eq(repos.id, p.id),
+          p.archived ? isNull(repos.archivedAt) : isNotNull(repos.archivedAt),
+        ),
+      )
+      .returning({
+        name: repos.name,
+        teamId: repos.teamId,
+        archivedAt: repos.archivedAt,
+        pinnedAt: repos.pinnedAt,
+      })
+    if (!row) {
+      // 未命中：不存在/已删除，或者已经是目标状态（重复点击、并发赢家已写）→ 读回现值按「无需更新」返回。
+      const [current] = await tx.select().from(repos).where(eq(repos.id, p.id)).limit(1)
+      if (!current || current.deletedAt !== null) objectNotFound('repo', p.id)
+      return {
+        archivedAt: current.archivedAt === null ? null : Number(current.archivedAt),
+        pinnedAt: current.pinnedAt === null ? null : Number(current.pinnedAt),
+      }
+    }
     await recordAudit(tx, {
       action: 'repo/setArchived',
       targetType: 'repo',
       targetId: p.id,
-      targetName: locked.name,
+      targetName: row.name,
       actor: auditActor,
-      before: { archived: archivedBefore },
+      // 谓词保证写之前一定是反状态，所以 before 是 after 的反面，不需要先读一次。
+      before: { archived: !p.archived },
       after: { archived: p.archived },
       sourceIp: ctx.sourceIp ?? null,
       requestId: ctx.requestId,
     })
-    archiveEvent.value = { repoId: Number(locked.id), teamId: Number(locked.teamId) }
+    archiveEvent.value = { repoId: p.id, teamId: Number(row.teamId) }
     return {
       archivedAt: row.archivedAt === null ? null : Number(row.archivedAt),
       pinnedAt: row.pinnedAt === null ? null : Number(row.pinnedAt),
@@ -598,10 +618,27 @@ const repoUpdate: RpcHandler = async (ctx, raw) => {
       const [lockedRepo] = await tx.select().from(repos).where(eq(repos.id, p.id)).for('update')
       if (!lockedRepo || lockedRepo.deletedAt !== null) objectNotFound('repo', p.id)
       if (changesTeam) {
+        // 锁序：库 → 团队（ADR 全局顺序）。「库进入团队」在这里发生，必须在动任务/会话之前拿到
+        // 目标团队锁；若等写库之前才取，顺序变成「库 → 任务 → 会话 → 团队」，与
+        // team/removeMember（团队 → 任务）成环。事务外只校验过一次，这里按锁内状态复核。
+        const [transferTeam] = await tx
+          .select({ id: teams.id, isSystem: teams.isSystem })
+          .from(teams)
+          .where(and(eq(teams.id, nextTeamId), isNull(teams.deletedAt)))
+          .for('update')
+        if (!transferTeam || transferTeam.isSystem) teamPermissionDenied()
         const openTasks = await tx
           .select({ id: tasks.id, title: tasks.title, ownerUserId: tasks.ownerUserId })
           .from(tasks)
           .where(and(eq(tasks.repoId, p.id), eq(tasks.status, 'open')))
+          .orderBy(asc(tasks.id))
+        // 先按 id 升序锁住该库的开放任务（ADR-004「任务 ↔ 任务按 id 升序」）：
+        // 下面的 `UPDATE tasks SET "teamId" = ...` 会按执行计划（updatedAt 索引）拿行锁，
+        // 与撤权/删 Agent 的 `ORDER BY tasks.id FOR UPDATE` 方向相反时会 40P01。
+        await lockTaskRows(
+          tx,
+          openTasks.map((task) => task.id),
+        )
         // 迁移的是该库全部任务（含已关闭）；openTasks 只用于负责人前置校验
         const [taskCountRow] = await tx
           .select({ count: sql<number>`count(*)::int` })
@@ -917,6 +954,8 @@ const repoDelete: RpcHandler = async (ctx, raw) => {
           repo: before,
           deadline: Date.now() + GITEA_PUSH_MIRROR_BUDGET_MS,
           failClosedOnConfig: true,
+          // 此刻库还活着（deletedAt 为空）：活库被归档仍然 fail-closed。
+          repoDeleted: false,
         })
       } catch (error) {
         throw pushMirrorRpcError(error)
@@ -933,10 +972,14 @@ const repoDelete: RpcHandler = async (ctx, raw) => {
         .select({ id: tasks.id })
         .from(tasks)
         .where(and(eq(tasks.repoId, p.id), eq(tasks.status, 'open')))
-      for (const task of openTasks) {
-        await lockTaskRows(tx, [task.id])
-        await deleteTaskCredentials(tx, task.id, at)
-      }
+      // 一次按 id 升序锁全量任务（lockTaskRows 去重 + 升序）。逐个加锁会按索引顺序
+      // （idx_tasks_repo_status_updated_id 的 updatedAt）取锁，与撤权的
+      // `ORDER BY tasks.id FOR UPDATE` 方向相反，两边交错时 40P01。
+      await lockTaskRows(
+        tx,
+        openTasks.map((task) => task.id),
+      )
+      for (const task of openTasks) await deleteTaskCredentials(tx, task.id, at)
       for (const task of openTasks) {
         await closeTaskAndChainRecurring(tx, changes, task.id, at, author, true)
       }

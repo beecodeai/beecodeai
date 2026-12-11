@@ -613,3 +613,29 @@ describe('team/delete fail-closed on push mirrors', () => {
     expect((await rpc('team/get', { id })).status).toBe(404)
   })
 })
+
+describe('team/delete 与已归档仓库（3.10）', () => {
+  it('库已软删 + Gitea 已归档：按已停止处理，团队删除成功', async () => {
+    const repo = await createBuiltinRepo('已删归档库')
+    expect((await rpc('repo/delete', { id: repo.id })).status).toBe(200)
+    // 模拟后台收敛：停完镜像后把 Gitea 仓库归档。
+    repo.giteaRepo.archived = true
+    const deleted = await rpc('team/delete', { id: teamId })
+    expect(deleted.status).toBe(200)
+    expect((await rpc('team/get', { id: teamId })).status).toBe(404)
+  })
+
+  it('库还活着 + Gitea 已归档：删团队先被「仍有代码库」挡住；删库仍 fail-closed', async () => {
+    const repo = await createBuiltinRepo('活归档库')
+    repo.giteaRepo.archived = true
+    // 活库时删团队根本到不了停镜像：先被「团队下仍有代码库」拒绝。
+    const blocked = await rpc('team/delete', { id: teamId })
+    expect(blocked.status).toBe(409)
+    expect(blocked.body.code).toBe('TeamHasRepos')
+    // 活库归档的 fail-closed 走 repo/delete（repoDeleted 传 false），语义不变。
+    const archiveBlocked = await rpc('repo/delete', { id: repo.id })
+    expect(archiveBlocked.status).toBe(409)
+    expect(String(archiveBlocked.body.message)).toContain('已归档')
+    expect((await rpc('team/get', { id: teamId })).status).toBe(200)
+  })
+})
