@@ -14,7 +14,6 @@ import { giteaOrgErrorFor, mapGiteaOrgProbe } from './gitea-org.js'
 import { stopPushMirrorsForRepo } from './gitea-push-mirror-stop.js'
 import * as gitea from './gitea-repo.js'
 import { syncRepo } from './gitea-sync.js'
-import { enqueueTeamSync, GITEA_TEAM_SYNC_BUDGET_MS, syncTeam } from './gitea-team-sync.js'
 import type { SecretBox } from './secret-box.js'
 
 export class GiteaConvergeError extends Error {
@@ -120,17 +119,7 @@ export async function convergeComputer(
   }
 }
 
-export async function convergeTeam(orm: ServerOrm, box: SecretBox, teamId: number): Promise<void> {
-  const result = await enqueueTeamSync(teamId, () =>
-    syncTeam(orm, box, teamId, {
-      deadline: Date.now() + GITEA_TEAM_SYNC_BUDGET_MS,
-      createTeam: true,
-    }),
-  )
-  if (result.error) throw new gitea.GiteaRepoError(result.error.code, result.error.message)
-}
-
-async function convergeDeletedRepo(
+export async function convergeDeletedRepo(
   orm: ServerOrm,
   box: SecretBox,
   repoId: number,
@@ -138,6 +127,9 @@ async function convergeDeletedRepo(
 ): Promise<void> {
   const [row] = await orm.select().from(repos).where(eq(repos.id, repoId)).limit(1)
   if (!row || row.deletedAt === null) return
+  // 非内置库 / 从未映射过：没有可撤销的 Gitea 对象；不读配置，避免未配置部署报 500。
+  if (row.repoType !== 'builtin_gitea') return
+  if (row.giteaRepoId === null && row.giteaRepoName === null) return
   const access = await giteaAccess(orm, box)
   const ctx: gitea.GiteaCallContext = {
     baseUrl: access.baseUrl,

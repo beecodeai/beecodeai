@@ -213,6 +213,26 @@ export class FakeGitea {
       const team = this.createTeam(name)
       return json(201, this.teamBody(team))
     }
+    if (url.pathname === `/api/v1/orgs/${this.org}/teams/search` && method === 'GET') {
+      const q = (url.searchParams.get('q') ?? '').toLowerCase()
+      const data = [...this.teams.values()]
+        .filter((team) => team.name.toLowerCase().includes(q))
+        .map((team) => this.teamBody(team))
+      return json(200, { ok: true, data })
+    }
+    if (url.pathname.startsWith('/api/v1/teams/') && url.pathname.endsWith('/repos') && method === 'GET') {
+      const parts = url.pathname.split('/')
+      const teamId = Number(parts[4])
+      if (!this.teams.has(teamId)) return json(404, {})
+      const limit = Math.max(1, Number(url.searchParams.get('limit') ?? '50'))
+      const page = Math.max(1, Number(url.searchParams.get('page') ?? '1'))
+      const attached = [...this.repoTeams.entries()]
+        .filter(([, teams]) => teams.has(teamId))
+        .map(([repoId]) => this.repos.get(repoId))
+        .filter((repo): repo is NonNullable<typeof repo> => repo !== undefined)
+      const start = (page - 1) * limit
+      return json(200, attached.slice(start, start + limit).map((repo) => this.repoBody(repo)))
+    }
     if (url.pathname.startsWith('/api/v1/teams/') && !url.pathname.includes('/repos/')) {
       const parts = url.pathname.split('/')
       const teamId = Number(parts[4])

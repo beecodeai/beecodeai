@@ -120,6 +120,10 @@ export async function addRepoPushMirror(params: {
     if (!found) throw repoMissing('添加前按名查询返回 404')
     if (found.archived) throw archived()
     const existing = await listMirrorsOrDisabled(ctx, found.name)
+    // 顺序重复添加：同一 URL 已存在就按已达成返回，不再建第二条。
+    const duplicate = existing.find((mirror) => mirror.remoteAddress === url)
+    if (duplicate !== undefined)
+      return { repo, mirrors: existing, createdRemoteName: duplicate.remoteName, duplicate: true }
     const created = await createGiteaPushMirror(ctx, found.name, {
       url,
       username,
@@ -143,21 +147,22 @@ export async function addRepoPushMirror(params: {
         console.error('[gitea] push mirror 创建后补拉列表失败', { repoId: repo.id, error })
       }
     }
-    return { repo, mirrors, createdRemoteName }
+    return { repo, mirrors, createdRemoteName, duplicate: false }
   })
 
-  await writeMirrorAudit(params.orm, {
-    action: 'repo/pushMirrorAdd',
-    repo: added.repo,
-    audit: params.audit,
-    before: null,
-    after: {
-      url,
-      // 拿不到 remote_name 时留空串，不猜；审计照样记录这次添加。
-      remoteName: added.createdRemoteName ?? '',
-      username,
-    },
-  })
+  if (!added.duplicate)
+    await writeMirrorAudit(params.orm, {
+      action: 'repo/pushMirrorAdd',
+      repo: added.repo,
+      audit: params.audit,
+      before: null,
+      after: {
+        url,
+        // 拿不到 remote_name 时留空串，不猜；审计照样记录这次添加。
+        remoteName: added.createdRemoteName ?? '',
+        username,
+      },
+    })
   // 后台触发一次同步全部；已有任务在跑就排队，当前结束后再跑一次。
   triggerSync(params.orm, params.box, Number(added.repo.id))
   return buildView(Number(added.repo.id), false, false, added.mirrors)

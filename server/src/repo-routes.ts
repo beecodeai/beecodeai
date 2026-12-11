@@ -14,6 +14,7 @@ import {
   repoRow,
 } from './business-shared.js'
 import { agents, computers, repos, sessions, tasks, teams, users } from './db/schema.js'
+import { convergeRepoNow } from './gitea-converge-runner.js'
 import { GiteaOrgError } from './gitea-org.js'
 import { GITEA_PUSH_MIRROR_BUDGET_MS, pushMirrorRpcError } from './gitea-push-mirror-contract.js'
 import { acquireRepoMirrorLock } from './gitea-push-mirror-lock.js'
@@ -25,7 +26,7 @@ import {
 } from './gitea-push-mirror-repo.js'
 import { stopPushMirrorsForRepo } from './gitea-push-mirror-stop.js'
 import { GITEA_SYNC_BUDGET_MS, GiteaRepoError } from './gitea-repo.js'
-import { preflightBuiltinGitea, syncRepo } from './gitea-sync.js'
+import { preflightBuiltinGitea } from './gitea-sync.js'
 import { enqueueGiteaSync } from './gitea-sync-outbox.js'
 import { mapPostgresError, mapRepoNameConflict } from './postgres-errors.js'
 import { closeTaskAndChainRecurring } from './recurring-task.js'
@@ -341,6 +342,8 @@ const repoCreate: RpcHandler = async (ctx, raw) => {
         sourceIp: ctx.sourceIp ?? null,
         requestId: ctx.requestId,
       })
+      // 生命周期变更在事务内登记：提交后崩溃/失败由 worker 接手（P1）。
+      if (isBuiltin) await enqueueGiteaSync(tx, 'repo', row.id)
       return row
     })
     clearRepoVisibilityCache()
@@ -348,7 +351,7 @@ const repoCreate: RpcHandler = async (ctx, raw) => {
     let finalRow = created
     let pendingUserIds: number[] = []
     if (isBuiltin) {
-      const result = await syncRepo(orm, ctx.deps.secretBox, created.id, { deadline })
+      const result = await convergeRepoNow(orm, ctx.deps.secretBox, created.id, { deadline })
       pendingUserIds = result.pendingUserIds
       const [fresh] = await orm.select().from(repos).where(eq(repos.id, created.id)).limit(1)
       if (fresh) finalRow = fresh
@@ -610,13 +613,15 @@ const repoUpdate: RpcHandler = async (ctx, raw) => {
   let activeSessionCount = 0
   let detachedAgentCount = 0
   let targetTeamName: string | null = null
-  // 改名/换团队与代码同步操作共用同一把代码同步锁：原来靠事务里的 repos FOR UPDATE 行锁把它们
-  // 串起来；现在行锁只覆盖事务本身（不再跨 Gitea 网络），改名与「停镜像/增删镜像」之间靠这把锁互斥。
-  const releaseUpdateLock = await acquireRepoMirrorLock(p.id)
+  // 不再取进程内镜锁：改名/换团队只依赖事务行锁；镜像操作按 repo id 定位，不按名。
+  let repoOutboxRevision: number | null = null
   const updated = await orm
     .transaction(async (tx) => {
       const [lockedRepo] = await tx.select().from(repos).where(eq(repos.id, p.id)).for('update')
       if (!lockedRepo || lockedRepo.deletedAt !== null) objectNotFound('repo', p.id)
+      // 并发改名/换团队以锁内行为准，不用事务前快照。
+      const lockedNameChanged = p.name !== undefined && p.name !== String(lockedRepo.name)
+      const lockedTeamChanged = p.teamId !== undefined && p.teamId !== Number(lockedRepo.teamId)
       if (changesTeam) {
         // 锁序：库 → 团队（ADR 全局顺序）。「库进入团队」在这里发生，必须在动任务/会话之前拿到
         // 目标团队锁；若等写库之前才取，顺序变成「库 → 任务 → 会话 → 团队」，与
@@ -723,8 +728,8 @@ const repoUpdate: RpcHandler = async (ctx, raw) => {
       const [row] = await tx
         .update(repos)
         .set({
-          ...(p.name !== undefined ? { name: p.name } : {}),
-          ...(changesTeam ? { teamId: nextTeamId } : {}),
+          ...(lockedNameChanged ? { name: p.name } : {}),
+          ...(lockedTeamChanged ? { teamId: nextTeamId } : {}),
           ...(input.localPath !== undefined ? { localPath: input.localPath } : {}),
           ...(input.gitUrl !== undefined ? { gitUrl: input.gitUrl } : {}),
           ...(targetType === 'git'
@@ -758,30 +763,27 @@ const repoUpdate: RpcHandler = async (ctx, raw) => {
           sourceIp: ctx.sourceIp ?? null,
           requestId: ctx.requestId,
         })
+      // 只有值真的变了才登记：basic tab 每次保存都带 name，值不变时不能登记/同步。
+      if (row.repoType === 'builtin_gitea' && (lockedNameChanged || lockedTeamChanged))
+        repoOutboxRevision = await enqueueGiteaSync(tx, 'repo', p.id)
       return row
     })
     .catch((error: unknown) => {
       throw mapRepoNameConflict(error)
     })
-    .finally(() => releaseUpdateLock())
   clearRepoVisibilityCache()
   publishRepoChange(ctx, Number(updated.id), Number(updated.teamId))
   // 换团队时旧团队成员也要收到，否则他们的仓库列表会一直留着这一条。
   if (changesTeam) publishRepoChange(ctx, Number(updated.id), currentTeamId)
   if (changesTeam) ctx.deps.accessChanges.publish([...oldTeamMembers])
-  const nameChanged = p.name !== undefined && p.name !== current.name
   let final = updated
   let pendingUserIds: number[] = []
   let syncRan = false
-  if (targetType === 'builtin_gitea' && (nameChanged || changesTeam)) {
+  if (repoOutboxRevision !== null) {
     // 改名 / 换团队：DB 已提交，再按 id 收敛 Gitea；失败只写 giteaSyncError，不回滚。
     syncRan = true
     const deadline = Date.now() + GITEA_SYNC_BUDGET_MS
-    const result = await syncRepo(orm, ctx.deps.secretBox, p.id, {
-      deadline,
-      // 只改名时也要清掉上次换团队残留：任何成功的同步都必须保证仓库只挂当前团队。
-      detachOtherTeams: true,
-    })
+    const result = await convergeRepoNow(orm, ctx.deps.secretBox, p.id, { deadline })
     pendingUserIds = result.pendingUserIds
     const [fresh] = await orm.select().from(repos).where(eq(repos.id, p.id)).limit(1)
     if (fresh) final = fresh
@@ -815,11 +817,11 @@ const repoProvision: RpcHandler = async (ctx, raw) => {
     throw new RpcError('PermissionDenied', '你没有管理该代码库的权限')
   const auditActor = await requireAuditActor(ctx)
   const deadline = Date.now() + GITEA_SYNC_BUDGET_MS
-  const result = await syncRepo(orm, ctx.deps.secretBox, p.id, {
+  // 手动重试也先登记：这次收敛有可比较的 revision，失败留给 worker。
+  await enqueueGiteaSync(orm, 'repo', p.id, {})
+  const result = await convergeRepoNow(orm, ctx.deps.secretBox, p.id, {
     deadline,
     recreateMissing: p.recreateMissing,
-    // 详情页重试也要收敛旧团队，否则换团队失败后重试会假成功。
-    detachOtherTeams: true,
     audit: { actor: auditActor, ctx },
   })
   const [fresh] = await orm.select().from(repos).where(eq(repos.id, p.id)).limit(1)
@@ -1010,6 +1012,11 @@ const repoDelete: RpcHandler = async (ctx, raw) => {
         repoId: Number(deleted.id),
         teamId: Number(deleted.teamId),
       }
+    })
+    // 删除的远端归档也在这把窄锁内完成，避免「停完镜像又被加回」。
+    await convergeRepoNow(orm, ctx.deps.secretBox, p.id, {
+      deadline: Date.now() + GITEA_SYNC_BUDGET_MS,
+      acquireMirrorLock: false,
     })
   } catch (error) {
     throw mapPostgresError(error)

@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { eq } from 'drizzle-orm'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { buildApp } from '../../src/app-builder.js'
-import { repos, teamMembers, teams } from '../../src/db/schema.js'
+import { giteaSyncOutbox, repos, teamMembers, teams } from '../../src/db/schema.js'
 import { createServerDependencies } from '../../src/dependencies.js'
 import { enqueueGiteaSync } from '../../src/gitea-sync-outbox.js'
 import { GiteaSyncWorker } from '../../src/gitea-sync-worker.js'
@@ -137,6 +137,11 @@ async function seedRepoRow(values: {
     .returning({ id: repos.id })
   if (!row) throw new Error('repo insert failed')
   return Number(row.id)
+}
+
+async function outboxCount(): Promise<number> {
+  const rows = await target.database.orm.select({ id: giteaSyncOutbox.id }).from(giteaSyncOutbox)
+  return rows.length
 }
 
 async function repoRow(id: number) {
@@ -299,7 +304,27 @@ describe('repo/create builtin_gitea', () => {
     const row = await repoRow(Number(body.id))
     expect(row.gitUrl).toBeNull()
     expect(String(row.giteaSyncError)).toContain('连接 Gitea 失败')
+    // P1：事务内已登记 outbox，崩溃/失败后 worker 能接手。
+    expect(await outboxCount()).toBe(1)
   })
+
+  it('basic tab 带未变化的 name 只改描述：不登记 outbox、不调 Gitea', async () => {
+    const created = await createBuiltinRepo('只改描述')
+    const id = Number(created.id)
+    const row = await repoRow(id)
+    // create 的收敛已销账。
+    expect(await outboxCount()).toBe(0)
+    const patchesBefore = fake.requestsMatching('PATCH', '/repos/beecodeai/').length
+    const { body } = await rpc('repo/update', {
+      id,
+      name: String(row.name),
+      description: '只改描述',
+    })
+    expect(body.description).toBe('只改描述')
+    expect(await outboxCount()).toBe(0)
+    expect(fake.requestsMatching('PATCH', '/repos/beecodeai/').length).toBe(patchesBefore)
+  })
+
 
   it('reports name conflict without creating or renaming', async () => {
     setConfigEnv({ url: 'http://127.0.0.1:1' })

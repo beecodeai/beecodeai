@@ -264,9 +264,11 @@ rm -rf "$ACC"
 - 审计 action 为 `repo/pushMirrorAdd` / `repo/pushMirrorDelete`，含完整目标 URL（不含凭据，URL 本身禁止带 user:pass）、remoteName、username；不记 token。
 - 不做 pull mirror / bridge / SSH / LFS / Wiki；团队与成员访问以艺爪为真源，由 `gitea-team-sync` 同步到 Gitea。
 
-## 撤权与同步队列
+## 撤权与收敛（Outbox）
 
-- 产品动作（停用/启用账号、升降超管、删设备、团队成员变化、删代码库）在同一事务写 `giteaSyncOutbox`；单实例 worker 串行取一条，成功按 revision CAS 销账，失败 5s→300s 退避。
+- 产品动作（停用/启用账号、升降超管、删设备、团队成员变化、删代码库、建库/改名/换团队）在同一事务写 `giteaSyncOutbox`；提交后立即对同一对象做一次幂等收敛，成功按 revision CAS 销账；失败留行给单实例 worker，按 5s→300s 退避。
+- 收敛不排队：同一对象的请求内收敛与 worker 收敛可以并发，结束前重读期望状态快照（仓库名/归属、团队名/负责人/成员、团队挂过和摘过的库），变了就按最新状态重来；不依赖进程内团队链。
+- 唯一的进程内窄锁是「同库镜像增删 vs 删除/归档」；镜像操作按 repo id 定位，不按名字。
 - 「系统管理 → Git 配置」只有一张「代码托管同步」卡：未配置 / 已同步 / 同步中 · 自动处理 N 条[ · K 项重试中]；最多列 5 条自动重试中的异常，没有逐条重试按钮。
 - Gitea 仓库已被删除时**不入队**：`syncRepo` 不重建，只写 `repos.giteaSyncError`、清 `gitUrl`，详情页显示不可用；用户在详情页显式选择重建才创建空仓库。团队同步发现 404 同样只写 repo 错误、不入队。
 - `gitea/syncAll` 是超管显式一次性对齐：先预检，再登记全部用户、已删设备、相关团队和全部未删除活库；不做启动扫描。
