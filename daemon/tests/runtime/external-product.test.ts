@@ -4,7 +4,9 @@ import { dirname, join } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
 import {
   buildExternalProductInvocation,
+  buildExternalProductSpawnInvocation,
   resolveExternalProduct,
+  resolveExternalProductPath,
   resolveNodeScriptEntry,
   resolveWindowsNpmShim,
 } from '../../src/runtime/external-product'
@@ -70,6 +72,18 @@ describe('external Runtime product discovery', () => {
         resolveExternalProduct('codex', { cwd: root, platform: 'android', run }),
       ).resolves.toEqual({ executable: join(userBin, 'codex'), version: 'codex-cli 0.172.0' })
       expect(run).toHaveBeenCalledTimes(1)
+      // 版本探测必须经过登录 shell 的 exec 入口：daemon 跑在 ART 进程里，兼容层只对
+      // 「被 exec 启动的进程」生效（直接 spawn 会 ENOENT）。
+      expect(run.mock.calls[0]![0]).toMatchObject({
+        executable: join(root, 'runtime/usr/bin/bash'),
+        args: [
+          '-c',
+          'exec "$@"',
+          'beecodeai-external-product',
+          join(userBin, 'codex'),
+          '--version',
+        ],
+      })
 
       // 两处都有时预装（核心）优先：Pi 的「升级成功但版本没变」正是这个顺序的表现。
       writeFileSync(join(coreBin, 'codex'), '#!/bin/sh\n', { mode: 0o755 })
@@ -143,6 +157,62 @@ describe('external Runtime product discovery', () => {
           .mockRejectedValueOnce(error),
       }),
     ).rejects.toBe(error)
+  })
+
+  it('android：登录 shell 报 126/127 时按「起不来」处理，而不是普通退出码', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'external-product-android-fail-'))
+    const previousPrefix = process.env.PREFIX
+    const previousHome = process.env.HOME
+    try {
+      process.env.PREFIX = join(root, 'runtime/usr')
+      process.env.HOME = join(root, 'home')
+      const userBin = join(root, 'home/.local/bin')
+      mkdirSync(userBin, { recursive: true })
+      writeFileSync(join(userBin, 'claude'), 'broken', { mode: 0o755 })
+
+      for (const exitCode of [126, 127]) {
+        const run = vi.fn().mockRejectedValue(
+          new LoginShellCommandError('nonzero_exit', 'exec failed with exit code ' + exitCode, {
+            exitCode,
+            signal: null,
+          }),
+        )
+        await expect(
+          resolveExternalProduct('claude', { cwd: root, platform: 'android', run }),
+        ).rejects.toMatchObject({ kind: 'spawn', exitCode })
+      }
+    } finally {
+      if (previousPrefix === undefined) delete process.env.PREFIX
+      else process.env.PREFIX = previousPrefix
+      if (previousHome === undefined) delete process.env.HOME
+      else process.env.HOME = previousHome
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+
+  it('android：只发现路径时不启动产品（登录探测自己决定参数与环境）', async () => {
+    const previousPrefix = process.env.PREFIX
+    const previousHome = process.env.HOME
+    const root = mkdtempSync(join(tmpdir(), 'external-product-path-'))
+    try {
+      process.env.PREFIX = join(root, 'runtime/usr')
+      process.env.HOME = join(root, 'home')
+      const coreBin = join(root, 'runtime/usr/bin')
+      mkdirSync(coreBin, { recursive: true })
+      writeFileSync(join(coreBin, 'codex'), '#!/bin/sh\n', { mode: 0o755 })
+
+      const run = vi.fn()
+      await expect(
+        resolveExternalProductPath('codex', { cwd: root, platform: 'android', run }),
+      ).resolves.toBe(join(coreBin, 'codex'))
+      expect(run).not.toHaveBeenCalled()
+    } finally {
+      if (previousPrefix === undefined) delete process.env.PREFIX
+      else process.env.PREFIX = previousPrefix
+      if (previousHome === undefined) delete process.env.HOME
+      else process.env.HOME = previousHome
+      rmSync(root, { recursive: true, force: true })
+    }
   })
 
   it('resolves an executable Windows shim through where.exe', async () => {
@@ -250,5 +320,38 @@ describe('resolveNodeScriptEntry', () => {
     } finally {
       rmSync(dir, { recursive: true, force: true })
     }
+  })
+})
+
+describe('buildExternalProductSpawnInvocation', () => {
+  it('Android 走登录 shell 的 exec 入口，参数按 argv 传递', () => {
+    expect(
+      buildExternalProductSpawnInvocation(
+        'android',
+        '/data/app/files/home/.local/bin/claude',
+        ['--version'],
+        { PREFIX: '/data/app/files/runtime/usr' },
+      ),
+    ).toEqual({
+      executable: '/data/app/files/runtime/usr/bin/bash',
+      args: [
+        '-c',
+        'exec "$@"',
+        'beecodeai-external-product',
+        '/data/app/files/home/.local/bin/claude',
+        '--version',
+      ],
+    })
+  })
+
+  it('桌面端直接 exec，不额外包一层', () => {
+    expect(
+      buildExternalProductSpawnInvocation(
+        'linux',
+        '/home/user/.local/bin/codex',
+        ['--version'],
+        {},
+      ),
+    ).toEqual({ executable: '/home/user/.local/bin/codex', args: ['--version'] })
   })
 })

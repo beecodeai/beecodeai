@@ -2,7 +2,11 @@ import { closeSync, existsSync, openSync, readFileSync, readSync, realpathSync }
 import { homedir } from 'node:os'
 import { posix, win32 } from 'node:path'
 import { getBeecodeaiDir } from '../env-config'
-import { LoginShellCommandError, runLoginShellProcess } from '../services/login-shell'
+import {
+  LoginShellCommandError,
+  resolveLoginShellExecutable,
+  runLoginShellProcess,
+} from '../services/login-shell'
 
 interface ProductCommandOptions {
   cwd: string
@@ -122,17 +126,71 @@ interface ResolveExternalProductOptions {
 }
 
 /**
- * Locate an external programming-engine product (its CLI and `--version`).
+ * 按平台拼出真正要 spawn 的 invocation：Windows 用 ComSpec 启动 .cmd/.bat shim，Android 走登录
+ * shell 的 exec 入口，其余平台直接 exec 目标。
  *
- * Engine toolchains are machine/user-level global assets, so the default cwd is
- * the Daemon deployment data root: resolution must never depend on the caller's
- * cwd (e.g. a task workdir whose `.mise.toml` pins an incompatible Node).
- * Callers that need another location pass `cwd` explicitly.
+ * Android 上 daemon 跑在 ART 受管进程里（libbun 内嵌），兼容层的预载库只在该进程「被 exec 启动」
+ * 时由 linker 加载；daemon 自己发起的 exec 是裸系统调用，兼容层没法分发——glibc 程序会
+ * `ENOENT`（缺 PT_INTERP）。所以外部产品一律交给登录 shell 去 exec：shell 是带预载库启动的
+ * 新进程，它 exec 目标时兼容层正常分发（glibc/musl 动态程序进 proot、`#!/usr/bin/env` 脚本
+ * 改写解释器、Android 原生程序原样执行）。桌面端没有兼容层，直接 exec。
+ *
+ * 这里只拼 invocation、不关心命令做什么：版本探测与登录探测共用同一个入口，不按引擎写分支。
  */
-export async function resolveExternalProduct(
+export function buildExternalProductSpawnInvocation(
+  platform: NodeJS.Platform,
+  executable: string,
+  args: readonly string[],
+  env: Readonly<Record<string, string | undefined>> = process.env,
+): { executable: string; args: string[] } {
+  if (platform === 'win32') return buildExternalProductInvocation(executable, [...args], env)
+  if (platform !== 'android') return { executable, args: [...args] }
+  return {
+    executable: resolveLoginShellExecutable(platform, env),
+    // `exec "$@"` 让 shell 直接换成目标程序：参数按 argv 传递，不拼字符串、不需要转义。
+    args: ['-c', 'exec "$@"', 'beecodeai-external-product', executable, ...args],
+  }
+}
+
+/**
+ * 目标程序「起不来」时，登录 shell 以 126/127 退出（兼容层的既定语义，见
+ * deploy/android-runtime/README.md 的 linux-run 约定）。翻译回 spawn 语义，保持
+ * 「命令无法启动 / 缺少系统依赖」的用户可见文案与诊断。
+ */
+function rethrowExternalProductStartFailure(
+  error: unknown,
+  platform: NodeJS.Platform,
+  command: string,
+): never {
+  if (
+    platform === 'android' &&
+    error instanceof LoginShellCommandError &&
+    error.kind === 'nonzero_exit' &&
+    (error.exitCode === 126 || error.exitCode === 127)
+  ) {
+    throw new LoginShellCommandError(
+      'spawn',
+      `${command} version failed to start: ${error.message}`,
+      {
+        exitCode: error.exitCode,
+        signal: error.signal,
+        stderr: error.stderr,
+      },
+    )
+  }
+  throw error
+}
+
+/**
+ * 只回答「产品可执行文件在哪」，不启动它。
+ *
+ * 登录探测要拿到绝对路径再交给兼容层入口（它有自己的环境：去掉 provider 变量），
+ * 所以把发现这一步单独暴露；版本探测走 resolveExternalProduct。
+ */
+export async function resolveExternalProductPath(
   command: string,
   options: ResolveExternalProductOptions = {},
-): Promise<ExternalProduct | undefined> {
+): Promise<string | undefined> {
   const run = options.run ?? runLoginShellProcess
   const cwd = options.cwd ?? getBeecodeaiDir()
   const platform = options.platform ?? process.platform
@@ -188,18 +246,39 @@ export async function resolveExternalProduct(
     .split(/\r?\n/)
     .map((line) => line.trim())
     .filter(Boolean)
-  const executable = candidates.find((candidate) => {
+  return candidates.find((candidate) => {
     if (platform !== 'win32') return posix.isAbsolute(candidate)
     if (!win32.isAbsolute(candidate)) return false
     return ['.com', '.exe', '.bat', '.cmd'].includes(win32.extname(candidate).toLowerCase())
   })
+}
+
+/**
+ * Locate an external programming-engine product (its CLI and `--version`).
+ *
+ * Engine toolchains are machine/user-level global assets, so the default cwd is
+ * the Daemon deployment data root: resolution must never depend on the caller's
+ * cwd (e.g. a task workdir whose `.mise.toml` pins an incompatible Node).
+ * Callers that need another location pass `cwd` explicitly.
+ */
+export async function resolveExternalProduct(
+  command: string,
+  options: ResolveExternalProductOptions = {},
+): Promise<ExternalProduct | undefined> {
+  const run = options.run ?? runLoginShellProcess
+  const cwd = options.cwd ?? getBeecodeaiDir()
+  const platform = options.platform ?? process.platform
+  const executable = await resolveExternalProductPath(command, options)
   if (!executable) return undefined
-  const versionInvocation =
-    platform === 'win32'
-      ? buildExternalProductInvocation(executable, ['--version'], options.resolvedEnv)
-      : { executable, args: ['--version'] }
-  const version = (
-    await run({
+  const versionInvocation = buildExternalProductSpawnInvocation(
+    platform,
+    executable,
+    ['--version'],
+    options.resolvedEnv ?? process.env,
+  )
+  let raw: Buffer
+  try {
+    raw = await run({
       cwd,
       executable: versionInvocation.executable,
       args: versionInvocation.args,
@@ -210,9 +289,10 @@ export async function resolveExternalProduct(
       discardStderr: true,
       label: `${command} version`,
     })
-  )
-    .toString('utf8')
-    .trim()
+  } catch (error) {
+    throw rethrowExternalProductStartFailure(error, platform, command)
+  }
+  const version = raw.toString('utf8').trim()
   if (!version) return undefined
   return { executable, version }
 }
