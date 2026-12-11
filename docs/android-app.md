@@ -29,7 +29,8 @@
 - `dev` 不是可用部署代号；开发构建用稳定的有效代号（例如 `debug`）就会得到稳定的 Server 槽位。
 - adb server 端口通过 `ANDROID_ADB_SERVER_PORT` 注入运行环境，daemon 和 Agent shell 共用；端口只在监护人进程 `:supervisor` 里解析一次（`RuntimePorts.current()`）。接入器不再由 App 拉起进程：`:supervisor` 把算好的 env 随 Intent 交给 `:daemon`，所以不存在「接入器拿着旧端口」的第二份推导。
 - 受管进程：`:supervisor`（监护人：前台服务 + 通知 + 命令端点 + 备份编排）、`:server`（libbun 跑 Server bundle）、`:database`（libbun 跑 PGlite + 官方 PG wire，只监听 127.0.0.1）、`:search`（Meilisearch）、`:daemon`（接入器，libbun 跑 daemon bundle）、`:browser`（隐藏 WebView）都是清单里声明的 `android:process`，由 AMS 管理，不计入 Android 12+ 的幽灵进程名额。`:main` 只持有 UI 与命令通道；`:supervisor` 用 `bindService` 绑五个子进程（只 bind 不 start，绑定即生命周期边：`:supervisor` 被杀时子进程一起销毁，不留孤儿）。五个子进程共用同一套受管连接（`ManagedProcess`）：断开后只重拉一次，第二次断开就停下；失败语义按组件区分——`:server` 失败置服务失败并停接入器，`:database` 失败只标「数据库不可用」（服务仍运行、接入器不停），`:search` 失败只降级。`:database` 另有心跳看护：Bun 每 2 秒写一次 `data/tmp/pglite.heartbeat`，`:supervisor` 每 5 秒 stat 一次，60 秒没有新写入就杀掉 `:database`，再由绑定断开触发同一次重拉。`runtime.pids` 只用于清理 App 真正拉起的原生子进程；这些受管进程不在其中。
-- 本机页地址、PUBLIC_URL、健康检查、接入器配置都跟随 Server 端口；Web 侧从原生状态的 `server.loopbackUrl` 读取，不写死 9630。
+- 本机页地址、PUBLIC_URL、健康检查跟随 Server 端口；Web 侧从原生状态的 `server.loopbackUrl` 读取，不写死 9630。
+- 接入器回连不走 PUBLIC_URL（PUBLIC_URL 只给其他设备访问用）：主机版恒用 `http://127.0.0.1:<当前 Server 端口>`，启动时把老配置里的公共地址归一到回环；「接入已有服务器」模式仍用远程服务器地址。
 - 设备级边界：adbd / 无线调试目标是设备共享的，多个构建各自配对；物理屏幕同一时刻只有一个 App 在前台；同一 App 在工作资料/多用户里会算到同一段，不支持两个用户同时运行同一主机版。
 - 代码：`RuntimePorts`（区间/选定端口/内部扫描）、`LocalAddresses`（带端口的地址）、`LocalRuntimePlugin`（`loopbackUrl`/端口提示）、`RuntimeEnvironment.build`（adb 端口）、`daemon/src/services/login-shell.ts`（Agent shell 透传）、`webapp/src/services/local-runtime.ts`（动态回环地址）。
 
