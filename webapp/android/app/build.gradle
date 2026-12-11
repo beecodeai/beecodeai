@@ -129,6 +129,10 @@ dependencies {
     // 运行时归档是 tar.zst：zstd 用现有 zstd-jni，tar 条目元数据由 commons-compress 读。
     // 只挂 server 源集，standard 通道不背这份依赖。
     serverImplementation 'org.apache.commons:commons-compress:1.27.1'
+    // BeanShell 3.0（官方 jar）；只在 :script 里用。Android 14+ 才有 java.lang.ClassValue。
+    serverImplementation 'io.github.beanshell:bsh:3.0.0'
+    // 方案 B：运行时生成抽象类子类（BLE ScanCallback/GattCallback 等）；只在 :script 里用。
+    serverImplementation 'com.linkedin.dexmaker:dexmaker:2.28.6'
     implementation fileTree(include: ['*.jar'], dir: 'libs')
     implementation "androidx.appcompat:appcompat:$androidxAppCompatVersion"
     implementation "androidx.coordinatorlayout:coordinatorlayout:$androidxCoordinatorLayoutVersion"

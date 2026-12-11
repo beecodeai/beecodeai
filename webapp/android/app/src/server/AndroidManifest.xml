@@ -18,6 +18,21 @@
     <!-- 开机自启：用户在本机页打开开关后，重启/应用更新时拉起本机服务或接入器。 -->
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
 
+    <!-- 方案 B / 智能体能力：只加清单，不做权限 UI；用户去系统设置手动授予。 -->
+    <uses-permission android:name="android.permission.BLUETOOTH" />
+    <uses-permission android:name="android.permission.BLUETOOTH_ADMIN" />
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
+    <uses-permission android:name="android.permission.CHANGE_WIFI_STATE" />
+    <uses-permission android:name="android.permission.NEARBY_WIFI_DEVICES" />
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION" />
+
+    <uses-feature android:name="android.hardware.bluetooth_le" android:required="false" />
+
     <!-- 服务端不需要 webapp 插件带进来的相机/麦克风/定位权限，显式移除。 -->
     <uses-permission android:name="android.permission.CAMERA" tools:node="remove" />
     <uses-permission android:name="android.permission.RECORD_AUDIO" tools:node="remove" />
@@ -80,6 +95,13 @@
             android:name=".server.AgentBrowserService"
             android:exported="false"
             android:process=":browser" />
+
+        <!-- BeanShell 脚本沙箱：独立 :script 进程，只给 :supervisor 提供 Binder；不监听 HTTP。
+             Android 14+ 才由 ScriptRuntime bind；10-13 不启动。 -->
+        <service
+            android:name=".server.ScriptService"
+            android:exported="false"
+            android:process=":script" />
 
         <!-- Agent 通过 adb shell am broadcast -p <应用包名> 触发；见技能 scripts/type-text.sh。
              exported 不额外加权限：任何 App 本来就能写自己的剪贴板，这里只是给 Agent 一个入口。 -->

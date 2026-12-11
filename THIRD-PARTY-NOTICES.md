@@ -1531,3 +1531,5 @@ Android 主机版运行时安装器使用 `com.github.luben:zstd-jni:1.5.7-12`�
 | `musl` | 1.2.5-3.1~deb13u1 | MIT | https://musl.libc.org/ |
 
 sysroot 的完整许可证文本可从各 deb 的 usr/share/doc/<包>/copyright 取得（构建后不随包保留 doc 目录）。
+
+Android 主机版 :script 进程使用 BeanShell 3.0.0（Apache-2.0，io.github.beanshell:bsh:3.0.0）执行脚本，并用 DexMaker 2.28.6（Apache-2.0，com.linkedin.dexmaker:dexmaker:2.28.6，传递依赖 com.jakewharton.android.repackaged:dalvik-dx:9.0.0_r3）在运行时生成抽象类子类。BeanShell 官方 jar 原样使用，未打 ClassValue 补丁；Android 14 以下不启动 :script。DexMaker 仅在 App 进程内生成回调子类，不下载外部代码。

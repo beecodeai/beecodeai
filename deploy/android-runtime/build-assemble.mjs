@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url'
 import { installAndroidJars } from './build-android-jars.mjs'
 import { verifyAssets } from './build-assets.mjs'
 import { androidToolsSkipList, extractPrefix, installSysroot } from './build-cache.mjs'
-import { installBrowser, installCcusage, installScreen, installTimezone, installVision, prunePiRuntime } from './build-commands.mjs'
+import { installBeanshell, installBrowser, installCcusage, installScreen, installTimezone, installVision, prunePiRuntime } from './build-commands.mjs'
 import { DEFAULT_ASSETS_DIR, DEFAULT_BUILD_CACHE_DIR, REPO_ROOT, fail, log, run, runCapture } from './build-common.mjs'
 import { patchElfRpaths } from './build-elf.mjs'
 import { readLock } from './build-lock.mjs'
@@ -121,6 +121,9 @@ export function assemble({
 
 	log('安装 screen 命令')
 	installScreen({ runtimeRoot })
+
+	log('安装 beanshell 命令')
+	installBeanshell({ runtimeRoot })
 
 	log('构建 Android jar（screen-service / vtree）')
 	installAndroidJars({ runtimeRoot })

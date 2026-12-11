@@ -34,6 +34,7 @@ public class RuntimeSupervisorService extends Service {
     private RuntimeController controller;
     private DaemonRuntime daemon;
     private DeviceRuntime device;
+    private ScriptRuntime script;
     private BackupHost backup;
     private RuntimeIpcHost ipcHost;
     /** 本机服务日志轮转线程；随服务 onCreate 起、onDestroy 停。 */
@@ -105,7 +106,8 @@ public class RuntimeSupervisorService extends Service {
         // 注意：这里<b>不</b>获取唤醒锁、也不启动控制端口。绑定命令通道（onBind）会创建本服务实例，
         // 把这段放进 onCreate 会让「只是打开 App 看一眼本机页」就持锁并占用控制端口。
         controller = new RuntimeController(this);
-        device = new DeviceRuntime(this, this::updateNotification);
+        script = new ScriptRuntime(this);
+        device = new DeviceRuntime(this, this::updateNotification, script);
         daemon = new DaemonRuntime(this, controller, this::updateNotification);
         controller.attach(daemon, device);
         backup = new BackupHost(this);

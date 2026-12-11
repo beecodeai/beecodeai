@@ -53,7 +53,7 @@ export { readZipEntryTable, readZipEntries, readZipEntryText, parseSymlinkList, 
 export { materializeCache, extractPrefix, extractSysroot, sysrootCacheKey, parseDebFileList, androidToolsSkipList } from './build-cache.mjs'
 export { copyPrefixFiles, materializePrefixLinks } from './build-prefix.mjs'
 export { ELF_PAGE_ALIGNMENT, ELF_ALIGNMENT_ALLOWLIST, readElfLoadAligns, verifyElfAlignment, verifyBootstrapAlignment, readElfDynamicInfo, classifyElf, patchElfRpaths } from './build-elf.mjs'
-export { prunePiRuntime, installScreen } from './build-commands.mjs'
+export { prunePiRuntime, installScreen, installBeanshell } from './build-commands.mjs'
 export { resolveAndroidSdk, installAndroidJars } from './build-android-jars.mjs'
 export { verifyRuntime, verifyPackedArchive } from './build-verify.mjs'
 export { assemble, packRuntimeAssets } from './build-assemble.mjs'

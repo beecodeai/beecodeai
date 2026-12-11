@@ -22,6 +22,9 @@ export const BROWSER_SOURCE_DIR = join(HERE, 'browser')
 /** 虚拟屏幕 CLI（Node）与虚拟屏幕服务（Java，编成 screen-service.jar）。 */
 export const SCREEN_SOURCE_DIR = join(HERE, 'screen')
 
+/** BeanShell CLI（Node）；Android 侧引擎在 webapp/android/app/src/server。 */
+export const BEANSHELL_SOURCE_DIR = join(HERE, 'beanshell')
+
 /** 元素树：DisplayDump 的 Java 源码与只用于编译期的 uiautomator stub。 */
 export const VTREE_SOURCE_DIR = join(HERE, 'vision/vtree')
 
