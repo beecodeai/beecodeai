@@ -43,10 +43,13 @@ final class ManagedProcess {
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private Intent intent;
     private boolean bound;
+    /** bindService 拿到的绑定是否还在；unbind 用它做幂等，避免同一次断开重复 unbindService。 */
+    private boolean bindingActive;
     private boolean alive;
     private boolean intentionalStop;
     private boolean destroyed;
     private volatile boolean rebinding;
+    private boolean disconnectHandled;
     private int rebinds;
     private long startedAt;
 
@@ -62,6 +65,7 @@ final class ManagedProcess {
         this.intent = next;
         intentionalStop = false;
         destroyed = false;
+        disconnectHandled = false;
         rebinds = 0;
         return bindInternal();
     }
@@ -77,8 +81,10 @@ final class ManagedProcess {
         try {
             bound = context.bindService(intent, connection,
                     Context.BIND_AUTO_CREATE | Context.BIND_ABOVE_CLIENT);
+            bindingActive = bound;
         } catch (Throwable error) {
             bound = false;
+            bindingActive = false;
             rebinding = false;
             Log.w(TAG, "bind " + name + " failed", error);
         }
@@ -105,7 +111,13 @@ final class ManagedProcess {
         stop();
     }
 
+    /**
+     * 解绑是幂等的：同一次断开可能先后走 onServiceDisconnected / onBindingDied，
+     * onLost 里也会再调一次；已经解绑过就不要再 unbindService，否则会打一条假的 failed。
+     */
     void unbind() {
+        if (!bindingActive) return;
+        bindingActive = false;
         bound = false;
         if (connection == null) return;
         try {
@@ -155,6 +167,7 @@ final class ManagedProcess {
             bound = true;
             alive = true;
             rebinding = false;
+            disconnectHandled = false;
             startedAt = System.currentTimeMillis();
             listener.onConnected(ManagedProcess.this, binder);
         }
@@ -164,19 +177,30 @@ final class ManagedProcess {
             alive = false;
             bound = false;
             if (intentionalStop || destroyed) return;
+            // 进程被杀时框架可能先后回调 onServiceDisconnected 与 onBindingDied；
+            // 同一次断开只处理一次，否则会把“只重拉一次”的预算一次耗光。
+            if (disconnectHandled) return;
+            disconnectHandled = true;
+            unbind();
             listener.onDisconnected(ManagedProcess.this);
             if (rebinds >= 1) {
+                RuntimeLog.append(context, name + ": rebind budget exhausted, not restarting");
                 listener.onLost(ManagedProcess.this);
                 return;
             }
             rebinds += 1;
             rebinding = true;
+            RuntimeLog.append(context, name + ": disconnected, rebind in 1s");
             mainHandler.postDelayed(() -> {
                 if (intentionalStop || destroyed || alive) {
                     rebinding = false;
                     return;
                 }
-                if (!bindInternal()) rebinding = false;
+                if (!bindInternal()) {
+                    rebinding = false;
+                    RuntimeLog.append(context, name + ": rebind failed");
+                    listener.onLost(ManagedProcess.this);
+                }
             }, REBIND_DELAY_MS);
         }
 
@@ -188,19 +212,27 @@ final class ManagedProcess {
         public void onBindingDied(ComponentName component) {
             alive = false;
             if (intentionalStop || destroyed) return;
+            if (disconnectHandled) return;
+            disconnectHandled = true;
             unbind();
             if (rebinds >= 1) {
+                RuntimeLog.append(context, name + ": rebind budget exhausted, not restarting");
                 listener.onLost(ManagedProcess.this);
                 return;
             }
             rebinds += 1;
             rebinding = true;
+            RuntimeLog.append(context, name + ": binding died, rebind in 1s");
             mainHandler.postDelayed(() -> {
                 if (intentionalStop || destroyed || alive) {
                     rebinding = false;
                     return;
                 }
-                if (!bindInternal()) rebinding = false;
+                if (!bindInternal()) {
+                    rebinding = false;
+                    RuntimeLog.append(context, name + ": rebind failed");
+                    listener.onLost(ManagedProcess.this);
+                }
             }, REBIND_DELAY_MS);
         }
     };
