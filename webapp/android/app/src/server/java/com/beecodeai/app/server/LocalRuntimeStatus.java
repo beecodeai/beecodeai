@@ -57,7 +57,6 @@ final class LocalRuntimeStatus {
         server.put("bootstrapCode", RuntimeState.bootstrapCode);
         server.put("search", RuntimeState.searchDown() ? "degraded" : "ok");
         server.put("database", RuntimeState.databaseState());
-        server.put("databaseExitCode", RuntimeState.databaseExitCode());
         result.put("server", server);
 
         DaemonConfig.Config configured = DaemonConfig.read(context);

@@ -103,8 +103,6 @@ export interface LocalRuntimeStatus {
      * 旧原生没有这个字段：undefined 表示没读到，按 unknown 处理。
      */
     database?: 'up' | 'down' | 'unknown'
-    /** 数据库进程的退出码；只能从进程表读到，用于「进程已退出（137）」。 */
-    databaseExitCode?: number | null
   }
   daemon: {
     state: LocalDaemonState
@@ -215,6 +213,8 @@ export interface LocalRuntimePlugin {
   }>
   startDaemon(): Promise<void>
   stopDaemon(): Promise<void>
+  /** 原生插件形状：参数挂在 component 字段上，宿主按它校验。 */
+  restartComponent(options: { component: 'database' | 'search' | 'daemon' }): Promise<void>
   uninstallDaemon(): Promise<void>
   refreshAdb(): Promise<void>
   openDeveloperSettings(): Promise<void>
@@ -347,6 +347,10 @@ export const localRuntime = {
   refreshComputerInfo: async () => {
     ensureAvailable()
     return LocalRuntime.refreshDaemonInfo()
+  },
+  restartComponent: async (component: 'database' | 'search' | 'daemon'): Promise<void> => {
+    ensureAvailable()
+    await LocalRuntime.restartComponent({ component })
   },
   startDaemon: async (): Promise<void> => {
     ensureAvailable()

@@ -27,7 +27,7 @@ import java.util.concurrent.atomic.AtomicInteger;
  * <p>为什么要有它：监护服务声明在独立进程后，它的运行时状态只存在于那个进程；UI 进程直接读
  * 静态字段会拿到默认值（unknown / null），本机页就会显示假状态。所以所有读取和操作都从这里走。
  *
- * <p>为什么用 Messenger + JSON 而不是 AIDL：19 条低频命令，AIDL 的编译期类型安全换不来对应的
+ * <p>为什么用 Messenger + JSON 而不是 AIDL：20 条低频命令，AIDL 的编译期类型安全换不来对应的
  * 收益，混乱来自合同本身而不是传输。信封格式见 {@link RuntimeContract}。
  *
  * <p>绑定不启动运行时：{@code BIND_AUTO_CREATE} 只创建命令端点，服务是否在跑仍由 start/stop

@@ -33,7 +33,7 @@ import {
   localRuntime,
   resolveLocalServerUrl,
 } from '@/services/local-runtime'
-import { useServerHealthStore } from '@/services/server-health-store'
+import { refreshServerHealth, useServerHealthStore } from '@/services/server-health-store'
 import { getServerUrl } from '@/services/server-url'
 import { AccessibilityGuide, AccessibilityRow } from './accessibility'
 import { DaemonModePage } from './daemon-mode'
@@ -155,7 +155,6 @@ export function LocalPage({ standalone = false }: { standalone?: boolean }) {
   const databaseView = databaseRowView({
     health,
     processState: server?.database,
-    exitCode: server?.databaseExitCode ?? null,
   })
   // 「服务在运行，但这台手机打不开它」只用于真的连不上；数据库挂着时服务仍然是通的，
   // 要给五星卡（数据库那行会说清楚），不能把人挡在「连不上」的失败屏里。
@@ -364,6 +363,18 @@ export function LocalPage({ standalone = false }: { standalone?: boolean }) {
       setRefreshing(false)
     }
   }, [refresh, refreshing, viewer.refresh])
+
+  /** 重启单个子进程：命令回来时数据库/搜索已经就绪，接入器已回到启动中或已接入。 */
+  const restartComponent = useCallback(
+    (component: 'database' | 'search' | 'daemon') => {
+      void runAction(component, async () => {
+        await localRuntime.restartComponent(component)
+        // 命令回来时组件已经就绪：立刻重取健康结论，别让这一行还按重启前的那次结论渲染。
+        await refreshServerHealth()
+      })
+    },
+    [runAction],
+  )
 
   const reconnectDaemon = useCallback(() => {
     void runAction('daemon', async () => {
@@ -598,22 +609,50 @@ export function LocalPage({ standalone = false }: { standalone?: boolean }) {
                   <Dot tone="ok" />
                   <span className="text-[14px] leading-5 text-muted-foreground">运行中</span>
                 </ServiceRow>
-                <ServiceRow label="数据库">
+                <ServiceRow
+                  label="数据库"
+                  action={
+                    // 只有真的坏了才给入口：warn 是「状态读取中 / 初始化中」，那是启动过程中的正常中间态。
+                    databaseView.tone === 'bad' || busy === 'database' ? (
+                      <Button
+                        variant="secondary"
+                        disabled={busy !== null}
+                        onClick={() => restartComponent('database')}
+                      >
+                        {busy === 'database' ? <Loader2 className="size-4 animate-spin" /> : '重启'}
+                      </Button>
+                    ) : undefined
+                  }
+                >
                   <Dot tone={databaseView.tone} />
                   <span className="text-[14px] leading-5 text-muted-foreground">
-                    {databaseView.label}
-                  </span>
-                </ServiceRow>
-                <ServiceRow label="搜索">
-                  <Dot tone={server?.search === 'ok' ? 'ok' : 'warn'} />
-                  <span className="text-[14px] leading-5 text-muted-foreground">
-                    {server?.search === 'ok' ? '可用' : '不可用'}
+                    {busy === 'database' ? '重启中' : databaseView.label}
                   </span>
                 </ServiceRow>
                 <ServiceRow
-                  label="接入状态"
+                  label="搜索"
                   action={
-                    daemon?.state === 'stopped' || daemon?.state === 'unconfigured' ? (
+                    server?.search !== 'ok' || busy === 'search' ? (
+                      <Button
+                        variant="secondary"
+                        disabled={busy !== null}
+                        onClick={() => restartComponent('search')}
+                      >
+                        {busy === 'search' ? <Loader2 className="size-4 animate-spin" /> : '重启'}
+                      </Button>
+                    ) : undefined
+                  }
+                >
+                  <Dot tone={server?.search === 'ok' ? 'ok' : 'warn'} />
+                  <span className="text-[14px] leading-5 text-muted-foreground">
+                    {busy === 'search' ? '重启中' : server?.search === 'ok' ? '可用' : '不可用'}
+                  </span>
+                </ServiceRow>
+                <ServiceRow
+                  label="接入器"
+                  action={
+                    daemon?.state === 'unconfigured' ? (
+                      // 没有配置码时没有可重启的东西，只能重新接入（下发一次安装配置）。
                       <Button
                         variant="secondary"
                         disabled={busy !== null}
@@ -627,25 +666,42 @@ export function LocalPage({ standalone = false }: { standalone?: boolean }) {
                       </Button>
                     ) : daemon?.state === 'starting' ? (
                       <Loader2 className="size-4 animate-spin text-muted-foreground" />
+                    ) : daemon?.state === 'stopped' ? (
+                      <Button
+                        variant="secondary"
+                        disabled={busy !== null}
+                        onClick={() => restartComponent('daemon')}
+                      >
+                        {busy === 'daemon' ? <Loader2 className="size-4 animate-spin" /> : '重启'}
+                      </Button>
                     ) : null
                   }
                 >
-                  {/* detail 是原生给的具体原因（接入器重启中… / 接入器异常退出 / 接入器已停止）：
-                      只显示状态词时用户分不清「自己停的」和「异常退出」，没法判断要不要重接。
-                      竖排：状态词与原因都短，横排会被「重新接入」按钮挤到换行。 */}
-                  <div className="flex min-w-0 flex-col gap-0.5">
-                    <div className="flex items-center gap-1.5">
-                      <Dot tone={daemonInfo.tone} />
-                      <span className="text-[14px] leading-5 text-muted-foreground">
-                        {daemonInfo.label}
-                      </span>
-                    </div>
-                    {daemon?.detail ? (
+                  {/* 异常时只说原因，不再压一行「未接入」：状态词只有没有具体原因时才用。
+                      原因由原生给（异常退出 / 启动失败：… / 正在接入服务器…），行标签已经说明对象。
+                      只有「接入中」这一种正常中间态保留两行：状态词 + 正在做什么。 */}
+                  {daemon?.state === 'starting' && daemon?.detail ? (
+                    <div className="flex min-w-0 flex-col gap-0.5">
+                      <div className="flex items-center gap-1.5">
+                        <Dot tone={daemonInfo.tone} />
+                        <span className="text-[14px] leading-5 text-muted-foreground">
+                          {daemonInfo.label}
+                        </span>
+                      </div>
                       <span className="text-[13px] leading-5 text-muted-foreground/80">
                         {daemon.detail}
                       </span>
-                    ) : null}
-                  </div>
+                    </div>
+                  ) : (
+                    <>
+                      <Dot tone={daemonInfo.tone} />
+                      <span className="text-[14px] leading-5 text-muted-foreground">
+                        {daemon?.state === 'running'
+                          ? daemonInfo.label
+                          : daemon?.detail || daemonInfo.label}
+                      </span>
+                    </>
+                  )}
                 </ServiceRow>
                 <ServiceRow label="版本">
                   <span className="text-scroll max-w-[220px] font-mono text-xs text-foreground">

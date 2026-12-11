@@ -123,6 +123,19 @@ public class LocalRuntimePlugin extends Plugin {
         return new JSONObject();
     }
 
+    /** 取若干个字符串参数；缺失由宿主按 InvalidParams 拒绝，这里只做搬运。 */
+    private static JSONObject params(PluginCall call, String... keys) {
+        JSONObject payload = new JSONObject();
+        for (String key : keys) {
+            try {
+                payload.put(key, call.getString(key));
+            } catch (Exception ignored) {
+                // 缺失或类型不对：原样留空，交给宿主校验。
+            }
+        }
+        return payload;
+    }
+
     @PluginMethod
     public void getRuntimeStatus(PluginCall call) {
         forward(call, RuntimeCommands.GET_RUNTIME_STATUS, params());
@@ -154,30 +167,23 @@ public class LocalRuntimePlugin extends Plugin {
     }
 
     @PluginMethod
+    public void restartComponent(PluginCall call) {
+        forward(call, RuntimeCommands.RESTART_COMPONENT, params(call, "component"));
+    }
+
+    @PluginMethod
     public void getViewerStatus(PluginCall call) {
         forward(call, ViewerCommands.GET_VIEWER_STATUS, params());
     }
 
     @PluginMethod
     public void startViewer(PluginCall call) {
-        JSONObject payload = new JSONObject();
-        try {
-            payload.put("source", call.getString("source"));
-        } catch (Exception ignored) {
-            // 参数缺失由宿主按 InvalidParams 返回。
-        }
-        forward(call, ViewerCommands.START_VIEWER, payload);
+        forward(call, ViewerCommands.START_VIEWER, params(call, "source"));
     }
 
     @PluginMethod
     public void stopViewer(PluginCall call) {
-        JSONObject payload = new JSONObject();
-        try {
-            payload.put("source", call.getString("source"));
-        } catch (Exception ignored) {
-            // 同上。
-        }
-        forward(call, ViewerCommands.STOP_VIEWER, payload);
+        forward(call, ViewerCommands.STOP_VIEWER, params(call, "source"));
     }
 
     @PluginMethod
@@ -208,25 +214,12 @@ public class LocalRuntimePlugin extends Plugin {
 
     @PluginMethod
     public void pairAdb(PluginCall call) {
-        JSONObject payload = new JSONObject();
-        try {
-            payload.put("code", call.getString("code"));
-        } catch (Exception ignored) {
-            // 参数缺失由宿主按 InvalidParams 返回。
-        }
-        forward(call, DeviceCommands.PAIR_ADB, payload);
+        forward(call, DeviceCommands.PAIR_ADB, params(call, "code"));
     }
 
     @PluginMethod
     public void connectDaemon(PluginCall call) {
-        JSONObject payload = new JSONObject();
-        try {
-            payload.put("code", call.getString("code"));
-            payload.put("host", call.getString("host"));
-        } catch (Exception ignored) {
-            // 字符串不会序列化失败。
-        }
-        forward(call, DaemonCommands.CONNECT_DAEMON, payload);
+        forward(call, DaemonCommands.CONNECT_DAEMON, params(call, "code", "host"));
     }
 
     @PluginMethod

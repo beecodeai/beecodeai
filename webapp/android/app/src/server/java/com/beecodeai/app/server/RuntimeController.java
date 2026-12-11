@@ -38,7 +38,11 @@ final class RuntimeController {
     private volatile boolean desiredServer;
     private volatile boolean desiredDaemon;
     private volatile boolean restartDaemon;
+    private volatile boolean restartDatabase;
+    private volatile boolean restartSearch;
     private volatile boolean connectInFlight;
+    /** 本轮组件重启的失败原因（给命令回执）；只有重启失败时才非空。 */
+    private String restartError;
 
     RuntimeController(RuntimeSupervisorService service) {
         this.service = service;
@@ -173,6 +177,86 @@ final class RuntimeController {
         }
         desiredDaemon = false;
         post();
+    }
+
+    /**
+     * 重启单个组件：只置一个一次性意图，由 reconcile 在「本机服务在跑」的分支里执行。
+     *
+     * <p>为什么不在这条命令的线程里直接停/起：组件生命周期归 reconcile 一条串行线，
+     * 两个写者会让「点重启的同时点停止」变成「停完又被偷偷起了一个进程」。
+     *
+     * <p>数据库与搜索会等真的就绪再回执；接入器只等启动流程走完（连上服务器是它自己的
+     * 异步状态，界面按接入中 → 已接入显示）。
+     */
+    void restartComponent(String component) throws RuntimeContract.IpcException {
+        if (connectInFlight) {
+            throw new RuntimeContract.IpcException(RuntimeContract.BUSY, "正在接入，请稍候");
+        }
+        if (RuntimeState.backupActive || BackupJob.isRunning()) {
+            throw new RuntimeContract.IpcException(RuntimeContract.BUSY, "正在导出备份，完成后重试");
+        }
+        if (!RuntimeState.SERVER_RUNNING.equals(RuntimeState.serverState())) {
+            throw new RuntimeContract.IpcException(RuntimeContract.NOT_RUNNING, "本机服务没有运行");
+        }
+        boolean daemon = RuntimeCommands.COMPONENT_DAEMON.equals(component);
+        if (!daemon && !RuntimeCommands.COMPONENT_DATABASE.equals(component)
+                && !RuntimeCommands.COMPONENT_SEARCH.equals(component)) {
+            throw new RuntimeContract.IpcException(RuntimeContract.INVALID_PARAMS,
+                    "未知的组件：" + component);
+        }
+        synchronized (lock) {
+            restartError = null;
+        }
+        if (daemon) {
+            desiredDaemon = true;
+            restartDaemon = true;
+        } else if (RuntimeCommands.COMPONENT_DATABASE.equals(component)) {
+            restartDatabase = true;
+        } else {
+            restartSearch = true;
+        }
+        post();
+        // 接入器的启动流程很短（准备环境 + 绑定），不需要 45 秒的整段收敛预算；
+        // 随后的「连上服务器」要另等，界面靠这一次等待拿到最终结论，不用自己轮询。
+        long settleBudget = daemon ? 15_000L : RuntimeCommands.T_RESTART_COMPONENT - 5_000L;
+        if (!awaitSettled(settleBudget)) {
+            throw new RuntimeContract.IpcException(RuntimeContract.BUSY, "重启超时，请查看运行日志");
+        }
+        if (daemon) awaitDaemonConnected(10_000L);
+        String failure;
+        synchronized (lock) {
+            failure = restartError;
+        }
+        if (failure != null) {
+            throw new RuntimeContract.IpcException(RuntimeContract.FAILED, failure);
+        }
+        // 接入器只等启动流程走完：停在「启动中」说明进程在起、连接是它自己的异步状态；
+        // 停在「已停止 / 未配置」就是没起来，把原生给的原因回给界面。
+        if (daemon && !RuntimeState.DAEMON_RUNNING.equals(RuntimeState.daemonState())
+                && !RuntimeState.DAEMON_STARTING.equals(RuntimeState.daemonState())) {
+            String detail = RuntimeState.daemonDetail();
+            throw new RuntimeContract.IpcException(RuntimeContract.FAILED,
+                    detail.isEmpty() ? "接入器没有启动" : detail);
+        }
+    }
+
+    /**
+     * 等接入器离开「接入中」。
+     *
+     * <p>连上服务器是接入器进程自己的异步状态（绑定成功之后才发生），页面又不轮询；
+     * 命令在这里等到它有结论，界面的那一次刷新就能显示「已接入 / 失败」，不会一直停在「接入中」。
+     */
+    private void awaitDaemonConnected(long timeoutMs) {
+        long deadline = System.currentTimeMillis() + timeoutMs;
+        while (System.currentTimeMillis() < deadline) {
+            if (!RuntimeState.DAEMON_STARTING.equals(RuntimeState.daemonState())) return;
+            try {
+                Thread.sleep(200L);
+            } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+                return;
+            }
+        }
     }
 
     void restoreDesired(boolean server, boolean daemon) {
@@ -351,15 +435,49 @@ final class RuntimeController {
         if (!wantServer) teardown.stopServerIfNeeded();
 
         if (!wantServer && !wantDaemon) {
+            clearRestartIntents();
             maybeStopSupervisor();
             return;
         }
         if (wantServer && !isServerUp()) {
+            // 整条流水线本来就会重新拉起数据库与搜索，单组件重启意图到此失效。
+            clearRestartIntents();
             RuntimeExec.Cancel cancel = () -> destroyed || !desiredServer
                     || !HostMode.SERVER.equals(HostMode.read(context));
             if (!boot.start(cancel)) return;
+        } else if (wantServer && (restartDatabase || restartSearch)) {
+            restartComponents();
         }
         if (wantDaemon) startDaemonFlow(wantServer);
+    }
+
+    private void clearRestartIntents() {
+        restartDatabase = false;
+        restartSearch = false;
+    }
+
+    /** 只重启数据库 / 搜索：不动 Server、不动接入器，失败只改对应组件状态。 */
+    private void restartComponents() {
+        RuntimeExec.Cancel cancel = () -> destroyed || !desiredServer
+                || !HostMode.SERVER.equals(HostMode.read(context));
+        if (restartDatabase) {
+            restartDatabase = false;
+            recordRestartFailure(boot.restartDatabase(cancel));
+            onStateChanged.run();
+        }
+        if (restartSearch) {
+            restartSearch = false;
+            recordRestartFailure(boot.restartSearch(cancel));
+            onStateChanged.run();
+        }
+    }
+
+    /** 只记第一个失败原因：一次命令只会重启一个组件，多写没有意义。 */
+    private void recordRestartFailure(String failure) {
+        if (failure == null) return;
+        synchronized (lock) {
+            if (restartError == null) restartError = failure;
+        }
     }
 
     /** 本机服务起来后拉起接入器；DAEMON 模式先准备运行环境，不启停本机组件。 */
