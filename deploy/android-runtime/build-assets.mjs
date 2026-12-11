@@ -246,12 +246,12 @@ export function verifyAssets({ assetsDir, lock }) {
 
 	const bootstrap = bootstrapFiles(lock)
 	const bootstrapPath = resolved.get(bootstrap.zip.path)
-	const bootstrapZstdPath = resolved.get(bootstrap.zst.path)
-	let bootstrapExecutables = []
+	const bootstrapArchivePath = resolved.get(bootstrap.archive.path)
 	let bootstrapCheckList = []
 	if (bootstrapPath) {
-		const verified = verifyBootstrapZip({ path: bootstrapPath })
-		bootstrapExecutables = verified.executables
+		// 官方 ZIP 只做输入校验（含 SYMLINKS.txt 存在性）；APK 里放的是构建期转好的 .tar.zst，
+		// 权限位与软链都在 tar 条目里，不再需要从 zip 导出可执行清单。
+		verifyBootstrapZip({ path: bootstrapPath })
 		bootstrapCheckList = buildBootstrapCheckList(bootstrapPath)
 		problems.push(...verifyBootstrapAlignment({ zipPath: bootstrapPath }))
 	}
@@ -279,10 +279,9 @@ export function verifyAssets({ assetsDir, lock }) {
 		prebuiltDir,
 		visionModels: models,
 		bootstrapPath,
-		bootstrapZstdPath,
-		bootstrapZstdSize: bootstrap.zst.size,
+		bootstrapArchivePath,
+		bootstrapArchiveSize: bootstrap.archive.size,
 		bootstrapVersion: bootstrap.version,
-		bootstrapExecutables,
 		bootstrapCheckList,
 	}
 }

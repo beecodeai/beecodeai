@@ -40,6 +40,14 @@ const SKIPPED_PREFIX_DIRS = [
 	// git 只在手机上做客户端（clone/fetch/push），不需要服务端与遗留工具。
 	'share/gitweb/',
 	'share/perl5/',
+	// GObject 内省 XML：只在编译期生成语言绑定用，运行时没有任何读取方。
+	'share/gir-1.0/',
+	// Termux 各包的单元测试二进制（含 fsanitize 构建），设备上没有跑它们的场景。
+	'libexec/installed-tests/',
+	// PostgreSQL 服务端：数据库已经是 PGlite（db/pglite.wasm），不再起原生 postgres。
+	// 备份导出只用 pg_dump、恢复只用 psql（两者只依赖 libpq），见 build-verify 的必需清单。
+	'lib/postgresql/',
+	'share/postgresql/',
 ]
 
 /** lib/ 下只给编译用的文件（静态库、头文件）。 */
@@ -70,6 +78,20 @@ const SKIPPED_PREFIX_PATTERNS = [
 	/^lib\/lib(cairo|fontconfig|X11|Xext|Xrender|pixman)[.-]/,
 	/^lib\/libxcb-/,
 	/^lib\/libharfbuzz-cairo\.so$/,
+	// PostgreSQL 服务端可执行文件：只保留 pg_dump/psql（备份导出与恢复）。
+	/^bin\/(initdb|postgres|pg_ctl|pg_upgrade|pg_resetwal|pg_rewind|pg_waldump|pg_walsummary|pg_verifybackup|pg_basebackup|pg_receivewal|pg_recvlogical|pg_archivecleanup|pg_checksums|pg_combinebackup|pg_controldata|pg_createsubscriber|pg_test_fsync|pg_test_timing|pg_amcheck|pgbench|pg_config|createdb|createuser|dropdb|dropuser|clusterdb|reindexdb|vacuumdb)$/,
+	// protobuf 编译工具链：设备上没有编译 .proto 的场景；adb 只需要 libprotobuf.so/libprotobuf-lite.so。
+	/^bin\/protoc(-[0-9.]+)?$/,
+	/^bin\/protoc-gen-upb(_minitable|defs)?(-[0-9.]+)?$/,
+	/^lib\/libprotoc\.so/,
+	// glib 的编译期工具（gi-*/glib-compile-*/gdbus-codegen/gtester 等）：产品不编译 GObject 绑定。
+	/^bin\/(gi-compile-repository|gi-decompile-typelib|gi-inspect-typelib|glib-compile-resources|glib-compile-schemas|glib-genmarshal|glib-mkenums|gobject-query|gresource|gtester|gdbus-codegen|gapplication|gdbus|gsettings)$/,
+	// ONNX Runtime Python 包里的模型转换/量化/工具子包：vision 只用 InferenceSession 推理。
+	/^lib\/python[^/]*\/site-packages\/onnxruntime\/(transformers|quantization|tools|backend|datasets)\//,
+	// C++ 版 ONNX Runtime：Python 绑定已把 ORT 静态链进 onnxruntime_pybind11_state.so，
+	// 没有任何东西加载这个 .so（真机 OCR 通过后确认删除）；capi 下指向它的软链一起删，避免断链。
+	/^lib\/libonnxruntime\.so$/,
+	/^lib\/python[^/]*\/site-packages\/onnxruntime\/capi\/libonnxruntime\.so$/,
 ]
 
 /** 把 prefix 里的普通文件按原 mode 复制进 assets 树；符号链接由 {@link materializePrefixLinks} 单独物化。 */

@@ -4,6 +4,7 @@ import { createHash } from 'node:crypto'
 import test from 'node:test'
 import { checkApkRuntimeAssets } from '../webapp/scripts/check-apk-runtime-assets.mjs'
 import { chmodSync, copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
+import { expandSymlinks } from './android-runtime/pack-bootstrap.mjs'
 import { tmpdir } from 'node:os'
 import { join, relative, sep } from 'node:path'
 import {
@@ -140,7 +141,7 @@ function makeAssets(t) {
 	const zstdTemp = join(assetsDir, 'bootstrap/.zstd-temp')
 	write(zstdTemp, 'bootstrap-zstd-bytes')
 	const zstdSha256 = sha256File(zstdTemp)
-	renameSync(zstdTemp, join(assetsDir, 'bootstrap/bootstrap-aarch64-' + version + '-' + zstdSha256.slice(0, 12) + '.zip.zst'))
+	renameSync(zstdTemp, join(assetsDir, 'bootstrap/bootstrap-aarch64-' + version + '-' + zstdSha256.slice(0, 12) + '.tar.zst'))
 	write(join(assetsDir, 'vision/det.onnx'), 'det-bytes', 0o644)
 	// 兼容层产物：一次构建一个标签目录，目录里是运行时名。
 	const prebuiltLabel = 'termux-exec-2.5.0-20261208'
@@ -244,8 +245,8 @@ test('bootstrap 名称由版本与内容派生：清单里两条必须自洽', (
 	const wrongZstd = {
 		schemaVersion: 2,
 		files: lock.files.map((entry) =>
-			entry.path.endsWith('.zip.zst')
-				? { ...entry, path: 'bootstrap/bootstrap-aarch64-2026.11.29-r1+apt.android-7-000000000000.zip.zst' }
+			entry.path.startsWith('bootstrap/') && entry.path.endsWith('.tar.zst')
+				? { ...entry, path: 'bootstrap/bootstrap-aarch64-2026.11.29-r1+apt.android-7-000000000000.tar.zst' }
 				: entry,
 		),
 	}
@@ -288,7 +289,7 @@ test('verifyAssets 通过并返回解包/拷贝要用的路径', (t) => {
 	assert.ok(result.meiliArtifact.endsWith('libmeilisearch.so'))
 	assert.ok(result.bootstrapPath.endsWith('bootstrap/bootstrap-aarch64-2026.11.29-r1+apt.android-7.zip'))
 	assert.equal(result.bootstrapVersion, '2026.11.29-r1+apt.android-7')
-	assert.ok(result.bootstrapZstdPath.endsWith('.zip.zst'))
+	assert.ok(result.bootstrapArchivePath.endsWith('.tar.zst'))
 	assert.deepEqual(result.bootstrapCheckList, ['bin/apt', 'bin/bash', 'bin/dpkg'])
 	// prebuilt 走清单：verifyAssets 直接把那个标签目录交出去，安装方不解析文件名。
 	assert.equal(result.prebuiltDir, join(assetsDir, 'prebuilt/termux-exec-2.5.0-20261208'))
@@ -327,6 +328,55 @@ test('parseSymlinkList 与关键清单：命令/库/证书/公钥算关键，文
 	assert.ok(isCriticalBootstrapPath('share/termux-keyring/x.gpg'))
 	assert.ok(!isCriticalBootstrapPath('share/doc/x'))
 	assert.ok(!isCriticalBootstrapPath('etc/profile'))
+})
+
+test('expandSymlinks 把官方清单展开成真实软链，格式不符直接失败', (t) => {
+	const stage = () => {
+		const dir = mkdtempSync(join(tmpdir(), 'bee-expand-links-'))
+		t.after(() => rmSync(dir, { recursive: true, force: true }))
+		return dir
+	}
+	const writeManifest = (dir, content) => writeFileSync(join(dir, 'SYMLINKS.txt'), content)
+
+	// 正常：相对目标 + Termux 假前缀的绝对目标，都建成软链；清单本身不进产物。
+	const ok = stage()
+	writeManifest(ok, 'coreutils←./bin/[\n/data/data/com.termux/files/usr/bin/gawk←bin/awk\n')
+	const { created, lines } = expandSymlinks(ok)
+	assert.equal(lines, 2)
+	assert.equal(readlinkSync(join(ok, 'bin/[')), 'coreutils')
+	assert.equal(readlinkSync(join(ok, 'bin/awk')), '/data/data/com.termux/files/usr/bin/gawk')
+	assert.equal(created.size, 2)
+	assert.ok(!existsSync(join(ok, 'SYMLINKS.txt')))
+
+	// 行尾 CR 也能解析（官方 release 可能是 CRLF）。
+	const crlf = stage()
+	writeManifest(crlf, 'coreutils←bin/[\r\n')
+	assert.equal(expandSymlinks(crlf).created.size, 1)
+
+	// 三条过滤各一例：绝对 linkPath、含 ..、前缀外的绝对目标，都失败而不是静默跳过。
+	for (const content of ['coreutils←/abs/bin/[\n', 'coreutils←../bin/[\n', '/system/bin/sh←bin/sh\n']) {
+		const dir = stage()
+		writeManifest(dir, content)
+		assert.throws(() => expandSymlinks(dir), /被过滤/)
+	}
+
+	// 上游换分隔符：解析不出任何链接时不能当成功。
+	const badFormat = stage()
+	writeManifest(badFormat, 'coreutils bin/[\n')
+	assert.throws(() => expandSymlinks(badFormat), /不是 target←link 格式/)
+
+	// 清单为空：产物会缺 bin/sh 等入口。
+	const empty = stage()
+	writeManifest(empty, '\n\n')
+	assert.throws(() => expandSymlinks(empty), /没有软链/)
+
+	// 软链路径与官方 ZIP 里的普通文件撞名：不能把真文件删掉建成链接。
+	const collision = stage()
+	mkdirSync(join(collision, 'bin'), { recursive: true })
+	writeFileSync(join(collision, 'bin/sh'), 'real file')
+	writeManifest(collision, 'coreutils←bin/sh\n')
+	assert.throws(() => expandSymlinks(collision), /软链路径与官方 ZIP 条目冲突/)
+	assert.equal(readFileSync(join(collision, 'bin/sh'), 'utf8'), 'real file')
 })
 
 test('verifyAssets 一次列出全部问题（缺件、sha256 不符、缺 build-info）', (t) => {
@@ -750,11 +800,11 @@ test('verifyRuntime 通过：迁移齐全、可执行位一致、链接可解析
 
 test('verifyRuntime 要求 :database 的 bundle、资源与种子齐全', (t) => {
 	const missingSeed = makeRuntime(t, (root) => {
-		rmSync(join(root, 'db/seed.zip'))
+		rmSync(join(root, 'db/seed.tar.zst'))
 	})
 	assert.throws(
 		() => verifyRuntime({ runtimeRoot: missingSeed.runtimeRoot, lock: EMPTY_VISION_LOCK }),
-		/缺少运行时文件：db\/seed\.zip/,
+		/缺少运行时文件：db\/seed\.tar\.zst/,
 	)
 
 	// 坏包：zip 在、但缺 global/pg_control —— 构建期就要拦住，不能等设备首启。
@@ -762,9 +812,9 @@ test('verifyRuntime 要求 :database 的 bundle、资源与种子齐全', (t) =>
 		const stage = join(root, 'broken-seed')
 		mkdirSync(stage, { recursive: true })
 		writeFileSync(join(stage, 'PG_VERSION'), '18\n')
-		// zip 是「更新归档」语义：不先删会把 fixture 里已有的 pg_control 留在包里。
-		rmSync(join(root, 'db/seed.zip'))
-		spawnSync('zip', ['-q', '-r', join(root, 'db/seed.zip'), '.'], { cwd: stage })
+		// 种子是 tar（每次重建整个归档）：这里只放 PG_VERSION，故意缺 global/pg_control。
+		rmSync(join(root, 'db/seed.tar.zst'))
+		writeSeedArchive(join(root, 'db/seed.tar.zst'), stage)
 	})
 	assert.throws(
 		() => verifyRuntime({ runtimeRoot: brokenSeed.runtimeRoot, lock: EMPTY_VISION_LOCK }),
@@ -825,6 +875,16 @@ function statMode(path) {
 }
 
 /** 造一个满足 REQUIRED_EXECUTABLES 与清单约定的最小 runtime 树。 */
+/** 造一份种子 tar.zst：首启由 DatabaseRuntime 解包，构建期 verifyRuntime 校验。 */
+function writeSeedArchive(target, stage) {
+	const tarPath = target + '.tar'
+	execFileSync('tar', ['--format=gnu', '--sort=name', '--mtime=@0', '--owner=0', '--group=0', '--numeric-owner', '-cf', tarPath, '.'], {
+		cwd: stage,
+	})
+	execFileSync('zstd', ['-q', '-f', tarPath, '-o', target])
+	rmSync(tarPath, { force: true })
+}
+
 function makeRuntime(t, mutate) {
 	const root = workspace(t)
 	const runtimeRoot = join(root, 'runtime')
@@ -885,12 +945,12 @@ function makeRuntime(t, mutate) {
 	write(join(runtimeRoot, 'db/pglite.wasm'), 'wasm')
 	write(join(runtimeRoot, 'db/pglite.data'), 'data')
 	write(join(runtimeRoot, 'db/initdb.wasm'), 'wasm')
-	// 种子是单个 zip：带目录条目（空目录也必须在），首启由 :server 解包。
+	// 种子是单个 tar.zst：带目录条目（空目录也必须在），首启由 :database 解包。
 	const seedStage = join(root, 'seed-stage')
 	mkdirSync(join(seedStage, 'pg_wal', 'archive_status'), { recursive: true })
 	write(join(seedStage, 'PG_VERSION'), '18\n')
 	write(join(seedStage, 'global/pg_control'), 'x'.repeat(8192))
-	spawnSync('zip', ['-q', '-r', join(runtimeRoot, 'db/seed.zip'), '.'], { cwd: seedStage })
+	writeSeedArchive(join(runtimeRoot, 'db/seed.tar.zst'), seedStage)
 	write(join(runtimeRoot, 'skills/android-device-control/SKILL.md'), '---\nname: android-device-control\n---\n')
 	write(join(runtimeRoot, 'skills/android-device-control/references/device-control.md'), '# 设备控制\n')
 	write(join(runtimeRoot, 'skills/android-device-control/scripts/adb-device.sh'), '#!/bin/sh\nexit 1\n')
@@ -1168,7 +1228,7 @@ test('packRuntimeAssets 打成一个 tar.zst：目录、链接、隐藏文件都
 	mkdirSync(join(runtime, 'usr/bin'), { recursive: true })
 	mkdirSync(join(runtime, 'usr/share/empty'), { recursive: true })
 	writeFileSync(join(assets, 'termux-bootstrap.zip'), 'bootstrap unchanged')
-	writeFileSync(join(assets, 'termux-bootstrap.zip.zst'), 'bootstrap zstd')
+	writeFileSync(join(assets, 'termux-bootstrap.tar.zst'), 'bootstrap tar.zst')
 	writeFileSync(join(runtime, 'usr/bin/node'), 'critical binary')
 	chmodSync(join(runtime, 'usr/bin/node'), 0o755)
 	writeFileSync(join(runtime, 'usr/bin/env'), 'env-wrapper')

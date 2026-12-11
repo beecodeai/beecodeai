@@ -67,6 +67,11 @@ android {
         jniLibs {
             useLegacyPackaging = true
         }
+        // minSdk 28 起 AGP 默认把 dex 不压缩存进 APK（安装更快）。主机版的 dex 未压缩 15.31 MiB，
+        // 压缩后 6.30 MiB（省 9.01 MiB）；代价是冷启动 +0.12 秒（真机实测，见任务 45706）。
+        dex {
+            useLegacyPackaging = true
+        }
     }
 
     buildFeatures { buildConfig true }
@@ -94,6 +99,11 @@ android {
             // 低于 9.0 能装上但运行时起不来；安装门槛跟真实运行门槛保持一致。
             minSdkVersion 28
             targetSdkVersion 28
+            // 主机版只在手机上侧载：要 arm64-v8a（主力）与 armeabi-v7a（32 位老机）。
+            // x86/x86_64 只服务模拟器，打进去白占体积（zstd-jni 两个 ABI 约 1.4 MiB 原始）。
+            ndk {
+                abiFilters 'arm64-v8a', 'armeabi-v7a'
+            }
             buildConfigField "boolean", "SERVER_EDITION", "true"
             buildConfigField "String", "INSTALL_API_ORIGIN", "\"${installApiOrigin}\""
             resValue "string", "app_name", serverName

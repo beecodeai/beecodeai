@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "files": [
-    { "path": "bootstrap/bootstrap-aarch64-2026.11.29-r1+apt.android-7-da648794745e.zip.zst", "size": 23895484, "sha256": "da648794745ee5a25941f22f86f603fb019e59138e6992d59e69e7b471df6b48" },
+    { "path": "bootstrap/bootstrap-aarch64-2026.11.29-r1+apt.android-7-572ad227286c.tar.zst", "size": 23729278, "sha256": "572ad227286ca7f6febc037f0156210a3835408f8725663f8ba124628d4ca794" },
     { "path": "bootstrap/bootstrap-aarch64-2026.11.29-r1+apt.android-7.zip", "size": 33095803, "sha256": "a8f258ab7f34d004c58d82c816040c8829e274ca1d22bcb2dec4b0beaade5be1" },
     { "path": "ccusage/ccusage-linux-arm64-20.1.2.tgz", "size": 3485653, "sha256": "daf02e2632fc15f216745d153b1c40f83e249635803da2f3877f37fde2b67903" },
     { "path": "debs/abseil-cpp_20260817.0_aarch64.deb", "size": 1214712, "sha256": "b698963bb7096494ad928ce89cd869a53e6adf0b05f5f407b40fda9c85c6e2b0" },

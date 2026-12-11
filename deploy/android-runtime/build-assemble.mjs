@@ -33,16 +33,18 @@ export function assemble({
 	log(`解包缓存：${DEFAULT_BUILD_CACHE_DIR}`)
 	const assets = verifyAssets({ assetsDir, lock })
 	// bootstrap 放进 assets 根（不是 runtime/ 里）：安装器从 APK assets 直接解压，不进 manifest。
-	// 只放官方 ZIP 压好的 .zip.zst 一份；官方 ZIP 本身留作构建校验和清单来源，不进包。
+	// 只放构建期转好的 .tar.zst 一份（软链与权限位都在 tar 条目里）；官方 ZIP 本身留作构建校验与
+	// 清单来源，不进包。可执行位不再需要 exec.txt：客户端直接取 tar 条目的 mode。
 	const assetRoot = dirname(runtimeRoot)
 	mkdirSync(assetRoot, { recursive: true })
-	copyFileSync(assets.bootstrapZstdPath, join(assetRoot, 'termux-bootstrap.zip.zst'))
+	copyFileSync(assets.bootstrapArchivePath, join(assetRoot, 'termux-bootstrap.tar.zst'))
 	rmSync(join(assetRoot, 'termux-bootstrap.zip'), { force: true })
+	rmSync(join(assetRoot, 'termux-bootstrap.zip.zst'), { force: true })
+	rmSync(join(assetRoot, 'termux-bootstrap.exec.txt'), { force: true })
 	writeFileSync(join(assetRoot, 'termux-bootstrap.version'), `${assets.bootstrapVersion}\n`)
-	writeFileSync(join(assetRoot, 'termux-bootstrap.exec.txt'), `${assets.bootstrapExecutables.join('\n')}\n`)
 	writeFileSync(join(assetRoot, 'termux-bootstrap.check.txt'), `${assets.bootstrapCheckList.join('\n')}\n`)
 	log(
-		`Termux bootstrap：${assets.bootstrapVersion}（${Math.round(assets.bootstrapZstdSize / 1024 / 1024)} MB 压缩，${assets.bootstrapCheckList.length} 个自检条目）`,
+		`Termux bootstrap：${assets.bootstrapVersion}（${Math.round(assets.bootstrapArchiveSize / 1024 / 1024)} MB 压缩，${assets.bootstrapCheckList.length} 个自检条目）`,
 	)
 	rmSync(runtimeRoot, { recursive: true, force: true })
 	mkdirSync(runtimeRoot, { recursive: true })
@@ -186,7 +188,10 @@ export function packRuntimeAssets(runtimeRoot) {
 		const tarPath = join(stage, 'runtime.tar')
 		run('tar', ['-C', runtimeRoot, '--format=gnu', '--sort=name', '--mtime=@0', '--owner=0', '--group=0', '--numeric-owner', '--exclude=integrity.json', '-cf', tarPath, '.'])
 		const entries = verifyPackedArchive({ runtimeRoot, tarPath })
-		run('zstd', ['-q', '-T4', '-19', tarPath, '-o', join(stage, archiveName)])
+		// -19 的默认窗口（8 MB）够不到 tar 里跨目录的长距离重复；--long=26（64 MB 窗口）在
+		// 同一份 763 MB 归档上省 6.78 MiB，--ultra -22 再省 2.2 MiB（只花构建 CPU，帧格式与
+		// 解压内存不变）。解压侧用 zstd-jni 1.5.7 的 ZstdInputStream，默认窗口上限 27，26 不会超限。
+		run('zstd', ['-q', '-T4', '--ultra', '-22', '--long=26', tarPath, '-o', join(stage, archiveName)])
 		rmSync(runtimeRoot, { recursive: true })
 		renameSync(packed, runtimeRoot)
 		renameSync(join(stage, archiveName), join(assetsRoot, archiveName))

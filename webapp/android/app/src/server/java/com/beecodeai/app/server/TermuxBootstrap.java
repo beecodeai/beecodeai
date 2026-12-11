@@ -21,14 +21,15 @@ import java.util.Arrays;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+
+import org.apache.commons.compress.archivers.tar.TarArchiveEntry;
+import org.apache.commons.compress.archivers.tar.TarArchiveInputStream;
 import java.util.concurrent.TimeUnit;
-import java.util.zip.ZipEntry;
-import java.util.zip.ZipInputStream;
 
 /**
  * 内置 Termux bootstrap 的安装、升级和自愈。
  *
- * APK 里只带一份 Termux 官方 bootstrap（压成 .zip.zst，约 24 MB，解包约 91 MB）；它解包一次到
+ * APK 里只带一份 Termux 官方 bootstrap（转成 .tar.zst，约 23 MB，解包约 91 MB）；它解包一次到
  * {@code <dataRoot>/termux/rootfs}，之后用户/AI 用 pkg/apt 装的包都进这个前缀；核心运行时目录
  * 由 APK 安装单独管理（每次新构建整棵替换），不在这里动。解包完成后跑 Termux 的 second-stage 脚本（执行 bootstrap 包的 postinst），
  * 否则 ca-certificates 之类的包是"未配置"状态，apt 装新包时会先失败。
@@ -39,16 +40,16 @@ import java.util.zip.ZipInputStream;
  */
 final class TermuxBootstrap {
     static final String TAG = "BeeServerRuntime";
-    static final String ASSET_ZIP = "termux-bootstrap.zip.zst";
+    static final String ASSET_ARCHIVE = "termux-bootstrap.tar.zst";
     static final String ASSET_VERSION = "termux-bootstrap.version";
     /** 构建期从 zip 的 unix 权限位导出的可执行文件清单（一行一个相对路径）。 */
-    static final String ASSET_EXECUTABLES = "termux-bootstrap.exec.txt";
+
     /** 构建期从 zip 导出的关键条目清单：命令、库、链接、证书、软件源公钥，以及空目录（结尾带 /）。 */
     static final String ASSET_CHECK = "termux-bootstrap.check.txt";
     /** rootfs 里 Termux 前缀的相对路径（也是 termux-exec 认的假前缀）。 */
     static final String TERMUX_PREFIX_PATH = "data/data/com.termux/files/usr";
     static final String TERMUX_HOME_PATH = "data/data/com.termux/files/home";
-    static final String LINKS_FILE = "SYMLINKS.txt";
+
     /** etc/ 下只更新证书：它不是用户配置，落后会直接影响 https。 */
     static final String TLS_CERTIFICATE = "etc/tls/cert.pem";
     static final long SECOND_STAGE_TIMEOUT_SECONDS = 120;
@@ -128,8 +129,8 @@ final class TermuxBootstrap {
         long started = System.currentTimeMillis();
         try {
             File tempPrefix = new File(temp, TERMUX_PREFIX_PATH);
-            int count = TermuxArchive.unzip(context, tempPrefix, TermuxArchive.readExecutableList(context));
-            TermuxArchive.createSymlinks(tempPrefix, TermuxArchive.readLinks(tempPrefix), null, logger);
+            // tar 自带软链与权限位：一次解包就把文件、目录、链接都落好，没有单独的建链步骤。
+            int count = TermuxArchive.unzip(context, tempPrefix);
             TermuxArchive.ensureBaseDirs(temp);
             writeText(new File(temp, ".installed"), version + "\n");
             if (rootfs.exists() && !deleteTree(rootfs)) throw new IOException("cannot remove " + rootfs);
@@ -154,64 +155,56 @@ final class TermuxBootstrap {
         File prefix = new File(rootfs, TERMUX_PREFIX_PATH);
         if (!prefix.isDirectory() && !prefix.mkdirs()) throw new IOException("cannot create " + prefix);
         Set<String> check = full ? null : TermuxArchive.readCheckList(context);
-        Set<String> executables = TermuxArchive.readExecutableList(context);
         List<String> rewrite = new ArrayList<>();
         List<String> chmodOnly = new ArrayList<>();
-        String linksText = null;
+        int links = 0;
 
-        try (ZipInputStream zip = TermuxArchive.openBootstrap(context)) {
-            for (ZipEntry entry; (entry = zip.getNextEntry()) != null; ) {
-                String name = entry.getName();
-                if (name.isEmpty()) {
-                    zip.closeEntry();
-                    continue;
-                }
-                if (name.endsWith("/")) {
+        try (TarArchiveInputStream archive = TermuxArchive.openBootstrap(context)) {
+            for (TarArchiveEntry entry; (entry = archive.getNextTarEntry()) != null; ) {
+                String name = TermuxArchive.entryPath(entry.getName(), "bootstrap");
+                if (name.isEmpty()) continue;
+                if (entry.isDirectory()) {
                     // bootstrap 里的空目录也是基础层的一部分（apt.conf.d、var/lib/dpkg/updates 等）：
                     // 目录条目在打包时保留，这里按条目补建，缺目录时 apt 会整组报错。
                     File dir = new File(prefix, name);
                     if (!dir.isDirectory()) TermuxArchive.mkdirs(dir, true);
-                    zip.closeEntry();
                     continue;
                 }
-                if (LINKS_FILE.equals(name)) {
-                    linksText = TermuxProot.readString(zip);
-                    zip.closeEntry();
+                if (!wanted(name, full, check)) continue;
+                if (entry.isSymbolicLink()) {
+                    // 软链是归档条目：目标一致就跳过，类型不对或目标变了才删了重建。
+                    // 非 full 时只处理关键清单里的，避免每次自检都重建 1213 条。
+                    if (sameLink(new File(prefix, name), entry.getLinkName())) continue;
+                    TermuxArchive.createBootstrapSymlink(prefix, name, entry.getLinkName());
+                    links++;
                     continue;
                 }
-                if (!wanted(name, full, check)) {
-                    zip.closeEntry();
-                    continue;
-                }
+                if (!entry.isFile()) continue;
                 File target = new File(prefix, name);
                 // 全量对齐只补缺失的用户配置：etc/ 下已存在的文件一律不动（证书除外，它要跟着更新），
                 // 否则会把用户改过的镜像/登录配置盖回默认值。
                 if (full && name.startsWith("etc/") && !TLS_CERTIFICATE.equals(name)
                         && target.isFile() && target.length() > 0) {
-                    zip.closeEntry();
                     continue;
                 }
-                boolean executable = executables.contains(name);
-                if (TermuxArchive.sameContent(zip, target, entry.getSize())) {
+                boolean executable = (entry.getMode() & 0111) != 0;
+                if (TermuxArchive.sameContent(archive, target, entry.getSize())) {
                     if (executable && !target.canExecute()) chmodOnly.add(name);
                 } else {
                     rewrite.add(name);
                 }
-                zip.closeEntry();
             }
         }
 
         if (!rewrite.isEmpty()) {
             Set<String> remaining = new HashSet<>(rewrite);
             byte[] buffer = new byte[128 * 1024];
-            try (ZipInputStream zip = TermuxArchive.openBootstrap(context)) {
-                for (ZipEntry entry; (entry = zip.getNextEntry()) != null; ) {
-                    String name = entry.getName();
-                    if (!remaining.remove(name)) {
-                        zip.closeEntry();
-                        continue;
-                    }
-                    TermuxArchive.writeFile(prefix, name, zip, executables.contains(name), buffer);
+            try (TarArchiveInputStream archive = TermuxArchive.openBootstrap(context)) {
+                for (TarArchiveEntry entry; (entry = archive.getNextTarEntry()) != null; ) {
+                    String name = TermuxArchive.entryPath(entry.getName(), "bootstrap");
+                    if (!remaining.remove(name)) continue;
+                    boolean executable = (entry.getMode() & 0111) != 0;
+                    TermuxArchive.writeFile(prefix, name, archive, executable, buffer);
                 }
             }
             if (!remaining.isEmpty()) {
@@ -219,8 +212,17 @@ final class TermuxBootstrap {
             }
         }
         for (String name : chmodOnly) TermuxArchive.chmod(new File(prefix, name), 0700);
-        if (linksText != null) TermuxArchive.createSymlinks(prefix, linksText, full ? null : check, logger);
-        return rewrite.size() + chmodOnly.size();
+        return rewrite.size() + chmodOnly.size() + links;
+    }
+
+    /** 现有软链是否已经是这个目标；类型不对（普通文件/不存在）也算不一致。 */
+    private static boolean sameLink(File link, String target) {
+        try {
+            if (!Files.isSymbolicLink(link.toPath())) return false;
+            return target.equals(Files.readSymbolicLink(link.toPath()).toString());
+        } catch (IOException error) {
+            return false;
+        }
     }
 
     private static boolean wanted(String name, boolean full, Set<String> check) {

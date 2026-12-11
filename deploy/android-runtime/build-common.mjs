@@ -52,7 +52,7 @@ export const DEFAULT_BUILD_CACHE_DIR = join(homedir(), '.cache/beecodeai/android
  * 解包缓存的布局版本：发布后的目录内容变化时递增（例如把补链从发布后挪到发布前），
  * 旧缓存自然失效，不会被新逻辑复用。
  */
-export const CACHE_LAYOUT_VERSION = 'v2'
+export const CACHE_LAYOUT_VERSION = 'v3'
 
 export function fail(message) {
 	throw new RuntimeBuildError(message)

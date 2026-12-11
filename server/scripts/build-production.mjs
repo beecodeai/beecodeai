@@ -184,11 +184,30 @@ async function buildPgliteDb(outDir) {
     await socket.stop()
     await db.close()
   }
-  // 种子打包成单个 zip：zip 的目录条目能完整保留空目录（pg_wal/archive_status 等），
-  // 首启由 :server 用现成的 ZipInputStream 解到 home/pglite，不再逐文件进安装清单。
-  const seedZip = join(outDir, 'seed.zip')
-  rmSync(seedZip, { force: true })
-  execFileSync('zip', ['-q', '-r', seedZip, '.'], { cwd: temp })
+  // 种子打包成 tar.zst：tar 条目保留空目录（pg_wal/archive_status 等）与权限位，压缩交给 zstd。
+  // 首启由 :database 复用 RuntimeInstaller 的现成解包（ZstdInputStream + TarArchiveInputStream）。
+  // 之前是 zip 套在外层 zstd 里（压两次），手机上还要存一整份解压后的 zip。
+  const seedArchive = join(outDir, 'seed.tar.zst')
+  const seedTar = join(outDir, '.seed.tar')
+  rmSync(seedArchive, { force: true })
+  rmSync(seedTar, { force: true })
+  execFileSync(
+    'tar',
+    [
+      '--format=gnu',
+      '--sort=name',
+      '--mtime=@0',
+      '--owner=0',
+      '--group=0',
+      '--numeric-owner',
+      '-cf',
+      seedTar,
+      '.',
+    ],
+    { cwd: temp },
+  )
+  execFileSync('zstd', ['-q', '-T4', '--ultra', '-22', '--long=26', seedTar, '-o', seedArchive])
+  rmSync(seedTar, { force: true })
   const seedPg = readFileSync(join(temp, 'PG_VERSION'), 'utf8').trim()
   rmSync(temp, { recursive: true, force: true })
   console.log('pglite db', outDir, 'seed pg=' + seedPg)

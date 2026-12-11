@@ -28,8 +28,8 @@
 | `server-artifacts/<buildId>/metadata.json` | 本 build 的制品清单（只有 JSON，几 KB；二进制按需从 CDN 拉） |
 | `runtime.tar.zst` | 运行树整包（放在 assets 根，不进 `runtime/`）：目录、权限位、符号链接随 tar 条目走；安装器与自愈都只读它 |
 | `runtime/integrity.json` | 启动自愈的"必需集"策略表（要检查哪些文件/链接、size/sha256），不是安装成员表 |
-| `termux-bootstrap.zip.zst` / `termux-bootstrap.version` | Termux 官方 bootstrap（逐项 Stored + 整体 zstd）与版本标记（放在 assets 根，不进 `usr/`，由 App 首次安装或对齐时解压到用户前缀） |
-| `termux-bootstrap.exec.txt` / `termux-bootstrap.check.txt` | 构建期从官方 ZIP 导出的可执行位清单和关键条目清单（命令、库、链接、证书、软件源公钥，以及没有任何文件的空目录），安装和对齐时用 |
+| `termux-bootstrap.tar.zst` / `termux-bootstrap.version` | Termux 官方 bootstrap 的 tar.zst：目录、权限位、符号链接都在 tar 条目里，构建期已把官方的 `SYMLINKS.txt` 展开成真实软链（放在 assets 根，不进 `usr/`，由 App 首次安装或对齐时解压到用户前缀） |
+| `termux-bootstrap.check.txt` | 构建期从官方 ZIP 导出的关键条目清单（命令、库、链接、证书、软件源公钥，以及没有任何文件的空目录），对齐与自检时用；可执行位不再需要清单（tar 条目自带 mode） |
 
 制品清单必须由同一次 `build-all --with-app-server`（或 `build-app-server --artifacts`）产出；
 缺清单直接失败，不会静默产出一个装不了桌面端的包。开发调试要跳过它时用
@@ -52,7 +52,7 @@
 ├─ libbun/<版本>/<buildId>/           libbun.so.zst + bun + libbunhost.so + MANIFEST.json
 ├─ prebuilt/<构建标签>/               linux-run + libtermux-exec-direct-ld-preload.so
 └─ bootstrap/bootstrap-aarch64-<版本>.zip             Termux 官方 bootstrap（构建只做校验和清单来源）
-   bootstrap/bootstrap-aarch64-<版本>-<sha12>.zip.zst 同一份 ZIP 的 Stored + zstd 产物（进 APK）
+   bootstrap/bootstrap-aarch64-<版本>-<sha12>.tar.zst 官方 ZIP 转成的 tar.zst（进 APK：软链与权限位随条目走）
 ```
 
 `packages.lock.json` 是唯一的资产清单（真源）：一个条目 = 一个文件 = 云盘上的相对路径 = 本地资产目录里的
@@ -65,7 +65,7 @@
 不含下划线）。登记时 `update-lock` 会用同一组读取函数跑一遍，写进去读不出来就拒绝登记。
 
 bootstrap 文件名按 Termux 官方 release tag 派生（`bootstrap-aarch64-<版本>.zip`），进 APK 的 zst 再带
-内容 sha 前 12 位（`...-<sha12>.zip.zst`）：云盘 `bootstrap/` 是全体分支共用的一份，固定名会被别的
+内容 sha 前 12 位（`...-<sha12>.tar.zst`）：云盘 `bootstrap/` 是全体分支共用的一份，固定名会被别的
 分支的升级覆盖；同一官方版本重打包时内容会变，靠 sha 区分，不往版本号上叠自造序号。旧版本文件留在云盘，升级不覆盖。
 
 `prebuilt/` 是兼容层产物：一次构建一个目录（
@@ -583,8 +583,8 @@ App 把 `TZDIR` 指向该目录，ccusage 才能按 IANA 名称（如 `Asia/Shan
 
 bootstrap 是 Termux 官方 release 的 `bootstrap-aarch64.zip`，版本即 release tag（如
 `2026.11.29-r1+apt.android-7`），版本只存在于文件名里：官方 ZIP 按版本命名
-（`bootstrap-aarch64-<版本>.zip`）；进 APK 的 zst 再带内容 sha 前 12 位
-（`bootstrap-aarch64-<版本>-<sha12>.zip.zst`），同一官方版本重打包也能区分。
+（`bootstrap-aarch64-<版本>.zip`）；进 APK 的归档再带内容 sha 前 12 位
+（`bootstrap-aarch64-<版本>-<sha12>.tar.zst`），同一官方版本重打包也能区分。
 
 **只用 Termux 官方 release 的 `bootstrap-aarch64.zip`，不自己跑生成脚本。** 官方每周发一版，选一个
 release 即可。
@@ -595,15 +595,16 @@ release 即可。
    node deploy/android-runtime/pack-bootstrap.mjs --zip <下载的 bootstrap-aarch64.zip> \
      --version <release tag> --update-lock
    ```
-   它把官方 ZIP 按版本名放到缓存 `bootstrap/bootstrap-aarch64-<版本>.zip`，展成逐项 Stored 的 ZIP，
-   再 `zstd -19`，校验条目/权限/解压回读一致后按内容 sha 命名写
-   `bootstrap/bootstrap-aarch64-<版本>-<sha12>.zip.zst`，再替换清单里 `bootstrap/` 的两条；
+   它把官方 ZIP 按版本名放到缓存 `bootstrap/bootstrap-aarch64-<版本>.zip`，`unzip` 落盘（还原 unix mode），
+   把官方 `SYMLINKS.txt` 展开成真实软链（过滤规则与运行时旧实现一致，展开条数必须等于清单行数），
+   再打确定性 tar 并 `zstd -19`，最后解压回读逐条比对类型/权限/软链目标，按内容 sha 命名写
+   `bootstrap/bootstrap-aarch64-<版本>-<sha12>.tar.zst`，替换清单里 `bootstrap/` 的两条；
 3. 合并之后传云盘 `bootstrap/`：两个文件按清单里的名字上传，**不要**再传固定名 `bootstrap-aarch64.zip`
    （全体分支共用同一目录，固定名会让别的分支的升级覆盖这一版）。旧版本文件留在云盘，升级不覆盖
    （只有换实现时才按「云盘资产的提交时机」的口径清理）；
-4. 跑一次打包命令：必需条目（`SYMLINKS.txt`、`bin/bash`、`bin/apt`、`bin/dpkg`）、路径合法性、
-   `bin/bash` 可执行位都在构建期检查；`termux-bootstrap.exec.txt` 和 `termux-bootstrap.check.txt`
-   由构建从 ZIP 生成，不手写、不进仓库；
+4. 跑一次打包命令：官方 ZIP 的必需条目（`SYMLINKS.txt`、`bin/bash`、`bin/apt`、`bin/dpkg`）、路径合法性、
+   `bin/bash` 可执行位都在构建期检查；`termux-bootstrap.check.txt` 由构建从 ZIP 生成，不手写、不进仓库
+   （`termux-bootstrap.exec.txt` 已取消：可执行位改为取 tar 条目的 mode）；
 5. 已装环境在下次启动时按新基础包对齐（见「检查与对齐」）：用户装的包、HOME、`etc/` 配置和
    `var/` 包记录都保留；空目录缺失会在自检阶段被发现并补建。
 
@@ -625,7 +626,7 @@ release 即可。
 - 清单里的每个文件都在本地资产目录、大小与 sha256 都对（一个通用循环，见 `verifyAssets`）；
   Termux bootstrap 官方 ZIP 的必需条目
   （`bin/bash`、`bin/apt`、`bin/dpkg`）与可执行位也对（缺件或不符直接失败，避免打出首启解包就失败的包）；
-  `.zip.zst` 文件名里的 sha12 必须等于它自己的 sha256 前 12 位；兼容层产物在清单里恒为 2 条、同一个标签目录；
+  `.tar.zst` 文件名里的 sha12 必须等于它自己的 sha256 前 12 位；兼容层产物在清单里恒为 2 条、同一个标签目录；
 - 打包后 `verifyPackedArchive` 比对归档与运行树：条目集合 + 文件/目录/链接数量必须一致（漏打、多打直接失败）；
 - 最终 APK 里 `assets/runtime.tar.zst` 必须是 Stored，且 `integrity.json` 登记的文件/链接都能在归档里找到
   （`check-apk-runtime-assets`；AGP 二次压缩会让运行时 `openFd` 直接失败，只有首启才暴露）。
