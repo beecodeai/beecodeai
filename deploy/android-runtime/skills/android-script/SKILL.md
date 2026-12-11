@@ -1,6 +1,6 @@
 ---
 name: android-script
-description: 在 Android 14+ 的 App 内运行 BeanShell 脚本，直接使用 context 和公开 Android API；需要组合、循环、等待、BLE 回调，或固定 CLI 表达不了时使用。Android 10-13 不支持。
+description: 在 Android 14+ 的 App 内运行 BeanShell 脚本，直接使用 context 和公开 Android API；需要组合、循环、等待、BLE 回调、无障碍 AIDL 原语、剪贴板、安装 APK、运行时权限，或固定 CLI 表达不了时使用。Android 10-13 不支持。
 ---
 
 # 智能体能力（beanshell，Android 14+）
@@ -12,13 +12,14 @@ App 里有一个独立的 :script 进程跑 BeanShell 3.0。你写 Java 代码�
 - 固定 CLI 表达不了的组合：循环、条件、批量文件、按结果分支。
 - 需要直接调 Android API：PackageManager、Intent、SensorManager、文件、网络、BLE 等。
 - 需要在一个脚本里完成「取数 → 判断 → 下一步」。
+- 需要操作物理屏（点按、滑动、输入、返回/主页）、申请权限、剪贴板或安装 APK：直接调 Android API/accessibility。
 
 ## 什么时候不用
 
-- 一条 vision / screen / browser 命令就能完成的动作。
+- 一条 vision / screen / browser 命令就能完成的读屏、虚拟屏或浏览器动作。
 - 只是读写普通文件、跑 shell 命令：用 shell。
 - 需要常驻后台的服务：不要用 beanshell 跑常驻进程。
-- 需要 App 内 UI / Activity：脚本没有 Activity，不能弹界面。
+- 需要 App 自定义 UI / Activity：脚本没有 Activity，不能显示自定义界面；运行时权限用 `activity.startForResult(PermissionActivity)`（见下），系统权限框需要 App 前台。
 
 ## 命令
 
@@ -54,6 +55,8 @@ Android 10-13 会退出 4，提示需要 Android 14 及以上；不要在低版�
 | Thread.sleep(ms) | 休眠 |
 | print(...) | 写到 stdout |
 | callbacks | 方案 B 回调桥：callbacks.create(Class, tag)、callbacks.poll(ms)、callbacks.close() |
+| accessibility | AIDL 代理，直接是 Android 原语：getServiceInfo()/getWindows()/getRootInActiveWindow()/getParent(node)/getChild(node,i)/refresh(node)/findAccessibilityNodeInfosByText(root,text)/findAccessibilityNodeInfosByViewId(root,viewId)/getRootInWindow(window)/getChildWindow(window,i)/getParentWindow(window)/performAction(node,action,Bundle)/performGlobalAction(action)/dispatchGesture(GestureDescription)/takeScreenshot() |
+| activity | ActivityBridge：startForResult(Intent, timeoutMs) → Bundle；宿主 ResultReceiver 回调，用于权限/剪贴板读 |
 
 - import android.*、java.*、org.json.* 等公开类。
 - 不能定义新类、不能用 lambda；匿名接口实现可以。
@@ -62,6 +65,120 @@ Android 10-13 会退出 4，提示需要 Android 14 及以上；不要在低版�
 - 脚本线程不是主线程；需要 Looper 的 API 自己 Looper.prepare()。
 - 文件用 new File(cwd, ...) 或绝对路径；new File("x") 不跟 cwd 走。
 - 脚本创建的线程不会自动清理；结束前自己 join。
+
+## 无障碍（AIDL 透传）
+
+`accessibility` 是 `IAccessibilityBridge` 的 Binder 代理，方法就是 Android 原语：
+
+- `getServiceInfo()` → `AccessibilityServiceInfo`；`getWindows()` → `List<AccessibilityWindowInfo>`。
+- `getRootInActiveWindow()`/`getParent(node)`/`getChild(node,i)`/`refresh(node)` → `AccessibilityNodeInfo`/boolean；`find...ByText`/`find...ByViewId` → `List<AccessibilityNodeInfo>`。
+- `getRootInWindow(window)` → 节点；`getChildWindow(window,i)`/`getParentWindow(window)` → 子/父窗口（`AccessibilityWindowInfo`，不是节点）。
+- `findAccessibilityNodeInfosByText(root,text)`；`performAction(node, action, Bundle)`；`performGlobalAction(action)`；`dispatchGesture(GestureDescription)`；`takeScreenshot()` → PNG byte[]。
+
+~~~java
+import android.view.accessibility.AccessibilityNodeInfo;
+import android.accessibilityservice.AccessibilityService;
+import android.accessibilityservice.GestureDescription;
+import android.graphics.Path;
+import android.graphics.Rect;
+import android.os.Bundle;
+
+def info = accessibility.getServiceInfo();
+def root = accessibility.getRootInActiveWindow();
+def nodes = accessibility.findAccessibilityNodeInfosByText(root, "设置");
+def node = nodes.get(0);
+def rect = new Rect();
+node.getBoundsInScreen(rect);
+print(node.getText() + " " + rect);
+
+def args = new Bundle();
+args.putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, "蓝牙");
+print(accessibility.performAction(node, AccessibilityNodeInfo.ACTION_SET_TEXT, args));
+print(accessibility.performAction(node, AccessibilityNodeInfo.ACTION_CLICK, null));
+print(accessibility.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK));
+
+def path = new Path();
+path.moveTo(585, 1167);
+def gesture = new GestureDescription.Builder()
+    .addStroke(new GestureDescription.StrokeDescription(path, 0, 100))
+    .build();
+print(accessibility.dispatchGesture(gesture));
+~~~
+
+- 脚本自己找节点/构造手势/判断 `isClickable()`；没有 `tap/click/setText` 之类方法。
+- `performAction` 返回 Android boolean；false 就是系统没接受，不抛自定义错误码。`dispatchGesture` 异步，睡一下再重新读节点确认。
+- `takeScreenshot` 返回 PNG 字节；黑图/安全窗口/息屏是系统限制。
+
+## 权限
+
+- `context.checkSelfPermission(name)`、`Settings.canDrawOverlays(context)`、`context.getPackageManager().canRequestPackageInstalls()` 直接调。
+- 特殊设置直接 `startActivity(new Intent(Settings.ACTION_...))`；不包 `open()`。
+- 运行时权限用宿主 `activity.startForResult`，没有结果文件/轮询：
+
+~~~java
+import android.content.*;
+
+def i = new Intent(context, Class.forName("com.beecodeai.app.server.PermissionActivity"));
+i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+i.putExtra("permissions", new String[]{"android.permission.POST_NOTIFICATIONS"});
+def r = activity.startForResult(i, 60000);
+print(r);   // {state, granted:[], denied:[]}
+~~~
+
+- `foreground-required` = 3s 内没有 `STARTED`（App 后台/BAL）；`timeout` = 用户没处理；不循环弹。
+
+## 剪贴板
+
+~~~java
+import android.content.*;
+
+def cm = (ClipboardManager) context.getSystemService(Context.CLIPBOARD_SERVICE);
+cm.setPrimaryClip(ClipData.newPlainText("", "要粘贴的文字"));
+~~~
+
+- 写直接；系统显示提示/预览，不要写密码等敏感内容。
+- 读需要前台焦点，用 `activity.startForResult`：
+
+~~~java
+def i = new Intent(context, Class.forName("com.beecodeai.app.server.ClipboardActivity"));
+i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+def r = activity.startForResult(i, 10000);
+print(r.getString("text"));   // 或 state=foreground-required/timeout/focus
+~~~
+
+- `ClipboardActivity` 在焦点后 `send(RESULT)`；后台没有 `STARTED`，返回 `foreground-required`；没有结果文件。
+- 和 `accessibility.performAction(ACTION_SET_TEXT)` 分工：能定位输入框直接 setText；跨 App/输入框不接受时用剪贴板。
+
+## 安装 APK
+
+~~~java
+import android.content.*;
+import android.provider.Settings;
+import android.net.Uri;
+import java.io.File;
+import java.nio.file.Files;
+
+def apk = new File("/sdcard/Download/app.apk");
+def pm = context.getPackageManager();
+if (!pm.canRequestPackageInstalls()) {
+    def s = new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+        Uri.parse("package:" + context.getPackageName()));
+    s.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+    context.startActivity(s);
+} else {
+    def cache = new File(context.getCacheDir(), "install.apk");
+    Files.copy(apk.toPath(), cache.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+    def uri = androidx.core.content.FileProvider.getUriForFile(
+        context, context.getPackageName() + ".fileprovider", cache);
+    def i = new Intent(Intent.ACTION_VIEW);
+    i.setDataAndType(uri, "application/vnd.android.package-archive");
+    i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
+    context.startActivity(i);
+}
+~~~
+
+- 系统安装器要用户确认；`ACTION_VIEW` 不行再 `ACTION_INSTALL_PACKAGE`；装没装用 `pm.getPackageInfo`/`pm list packages`。
+- App 后台 startActivity 被 BAL 拦截；切前台再试，不静默安装。
 
 ## BLE / 抽象类回调（方案 B）
 
@@ -83,16 +200,7 @@ callbacks.close();
 - create 生成抽象类的子类；回调只入队，不会在 BLE 线程调 Interpreter。
 - 脚本线程 poll；不要在回调线程直接跑脚本。
 - GATT 同理：class 用 android.bluetooth.BluetoothGattCallback；连接后 poll onConnectionStateChange/onCharacteristicChanged。
-- 权限：蓝牙 legacy + 位置（target 28）。先用 context.checkSelfPermission(ACCESS_FINE_LOCATION) 检查；denied 时 startScan 在 Android 15/target 28 可能不抛异常，只是无结果/超时，startDiscovery 返回 false；不要假定 SecurityException。权限需要用户去系统设置授予；App 不做权限 UI。
-
-## 权限
-
-- 蓝牙：BLUETOOTH/BLUETOOTH_ADMIN + ACCESS_FINE_LOCATION（Android 14+ target 28 legacy）。
-- 附近 Wi-Fi：ACCESS_WIFI_STATE/CHANGE_WIFI_STATE；NEARBY_WIFI_DEVICES 在 target 28 不生效，实际用位置权限。
-- 安装 APK：REQUEST_INSTALL_PACKAGES，用户去系统设置开「安装未知应用」。
-- 悬浮窗：SYSTEM_ALERT_WINDOW，用户去系统设置开「显示在其他应用上层」。
-- 无障碍/通知读取/屏幕录制不在本任务。
-- 拿不到权限时先 checkSelfPermission；denied 就提示用户去系统设置；如果 API 抛 SecurityException 再 catch。不要假定一定会抛异常，也不要把空结果当成成功。
+- 权限：蓝牙 legacy + 位置（target 28）。先用 context.checkSelfPermission(ACCESS_FINE_LOCATION) 检查；denied 时用 `activity.startForResult(PermissionActivity)`/系统设置处理；startScan 在 Android 15/target 28 可能不抛异常，只是无结果/超时，startDiscovery 返回 false；不要假定 SecurityException。App 不做权限 UI。
 
 ## 例子
 
@@ -122,9 +230,10 @@ for (int i = 0; i < 3; i++) {
 
 | 现象 | 处理 |
 |---|---|
-| 退出 4 | Android 14 以下，或脚本引擎未就绪；等 1-2 秒重试；持续不可用请用户重启本机服务 |
-| 退出 5 | 脚本超时；缩小范围或拆成多次运行；需要更长时间用 --timeout（最大 1h） |
-| 退出 6 | 连不上控制面/鉴权；请用户确认本机服务在跑 |
-| 脚本报错 | 看 stderr 的 message 和堆栈；常见是 lambda/新类定义/隐藏 API |
-| BLE 没回调 | 检查 callbacks.create 的 Class、权限、poll 循环；回调只入队，不自动执行 |
-| 权限不足 | 先 checkSelfPermission；denied 去系统设置授予；startScan 可能空结果/超时而不是异常 |
+| accessibility == null | AIDL 未绑定/服务没起来：重试；确认 :supervisor 在跑 |
+| performAction 返回 false | 节点不支持/过期/参数不对：重新 getRootInActiveWindow 找节点，检查 action 和 Bundle |
+| dispatchGesture 返回 false | 另一路手势/系统拒绝：等或重新读屏 |
+| takeScreenshot 返回 null/黑图 | 安全窗口/息屏/系统限制 |
+| activity.startForResult 返回 foreground-required/timeout | App 不在前台/用户没处理：先切前台，别循环 |
+| clipboard startForResult 返回 foreground-required/timeout/focus | 先打开 App，等焦点；后台必然失败 |
+| 安装 startActivity 没反应 | App 后台/BAL：切前台；未开未知来源先跳设置 |

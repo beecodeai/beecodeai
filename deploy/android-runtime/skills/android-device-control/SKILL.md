@@ -1,6 +1,6 @@
 ---
 name: android-device-control
-description: 在第二块屏幕（虚拟屏幕）里操作这台安卓手机：截图、查看界面、点按、滑动、输入、启动或安装应用。用户要求看手机画面、在手机上点开应用、完成手机上的操作时使用；虚拟屏幕不占用用户正在用的屏幕。
+description: 在第二块屏幕（虚拟屏幕）里操作这台安卓手机：截图、查看界面、点按、滑动、输入、启动或安装应用。用户要求看手机画面、在手机上点开应用、完成手机上的操作时使用；虚拟屏幕不占用用户正在用的屏幕；ADB 不可用时见 android-script 的 accessibility。
 ---
 
 # 安卓手机控制
@@ -68,6 +68,7 @@ sh ~/.agents/skills/android-device-control/scripts/adb-device.sh --physical shel
 - 加 `--physical` 就是点用户正在用的屏幕：动手前先说明要做什么、先给截图说明位置；不加 `--physical` 的点按只落在第二块屏幕。
 - 点按没反应时，先截图或看元素树确认目标位置，不要连点。
 - `input text` 只可靠支持 ASCII，空格写 `%s`；中文见下。
+- ADB 不可用时，用 `beanshell` 直接调 `accessibility` 的 Android 原语（getRootInActiveWindow/findAccessibilityNodeInfosByText/performAction/dispatchGesture，见 android-script 技能）；ADB 可用时优先 adb，不要绕开。
 
 ## 中文输入
 
@@ -83,9 +84,10 @@ sh ~/.agents/skills/android-device-control/scripts/type-text.sh '你好，世界
 - 如果脚本报「剪贴板写入失败」，照实报错，不要继续尝试粘贴。
 - 脚本成功后没出现新文字：先试 `sh ~/.agents/skills/android-device-control/scripts/adb-device.sh shell input keycombination 113 50`（Ctrl+V），再读一次。
 - 仍未出现：不要请用户代粘贴，也不要建议用户自己粘贴。直接报错，至少说明目标 App/字段（包名、类名、bounds）、焦点状态、已试过 `KEYCODE_PASTE` 和 Ctrl+V、剪贴板广播成功但输入框没变化。
-- 原因：有些自定义输入框（例如浏览器地址栏）不把系统粘贴键交给标准 Editor；adb 只能注入按键，不能调用目标 App 的 InputConnection，所以没有 adb-only 的替代粘贴方式。系统输入法/无障碍被排除后，这种情况只能报错。
+- 原因：有些自定义输入框（例如浏览器地址栏）不把系统粘贴键交给标准 Editor；adb 只能注入按键，不能调用目标 App 的 InputConnection，所以没有 adb-only 的替代粘贴方式。系统输入法和无障碍 `performAction(ACTION_SET_TEXT)` 都无效后，这种情况只能报错。
 - 需要替换已有内容时，先全选（`sh ~/.agents/skills/android-device-control/scripts/adb-device.sh shell input keycombination 113 29`）再删除，再粘贴。
-- 不要改系统输入法、不要装输入法、不要用无障碍做输入。
+- ADB 不可用又必须操作物理屏时，用 `beanshell` 直接调 `accessibility` 的 Android 原语：`getRootInActiveWindow`/`findAccessibilityNodeInfosByText` 找节点，再 `performAction(ACTION_*)` 或 `dispatchGesture`；一次只做一个动作，做完截图确认。
+- 不要改系统输入法、不要装输入法。ADB 可用时用 adb 做点按/滑动/输入；ADB 不可用时用 `beanshell` 的 `accessibility` 对象操作物理屏（见 android-script 技能），不要混用。
 
 ## 启动应用
 

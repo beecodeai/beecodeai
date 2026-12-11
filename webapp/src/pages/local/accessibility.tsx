@@ -25,7 +25,7 @@ export function accessibilityInfo(status?: LocalAccessibilityStatus): Accessibil
     return {
       label: '未开启',
       tone: 'idle',
-      description: '开启后，智能体可以截屏、读取屏幕内容。',
+      description: '开启后，智能体可以截屏、读取并操作屏幕。',
       action: '去设置',
     }
   }
@@ -40,7 +40,7 @@ export function accessibilityInfo(status?: LocalAccessibilityStatus): Accessibil
   return {
     label: '已开启',
     tone: 'ok',
-    description: '开启后，智能体可以截屏、读取屏幕内容。',
+    description: '开启后，智能体可以截屏、读取并操作屏幕。',
     action: '查看设置',
   }
 }
@@ -104,7 +104,7 @@ export function AccessibilityGuide({
   let description: React.ReactNode
   let steps: React.ReactNode[] = []
   if (!enabled) {
-    description = '智能体可以截屏、读取屏幕内容，不需要每次授权。'
+    description = '智能体可以截屏、读取并操作屏幕，不需要每次授权。'
     steps = [
       '打开系统的「设置」→「无障碍」。',
       <>

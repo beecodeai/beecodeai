@@ -20,7 +20,7 @@ describe('无障碍服务状态', () => {
     const view = accessibilityInfo({ supported: true, enabled: false, connected: false })
     expect(view.label).toBe('未开启')
     expect(view.action).toBe('去设置')
-    expect(view.description).toBe('开启后，智能体可以截屏、读取屏幕内容。')
+    expect(view.description).toBe('开启后，智能体可以截屏、读取并操作屏幕。')
   })
 
   it('已开启但没连上时说明重新打开', () => {
@@ -68,7 +68,7 @@ describe('无障碍服务详情', () => {
       />,
     )
     expect(screen.getByText('无障碍服务')).toBeInTheDocument()
-    expect(screen.getByText('智能体可以截屏、读取屏幕内容，不需要每次授权。')).toBeInTheDocument()
+    expect(screen.getByText('智能体可以截屏、读取并操作屏幕，不需要每次授权。')).toBeInTheDocument()
     expect(screen.getByText('打开系统的「设置」→「无障碍」。')).toBeInTheDocument()
     expect(screen.getByText(/在「已下载的应用」里点/)).toBeInTheDocument()
     expect(screen.getByText('部分应用和息屏时只能截到黑图，这是系统限制。')).toBeInTheDocument()

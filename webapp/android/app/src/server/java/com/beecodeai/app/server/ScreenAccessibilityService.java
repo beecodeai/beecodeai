@@ -40,7 +40,8 @@ import java.util.concurrent.atomic.AtomicReference;
  * 无障碍服务：给 Agent 读物理屏的截屏和元素树。
  *
  * <p>放在 :supervisor，和 {@link LocalControlServer} 同进程；静态实例由控制面直接调用，
- * 不新增 Binder。服务不能被自己开启：用户必须在系统设置里打开本应用的无障碍开关。
+ * 也由 {@link AccessibilityBridgeService} 通过 AIDL 暴露给 :script。服务不能被自己开启：
+ * 用户必须在系统设置里打开本应用的无障碍开关。
  *
  * <p>截图受系统限制：两次至少 333ms；安全窗口和息屏可能返回一张全黑图而不是错误。
  * 这些限制由 CLI 和文档说明，这里不试图检测黑图。
@@ -99,6 +100,9 @@ public final class ScreenAccessibilityService extends AccessibilityService {
         result.put("supported", supported);
         result.put("enabled", supported && isEnabled(context));
         result.put("connected", supported && instance != null);
+        AccessibilityServiceInfo info = instance == null ? null : instance.getServiceInfo();
+        result.put("gestures", info != null
+                && (info.getCapabilities() & AccessibilityServiceInfo.CAPABILITY_CAN_PERFORM_GESTURES) != 0);
         int[] size = displaySize(context);
         result.put("width", size[0] > 0 ? size[0] : JSONObject.NULL);
         result.put("height", size[1] > 0 ? size[1] : JSONObject.NULL);
