@@ -54,7 +54,7 @@ export function debVersion(file) {
 }
 
 const BOOTSTRAP_ZIP = /^bootstrap\/bootstrap-aarch64-(.+)\.zip$/
-const BOOTSTRAP_ZST = /^bootstrap\/bootstrap-aarch64-(.+)-([0-9a-f]{12})\.zip\.zst$/
+const BOOTSTRAP_ARCHIVE = /^bootstrap\/bootstrap-aarch64-(.+)-([0-9a-f]{12})\.tar\.zst$/
 const CCUSAGE = /^ccusage\/ccusage-linux-arm64-(.+)\.tgz$/
 const SHA256 = /^[0-9a-f]{64}$/
 
@@ -134,16 +134,16 @@ export function writeLock(path, files) {
  */
 export function bootstrapFiles(lock) {
 	const zips = lock.files.filter((entry) => BOOTSTRAP_ZIP.test(entry.path))
-	const zsts = lock.files.filter((entry) => BOOTSTRAP_ZST.test(entry.path))
+	const archives = lock.files.filter((entry) => BOOTSTRAP_ARCHIVE.test(entry.path))
 	if (zips.length !== 1) fail(`清单里 bootstrap 官方 ZIP 必须恰好 1 个，实际 ${zips.length}`)
-	if (zsts.length !== 1) fail(`清单里 bootstrap 的 .zip.zst 必须恰好 1 个，实际 ${zsts.length}`)
+	if (archives.length !== 1) fail(`清单里 bootstrap 的 .tar.zst 必须恰好 1 个，实际 ${archives.length}`)
 	const version = zips[0].path.match(BOOTSTRAP_ZIP)[1]
-	const match = zsts[0].path.match(BOOTSTRAP_ZST)
-	if (match[1] !== version) fail(`bootstrap 的 ZIP 与 .zip.zst 版本不一致：${version} / ${match[1]}`)
-	if (match[2] !== zsts[0].sha256.slice(0, 12)) {
-		fail(`bootstrap 的 .zip.zst 文件名里的 sha12 与内容 sha256 不一致：${zsts[0].path}`)
+	const match = archives[0].path.match(BOOTSTRAP_ARCHIVE)
+	if (match[1] !== version) fail(`bootstrap 的 ZIP 与 .tar.zst 版本不一致：${version} / ${match[1]}`)
+	if (match[2] !== archives[0].sha256.slice(0, 12)) {
+		fail(`bootstrap 的 .tar.zst 文件名里的 sha12 与内容 sha256 不一致：${archives[0].path}`)
 	}
-	return { version, zip: zips[0], zst: zsts[0] }
+	return { version, zip: zips[0], archive: archives[0] }
 }
 
 /** ccusage 归档：文件名是我们改名时定的（ccusage-linux-arm64-<版本>.tgz），版本从名字取。 */

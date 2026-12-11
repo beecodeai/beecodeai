@@ -18,11 +18,13 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.util.HashSet;
 import java.util.Set;
-import java.util.zip.ZipEntry;
-import java.util.zip.ZipInputStream;
+
+import com.github.luben.zstd.ZstdInputStream;
+import org.apache.commons.compress.archivers.tar.TarArchiveEntry;
+import org.apache.commons.compress.archivers.tar.TarArchiveInputStream;
 
 /**
- * Termux bootstrap 的资产清单、解包、落盘与权限：zip 读取、原子写文件、符号链接、目录与权限位。
+ * Termux bootstrap 的资产清单、解包、落盘与权限：tar 读取、原子写文件、符号链接、目录与权限位。
  *
  * <p>只做「把包里的东西按清单放到前缀里」，不判断要不要放、也不跑命令——那些在
  * TermuxBootstrap / TermuxHealth / TermuxProot 里。常量仍由 TermuxBootstrap 持有。
@@ -53,64 +55,78 @@ final class TermuxArchive {
         return paths;
     }
 
+    static TarArchiveInputStream openBootstrap(Context context) throws IOException {
+        return new TarArchiveInputStream(new BufferedInputStream(
+                RuntimeInstaller.openZstdAsset(context.getAssets(), TermuxBootstrap.ASSET_ARCHIVE), 128 * 1024));
+    }
+
     /**
-     * 可执行文件清单：bootstrap 里 apt methods、gawk 插件等大量可执行文件不在 bin/ 下，
-     * 只按目录猜会让 apt 拉 https 时 Permission denied。清单在构建期从 zip 的 unix 权限位导出。
+     * 按 tar 条目把 bootstrap 落到 prefix：目录补建、软链重建、文件带 archive 里的 mode。
+     *
+     * <p>tar 自带类型与权限位：软链就是 `isSymbolicLink()` 条目（官方 zip 用 SYMLINKS.txt 描述，
+     * 构建期已展开），可执行判定直接用 `mode & 0111`，不再依赖构建期导出的可执行清单。
      */
-    static Set<String> readExecutableList(Context context) {
-        Set<String> executables = new HashSet<>();
-        try (BufferedReader reader = new BufferedReader(new InputStreamReader(
-                context.getAssets().open(TermuxBootstrap.ASSET_EXECUTABLES), StandardCharsets.UTF_8))) {
-            String line;
-            while ((line = reader.readLine()) != null) {
-                String name = line.trim();
-                if (!name.isEmpty()) executables.add(name);
-            }
-        } catch (IOException error) {
-            Log.w(TermuxBootstrap.TAG, "termux: 读可执行清单失败（全部按不可执行处理）", error);
-        }
-        return executables;
-    }
-
-    static ZipInputStream openBootstrap(Context context) throws IOException {
-        return new ZipInputStream(new BufferedInputStream(
-                RuntimeInstaller.openZstdAsset(context.getAssets(), TermuxBootstrap.ASSET_ZIP), 128 * 1024));
-    }
-
-    static int unzip(Context context, File prefix, Set<String> executables) throws IOException {
+    static int unzip(Context context, File prefix) throws IOException {
         if (!prefix.isDirectory() && !prefix.mkdirs()) throw new IOException("cannot create " + prefix);
         int count = 0;
         byte[] buffer = new byte[128 * 1024];
-        try (ZipInputStream zip = openBootstrap(context)) {
-            ZipEntry entry;
-            while ((entry = zip.getNextEntry()) != null) {
-                String name = entry.getName();
+        try (TarArchiveInputStream archive = openBootstrap(context)) {
+            for (TarArchiveEntry entry; (entry = archive.getNextTarEntry()) != null; ) {
+                String name = entryPath(entry.getName(), "bootstrap");
                 if (name.isEmpty()) continue;
-                if (name.startsWith("/") || name.split("/").length > 0 && containsParent(name)) {
-                    throw new IOException("bootstrap 里有非法路径：" + name);
-                }
                 File out = new File(prefix, name);
                 if (entry.isDirectory()) {
                     mkdirs(out, true);
                     continue;
                 }
+                if (entry.isSymbolicLink()) {
+                    createBootstrapSymlink(prefix, name, entry.getLinkName());
+                    count++;
+                    continue;
+                }
+                if (!entry.isFile()) continue;
                 mkdirs(out.getParentFile(), true);
                 try (OutputStream stream = new FileOutputStream(out)) {
                     int length;
-                    while ((length = zip.read(buffer)) > 0) stream.write(buffer, 0, length);
+                    while ((length = archive.read(buffer)) > 0) stream.write(buffer, 0, length);
                 }
-                chmod(out, executables.contains(name) ? 0700 : 0600);
+                chmod(out, entry.getMode() & 0777);
                 count++;
             }
         }
         return count;
     }
 
-    static boolean containsParent(String name) {
-        for (String part : name.split("/")) {
-            if (part.equals("..")) return true;
+    /** 归档条目路径：去掉 ./，拒绝绝对路径与 ..（与运行树安装同一套规则）。 */
+    static String entryPath(String name, String label) throws IOException {
+        String path = name;
+        while (path.startsWith("./")) path = path.substring(2);
+        if (path.isEmpty() || ".".equals(path)) return "";
+        if (path.startsWith("/")) throw new IOException(label + " 里有绝对路径：" + name);
+        for (String part : path.split("/")) {
+            if ("..".equals(part)) throw new IOException(label + " 里有 .. 路径：" + name);
         }
-        return false;
+        return path;
+    }
+
+    /**
+     * 建软链。绝对目标只允许落在 Termux 假前缀里（那 20 条在 proot 内解析，宿主上是断的），
+     * 其余绝对目标跳过——与构建期展开 `SYMLINKS.txt` 时的过滤规则一致。
+     */
+    static void createBootstrapSymlink(File prefix, String name, String target) throws IOException {
+        if (target == null || target.isEmpty()) throw new IOException("软链没有目标：" + name);
+        if (target.startsWith("/") && !target.startsWith("/data/data/com.termux/files/")) {
+            Log.w(TermuxBootstrap.TAG, "termux: 跳过前缀外绝对软链 " + name + " -> " + target);
+            return;
+        }
+        File link = new File(prefix, name);
+        mkdirs(link.getParentFile(), true);
+        try {
+            if (Files.isSymbolicLink(link.toPath()) || link.exists()) Files.delete(link.toPath());
+            Os.symlink(target, link.getAbsolutePath());
+        } catch (Exception error) {
+            throw new IOException("cannot symlink " + name + " -> " + target, error);
+        }
     }
 
     /** 内容相同就不写；大小不同直接判不同，调用方负责 closeEntry 跳过剩余数据。 */
@@ -162,57 +178,6 @@ final class TermuxArchive {
         } finally {
             if (temp.exists()) temp.delete();
         }
-    }
-
-    /** SYMLINKS.txt 每行是 "target←link"（link 相对 prefix，可能带 ./）。 */
-    static String readLinks(File prefix) {
-        File links = new File(prefix, TermuxBootstrap.LINKS_FILE);
-        if (!links.isFile()) return "";
-        try {
-            return new String(Files.readAllBytes(links.toPath()), StandardCharsets.UTF_8);
-        } catch (IOException error) {
-            Log.w(TermuxBootstrap.TAG, "termux: read " + TermuxBootstrap.LINKS_FILE + " failed", error);
-            return "";
-        }
-    }
-
-    /**
-     * 建链接。allowed 为 null 时全建，否则只建清单里的（自检失败时的关键清单）。
-     *
-     * Termux 的部分链接写死假前缀（例如 apt 的 trusted.gpg.d -> share/termux-keyring）。
-     * 相对目标照建；绝对目标只允许落在 Termux 前缀里，其余跳过。
-     */
-    static void createSymlinks(File prefix, String linksText, Set<String> allowed, TermuxBootstrap.Logger logger) {
-        if (linksText == null || linksText.isEmpty()) {
-            logger.log("termux: 没有 " + TermuxBootstrap.LINKS_FILE + "，跳过符号链接");
-            return;
-        }
-        int created = 0;
-        int failed = 0;
-        for (String line : linksText.split("\n")) {
-            int split = line.indexOf('\u2190');
-            if (split <= 0) continue;
-            String target = line.substring(0, split);
-            String linkPath = line.substring(split + 1);
-            if (linkPath.startsWith("./")) linkPath = linkPath.substring(2);
-            if (linkPath.isEmpty()) continue;
-            if (allowed != null && !allowed.contains(linkPath)) continue;
-            if (linkPath.startsWith("/") || linkPath.contains("..")) continue;
-            if (target.startsWith("/") && !target.startsWith("/data/data/com.termux/files/")) continue;
-            File link = new File(prefix, linkPath);
-            try {
-                mkdirs(link.getParentFile(), true);
-                // 绝对假前缀的链接在宿主上是断的（.exists() 为 false），必须按链接本身判断再删，
-                // 否则重建时报 EEXIST，目标变了也换不过去。
-                if (Files.isSymbolicLink(link.toPath()) || link.exists()) Files.delete(link.toPath());
-                Os.symlink(target, link.getAbsolutePath());
-                created++;
-            } catch (Exception error) {
-                failed++;
-                if (failed <= 3) Log.w(TermuxBootstrap.TAG, "termux: cannot symlink " + linkPath + " -> " + target, error);
-            }
-        }
-        logger.log("termux: 符号链接 " + created + " 个" + (failed == 0 ? "" : "，失败 " + failed));
     }
 
     static void mkdirs(File dir, boolean chmod) throws IOException {

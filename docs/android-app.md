@@ -71,9 +71,9 @@ openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -md sha256 \
   -in backup-20261126-1500.enc -out backup.tar.gz
 tar xzf backup.tar.gz
 # 停 App 后：
-# 1. 解包 runtime/db/seed.zip（构建期种子，27 张表已建）成一份新的数据目录；
-#    用 unzip 解即可，目录条目要保留（pg_wal/archive_status 等空目录是启动必需的）：
-#    unzip -q runtime/db/seed.zip -d <新数据目录>
+# 1. 解包 runtime/db/seed.tar.zst（构建期种子，27 张表已建）成一份新的数据目录；
+#    按 tar 条目解开即可，目录条目要保留（pg_wal/archive_status 等空目录是启动必需的）：
+#    zstd -dc runtime/db/seed.tar.zst | tar -x -C <新数据目录>
 # 2. 用 :database 打开这份副本（不要用空目录：空目录会跑 initdb，真机峰值 ~900MiB）
 # 3. 灌入未过滤的 postgres.sql
 psql -h 127.0.0.1 -p <port> -U postgres -d postgres \

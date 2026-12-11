@@ -30,7 +30,7 @@ function requiredEnv(name: string): string {
 }
 
 /**
- * 数据目录由 :supervisor 在绑定 :database 之前用 `db/seed.zip` 解好（见 DatabaseRuntime）。
+ * 数据目录由 :supervisor 在绑定 :database 之前用 `db/seed.tar.zst` 解好（见 DatabaseRuntime）。
  * 这里只做存在性检查：不播种、也不在设备上跑 initdb（真机 initdb 峰值 ~900MiB，会触发 LMK）。
  */
 function requireDataDir(dataDir: string): void {

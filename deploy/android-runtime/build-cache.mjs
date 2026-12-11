@@ -7,8 +7,8 @@
 
 import { spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { chmodSync, copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, symlinkSync } from 'node:fs'
-import { join } from 'node:path'
+import { chmodSync, copyFileSync, cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, renameSync, rmSync, statSync, symlinkSync } from 'node:fs'
+import { join, relative } from 'node:path'
 import { CACHE_LAYOUT_VERSION, NATIVE_SOURCE_DIR, fail, log, runCapture } from './build-common.mjs'
 
 /** sysroot 的 /etc 模板（仓库内文件，和 deb 一起决定缓存键，见 sysrootTemplatesFingerprint）。 */
@@ -144,8 +144,19 @@ function populateSysroot(root, debs, caCert) {
 	let libraries = 0
 	for (const name of readdirSync(libDir)) {
 		if (!name.includes('.so')) continue
-		// copyFileSync 跟随符号链接落成真实文件；cpSync(dereference) 对链接源会报 ERR_FS_EISDIR。
-		copyFileSync(join(libDir, name), join(tree, 'usr/lib/aarch64-linux-gnu', name))
+		const source = join(libDir, name)
+		const target = join(tree, 'usr/lib/aarch64-linux-gnu', name)
+		// deb 里的 libstdc++.so.6 / libpcre2-8.so.0 / libtinfo.so.6 是同目录的相对软链。
+		// 以前运行树是逐个 APK 资产（assets 不保存链接），所以这里落成真实文件；现在运行树是
+		// tar.zst（保存链接），保留软链即可，能省下 3.3 MiB 重复内容。目标不在本次拷贝范围时
+		// 退回复制真实文件，避免留下指向树外的断链。
+		const linkTarget = lstatSync(source).isSymbolicLink() ? readlinkSync(source) : null
+		if (linkTarget && !linkTarget.startsWith('/') && existsSync(join(libDir, linkTarget))) {
+			symlinkSync(linkTarget, target)
+		} else {
+			// copyFileSync 跟随符号链接落成真实文件；cpSync(dereference) 对链接源会报 ERR_FS_EISDIR。
+			copyFileSync(source, target)
+		}
 		libraries++
 	}
 	const loader = [join(extracted, 'usr/lib/ld-linux-aarch64.so.1'), join(libDir, 'ld-linux-aarch64.so.1')].find(
@@ -196,13 +207,46 @@ function populateSysroot(root, debs, caCert) {
 }
 
 /** 把 sysroot 树放进运行时 assets（usr/lib/bee-sysroot），供兼容层 proot -b 使用。 */
+/**
+ * 按原样复制目录树：普通文件带权限位复制，软链按**相对**目标重建。
+ * 绝对目标若指回树内（缓存树里的物化链接）就换算成相对路径；指到树外直接失败，
+ * 避免把构建机的路径打进运行树（真机上是断链，而 verifyRuntime 对绝对目标不做校验）。
+ */
+export function copyTreePreservingLinks(source, target, root = source) {
+	mkdirSync(target, { recursive: true })
+	for (const entry of readdirSync(source, { withFileTypes: true })) {
+		const from = join(source, entry.name)
+		const to = join(target, entry.name)
+		if (entry.isSymbolicLink()) {
+			const link = readlinkSync(from)
+			if (!link.startsWith('/')) {
+				symlinkSync(link, to)
+				continue
+			}
+			const relativeTarget = relative(root, link)
+			if (relativeTarget.startsWith('..')) fail('软链指向树外，无法相对化：' + from + ' -> ' + link)
+			symlinkSync(relativeTarget, to)
+			continue
+		}
+		if (entry.isDirectory()) {
+			copyTreePreservingLinks(from, to, root)
+			continue
+		}
+		copyFileSync(from, to)
+		chmodSync(to, statSync(from).mode & 0o7777)
+	}
+}
+
 export function installSysroot({ runtimeRoot, debs, cacheRoot, caCert }) {
 	const tree = extractSysroot({ debs, cacheRoot, caCert })
 	const target = join(runtimeRoot, 'usr/lib/bee-sysroot')
 	rmSync(target, { recursive: true, force: true })
 	mkdirSync(target, { recursive: true })
-	cpSync(join(tree, 'usr'), join(target, 'usr'), { recursive: true })
-	cpSync(join(tree, 'etc'), join(target, 'etc'), { recursive: true })
+	// deb 里的 libstdc++.so.6 / libpcre2-8.so.0 / libtinfo.so.6 是同目录的相对软链，直接保持软链
+	// 能省 3.3 MiB 重复内容。不能用 cpSync(dereference:false)：它会把链接目标改写成构建机的
+	// 绝对路径（实测），进包的链接到手机上就是断的。
+	copyTreePreservingLinks(join(tree, 'usr'), join(target, 'usr'), join(tree, 'usr'))
+	copyTreePreservingLinks(join(tree, 'etc'), join(target, 'etc'), join(tree, 'etc'))
 	log('安装 sysroot → ' + target)
 }
 

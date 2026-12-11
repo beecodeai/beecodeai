@@ -33,7 +33,7 @@ function integrityFiles(lockPath) {
   const version = libicuVersion(lockPath)
   return [
     'usr/bin/bun',
-    'usr/bin/postgres',
+    // 原生 postgres 已随 PGlite 迁移下线（db/pglite.wasm），不再进运行树，也不该在启动必需集里。
     // 搜索是共享库：登记进启动必需集，缺了首启就没有搜索，而不是等到用户点搜索才报错。
     'usr/lib/libmeilisearch.so',
     // Bun 运行时与 ART 宿主也是共享库：daemon 起不来时首启就该报错，而不是等用户发现平台掉线。

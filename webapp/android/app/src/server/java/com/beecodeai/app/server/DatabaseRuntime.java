@@ -4,7 +4,8 @@ import android.content.Context;
 import android.content.Intent;
 import android.os.IBinder;
 
-import org.apache.commons.compress.utils.IOUtils;
+import com.github.luben.zstd.ZstdInputStream;
+import org.apache.commons.compress.archivers.tar.TarArchiveInputStream;
 import org.json.JSONObject;
 
 import java.io.BufferedInputStream;
@@ -12,11 +13,8 @@ import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.IOException;
-import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.Map;
-import java.util.zip.ZipEntry;
-import java.util.zip.ZipInputStream;
 
 /**
  * 数据库子进程（{@code :database}）：PGlite + 官方 PG wire，只监听 127.0.0.1。
@@ -198,12 +196,15 @@ final class DatabaseRuntime {
     }
 
     /**
-     * 首启把 db/seed.zip 解到 home/pglite：zip 的目录条目保证空目录齐全，不用旁路清单；
+     * 首启把 db/seed.tar.zst 解到 home/pglite：tar 的目录条目保证空目录齐全，不用旁路清单；
      * 解完先校验再原子 rename，坏包不会变成「每次启动重解包又打不开」的循环。
+     *
+     * 种子跟运行树一样是「tar 套 zstd」：复用 RuntimeInstaller 的现成解包（含 ./ 归一化、
+     * 越界路径与软链处理），磁盘上只存压缩后的一份，不再解压出一整份 zip。
      */
     void ensureSeeded(File root, File dataDir) throws IOException {
         if (new File(dataDir, "PG_VERSION").isFile()) return;
-        File archive = new File(root, "db/seed.zip");
+        File archive = new File(root, "db/seed.tar.zst");
         if (!archive.isFile()) throw new IOException("数据库种子缺失：" + archive);
         File parent = dataDir.getParentFile();
         if (parent != null && !parent.isDirectory() && !parent.mkdirs()) {
@@ -214,37 +215,10 @@ final class DatabaseRuntime {
         long started = System.currentTimeMillis();
         try {
             if (!staging.mkdirs() && !staging.isDirectory()) throw new IOException("无法创建目录：" + staging);
-            String stagingPrefix = staging.getCanonicalPath() + File.separator;
-            try (ZipInputStream zip = new ZipInputStream(
-                    new BufferedInputStream(new FileInputStream(archive)))) {
-                for (ZipEntry entry; (entry = zip.getNextEntry()) != null; ) {
-                    String name = entry.getName();
-                    if (name.isEmpty()) {
-                        zip.closeEntry();
-                        continue;
-                    }
-                    File target = new File(staging, name);
-                    if (!target.getCanonicalPath().startsWith(stagingPrefix)) {
-                        throw new IOException("种子包含越界路径：" + name);
-                    }
-                    if (name.endsWith("/")) {
-                        if (!target.isDirectory() && !target.mkdirs()) {
-                            throw new IOException("无法创建目录：" + target);
-                        }
-                        zip.closeEntry();
-                        continue;
-                    }
-                    File dir = target.getParentFile();
-                    if (dir != null && !dir.isDirectory() && !dir.mkdirs()) {
-                        throw new IOException("无法创建目录：" + dir);
-                    }
-                    try (OutputStream out = new FileOutputStream(target)) {
-                        // InputStream.transferTo 要 Android 33+；用项目已有的 commons-compress 流拷贝实现
-                        // （Apache-2.0，与本项目同许可；RuntimeInstaller/RuntimeIntegrity 已在依赖它）。
-                        IOUtils.copy(zip, out);
-                    }
-                    zip.closeEntry();
-                }
+            try (TarArchiveInputStream seed = new TarArchiveInputStream(new BufferedInputStream(
+                    new ZstdInputStream(new FileInputStream(archive)), 128 * 1024))) {
+                // 与运行树同一套解包：目录补建、软链重建、文件带可执行位；越界路径直接失败。
+                RuntimeInstaller.installArchive(seed, staging, null, null);
             }
             // 校验放 rename 之前：坏包只留错误，不留半成品数据目录。
             String version = readTrimmed(new File(staging, "PG_VERSION"));
@@ -257,7 +231,7 @@ final class DatabaseRuntime {
             }
             deleteRecursively(dataDir);
             if (!staging.renameTo(dataDir)) throw new IOException("无法启用数据目录：" + dataDir);
-            RuntimeLog.append(context, "db seeded from seed.zip in "
+            RuntimeLog.append(context, "db seeded from seed.tar.zst in "
                     + (System.currentTimeMillis() - started) + "ms");
         } catch (IOException error) {
             deleteRecursively(staging);
