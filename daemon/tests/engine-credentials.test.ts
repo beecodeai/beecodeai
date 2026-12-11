@@ -1,4 +1,4 @@
-import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { chmod, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -265,26 +265,35 @@ describe('engine credentials', () => {
     const root = await makeHome()
     const prefix = join(root, 'runtime/usr')
     const bash = join(prefix, 'bin/bash')
+    // 探测用的临时目录单独隔离：探测未命中时不能在里面留下 beecodeai-probe-*。
+    const probeTmp = join(root, 'probe-tmp')
+    await mkdir(probeTmp, { recursive: true })
     // 登录 shell 找不到命令时退出码非 0、无输出：探测应当返回 Unknown 而不是抛错。
     await write(bash, '#!/bin/sh\nexit 1\n')
     await chmod(bash, 0o755)
 
     const previousPrefix = process.env.PREFIX
     const previousHome = process.env.HOME
+    const previousTmp = process.env.TMPDIR
     process.env.PREFIX = prefix
     process.env.HOME = join(root, 'home')
+    // os.tmpdir() 在 POSIX 上每次读 TMPDIR，指向隔离目录才能断言「没建」。
+    process.env.TMPDIR = probeTmp
     const platform = vi.spyOn(process, 'platform', 'get').mockReturnValue('android')
     try {
       await expect(probeEngineLogin('claude')).resolves.toMatchObject({
         ok: false,
         code: 'Unknown',
       })
+      expect(await readdir(probeTmp)).toEqual([])
     } finally {
       platform.mockRestore()
       if (previousPrefix === undefined) delete process.env.PREFIX
       else process.env.PREFIX = previousPrefix
       if (previousHome === undefined) delete process.env.HOME
       else process.env.HOME = previousHome
+      if (previousTmp === undefined) delete process.env.TMPDIR
+      else process.env.TMPDIR = previousTmp
     }
   })
 
