@@ -1,4 +1,5 @@
 import { createServer, type Server } from 'node:http'
+import { Client } from 'pg'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { z } from 'zod'
 import { computerTokenHash } from '../../src/computer-token.js'
@@ -361,6 +362,24 @@ async function until(check: () => boolean, timeoutMs = 500) {
   }
 }
 
+/** 统计协调器发出的「sessions JOIN computers」查询次数：批量入队后应为 1，重试时再 1。 */
+function captureSessionJoins() {
+  const statements: string[] = []
+  const original = Client.prototype.query
+  Client.prototype.query = function (this: Client, ...args: unknown[]) {
+    const first = args[0] as string | { text?: string } | undefined
+    statements.push(typeof first === 'string' ? first : (first?.text ?? ''))
+    return (original as (...params: unknown[]) => unknown).apply(this, args)
+  } as typeof Client.prototype.query
+  return {
+    sessionJoins: () =>
+      statements.filter((text) => /from "sessions"\s+inner join "computers"/i.test(text)).length,
+    restore: () => {
+      Client.prototype.query = original
+    },
+  }
+}
+
 describe('session coordinator reconciliation', () => {
   it('aborts a blocked request on stop, waits for release, and never retries', async () => {
     const { db, sessionId } = await coordinatorFixture()
@@ -387,6 +406,66 @@ describe('session coordinator reconciliation', () => {
     expect(calls).toBe(1)
     coordinator.enqueueSession(sessionId)
     expect(calls).toBe(1)
+  })
+
+  it('wakeTask reads the task sessions once and drives every job from the snapshot', async () => {
+    const { db, target } = await coordinatorFixture()
+    await target.client.query(
+      'INSERT INTO "agents" ("id","name","computerId","runtimeType","createdAt","updatedAt") VALUES (2,\'Agent 2\',1,\'claude\',1,1),(3,\'Agent 3\',1,\'claude\',1,1);' +
+        'INSERT INTO "sessions" ("id","taskId","agentId","computerId","desiredState","createdAt","updatedAt") VALUES (2,1,2,1,\'active\',1,1),(3,1,3,1,\'active\',1,1);',
+    )
+    const ensured: number[] = []
+    const client = new DaemonClient({
+      timeoutMs: 50,
+      transport: transportFromFetch((async (input, init) => {
+        const path = new URL(String(input)).pathname
+        if (path.endsWith('/session/ensure')) {
+          ensured.push(JSON.parse(String(init?.body)).sessionId)
+          return Response.json({ status: 'accepted', lastStatus: 'preparing', disposition: 'noop' })
+        }
+        return Response.json({ status: 'accepted' })
+      }) as typeof fetch),
+    })
+    const capture = captureSessionJoins()
+    try {
+      const coordinator = trackCoordinator(new SessionCoordinator(db, client, 5, 5))
+      await coordinator.wakeTask(1)
+      await until(() => ensured.length === 3)
+      await until(() => (coordinator as unknown as { jobs: Map<string, unknown> }).jobs.size === 0)
+      expect(new Set(ensured)).toEqual(new Set([1, 2, 3]))
+      // 批量查询 1 次；job 用快照，不再各查一次。
+      expect(capture.sessionJoins()).toBe(1)
+      await coordinator.stop()
+    } finally {
+      capture.restore()
+    }
+  })
+
+  it('re-reads the session row when a failed job retries', async () => {
+    const { db } = await coordinatorFixture()
+    let failures = 0
+    const client = new DaemonClient({
+      timeoutMs: 50,
+      transport: transportFromFetch((async () => {
+        if (failures === 0) {
+          failures += 1
+          return Response.json({ code: 'X', message: 'boom' }, { status: 500 })
+        }
+        return Response.json({ status: 'accepted', lastStatus: 'preparing', disposition: 'noop' })
+      }) as typeof fetch),
+    })
+    const capture = captureSessionJoins()
+    try {
+      const coordinator = trackCoordinator(new SessionCoordinator(db, client, 5, 5))
+      await coordinator.wakeTask(1)
+      await until(() => failures === 1)
+      await until(() => (coordinator as unknown as { jobs: Map<string, unknown> }).jobs.size === 0)
+      // 批量查询 1 次 + 失败重试重新读 1 次。
+      expect(capture.sessionJoins()).toBe(2)
+      await coordinator.stop()
+    } finally {
+      capture.restore()
+    }
   })
 
   it('does not rebuild active work on startup and still wakes it for new work', async () => {
