@@ -15,16 +15,24 @@ export interface CapturedRequest {
   body: unknown
 }
 
+export interface RunCliTestOptions {
+  env?: Readonly<Record<string, string | undefined>>
+  cwd?: string
+  /** 覆盖 process.platform，用于平台分支用例（host 构建/桌面/Windows）。 */
+  platform?: NodeJS.Platform
+}
+
 export async function runWithJsonResponse(
   argv: string[],
   response: unknown,
-  options: { env?: Readonly<Record<string, string | undefined>>; cwd?: string } = {},
+  options: RunCliTestOptions = {},
 ): Promise<{ result: Awaited<ReturnType<typeof runCli>>; requests: CapturedRequest[] }> {
   const requests: CapturedRequest[] = []
   const result = await runCli({
     argv,
     env: options.env ?? { BEECODEAI_SESSION_CONTEXT: testContext },
     cwd: options.cwd ?? '/workdir',
+    ...(options.platform ? { platform: options.platform } : {}),
     fetch: async (input, init) => {
       const request = new Request(input, init)
       const type = request.headers.get('content-type') ?? ''
@@ -43,13 +51,14 @@ export async function runWithJsonResponse(
 export async function runWithRoutedResponses(
   argv: string[],
   route: (request: Request, body: unknown) => unknown | Response | Promise<unknown | Response>,
-  options: { env?: Readonly<Record<string, string | undefined>>; cwd?: string } = {},
+  options: RunCliTestOptions = {},
 ): Promise<{ result: Awaited<ReturnType<typeof runCli>>; requests: CapturedRequest[] }> {
   const requests: CapturedRequest[] = []
   const result = await runCli({
     argv,
     env: options.env ?? { BEECODEAI_SESSION_CONTEXT: testContext },
     cwd: options.cwd ?? '/workdir',
+    ...(options.platform ? { platform: options.platform } : {}),
     fetch: async (input, init) => {
       const request = new Request(input, init)
       const type = request.headers.get('content-type') ?? ''

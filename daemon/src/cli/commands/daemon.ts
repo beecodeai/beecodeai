@@ -49,12 +49,34 @@ import { registerDaemonResourceCommand } from './daemon-resource'
 import { registerDaemonStatusCommand } from './daemon-status-command'
 import { registerDaemonVerifyRuntimeCommand } from './daemon-verify-runtime'
 
+/**
+ * Android 上不成立的 daemon 子命令：这些动作依赖部署代号与系统服务，
+ * 而主机版里接入器由客户端进程托管（没有 systemd/launchd/计划任务，也没有
+ * `~/.beecodeai-<代号>/bin/beecodeai`）。统一给一条明确提示，避免把用户
+ * 指向手机上不存在的路径。
+ */
+const ANDROID_UNSUPPORTED_SERVICE_COMMANDS = new Set([
+  'install',
+  'uninstall',
+  'start',
+  'stop',
+  'restart',
+  'logs',
+])
+
 export function registerDaemonCommands(program: Command, services: CliCommandServices): void {
   const { output, runtime, write } = services
   // logs 的 macOS 分支要把 fetchImpl 传给 MacOSDaemonService（health/registered 探测）。
   const fetchImpl = (input: string | URL | Request, init?: RequestInit) =>
     runtime.fetch(input, init)
   const daemon = addPublicCommand(program, 'daemon')
+  daemon.hook('preAction', (_thisCommand, actionCommand) => {
+    if (runtime.platform !== 'android') return
+    if (!ANDROID_UNSUPPORTED_SERVICE_COMMANDS.has(actionCommand.name())) return
+    throw operationFailed(
+      'Android 主机版由客户端托管接入器，没有可安装或控制的系统服务；查看状态请用 beecodeai daemon status',
+    )
+  })
 
   // daemon run [--port PORT]
   daemon
