@@ -3,11 +3,13 @@
 手机运行时里的"读屏幕"命令，三条命令互相独立：
 
     vision screenshot [--physical] [--out <path>]   # 截屏成 PNG（默认 ./tmp/screen.png）
-    vision tree [--physical]                        # 无障碍元素树 JSON
+    vision tree [--physical]                        # 元素树 JSON（ADB/vtree 或无障碍）
     vision ocr --image <path> [--annotate <out.png>] # 图片里的文字 + 图标候选
 
 默认取当前任务持有的虚拟屏幕（第二块屏幕）；没有虚拟屏时读物理屏；有虚拟屏但被别的任务占用时报「屏幕已被 … 占用」，不静默读物理屏；加 `--physical` 直接读物理屏。
-元素树按 displayId 取（vtree.jar）：虚拟屏用控制面返回的 id，物理屏是 display 0；Android 12 及以下产品不建虚拟屏，物理屏仍走 uiautomator dump。
+`vision screenshot/tree --physical` 在 ADB 不可用或失败时，改用 App 的本机无障碍服务；`source` 说明实际路径：`adb`（物理屏经 ADB）、`accessibility`（物理屏经无障碍）、`virtual`（虚拟屏）。
+
+元素树按 displayId 取（vtree.jar）：虚拟屏用控制面返回的 id，物理屏是 display 0；Android 12 及以下产品不建虚拟屏，物理屏仍走 uiautomator dump。`source` 同时出现在 screenshot 和 tree 的输出里。
 stdout 只输出一行紧凑 JSON；诊断信息走 stderr。
 
 ## 退出码

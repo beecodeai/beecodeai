@@ -312,6 +312,18 @@ public class LocalRuntimePlugin extends Plugin {
         }
     }
 
+    /** 打开系统「无障碍」设置；首次开启要用户自己点，App 不代开。 */
+    @PluginMethod
+    public void openAccessibilitySettings(PluginCall call) {
+        try {
+            getContext().startActivity(LocalSettingsIntents.accessibilitySettings());
+            call.resolve();
+        } catch (Exception error) {
+            Log.w(TAG, "open accessibility settings failed", error);
+            call.reject("打不开无障碍设置，请手动到系统设置里打开。", "OpenSettingsFailed");
+        }
+    }
+
     /**
      * 共享存储的授权状态：granted = 读写都已授予；prompt = 还能再弹授权框；
      * denied = 系统不再弹框（拒绝过两次或选择不再询问），只能去系统设置。

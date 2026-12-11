@@ -89,6 +89,23 @@
             android:exported="false"
             android:process=":daemon" />
 
+        <!-- 无障碍服务：给 Agent 读物理屏（截屏 + 元素树），和运行控制面同在 :supervisor。
+             不能自己开启自己；用户必须在系统设置里打开。Android 11 以下由 bool 关闭，不在列表出现。 -->
+        <service
+            android:name=".server.ScreenAccessibilityService"
+            android:exported="true"
+            android:label="@string/app_name"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE"
+            android:process=":supervisor"
+            android:enabled="@bool/accessibility_supported">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.accessibilityservice"
+                android:resource="@xml/accessibility_service_config" />
+        </service>
+
         <!-- 隐藏浏览器：独立 :browser 进程跑系统 WebView + 虚拟显示器，CDP 桥只监听 127.0.0.1。
              和 App UI 分进程是为了不把界面暴露给 WebView 的 devtools（任务 44722 的边界）。 -->
         <service

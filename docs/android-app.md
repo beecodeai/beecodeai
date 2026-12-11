@@ -201,6 +201,16 @@ App 不自动发评论。
 - 锁屏/熄屏时这块屏画面冻结、点按无效；解锁由独立任务处理。
 - 画面走硬件 H.264，本机页「查看屏幕」实时播放；浏览器的「查看画面」复用同一个查看器。
 
+## 无障碍屏幕读取
+
+主机版有一个无障碍服务（`ScreenAccessibilityService`），给 Agent 读物理屏：截屏和元素树。它和 ADB 是两条独立路径，ADB 不可用或失败时由 vision 回退使用。
+
+- 服务声明在 `:supervisor`，和 `LocalControlServer` 同进程；Android 11 及以上才在系统「无障碍 → 已下载的应用」里出现。服务不能自己开启自己，必须由用户在系统设置里打开；本机页的「无障碍服务」行只提供状态和入口。
+- 控制面：`GET /api/screen/accessibility/{status,capture,tree}`，鉴权沿用 `controlToken`。`status` 返回 `supported/enabled/connected/width/height`；`capture` 返回 PNG；`tree` 返回 `{nodes:[...]}`，字段与 vision tree 一致。
+- CLI：`vision screenshot/tree --physical` 先走 ADB；ADB 失败时改用无障碍。输出 `source`：`adb`（物理屏经 ADB）、`accessibility`（物理屏经无障碍）、`virtual`（虚拟屏）；screenshot 和 tree 同口径。两条都失败时 stderr 同时给出 ADB 和无障碍的原因。
+- 系统限制：两次截图至少 333ms（服务串行并留 350ms 间隔）；安全窗口和息屏通常返回全黑图而不是错误；锁屏只能看到锁屏和通知。`isAccessibilityTool=true` 让服务能读 Settings 等敏感窗口。
+- 本机页在「设备控制」卡增加「无障碍服务」行；开启方法放在详情弹层，不在卡片里长文展示。服务模式和接入已有服务器模式共用这张卡。
+
 ## 代码位置
 
 - 标准版生命周期与重连：`webapp/src/services/app-lifecycle.ts`、`webapp/src/services/agent-client.ts`

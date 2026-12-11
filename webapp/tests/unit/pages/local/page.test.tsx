@@ -61,6 +61,7 @@ function localStatus(adbState: string) {
     },
     daemon: { state: 'running', detail: '', computerId: 1, serverUrl: 'http://127.0.0.1:9630' },
     adb: { available: true, state: adbState, detail: '', paired: true },
+    accessibility: { supported: true, enabled: false, connected: false },
     phantomGuard: { enabled: false, writable: true },
     battery: { ignoring: true },
     autoStart: false,
@@ -88,6 +89,30 @@ describe('本机页设备控制与地址文案', () => {
     expect(addressHint('wifi')).toBe(' · 需要对方也在同一个 Wi-Fi')
     expect(addressHint('vpn')).toBe(' · 需要对方也在同一私有网络')
     expect(addressHint('ethernet')).toBe('')
+  })
+})
+
+describe('设备控制行', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    mocks.status.mockResolvedValue(localStatus('connected'))
+    mocks.backupStatus.mockResolvedValue({
+      state: 'idle',
+      phase: null,
+      progress: { processed: 0, total: 0 },
+      displayPath: null,
+      error: null,
+      lastResult: null,
+    })
+    mocks.onBackupChange.mockReturnValue(() => undefined)
+  })
+
+  it('显示 ADB 无线调试和无障碍服务', async () => {
+    mocks.status.mockResolvedValue(localStatus('connected'))
+    renderPage()
+    expect(await screen.findByText('ADB 无线调试')).toBeInTheDocument()
+    expect(screen.getByText('无障碍服务')).toBeInTheDocument()
+    expect(screen.getByText('开启后，智能体可以截屏、读取屏幕内容。')).toBeInTheDocument()
   })
 })
 

@@ -35,6 +35,7 @@ import {
 } from '@/services/local-runtime'
 import { useServerHealthStore } from '@/services/server-health-store'
 import { getServerUrl } from '@/services/server-url'
+import { AccessibilityGuide, AccessibilityRow } from './accessibility'
 import { DaemonModePage } from './daemon-mode'
 import {
   BACKUP_ACTIVE_FLAG,
@@ -130,6 +131,7 @@ export function LocalPage({ standalone = false }: { standalone?: boolean }) {
   const [busy, setBusy] = useState<string | null>(null)
   const [actionError, setActionError] = useState<string | null>(null)
   const [deviceOpen, setDeviceOpen] = useState(false)
+  const [accessibilityOpen, setAccessibilityOpen] = useState(false)
   const [keepAliveOpen, setKeepAliveOpen] = useState(false)
   const [autoStartGuideOpen, setAutoStartGuideOpen] = useState(false)
   const retryAfterRestartRef = useRef(false)
@@ -684,6 +686,7 @@ export function LocalPage({ standalone = false }: { standalone?: boolean }) {
               <Card>
                 <div className="px-4 py-4">
                   <div className="flex items-center gap-3">
+                    <p className="shrink-0 text-[17px] leading-6 text-foreground">ADB 无线调试</p>
                     <span className="flex items-center gap-1.5">
                       <Dot tone={info.tone} />
                       <span className="text-[14px] leading-5 text-muted-foreground">
@@ -728,6 +731,11 @@ export function LocalPage({ standalone = false }: { standalone?: boolean }) {
                     {screenText.description}
                   </p>
                 </div>
+
+                <AccessibilityRow
+                  status={status.accessibility}
+                  onOpenGuide={() => setAccessibilityOpen(true)}
+                />
               </Card>
             </Section>
 
@@ -794,6 +802,16 @@ export function LocalPage({ standalone = false }: { standalone?: boolean }) {
             onOpenChange={setAutoStartGuideOpen}
             platform={status.autoStartPlatform}
             onOpenSettings={openAutoStartSettings}
+          />
+          <AccessibilityGuide
+            open={accessibilityOpen}
+            onOpenChange={setAccessibilityOpen}
+            status={status.accessibility}
+            onOpenSettings={() => {
+              void localRuntime.openAccessibilitySettings().catch((cause) => {
+                toast.error(errorText(cause))
+              })
+            }}
           />
           <DeviceControlSheet
             open={deviceOpen}

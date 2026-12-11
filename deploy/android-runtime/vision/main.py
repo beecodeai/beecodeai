@@ -49,35 +49,81 @@ def command_screenshot(args):
     out_path = args.out or os.path.join(".", "tmp", "screen.png")
     try:
         target = control.resolve_target(args.physical)
-        if target is None:
-            path, width, height = screenshot.capture(out_path)
-        else:
-            path, width, height = screenshot.capture_display(target, out_path)
     except control.ControlError as error:
         return _fail(error.exit_code, str(error))
-    except Exception as error:  # noqa: BLE001
-        return _fail(EXIT_ENV, str(error))
-    _json({"path": path, "width": width, "height": height, "bytes": os.path.getsize(path)})
+    if target is None:
+        try:
+            path, width, height = screenshot.capture(out_path)
+            source = "adb"
+        except control.ControlError as error:
+            return _fail(error.exit_code, str(error))
+        except Exception as adb_error:  # noqa: BLE001
+            try:
+                path, width, height = screenshot.capture_accessibility(out_path)
+            except control.ControlError as a11y_error:
+                return _fail(
+                    a11y_error.exit_code,
+                    "adb 截图失败：%s；无障碍也不可用：%s" % (adb_error, a11y_error),
+                )
+            except Exception as a11y_error:  # noqa: BLE001
+                return _fail(
+                    EXIT_ENV,
+                    "adb 截图失败：%s；无障碍也不可用：%s" % (adb_error, a11y_error),
+                )
+            source = "accessibility"
+            sys.stderr.write("adb 截图失败，已改用无障碍：%s\n" % adb_error)
+    else:
+        source = "virtual"
+        try:
+            path, width, height = screenshot.capture_display(target, out_path)
+        except control.ControlError as error:
+            return _fail(error.exit_code, str(error))
+        except Exception as error:  # noqa: BLE001
+            return _fail(EXIT_ENV, str(error))
+    _json({"path": path, "width": width, "height": height, "bytes": os.path.getsize(path), "source": source})
     return EXIT_OK
 
 
 def command_tree(args):
     try:
         target = control.resolve_target(args.physical)
-        if target is None:
+    except control.ControlError as error:
+        return _fail(error.exit_code, str(error))
+    if target is None:
+        try:
             nodes = tree.dump()
-        else:
+            source = "adb"
+        except control.ControlError as error:
+            return _fail(error.exit_code, str(error))
+        except Exception as adb_error:  # noqa: BLE001
+            try:
+                nodes = control.accessibility_tree()
+            except control.ControlError as a11y_error:
+                return _fail(
+                    a11y_error.exit_code,
+                    "adb 元素树失败：%s；无障碍也不可用：%s" % (adb_error, a11y_error),
+                )
+            except Exception as a11y_error:  # noqa: BLE001
+                return _fail(
+                    EXIT_ENV,
+                    "adb 元素树失败：%s；无障碍也不可用：%s" % (adb_error, a11y_error),
+                )
+            source = "accessibility"
+            sys.stderr.write("adb 元素树失败，已改用无障碍：%s\n" % adb_error)
+    else:
+        source = "virtual"
+        try:
             work_dir = target.get("workDir")
             if not isinstance(work_dir, str) or not work_dir:
                 raise RuntimeError("控制面没有返回 workDir")
             nodes = tree.dump_display(target.get("displayId"), work_dir)
-    except control.ControlError as error:
-        return _fail(error.exit_code, str(error))
-    except PermissionError as error:
-        return _fail(EXIT_ENV, str(error))
-    except Exception as error:  # noqa: BLE001
-        return _fail(EXIT_ENV, str(error))
-    _json({"nodes": nodes})
+        except control.ControlError as error:
+            return _fail(error.exit_code, str(error))
+        except PermissionError as error:
+            return _fail(EXIT_ENV, str(error))
+        except Exception as error:  # noqa: BLE001
+            return _fail(EXIT_ENV, str(error))
+    _json({"nodes": nodes, "source": source})
     return EXIT_OK
 
 

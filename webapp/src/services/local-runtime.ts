@@ -71,6 +71,13 @@ export interface LocalAddress {
   type: LocalAddressType
 }
 
+/** 无障碍服务状态：支持、系统已开启、服务已连接。 */
+export interface LocalAccessibilityStatus {
+  supported: boolean
+  enabled: boolean
+  connected: boolean
+}
+
 export interface LocalRuntimeStatus {
   /** 用法标记；旧版原生没有这个字段时按 server 处理。 */
   mode: LocalHostMode
@@ -118,6 +125,11 @@ export interface LocalRuntimeStatus {
     detail: string
     paired: boolean
   }
+  /**
+   * 无障碍服务状态；旧版原生没有这个字段，页面按「不显示这一行」处理。
+   * enabled 读系统无障碍列表，connected 是本进程里的服务实例。
+   */
+  accessibility?: LocalAccessibilityStatus
   /**
    * 系统对 App 子进程的数量清理（幽灵进程）是否已解除。
    * enabled 读系统设置，不依赖无线调试；writable 只表示现在能不能直接改。
@@ -206,6 +218,8 @@ export interface LocalRuntimePlugin {
   uninstallDaemon(): Promise<void>
   refreshAdb(): Promise<void>
   openDeveloperSettings(): Promise<void>
+  /** 打开系统「无障碍」设置；不能代开服务，只给用户入口。 */
+  openAccessibilitySettings(): Promise<void>
   /** 打开本应用的电池优化设置页（MIUI 落在「电量详情 → 省电策略」）。 */
   openBatterySettings(): Promise<void>
   /** 写开机自启开关；只写偏好，不启停服务。 */
@@ -353,6 +367,10 @@ export const localRuntime = {
   openDeveloperSettings: async (): Promise<void> => {
     ensureAvailable()
     await LocalRuntime.openDeveloperSettings()
+  },
+  openAccessibilitySettings: async (): Promise<void> => {
+    ensureAvailable()
+    await LocalRuntime.openAccessibilitySettings()
   },
   openBatterySettings: async (): Promise<void> => {
     ensureAvailable()

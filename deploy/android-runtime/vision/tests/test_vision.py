@@ -234,6 +234,131 @@ class PhysicalTreeTest(unittest.TestCase):
         self.assertIn("没有可读取的窗口", str(caught.exception))
 
 
+
+class AccessibilityFallbackTest(unittest.TestCase):
+    def test_accessibility_capture_reads_endpoint(self):
+        calls = []
+        self.addCleanup(setattr, control, "_request", control._request)
+
+        def fake_request(method, path, query=None, env=None, timeout=control.TIMEOUT_SECONDS):
+            calls.append((method, path, timeout))
+            return 200, b"png"
+
+        control._request = fake_request
+        self.assertEqual(control.accessibility_capture(), b"png")
+        self.assertEqual(calls, [("GET", "/api/screen/accessibility/capture", 15)])
+
+    def test_accessibility_error_keeps_code_and_message(self):
+        self.addCleanup(setattr, control, "_request", control._request)
+        control._request = lambda *args, **kwargs: (
+            400,
+            b'{"code":"ScreenAccessDisabled","message":"disabled"}',
+        )
+        with self.assertRaises(control.ControlError) as caught:
+            control.accessibility_tree()
+        self.assertEqual(caught.exception.exit_code, control.EXIT_ENV)
+        self.assertIn("ScreenAccessDisabled", str(caught.exception))
+
+    def test_screenshot_falls_back_to_accessibility(self):
+        import contextlib
+        import io
+        import types
+
+        import main
+
+        with tempfile.TemporaryDirectory() as directory:
+            out_path = os.path.join(directory, "shot.png")
+
+            def fake_adb(path):
+                raise RuntimeError("adb 没连上")
+
+            def fake_accessibility(path):
+                buffer = io.BytesIO()
+                Image.new("RGB", (8, 9), (1, 2, 3)).save(buffer, "PNG")
+                with open(path, "wb") as handle:
+                    handle.write(buffer.getvalue())
+                return path, 8, 9
+
+            self.addCleanup(setattr, main.control, "resolve_target", main.control.resolve_target)
+            self.addCleanup(setattr, main.screenshot, "capture", main.screenshot.capture)
+            self.addCleanup(setattr, main.screenshot, "capture_accessibility", main.screenshot.capture_accessibility)
+            main.control.resolve_target = lambda physical: None
+            main.screenshot.capture = fake_adb
+            main.screenshot.capture_accessibility = fake_accessibility
+            stdout = io.StringIO()
+            stderr = io.StringIO()
+            with contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr):
+                code = main.command_screenshot(types.SimpleNamespace(physical=True, out=out_path))
+            self.assertEqual(code, main.EXIT_OK)
+            payload = json.loads(stdout.getvalue())
+            self.assertEqual(payload["source"], "accessibility")
+            self.assertIn("adb 没连上", stderr.getvalue())
+
+    def test_screenshot_virtual_source(self):
+        import contextlib
+        import io
+        import types
+
+        import main
+
+        with tempfile.TemporaryDirectory() as directory:
+            out_path = os.path.join(directory, "shot.png")
+
+            def fake_display(target, path):
+                buffer = io.BytesIO()
+                Image.new("RGB", (3, 4), (1, 2, 3)).save(buffer, "PNG")
+                with open(path, "wb") as handle:
+                    handle.write(buffer.getvalue())
+                return path, 3, 4
+
+            self.addCleanup(setattr, main.control, "resolve_target", main.control.resolve_target)
+            self.addCleanup(setattr, main.screenshot, "capture_display", main.screenshot.capture_display)
+            main.control.resolve_target = lambda physical: {"displayId": 4, "holder": "x", "workDir": "/tmp"}
+            main.screenshot.capture_display = fake_display
+            stdout = io.StringIO()
+            with contextlib.redirect_stdout(stdout):
+                code = main.command_screenshot(types.SimpleNamespace(physical=False, out=out_path))
+            self.assertEqual(code, main.EXIT_OK)
+            self.assertEqual(json.loads(stdout.getvalue())["source"], "virtual")
+
+    def test_tree_falls_back_to_accessibility(self):
+        import contextlib
+        import io
+        import types
+
+        import main
+
+        self.addCleanup(setattr, main.control, "resolve_target", main.control.resolve_target)
+        self.addCleanup(setattr, main.tree, "dump", main.tree.dump)
+        self.addCleanup(setattr, main.control, "accessibility_tree", main.control.accessibility_tree)
+        main.control.resolve_target = lambda physical: None
+        main.tree.dump = lambda: (_ for _ in ()).throw(RuntimeError("adb 树失败"))
+        main.control.accessibility_tree = lambda: [{"text": "WLAN", "bounds": [0, 0, 10, 10]}]
+        stdout = io.StringIO()
+        stderr = io.StringIO()
+        with contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr):
+            code = main.command_tree(types.SimpleNamespace(physical=True))
+        self.assertEqual(code, main.EXIT_OK)
+        self.assertEqual(json.loads(stdout.getvalue())["source"], "accessibility")
+        self.assertIn("adb 树失败", stderr.getvalue())
+
+    def test_tree_virtual_source(self):
+        import contextlib
+        import io
+        import types
+
+        import main
+
+        self.addCleanup(setattr, main.control, "resolve_target", main.control.resolve_target)
+        self.addCleanup(setattr, main.tree, "dump_display", main.tree.dump_display)
+        main.control.resolve_target = lambda physical: {"displayId": 4, "holder": "x", "workDir": "/tmp"}
+        main.tree.dump_display = lambda display_id, work_dir: [{"text": "WLAN"}]
+        stdout = io.StringIO()
+        with contextlib.redirect_stdout(stdout):
+            code = main.command_tree(types.SimpleNamespace(physical=False))
+        self.assertEqual(code, main.EXIT_OK)
+        self.assertEqual(json.loads(stdout.getvalue())["source"], "virtual")
+
 class GeometryTest(unittest.TestCase):
     def test_ccl_splits_two_blocks(self):
         mask = np.zeros((20, 30), dtype=bool)

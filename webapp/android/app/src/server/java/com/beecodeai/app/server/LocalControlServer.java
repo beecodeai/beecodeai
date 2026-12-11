@@ -5,6 +5,8 @@ import android.util.Log;
 
 import com.beecodeai.vision.StreamServer;
 
+import org.json.JSONArray;
+
 import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.IOException;
@@ -216,6 +218,10 @@ public final class LocalControlServer {
 
     private void routeScreen(Socket socket, String method, String path, String query, String body) throws Exception {
         try {
+            if (path.startsWith("/api/screen/accessibility/")) {
+                routeAccessibility(socket, path);
+                return;
+            }
             if (path.startsWith("/api/screen/acquire")) {
                 String who = json(body, "holder");
                 long timeout = longField(body, "timeoutMs");
@@ -264,6 +270,35 @@ public final class LocalControlServer {
             StreamServer.respondJson(socket, "404 Not Found",
                     "{\"code\":\"InvalidParams\",\"message\":\"unknown screen path\"}");
         } catch (ScreenController.ScreenException error) {
+            StreamServer.respondJson(socket, "400 Bad Request",
+                    "{\"code\":\"" + error.code + "\",\"message\":\"" + escape(error.getMessage()) + "\"}");
+        }
+    }
+
+    /**
+     * 无障碍服务端点：截屏和元素树只在本机生成，不落到服务端。
+     * status 给页面和 45701 判断能不能用；capture/tree 给 vision 和脚本。
+     */
+    private void routeAccessibility(Socket socket, String path) throws Exception {
+        try {
+            if (path.startsWith("/api/screen/accessibility/status")) {
+                StreamServer.respondJson(socket, "200 OK",
+                        ScreenAccessibilityService.status(context).toString());
+                return;
+            }
+            if (path.startsWith("/api/screen/accessibility/capture")) {
+                byte[] png = ScreenAccessibilityService.capture(context);
+                StreamServer.respondBytes(socket, "200 OK", "image/png", png);
+                return;
+            }
+            if (path.startsWith("/api/screen/accessibility/tree")) {
+                JSONArray nodes = ScreenAccessibilityService.tree(context);
+                StreamServer.respondJson(socket, "200 OK", "{\"nodes\":" + nodes + "}");
+                return;
+            }
+            StreamServer.respondJson(socket, "404 Not Found",
+                    "{\"code\":\"InvalidParams\",\"message\":\"unknown accessibility path\"}");
+        } catch (ScreenAccessibilityService.CaptureError error) {
             StreamServer.respondJson(socket, "400 Bad Request",
                     "{\"code\":\"" + error.code + "\",\"message\":\"" + escape(error.getMessage()) + "\"}");
         }
