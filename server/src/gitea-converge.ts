@@ -13,7 +13,6 @@ import {
 import { giteaOrgErrorFor, mapGiteaOrgProbe } from './gitea-org.js'
 import { stopPushMirrorsForRepo } from './gitea-push-mirror-stop.js'
 import * as gitea from './gitea-repo.js'
-import { syncRepo } from './gitea-sync.js'
 import type { SecretBox } from './secret-box.js'
 
 export class GiteaConvergeError extends Error {
@@ -180,36 +179,4 @@ export async function convergeDeletedRepo(
     if (repoError.code === 'gitea_repo_missing') return
     throw repoError
   }
-}
-
-/**
- * 活库：先跑完整 syncRepo（改名 / 换团队 / 补成员 / detach 旧团队），
- * 再让它内部的协作者收敛收尾；missing 不重建，由 worker 出队。
- */
-export async function convergeRepoRow(
-  orm: ServerOrm,
-  box: SecretBox,
-  repoId: number,
-  deadline: number,
-): Promise<{ missing: boolean }> {
-  const [row] = await orm.select().from(repos).where(eq(repos.id, repoId)).limit(1)
-  if (!row) return { missing: false }
-  if (row.deletedAt !== null) {
-    await convergeDeletedRepo(orm, box, repoId, deadline)
-    return { missing: false }
-  }
-  const result = await syncRepo(orm, box, repoId, {
-    deadline,
-    recreateMissing: false,
-    detachOtherTeams: true,
-    enqueueOnFailure: false,
-    settleOutbox: false,
-  })
-  if (result.errorCode === 'gitea_repo_missing') return { missing: true }
-  if (result.errorCode)
-    throw new gitea.GiteaRepoError(
-      result.errorCode,
-      result.errorMessage ?? 'Gitea 仓库同步失败，请稍后重试。',
-    )
-  return { missing: false }
 }

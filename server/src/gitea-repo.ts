@@ -354,6 +354,16 @@ export async function renameTeam(
   })
   if (response.status === 409 || response.status === 422)
     throw nameConflict(name, 'team', `PATCH /teams/${teamId} 返回 HTTP ${response.status}`)
+  if (response.status === 500) {
+    // Gitea 1.27.3 实测：团队改名撞名返回 500 + "team already exists"。
+    const body = await jsonOf(response)
+    const message =
+      typeof body === 'object' && body !== null && 'message' in body
+        ? String((body as { message?: unknown }).message ?? '')
+        : ''
+    if (message.includes('already exists')) throw nameConflict(name, 'team', message)
+    throw unreachable(`PATCH /teams/${teamId} 返回 HTTP 500`)
+  }
   if (response.status === 404) throw provisionFailed(`PATCH /teams/${teamId} 返回 404`)
   if (!response.ok) throw unreachable(`PATCH /teams/${teamId} 返回 HTTP ${response.status}`)
   const team = toTeam(await jsonOf(response))
@@ -409,12 +419,22 @@ export async function renameRepo(
   ctx: GiteaCallContext,
   currentName: string,
   name: string,
+  repoId?: number,
 ): Promise<GiteaRepo> {
-  const response = await request(
-    ctx,
-    `/api/v1/repos/${encodeURIComponent(ctx.org)}/${encodeURIComponent(currentName)}`,
-    { method: 'PATCH', body: JSON.stringify({ name }) },
-  )
+  const patch = (from: string) =>
+    request(ctx, `/api/v1/repos/${encodeURIComponent(ctx.org)}/${encodeURIComponent(from)}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ name }),
+    })
+  let response = await patch(currentName)
+  if (response.status === 404 && repoId !== undefined) {
+    // 并发改名把仓库改到了别的名字：按 id 重读当前名再改一次，不把瞬时 404 当仓库丢失。
+    const byId = await getRepoById(ctx, repoId)
+    if (byId) {
+      if (byId.name === name) return byId
+      response = await patch(byId.name)
+    }
+  }
   if (response.status === 409 || response.status === 422)
     throw nameConflict(
       name,
@@ -473,17 +493,26 @@ export async function attachRepoToTeam(
   ctx: GiteaCallContext,
   teamId: number,
   repoName: string,
+  repoId?: number,
 ): Promise<void> {
-  const response = await request(
-    ctx,
-    '/api/v1/teams/' +
-      teamId +
-      '/repos/' +
-      encodeURIComponent(ctx.org) +
-      '/' +
-      encodeURIComponent(repoName),
-    { method: 'PUT' },
-  )
+  const put = (name: string) =>
+    request(
+      ctx,
+      '/api/v1/teams/' +
+        teamId +
+        '/repos/' +
+        encodeURIComponent(ctx.org) +
+        '/' +
+        encodeURIComponent(name),
+      { method: 'PUT' },
+    )
+  let response = await put(repoName)
+  if (response.status === 404 && repoId !== undefined) {
+    // 团队同步/仓库收敛期间并发改名：按 id 拿当前名重试，不按旧名判仓库丢失。
+    const byId = await getRepoById(ctx, repoId)
+    if (byId && byId.name !== repoName) response = await put(byId.name)
+    else if (!byId) throw new GiteaRepoError('gitea_repo_missing', GITEA_REPO_MESSAGES.repoMissing)
+  }
   if (response.status === 200 || response.status === 201 || response.status === 204) return
   if (response.status === 422) return // already added
   if (response.status === 404) {
@@ -755,15 +784,6 @@ export async function listTeamMembers(
     if (body.length === 0) return all
   }
   throw provisionFailed('团队成员超过 6000 人，无法完整同步')
-}
-
-/** 兼容 B3 的调用方：只关心 login 集合。 */
-export async function listTeamMemberLogins(
-  ctx: GiteaCallContext,
-  teamId: number,
-): Promise<Set<string>> {
-  const members = await listTeamMembers(ctx, teamId)
-  return new Set(members.map((member) => member.login.toLowerCase()))
 }
 
 /** 撤销团队成员；404 = 已不是成员，按已达成处理。 */

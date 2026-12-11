@@ -124,7 +124,8 @@ async function adoptExistingRepo(
       'gitea_name_conflict',
       gitea.GITEA_REPO_MESSAGES.nameConflict(found.name, 'repo'),
     )
-  if (found.name !== targetRepoName) return await gitea.renameRepo(ctx, found.name, targetRepoName)
+  if (found.name !== targetRepoName)
+    return await gitea.renameRepo(ctx, found.name, targetRepoName, found.id)
   return found
 }
 
@@ -236,7 +237,7 @@ export async function syncRepo(
     if (existing) {
       let current = existing
       if (current.name !== targetRepoName)
-        current = await gitea.renameRepo(ctx, current.name, targetRepoName)
+        current = await gitea.renameRepo(ctx, current.name, targetRepoName, current.id)
       repoName = current.name
       repoDefaultBranch = current.defaultBranch
       repoEmpty = current.empty
@@ -276,7 +277,7 @@ export async function syncRepo(
     }
 
     // ── 4. 挂当前团队；换团队时先挂新、再移旧 ──
-    await gitea.attachRepoToTeam(ctx, giteaTeamId, repoName)
+    await gitea.attachRepoToTeam(ctx, giteaTeamId, repoName, giteaRepoId)
     if (options.detachOtherTeams) await detachOtherMappedTeams(orm, ctx, repoName, giteaTeamId)
 
     // ── 5. 负责人先于 gitUrl，避免「页面正常但负责人进不去」 ──
@@ -290,6 +291,12 @@ export async function syncRepo(
         ? branchOf(repoDefaultBranch)
         : branchOf(row.repo.branch)
     const gitUrl = `${ctx.baseUrl}/${config.orgName}/${repoName}.git`
+    // 本轮新建的远端仓库绑定了读到的目标名：期间库被并发改名时不能把旧名写回去，
+    // 否则新执行会按旧名再建/再改，最终撞上同名仓库永久冲突。
+    const writeWhere =
+      existing === null
+        ? and(eq(repos.id, repoId), isNull(repos.deletedAt), eq(repos.name, String(row.repo.name)))
+        : and(eq(repos.id, repoId), isNull(repos.deletedAt))
     const [written] = await orm
       .update(repos)
       .set({
@@ -300,7 +307,7 @@ export async function syncRepo(
         giteaSyncError: null,
         updatedAt: nowMs(),
       })
-      .where(and(eq(repos.id, repoId), isNull(repos.deletedAt)))
+      .where(writeWhere)
       .returning({ id: repos.id })
     if (!written) {
       // 库在收敛期间被删：撤销刚建/刚接管的远端仓库，避免无映射孤儿（按 id 校验，防 ABA）。
@@ -335,7 +342,7 @@ export async function syncRepo(
             giteaSyncError: null,
             updatedAt: nowMs(),
           })
-          .where(and(eq(repos.id, repoId), isNull(repos.deletedAt)))
+          .where(writeWhere)
           .returning({ id: repos.id })
         await recordAudit(tx, {
           action: 'repo/provision',

@@ -169,8 +169,7 @@ export async function convergeRepoNow(
       // 失败也可能只是「执行期间目标态被并发改了」（例如并发改名导致 rename 404）：
       // 先重读快照，变了就按最新状态重跑，不把瞬时冲突当成永久丢失。
       const afterFailure = await readRepoSnapshot(orm, repoId)
-      if (!same(before, afterFailure) && Date.now() + MIN_ROUND_GAP_MS < options.deadline)
-        continue
+      if (!same(before, afterFailure) && Date.now() + MIN_ROUND_GAP_MS < options.deadline) continue
       // missing 需要人决定重建，不留在自动队列；其它失败保留行给 worker 退避重试。
       if (result.errorCode === 'gitea_repo_missing' && revision !== null)
         await settleGiteaSync(orm, 'repo', repoId, revision)

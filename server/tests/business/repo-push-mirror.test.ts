@@ -282,6 +282,47 @@ describe('repo/pushMirrorAdd', () => {
     expect(typeof mirrors[0]?.lastAttemptAt).toBe('number')
   })
 
+  it('Gitea 侧并发改名后按 giteaRepoId 定位，镜像操作不 404（E4）', async () => {
+    const repo = await createBuiltinRepo()
+    // 模拟并发改名已落到 Gitea，本地行还是旧名。
+    repo.giteaRepo.name = 'mirror-renamed-external'
+    const added = await rpc('repo/pushMirrorAdd', {
+      repoId: repo.id,
+      url: URL_A,
+      username: 'x-access-token',
+      token: TOKEN,
+    })
+    expect(added.status).toBe(200)
+    expect((added.body.mirrors as Array<Record<string, unknown>>).length).toBe(1)
+    expect(fake.pushMirrors.get(repo.giteaRepo.id)?.length).toBe(1)
+
+    const view = await mirrorView(repo.id)
+    expect((view.mirrors as Array<Record<string, unknown>>).length).toBe(1)
+  })
+
+  it('顺序两次添加同一 URL 只保留一条镜像、只记一次审计（E9）', async () => {
+    const repo = await createBuiltinRepo()
+    const params = {
+      repoId: repo.id,
+      url: URL_A,
+      username: 'x-access-token',
+      token: TOKEN,
+    }
+    const first = await rpc('repo/pushMirrorAdd', params)
+    expect(first.status).toBe(200)
+    const second = await rpc('repo/pushMirrorAdd', params)
+    expect(second.status).toBe(200)
+    expect((second.body.mirrors as Array<Record<string, unknown>>).length).toBe(1)
+    const creates = fake.requests.filter(
+      (request) => request.method === 'POST' && request.path.endsWith('/push_mirrors'),
+    )
+    expect(creates).toHaveLength(1)
+    expect(await auditRows('repo/pushMirrorAdd')).toHaveLength(1)
+
+    const view = await mirrorView(repo.id)
+    expect((view.mirrors as Array<Record<string, unknown>>).length).toBe(1)
+  })
+
   it('blocks http(s) credential/query/ssh addresses before calling Gitea', async () => {
     const repo = await createBuiltinRepo()
     const cases: Array<[string, string]> = [

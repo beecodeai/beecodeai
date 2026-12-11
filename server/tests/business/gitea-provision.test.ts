@@ -308,6 +308,26 @@ describe('repo/create builtin_gitea', () => {
     expect(await outboxCount()).toBe(1)
   })
 
+  it('提交后进程退出：重启的 worker 用 outbox 补上 gitUrl（E2）', async () => {
+    setConfigEnv({ url: 'http://127.0.0.1:1' })
+    const body = await createBuiltinRepo('崩溃恢复')
+    const id = Number(body.id)
+    expect(body.gitUrl).toBeNull()
+    expect(await outboxCount()).toBe(1)
+
+    // 模拟重启：状态只在数据库里，新 worker 按当前配置接手；把退避时间拨到现在。
+    setConfigEnv()
+    await target.database.orm.update(giteaSyncOutbox).set({ availableAt: Date.now() - 1_000 })
+    const worker = new GiteaSyncWorker(target.database.orm, deps.secretBox)
+    while (await worker.runOnce()) {
+      // 只有这一条 repo 待办。
+    }
+    const row = await repoRow(id)
+    expect(row.gitUrl).toBe(`${gitea.url}/beecodeai/${giteaRepoName('崩溃恢复', id)}.git`)
+    expect(row.giteaSyncError).toBeNull()
+    expect(await outboxCount()).toBe(0)
+  })
+
   it('并发两次改名：都成功，最终状态与远端一致，无 500', async () => {
     const created = await createBuiltinRepo('并发改名')
     const id = Number(created.id)
@@ -321,6 +341,39 @@ describe('repo/create builtin_gitea', () => {
     expect(String(row.gitUrl)).toContain(giteaRepoName(String(row.name), id))
   })
 
+  it('create 与 delete 并发：被删库最终归档、无孤儿映射、删除不报错（E6）', async () => {
+    const hold = fake.holdNext({ method: 'POST', pathIncludes: '/orgs/beecodeai/repos' })
+    const creating = rpc('repo/create', { teamId, name: '并发删库', repoType: 'builtin_gitea' })
+    await hold.hit
+    // 建库事务已提交、Gitea 建仓请求还挂起：此时删库。
+    const [row] = await target.database.orm
+      .select({ id: repos.id })
+      .from(repos)
+      .where(eq(repos.name, '并发删库'))
+      .limit(1)
+    const id = Number(row?.id)
+    expect(id).toBeGreaterThan(0)
+    const deleted = await rpc('repo/delete', { id })
+    expect(deleted.response.status).toBe(200)
+    expect(deleted.body.deleted).toBe(true)
+
+    hold.release()
+    const created = await creating
+    expect(created.response.status).toBe(200)
+
+    // 建仓已经发生，但本地已删：按远端 id 归档补偿，不留活着的孤儿仓库。
+    const remoteName = giteaRepoName('并发删库', id)
+    const remote = [...fake.repos.values()].find((entry) => entry.name === remoteName)
+    expect(remote).toBeDefined()
+    expect(remote?.archived).toBe(true)
+    const [after] = await target.database.orm
+      .select({ giteaRepoId: repos.giteaRepoId, deletedAt: repos.deletedAt })
+      .from(repos)
+      .where(eq(repos.id, id))
+    expect(after?.deletedAt).not.toBeNull()
+    expect(after?.giteaRepoId ?? null).toBeNull()
+  })
+
   it('仓库收敛按当前成员对账：DB 已移除的成员会从 Gitea 团队撤销', async () => {
     const created = await createBuiltinRepo('成员对账')
     const id = Number(created.id)
@@ -329,9 +382,7 @@ describe('repo/create builtin_gitea', () => {
     if (!giteaTeam) throw new Error('team missing')
     fake.teamMembers.get(giteaTeam.id)?.add('peer-gitea')
 
-    await target.database.orm
-      .delete(teamMembers)
-      .where(eq(teamMembers.teamId, teamId))
+    await target.database.orm.delete(teamMembers).where(eq(teamMembers.teamId, teamId))
     const { response } = await rpc('repo/provision', { id })
     expect(response.status).toBe(200)
     expect([...(fake.teamMembers.get(giteaTeam.id) ?? [])]).not.toContain('peer-gitea')
@@ -372,6 +423,111 @@ describe('repo/create builtin_gitea', () => {
     expect([...(fake.repoTeams.get(fakeRepo.id) ?? [])]).toContain(teamBRow.id)
   })
 
+  it('basic tab 带旧 name 只改描述 + 并发改名：不回退名字，描述生效（E10 并发半场）', async () => {
+    const created = await createBuiltinRepo('并发基线')
+    const id = Number(created.id)
+    const oldName = String(created.name)
+    let release = (): void => {}
+    const gate = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    const concurrent = target.database.orm.transaction(async (tx) => {
+      await tx.select().from(repos).where(eq(repos.id, id)).for('update')
+      await tx
+        .update(repos)
+        .set({ name: '并发新名', updatedAt: Date.now() })
+        .where(eq(repos.id, id))
+      await gate
+    })
+    // 等并发事务拿到行锁，再让请求预读旧名后阻塞在 FOR UPDATE。
+    await new Promise((resolve) => setTimeout(resolve, 100))
+    const pending = rpc('repo/update', { id, name: oldName, description: '本次描述' })
+    await new Promise((resolve) => setTimeout(resolve, 300))
+    release()
+    await concurrent
+    const updated = await pending
+    expect(updated.response.status).toBe(200)
+    expect(updated.body.name).toBe('并发新名')
+    expect(updated.body.description).toBe('本次描述')
+
+    const [row] = await target.database.orm
+      .select({ name: repos.name, gitUrl: repos.gitUrl })
+      .from(repos)
+      .where(eq(repos.id, id))
+    expect(row?.name).toBe('并发新名')
+    expect(String(row?.gitUrl)).toContain(giteaRepoName('并发新名', id))
+  })
+
+  it('改名的 404 按 id 重读当前名重试，不判仓库丢失（E4）', async () => {
+    const created = await createBuiltinRepo('改名竞态')
+    const id = Number(created.id)
+    const oldRemote = String(created.giteaRepoName)
+    const hold = fake.holdNext({
+      method: 'PATCH',
+      pathIncludes: `/repos/beecodeai/${oldRemote}`,
+    })
+    const renaming = rpc('repo/update', { id, name: '改名竞态B' })
+    await hold.hit
+    // 并发执行把远端改到了第三个名字，旧名的 PATCH 将 404。
+    const remote = [...fake.repos.values()].find((entry) => entry.name === oldRemote)
+    if (!remote) throw new Error('remote repo missing')
+    remote.name = '改名竞态并发C'
+    hold.release()
+
+    const result = await renaming
+    expect(result.response.status).toBe(200)
+    expect(result.body.giteaSyncError).toBeNull()
+    const target = giteaRepoName('改名竞态B', id)
+    const row = await repoRow(id)
+    expect(String(row.gitUrl)).toContain(target)
+    expect(remote.name).toBe(target)
+  })
+
+  it('手动重试建库与并发改名：不建旧名孤儿，最终收敛到新名（E11）', async () => {
+    setConfigEnv({ url: 'http://127.0.0.1:1' })
+    const created = await createBuiltinRepo('重试创建')
+    const id = Number(created.id)
+    setConfigEnv()
+    const hold = fake.holdNext({ method: 'POST', pathIncludes: '/orgs/beecodeai/repos' })
+    const retry = rpc('repo/provision', { id })
+    await hold.hit
+    const renamed = await rpc('repo/update', { id, name: '重试创建B' })
+    expect(renamed.response.status).toBe(200)
+    hold.release()
+    const retried = await retry
+    expect(retried.response.status).toBe(200)
+
+    const target = giteaRepoName('重试创建B', id)
+    const row = await repoRow(id)
+    expect(row.giteaRepoName).toBe(target)
+    expect(String(row.gitUrl)).toContain(target)
+    const remote = [...fake.repos.values()].find((entry) => entry.name === target)
+    expect(remote?.archived).toBe(false)
+    const stale = [...fake.repos.values()].filter(
+      (entry) => entry.name === giteaRepoName('重试创建', id),
+    )
+    expect(stale.every((entry) => entry.archived)).toBe(true)
+  })
+
+  it('A 库慢收敛不阻塞 B 库建库（E5）', async () => {
+    const slow = await createBuiltinRepo('慢库A')
+    const slowId = Number(slow.id)
+    const hold = fake.holdNext({
+      method: 'PATCH',
+      pathIncludes: `/repos/beecodeai/${String(slow.giteaRepoName)}`,
+    })
+    const slowUpdate = rpc('repo/update', { id: slowId, name: '慢库A改名' })
+    await hold.hit
+    const startedAt = Date.now()
+    const fast = await createBuiltinRepo('快库B')
+    const elapsed = Date.now() - startedAt
+    expect(Number(fast.id)).toBeGreaterThan(0)
+    expect(elapsed).toBeLessThan(3_000)
+    hold.release()
+    const updated = await slowUpdate
+    expect(updated.response.status).toBe(200)
+  })
+
   it('basic tab 带未变化的 name 只改描述：不登记 outbox、不调 Gitea', async () => {
     const created = await createBuiltinRepo('只改描述')
     const id = Number(created.id)
@@ -388,7 +544,6 @@ describe('repo/create builtin_gitea', () => {
     expect(await outboxCount()).toBe(0)
     expect(fake.requestsMatching('PATCH', '/repos/beecodeai/').length).toBe(patchesBefore)
   })
-
 
   it('reports name conflict without creating or renaming', async () => {
     setConfigEnv({ url: 'http://127.0.0.1:1' })
@@ -871,6 +1026,43 @@ describe('repo delete convergence', () => {
       .from(repos)
       .where(eq(repos.id, id))
     expect(dbRow?.deletedAt).not.toBeNull()
+  })
+})
+
+describe('repo delete convergence failure', () => {
+  it('Gitea 归档失败仍返回删除成功、照发删除通知，行留给 worker 重试', async () => {
+    const created = await createBuiltinRepo('删库归档失败')
+    const id = Number(created.id)
+    const name = String(created.giteaRepoName)
+    const events: Array<{ type: string; repoId?: number }> = []
+    const unsubscribe = deps.globalEvents.subscribe((event) => {
+      events.push(event as { type: string; repoId?: number })
+    })
+    try {
+      fake.overrides.push({ method: 'PATCH', path: `/api/v1/repos/beecodeai/${name}`, status: 500 })
+      const deleted = await rpc('repo/delete', { id })
+      expect(deleted.response.status).toBe(200)
+      expect(deleted.body.deleted).toBe(true)
+
+      // 删除已提交：outbox 行留着给 worker，删除通知必须已发出。
+      expect(await outboxCount()).toBe(1)
+      expect(events.some((event) => event.type === 'repo.updated' && event.repoId === id)).toBe(
+        true,
+      )
+    } finally {
+      unsubscribe()
+    }
+
+    // worker 退避重试后补齐远端归档。
+    fake.overrides.length = 0
+    await target.database.orm.update(giteaSyncOutbox).set({ availableAt: Date.now() - 1_000 })
+    const worker = new GiteaSyncWorker(target.database.orm, deps.secretBox)
+    while (await worker.runOnce()) {
+      // 只有这一条删库待办。
+    }
+    const remote = [...fake.repos.values()].find((entry) => entry.name === name)
+    expect(remote?.archived).toBe(true)
+    expect(await outboxCount()).toBe(0)
   })
 })
 

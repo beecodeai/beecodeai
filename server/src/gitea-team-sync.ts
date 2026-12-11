@@ -187,6 +187,7 @@ async function loadLiveBuiltinRepos(orm: ServerOrm, teamId: number) {
     .select({
       id: repos.id,
       name: repos.name,
+      giteaRepoId: repos.giteaRepoId,
       giteaRepoName: repos.giteaRepoName,
       gitUrl: repos.gitUrl,
     })
@@ -326,7 +327,12 @@ async function syncTeamRepos(
     desiredNames.add(String(repo.giteaRepoName))
     try {
       ensureBudget(ctx)
-      await gitea.attachRepoToTeam(ctx, giteaTeamId, repo.giteaRepoName)
+      await gitea.attachRepoToTeam(
+        ctx,
+        giteaTeamId,
+        repo.giteaRepoName,
+        repo.giteaRepoId === null ? undefined : Number(repo.giteaRepoId),
+      )
       result.reposAttached += 1
       result.staleReposRemoved += await detachOtherMappedTeams(
         orm,

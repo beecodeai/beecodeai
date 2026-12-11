@@ -622,7 +622,19 @@ const repoUpdate: RpcHandler = async (ctx, raw) => {
       // 并发改名/换团队以锁内行为准，不用事务前快照。
       const lockedNameChanged = p.name !== undefined && p.name !== String(lockedRepo.name)
       const lockedTeamChanged = p.teamId !== undefined && p.teamId !== Number(lockedRepo.teamId)
-      if (changesTeam) {
+      // 请求带的是锁前读到的旧值（basic tab 每次保存都会回传 name）：期间已有并发改名/
+      // 换团队提交时，不能把旧值写回去（lost update）；保留锁内值，交给 outbox 收敛。
+      const staleNameEcho =
+        p.name !== undefined &&
+        p.name === String(current.name) &&
+        String(lockedRepo.name) !== p.name
+      const staleTeamEcho =
+        p.teamId !== undefined &&
+        p.teamId === currentTeamId &&
+        Number(lockedRepo.teamId) !== currentTeamId
+      const effectiveNameChanged = lockedNameChanged && !staleNameEcho
+      const effectiveTeamChanged = lockedTeamChanged && !staleTeamEcho
+      if (changesTeam && !staleTeamEcho) {
         // 锁序：库 → 团队（ADR 全局顺序）。「库进入团队」在这里发生，必须在动任务/会话之前拿到
         // 目标团队锁；若等写库之前才取，顺序变成「库 → 任务 → 会话 → 团队」，与
         // team/removeMember（团队 → 任务）成环。事务外只校验过一次，这里按锁内状态复核。
@@ -728,8 +740,8 @@ const repoUpdate: RpcHandler = async (ctx, raw) => {
       const [row] = await tx
         .update(repos)
         .set({
-          ...(lockedNameChanged ? { name: p.name } : {}),
-          ...(lockedTeamChanged ? { teamId: nextTeamId } : {}),
+          ...(effectiveNameChanged ? { name: p.name } : {}),
+          ...(effectiveTeamChanged ? { teamId: nextTeamId } : {}),
           ...(input.localPath !== undefined ? { localPath: input.localPath } : {}),
           ...(input.gitUrl !== undefined ? { gitUrl: input.gitUrl } : {}),
           ...(targetType === 'git'
@@ -764,7 +776,11 @@ const repoUpdate: RpcHandler = async (ctx, raw) => {
           requestId: ctx.requestId,
         })
       // 只有值真的变了才登记：basic tab 每次保存都带 name，值不变时不能登记/同步。
-      if (row.repoType === 'builtin_gitea' && (lockedNameChanged || lockedTeamChanged))
+      // 并发回传的旧值被丢弃时也要登记：确保 Gitea 收敛到锁内（并发提交后的）最新值。
+      if (
+        row.repoType === 'builtin_gitea' &&
+        (effectiveNameChanged || effectiveTeamChanged || staleNameEcho || staleTeamEcho)
+      )
         repoOutboxRevision = await enqueueGiteaSync(tx, 'repo', p.id)
       return row
     })
@@ -1014,10 +1030,16 @@ const repoDelete: RpcHandler = async (ctx, raw) => {
       }
     })
     // 删除的远端归档也在这把窄锁内完成，避免「停完镜像又被加回」。
-    await convergeRepoNow(orm, ctx.deps.secretBox, p.id, {
-      deadline: Date.now() + GITEA_SYNC_BUDGET_MS,
-      acquireMirrorLock: false,
-    })
+    // 删除已经提交，收敛失败不能反过来把 RPC 报成失败：outbox 行已在事务里写好，
+    // 留给 worker 退避重试；后面的缓存失效和删除通知必须照发。
+    try {
+      await convergeRepoNow(orm, ctx.deps.secretBox, p.id, {
+        deadline: Date.now() + GITEA_SYNC_BUDGET_MS,
+        acquireMirrorLock: false,
+      })
+    } catch (error) {
+      console.warn('[repo/delete] Gitea 收敛失败，留给 worker 重试', { repoId: p.id, error })
+    }
   } catch (error) {
     throw mapPostgresError(error)
   } finally {

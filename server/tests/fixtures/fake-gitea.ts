@@ -81,6 +81,17 @@ export class FakeGitea {
   readonly overrides: Array<{ method: string; path: string; status: number; body?: unknown }> = []
   /** 测试交错：让 PUT 团队成员延迟 N ms。 */
   memberAddDelayMs = 0
+  /**
+   * 测试交错：命中的下一个请求先挂起，等测试 release 后再处理。
+   * 用来构造确定的并发窗口（不要用 sleep 猜时序）。
+   */
+  private readonly holds: Array<{
+    method: string
+    pathIncludes?: string
+    bodyIncludes?: string
+    gate: Promise<void>
+    onHit: () => void
+  }> = []
   private nextTeamId = 100
   private nextRepoId = 1000
 
@@ -106,6 +117,23 @@ export class FakeGitea {
 
   addUser(loginName: string, username: string): void {
     this.users.set(loginName, username)
+  }
+
+  /** 命中的请求先挂起；hit 在请求到达时 resolve，release 后继续处理。 */
+  holdNext(match: { method: string; pathIncludes?: string; bodyIncludes?: string }): {
+    hit: Promise<void>
+    release: () => void
+  } {
+    let release = (): void => {}
+    const gate = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    let onHit = (): void => {}
+    const hit = new Promise<void>((resolve) => {
+      onHit = resolve
+    })
+    this.holds.push({ ...match, gate, onHit })
+    return { hit, release }
   }
 
   createTeam(
@@ -192,6 +220,19 @@ export class FakeGitea {
     const request: FakeRequest = { method, path: url.pathname, query: url.searchParams, body }
     this.requests.push(request)
 
+    const holdIndex = this.holds.findIndex(
+      (hold) =>
+        hold.method === method &&
+        (hold.pathIncludes === undefined || url.pathname.includes(hold.pathIncludes)) &&
+        (hold.bodyIncludes === undefined || body.includes(hold.bodyIncludes)),
+    )
+    const hold = holdIndex >= 0 ? this.holds[holdIndex] : undefined
+    if (hold) {
+      this.holds.splice(holdIndex, 1)
+      hold.onHit()
+      await hold.gate
+    }
+
     const override = this.overrides.find(
       (entry) => entry.method === method && entry.path === url.pathname,
     )
@@ -220,7 +261,11 @@ export class FakeGitea {
         .map((team) => this.teamBody(team))
       return json(200, { ok: true, data })
     }
-    if (url.pathname.startsWith('/api/v1/teams/') && url.pathname.endsWith('/repos') && method === 'GET') {
+    if (
+      url.pathname.startsWith('/api/v1/teams/') &&
+      url.pathname.endsWith('/repos') &&
+      method === 'GET'
+    ) {
       const parts = url.pathname.split('/')
       const teamId = Number(parts[4])
       if (!this.teams.has(teamId)) return json(404, {})
@@ -231,7 +276,10 @@ export class FakeGitea {
         .map(([repoId]) => this.repos.get(repoId))
         .filter((repo): repo is NonNullable<typeof repo> => repo !== undefined)
       const start = (page - 1) * limit
-      return json(200, attached.slice(start, start + limit).map((repo) => this.repoBody(repo)))
+      return json(
+        200,
+        attached.slice(start, start + limit).map((repo) => this.repoBody(repo)),
+      )
     }
     if (url.pathname.startsWith('/api/v1/teams/') && !url.pathname.includes('/repos/')) {
       const parts = url.pathname.split('/')
