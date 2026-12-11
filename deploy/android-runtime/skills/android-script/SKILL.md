@@ -83,23 +83,23 @@ import android.graphics.Path;
 import android.graphics.Rect;
 import android.os.Bundle;
 
-def info = accessibility.getServiceInfo();
-def root = accessibility.getRootInActiveWindow();
-def nodes = accessibility.findAccessibilityNodeInfosByText(root, "设置");
-def node = nodes.get(0);
-def rect = new Rect();
+info = accessibility.getServiceInfo();
+root = accessibility.getRootInActiveWindow();
+nodes = accessibility.findAccessibilityNodeInfosByText(root, "设置");
+node = nodes.get(0);
+rect = new Rect();
 node.getBoundsInScreen(rect);
 print(node.getText() + " " + rect);
 
-def args = new Bundle();
+args = new Bundle();
 args.putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, "蓝牙");
 print(accessibility.performAction(node, AccessibilityNodeInfo.ACTION_SET_TEXT, args));
 print(accessibility.performAction(node, AccessibilityNodeInfo.ACTION_CLICK, null));
 print(accessibility.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK));
 
-def path = new Path();
+path = new Path();
 path.moveTo(585, 1167);
-def gesture = new GestureDescription.Builder()
+gesture = new GestureDescription.Builder()
     .addStroke(new GestureDescription.StrokeDescription(path, 0, 100))
     .build();
 print(accessibility.dispatchGesture(gesture));
@@ -118,10 +118,10 @@ print(accessibility.dispatchGesture(gesture));
 ~~~java
 import android.content.*;
 
-def i = new Intent(context, Class.forName("com.beecodeai.app.server.PermissionActivity"));
+i = new Intent(context, Class.forName("com.beecodeai.app.server.PermissionActivity"));
 i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
 i.putExtra("permissions", new String[]{"android.permission.POST_NOTIFICATIONS"});
-def r = activity.startForResult(i, 60000);
+r = activity.startForResult(i, 60000);
 print(r);   // {state, granted:[], denied:[]}
 ~~~
 
@@ -132,7 +132,7 @@ print(r);   // {state, granted:[], denied:[]}
 ~~~java
 import android.content.*;
 
-def cm = (ClipboardManager) context.getSystemService(Context.CLIPBOARD_SERVICE);
+cm = (ClipboardManager) context.getSystemService(Context.CLIPBOARD_SERVICE);
 cm.setPrimaryClip(ClipData.newPlainText("", "要粘贴的文字"));
 ~~~
 
@@ -140,9 +140,9 @@ cm.setPrimaryClip(ClipData.newPlainText("", "要粘贴的文字"));
 - 读需要前台焦点，用 `activity.startForResult`：
 
 ~~~java
-def i = new Intent(context, Class.forName("com.beecodeai.app.server.ClipboardActivity"));
+i = new Intent(context, Class.forName("com.beecodeai.app.server.ClipboardActivity"));
 i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-def r = activity.startForResult(i, 10000);
+r = activity.startForResult(i, 10000);
 print(r.getString("text"));   // 或 state=foreground-required/timeout/focus
 ~~~
 
@@ -158,19 +158,19 @@ import android.net.Uri;
 import java.io.File;
 import java.nio.file.Files;
 
-def apk = new File("/sdcard/Download/app.apk");
-def pm = context.getPackageManager();
+apk = new File("/sdcard/Download/app.apk");
+pm = context.getPackageManager();
 if (!pm.canRequestPackageInstalls()) {
-    def s = new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+    s = new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
         Uri.parse("package:" + context.getPackageName()));
     s.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
     context.startActivity(s);
 } else {
-    def cache = new File(context.getCacheDir(), "install.apk");
+    cache = new File(context.getCacheDir(), "install.apk");
     Files.copy(apk.toPath(), cache.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
-    def uri = androidx.core.content.FileProvider.getUriForFile(
+    uri = androidx.core.content.FileProvider.getUriForFile(
         context, context.getPackageName() + ".fileprovider", cache);
-    def i = new Intent(Intent.ACTION_VIEW);
+    i = new Intent(Intent.ACTION_VIEW);
     i.setDataAndType(uri, "application/vnd.android.package-archive");
     i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
     context.startActivity(i);
