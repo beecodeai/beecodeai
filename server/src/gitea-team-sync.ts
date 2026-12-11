@@ -538,9 +538,19 @@ export async function syncTeam(
       result.teamCreated = true
     }
 
-    // 有映射但名下没有 live 库：改名 / units 已收敛，清 error 后返回。
+    // 有映射但名下没有 live 库：仍要跑一次仓库对账，摘掉「已移出但残留」的挂载；
+    // 成员不处理（没有库就没有成员访问可收敛）。
     if (repoRows.length === 0) {
-      await writeTeamSyncError(orm, teamId, null)
+      const failures: gitea.GiteaRepoError[] = []
+      await syncTeamRepos(orm, ctx, teamId, giteaTeamId, repoRows, result, failures)
+      if (failures.length > 0) {
+        const first = failures[0] as gitea.GiteaRepoError
+        const message = teamSyncMessage(first)
+        await writeTeamSyncError(orm, teamId, message)
+        result.error = { code: first.code, message }
+      } else {
+        await writeTeamSyncError(orm, teamId, null)
+      }
       result.skipped = 'no-builtin-repos'
       return result
     }

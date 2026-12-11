@@ -308,6 +308,59 @@ describe('repo/create builtin_gitea', () => {
     expect(await outboxCount()).toBe(1)
   })
 
+  it('并发两次改名：都成功，最终状态与远端一致，无 500', async () => {
+    const created = await createBuiltinRepo('并发改名')
+    const id = Number(created.id)
+    const [first, second] = await Promise.all([
+      rpc('repo/update', { id, name: '并发改名A' }),
+      rpc('repo/update', { id, name: '并发改名B' }),
+    ])
+    expect([first.response.status, second.response.status]).toEqual([200, 200])
+    const row = await repoRow(id)
+    expect(['并发改名A', '并发改名B']).toContain(String(row.name))
+    expect(String(row.gitUrl)).toContain(giteaRepoName(String(row.name), id))
+  })
+
+  it('仓库收敛按当前成员对账：DB 已移除的成员会从 Gitea 团队撤销', async () => {
+    const created = await createBuiltinRepo('成员对账')
+    const id = Number(created.id)
+    const teamName = giteaTeamName('产品团队', teamId)
+    const giteaTeam = [...fake.teams.values()].find((entry) => entry.name === teamName)
+    if (!giteaTeam) throw new Error('team missing')
+    fake.teamMembers.get(giteaTeam.id)?.add('peer-gitea')
+
+    await target.database.orm
+      .delete(teamMembers)
+      .where(eq(teamMembers.teamId, teamId))
+    const { response } = await rpc('repo/provision', { id })
+    expect(response.status).toBe(200)
+    expect([...(fake.teamMembers.get(giteaTeam.id) ?? [])]).not.toContain('peer-gitea')
+  })
+
+  it('移出团队后旧团队残留挂载：团队同步的双向对账会摘掉它', async () => {
+    const created = await createBuiltinRepo('移出对账')
+    const id = Number(created.id)
+    const row = await repoRow(id)
+    const repoName = String(row.giteaRepoName)
+    const fakeRepo = [...fake.repos.values()].find((entry) => entry.name === repoName)
+    if (!fakeRepo) throw new Error('gitea repo missing')
+    const teamA = [...fake.teams.values()].find(
+      (entry) => entry.name === giteaTeamName('产品团队', teamId),
+    )
+    if (!teamA) throw new Error('team A missing')
+    expect(fake.repoTeams.get(fakeRepo.id)?.has(teamA.id)).toBe(true)
+
+    const { body: teamB } = await rpc('team/create', { name: '另一团队', description: '' })
+    const moved = await rpc('repo/update', { id, teamId: Number(teamB.id) })
+    expect(moved.response.status).toBe(200)
+    // 模拟旧快照把库挂回旧团队。
+    fake.repoTeams.get(fakeRepo.id)?.add(teamA.id)
+
+    const synced = await rpc('team/syncGiteaAccess', { teamId })
+    expect(synced.response.status).toBe(200)
+    expect([...(fake.repoTeams.get(fakeRepo.id) ?? [])]).not.toContain(teamA.id)
+  })
+
   it('basic tab 带未变化的 name 只改描述：不登记 outbox、不调 Gitea', async () => {
     const created = await createBuiltinRepo('只改描述')
     const id = Number(created.id)
