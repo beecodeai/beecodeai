@@ -6,6 +6,7 @@ import { promisify } from 'node:util'
 import { parse as parseYaml, stringify as stringifyYaml } from 'yaml'
 import { getBeecodeaiDir } from '../env-config'
 import { RpcError } from '../rpc'
+import { readGlobalGitConfig as gitConfigGet } from './git-identity'
 import { resolveHomeDir } from './home-dir'
 import { getLoginEnvironment, productBinDir } from './login-shell'
 import { resolveRealBin } from './real-bin'
@@ -306,30 +307,6 @@ async function runCommand(
     maxBuffer: 8 * 1024 * 1024,
     encoding: 'utf8',
   })) as unknown as { stdout: string; stderr: string }
-}
-
-async function gitConfigGet(
-  key: string,
-  env: Readonly<Record<string, string>>,
-  cwd: string,
-  timeoutMs = COMMAND_TIMEOUT_MS,
-): Promise<string | null> {
-  try {
-    const { stdout } = await runCommand(
-      'git',
-      ['config', '--global', '--get', key],
-      env,
-      cwd,
-      timeoutMs,
-    )
-    const value = stdout.trim()
-    return value.length > 0 ? value : null
-  } catch (error) {
-    // 只有「键不存在」（exit 1）才是未设置；权限/损坏等其它错误必须上抛，
-    // 由调用方决定（configure 走 gitea_git_identity_failed，不改写用户配置）。
-    if ((error as { code?: unknown }).code === 1) return null
-    throw error
-  }
 }
 
 /** status 读取用：任何 git 读取失败都退化为「未设置」，不阻塞状态展示。 */

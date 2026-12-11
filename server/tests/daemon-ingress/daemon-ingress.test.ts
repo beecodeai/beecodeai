@@ -185,6 +185,17 @@ describe('daemon ingress', () => {
     expect(result.body.agentIdentities).toEqual([{ id: 1, name: 'Agent' }])
     expect(result.body.items).toHaveLength(1)
   })
+  it('exposes the device owner git identity in the execution context', async () => {
+    await fixture()
+    const context = await rpc('daemon/executionContext/get', { sessionId: 1 })
+    expect(context.response.status).toBe(200)
+    // 任务 owner 是 user 2，这里必须是设备 owner(user 1)：与 Gitea 身份同一来源。
+    expect(context.body).toMatchObject({
+      gitUserName: 'Device Owner',
+      gitUserEmail: 'device-owner@test',
+    })
+  })
+
   it('separates context from scoped materialized secrets', async () => {
     await fixture()
     const context = await rpc('daemon/executionContext/get', {

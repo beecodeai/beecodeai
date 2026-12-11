@@ -119,6 +119,9 @@ export const executionContextSchema = z.object({
   agentMemory: z.string().max(2_000_000),
   /** 本会话可用凭证的元数据目录（无 envText/文件正文）；缺省时按旧版预载行为回退。 */
   credentialCatalog: z.array(credentialCatalogEntrySchema).optional(),
+  /** 设备 owner 的 git 提交身份；旧 Server 不下发时按未配置处理。 */
+  gitUserName: z.string().min(1).max(200).optional(),
+  gitUserEmail: z.string().min(1).max(320).optional(),
 })
 
 /**
