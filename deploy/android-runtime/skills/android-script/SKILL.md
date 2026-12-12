@@ -158,32 +158,25 @@ print(r.getString("text"));   // 或 state=foreground-required/timeout/focus
 
 ~~~java
 import android.content.*;
-import android.provider.Settings;
-import android.net.Uri;
 import java.io.File;
 import java.nio.file.Files;
 
-apk = new File("/sdcard/Download/app.apk");
+apk = new File(cwd, "app.apk");   // 换成 APK 的实际路径
 pm = context.getPackageManager();
-if (!pm.canRequestPackageInstalls()) {
-    s = new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
-        Uri.parse("package:" + context.getPackageName()));
-    s.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-    context.startActivity(s);
-} else {
-    cache = new File(context.getCacheDir(), "install.apk");
-    Files.copy(apk.toPath(), cache.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
-    uri = androidx.core.content.FileProvider.getUriForFile(
-        context, context.getPackageName() + ".fileprovider", cache);
-    i = new Intent(Intent.ACTION_VIEW);
-    i.setDataAndType(uri, "application/vnd.android.package-archive");
-    i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
-    context.startActivity(i);
-}
+cache = new File(context.getCacheDir(), "install.apk");
+Files.copy(apk.toPath(), cache.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+uri = androidx.core.content.FileProvider.getUriForFile(
+    context, context.getPackageName() + ".fileprovider", cache);
+i = new Intent(Intent.ACTION_VIEW);
+i.setDataAndType(uri, "application/vnd.android.package-archive");
+i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
+context.startActivity(i);
 ~~~
 
-- 系统安装器要用户确认；`ACTION_VIEW` 不行再 `ACTION_INSTALL_PACKAGE`；装没装用 `pm.getPackageInfo`/`pm list packages`。
-- App 后台 startActivity 被 BAL 拦截；切前台再试，不静默安装。
+- `canRequestPackageInstalls()` 是「允许本 App 安装未知应用」的开关，不是静默安装开关。返回 false 时安装流程里系统会弹「是否允许 <App 名> 安装应用」，点「允许」当场授权并继续，点「禁止安装」中止；仍要拉起安装器，不要提前跳设置。
+- 系统安装器要用户确认；`ACTION_VIEW` 不行再 `ACTION_INSTALL_PACKAGE`。
+- 装没装用 `pm.getPackageInfo(<包名>, 0)` 核对；不要 `startActivity` 后 2-3 秒就查，用户还没点确认。
+- App 后台 startActivity 被 BAL 拦截；Agent 拉不起来，请用户点通知或手动切回 App，回来后重试，不静默安装。没确认安装页面出现前，不要告诉用户「已打开」。
 
 ## BLE / 抽象类回调（方案 B）
 
@@ -268,4 +261,4 @@ for (int i = 0; i < 3; i++) {
 | takeScreenshot 返回 null/黑图 | 安全窗口/息屏/系统限制 |
 | activity.startForResult 返回 foreground-required/timeout | App 不在前台/用户没处理：先切前台，别循环 |
 | clipboard startForResult 返回 foreground-required/timeout/focus | 先打开 App，等焦点；后台必然失败 |
-| 安装 startActivity 没反应 | App 后台/BAL：切前台；未开未知来源先跳设置 |
+| 安装 startActivity 没反应 | App 后台/BAL：切前台；未开未知来源按系统提示让用户去设置里开 |
