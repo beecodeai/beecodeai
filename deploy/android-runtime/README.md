@@ -231,8 +231,8 @@ APK 内置 Termux 官方 bootstrap（版本由 `packages.lock.json` 里那条官
 - **镜像**：首次解包后把 `sources.list` 固定到 bootstrap 自带镜像条目里的 `MAIN`（当前 `mirrors.aliyun.com`；
   各镜像路径格式不同，不手拼），并注入 `TERMUX_PKG_NO_MIRROR_SELECT=1`，pkg 不会重新测速改选到不可达镜像。
   已有用户环境（含用户自己改过的源）不动；镜像不可达时 pkg 明确失败。
-- **PREFIX**：Agent 命令环境里 `PREFIX` 是用户前缀（用户/AI 脚本写 `$PREFIX` 落到用户前缀）；登录 shell 的 rc 阶段
-  仍是核心前缀（`/etc/profile` 用 `$PREFIX` source profile.d，不能换）；核心程序在 exec 入口切回核心环境。
+- **PREFIX**：不同 shell 不同——Pi 的 bash 工具是用户前缀，Claude Code/Codex 的 Bash 工具是核心前缀；登录 shell 的 rc 阶段
+  仍是核心前缀（`/etc/profile` 用 `$PREFIX` source profile.d，不能换）；核心程序在 exec 入口切回核心环境。要固定用户前缀用 `$BEE_TERMUX_USER_PREFIX`。
 - **全局安装落点**：`npm install -g` 与 `pip install` 默认都装到 `$HOME/.local`（`bin` 已在 PATH 最前，
   包在 `lib/node_modules`、`lib/python3.X/site-packages`），随 App 数据目录持久，升级不丢。
   npm 由登录环境注入的 `npm_config_globalconfig=<core>/etc/npmrc` 指定：`PREFIX` 切成用户前缀的 shell
