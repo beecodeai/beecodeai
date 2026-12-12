@@ -53,7 +53,8 @@ const PROFILE_PREFIXES: ReadonlyArray<readonly [ProfileKey, string]> = [
   ['admin', '/git-config'],
   ['admin', '/usage-stats'],
   ['admin', '/audit'],
-  ['about', '/about'],
+  // 「关于」从帮助中心进入，属于帮助的子页：保持「帮助」高亮。
+  ['help', '/about'],
   ['help', '/help'],
   ['help', '/support'],
 ]

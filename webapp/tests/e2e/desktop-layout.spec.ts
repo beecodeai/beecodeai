@@ -97,9 +97,10 @@ test.describe('desktop large-screen layout', () => {
     await expect(page).toHaveURL(/\/about$/)
     await expect(page.getByTestId('desktop-nav')).toBeVisible()
     await expect(page.getByTestId('list-column')).toBeVisible()
+    // 「关于」是帮助中心的子页：右栏是独立页，左栏保持「帮助中心」高亮。
     const active = page.getByTestId('list-column').locator('[data-active="true"]')
     await expect(active).toHaveCount(1)
-    await expect(active).toContainText('关于·下载')
+    await expect(active).toContainText('帮助中心')
 
     await page.setViewportSize({ width: 390, height: 844 })
     await expect(page.getByTestId('desktop-nav')).toBeHidden()

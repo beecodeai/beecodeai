@@ -20,8 +20,11 @@ test('Agent Runtime picker shows an unavailable Runtime as disabled with its ins
   const picker = page.getByRole('dialog', { name: '选择编程引擎' })
   await expect(picker).toBeVisible()
   await expect(picker.getByRole('button', { name: /Claude.*vtest/ })).toBeEnabled()
-  const unavailable = picker.getByRole('button', { name: /Codex.*未安装/ })
-  await expect(unavailable).toBeDisabled()
+  // 不可用引擎渲染成静态行（不是禁用按钮）：看得见安装状态，但点不动。
+  const unavailable = picker.locator('[data-picker-disabled="true"]')
+  await expect(unavailable).toHaveCount(1)
+  await expect(unavailable).toContainText('Codex')
+  await expect(unavailable).toContainText('未安装')
   await expect(picker.getByText('未安装', { exact: true })).toHaveCount(1)
   await picker.screenshot({ path: testInfo.outputPath('agent-runtime-picker.png') })
 })
