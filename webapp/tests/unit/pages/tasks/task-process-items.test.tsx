@@ -298,6 +298,73 @@ describe('过程项渲染', () => {
     fireEvent.click(screen.getByRole('button', { name: '展开 产品架构师 的消息' }))
     expect(onExpandProcess).toHaveBeenCalledTimes(1)
   })
+
+  it('跨任务 Agent 过程项在折叠行只展示来源，点标签仍然展开整行', () => {
+    const onExpandProcess = vi.fn()
+    render(
+      <MemoryRouter>
+        <TaskDisplayItemContent
+          item={item({
+            id: 12,
+            type: 'comment',
+            authorType: 'agent',
+            authorId: 7,
+            authorTaskId: 43,
+            content: '来自另一个任务的过程消息',
+          })}
+          taskId={42}
+          getAgentName={() => '产品架构师'}
+          onMentionClick={vi.fn()}
+          onRetry={vi.fn()}
+          expanded={false}
+          onToggleExpand={vi.fn()}
+          processRow
+          onExpandProcess={onExpandProcess}
+          onPullRequestClick={vi.fn()}
+          onPreviewRequest={vi.fn()}
+        />
+      </MemoryRouter>,
+    )
+    // 折叠行不提供二级动作：标签是纯展示，点它仍然展开整行。
+    expect(screen.queryByRole('button', { name: /未知代码库#43/ })).toBeNull()
+    const tag = screen.getByTitle('未知代码库#43')
+    expect(tag).toBeInTheDocument()
+    // 不可点的展示不能长得和可点按钮一样：没有蓝胶囊底色与可点反馈。
+    expect(tag.tagName).toBe('SPAN')
+    expect(tag).toHaveClass('text-slate-400')
+    expect(tag.className).not.toContain('bg-blue-50')
+    expect(tag.className).not.toContain('hover:')
+    fireEvent.click(tag)
+    expect(onExpandProcess).toHaveBeenCalledTimes(1)
+  })
+
+  it('同任务 Agent 过程项不显示来源标签', () => {
+    render(
+      <MemoryRouter>
+        <TaskDisplayItemContent
+          item={item({
+            id: 13,
+            type: 'comment',
+            authorType: 'agent',
+            authorId: 7,
+            authorTaskId: 42,
+            content: '当前任务的过程消息',
+          })}
+          taskId={42}
+          getAgentName={() => '产品架构师'}
+          onMentionClick={vi.fn()}
+          onRetry={vi.fn()}
+          expanded={false}
+          onToggleExpand={vi.fn()}
+          processRow
+          onExpandProcess={vi.fn()}
+          onPullRequestClick={vi.fn()}
+          onPreviewRequest={vi.fn()}
+        />
+      </MemoryRouter>,
+    )
+    expect(screen.queryByRole('button', { name: /未知代码库#42/ })).toBeNull()
+  })
 })
 
 describe('高度预估', () => {

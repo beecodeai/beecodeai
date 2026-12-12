@@ -2,10 +2,11 @@
  * ProcessEventRow — 过程消息的两行记录。
  *
  * 折叠态是导航层，不是正文的缩水版：整条消息两行高，
- * 第一行是元数据（作者、时间、类型标签），第二行是正文。
+ * 第一行是元数据（作者、跨任务来源、时间、类型标签），第二行是正文。
  * 点开回到现有 CommentCard，收起沿用气泡内的「收起」行。
  */
 import { ChevronRight, Puzzle } from 'lucide-react'
+import { CrossTaskTag } from '@/components/tasks/cross-task-tag'
 import { cn } from '@/lib/utils'
 import { compactSummary, stripTagPrefix } from '@/utils/process-event-summary'
 import { formatTime } from '@/utils/time-format'
@@ -23,6 +24,8 @@ interface ProcessEventRowProps {
   onExpand: () => void
   /** 程序令牌消息：作者名后带程序图标。 */
   isProgram?: boolean
+  /** 跨任务 Agent 的来源任务 id：折叠态也要能区分这条消息来自哪个任务。 */
+  sourceTaskId?: number | null
   /** 定位后短暂高亮：只作用于整行。 */
   focused?: boolean
 }
@@ -34,6 +37,7 @@ export function ProcessEventRow({
   content,
   onExpand,
   isProgram = false,
+  sourceTaskId = null,
   focused = false,
 }: ProcessEventRowProps) {
   const summary = stripTagPrefix(compactSummary(content), tag)
@@ -53,16 +57,24 @@ export function ProcessEventRow({
         'py-1.5',
       )}
     >
-      <span className="flex h-[18px] items-center leading-none">
-        <span className="mr-1.5 text-[12px] font-medium text-slate-500">{header}</span>
+      <span className="flex h-[18px] min-w-0 items-center leading-none">
+        {/* 名称先截断：来源标签、时间、类型比名称更需要完整（名称点开就是全文）。 */}
+        <span
+          className="mr-1.5 min-w-0 truncate text-[12px] font-medium text-slate-500"
+          title={header}
+        >
+          {header}
+        </span>
         {isProgram && (
           <span className="mr-1.5 inline-flex h-3 w-3 -translate-y-px items-center justify-center align-middle">
             <Puzzle size={11} className="text-muted-foreground" aria-label="程序" />
           </span>
         )}
-        <span className="mr-1.5 text-[12px] text-slate-400">{formatTime(createdAt)}</span>
+        {/* 折叠行只展示来源（灰字任务引用，不是按钮）：点整行先展开，完整卡片里才可点跳转。 */}
+        <CrossTaskTag sourceTaskId={sourceTaskId} interactive={false} className="mr-2" />
+        <span className="mr-1.5 shrink-0 text-[12px] text-slate-400">{formatTime(createdAt)}</span>
         {tag && (
-          <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[11px] leading-none text-slate-500">
+          <span className="shrink-0 rounded bg-slate-100 px-1.5 py-0.5 text-[11px] leading-none text-slate-500">
             {tag}
           </span>
         )}
