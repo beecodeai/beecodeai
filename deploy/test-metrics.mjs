@@ -17,10 +17,96 @@ export const DEPLOY_PHASES = [
   {
     module: 'deploy',
     name: 'tests',
-    command: 'node --test deploy/*.test.mjs deploy/ci/*.test.mjs deploy/acceptance/tests/*.test.mjs',
+    // 顶层 glob 只覆盖一层目录，libbun/ 与 meilisearch-android/ 的子目录测试一直没被跑到（45763 盘点）。
+    command:
+      'node --test deploy/*.test.mjs deploy/ci/*.test.mjs deploy/libbun/*.test.mjs deploy/meilisearch-android/*.test.mjs deploy/acceptance/tests/*.test.mjs',
   },
   { module: 'deploy', name: 'rpc-contract', command: 'node deploy/check-rpc-contract.mjs' },
   { module: 'deploy', name: 'provision', command: 'bash deploy/provision/tests/run.sh' },
+]
+
+/**
+ * 夜间专属阶段：浏览器 e2e、真实模型验收与「有文件没入口」的测试组（45763 盘点）。
+ * 不进各模块的 `check`：本地 `npm run check` 要保持快，PR 门禁 3 分钟预算也不能吃这块。
+ * 这些阶段排在所有模块 `check` 之后（plan = 模块阶段 + 夜间阶段）；
+ * 夜间阶段内部顺序有意义：webapp:e2e 先构建 dist，后面的 st9 helper 测试读同一份 dist。
+ */
+export const ACCEPTANCE_ENV_FILE =
+  process.env.BEECODEAI_ACCEPTANCE_ENV_FILE ??
+  path.join(os.homedir(), '.beecodeai-ci', 'acceptance.env')
+
+export const NIGHTLY_PHASES = [
+  { module: 'webapp', name: 'e2e', command: 'npm run test:e2e', cwd: 'webapp' },
+  {
+    module: 'webapp',
+    name: 'e2e-unit',
+    command:
+      'node --test tests/e2e/process-tree.test.mjs tests/e2e/system-boundaries.test.mjs tests/e2e/run-real-environment-e2e.test.mjs scripts/appium-ios/*.test.mjs scripts/playwright-android/st9-real-device-ui.test.mjs',
+    cwd: 'webapp',
+  },
+  {
+    module: 'webapp',
+    name: 'acceptance-concurrent',
+    command: 'npm run test:acceptance:local:concurrent',
+    cwd: 'webapp',
+  },
+  {
+    // 真实模型验收：依赖外部 provider，抖动不代表产品回归，失败只进报告不阻断门禁。
+    module: 'webapp',
+    name: 'acceptance-env',
+    command: 'npm run acceptance:webapp-e2e -- --acceptance-env-file=' + ACCEPTANCE_ENV_FILE,
+    cwd: 'webapp',
+    reportOnly: true,
+    requiredFiles: [ACCEPTANCE_ENV_FILE],
+  },
+  {
+    module: 'daemon',
+    name: 'desktop-format',
+    command: 'npm run format:check',
+    cwd: 'daemon/desktop',
+  },
+  {
+    module: 'daemon',
+    name: 'desktop-node',
+    command: 'node --test scripts/build-windows.test.mjs scripts/rust-targets.test.mjs',
+    cwd: 'daemon/desktop',
+  },
+  {
+    module: 'daemon',
+    name: 'rust-protocol',
+    command: 'cargo test --manifest-path protocol/Cargo.toml',
+    cwd: 'daemon/desktop',
+  },
+  {
+    module: 'daemon',
+    name: 'rust-desktop',
+    command: 'cargo test --manifest-path src-tauri/Cargo.toml --no-default-features',
+    cwd: 'daemon/desktop',
+  },
+  {
+    module: 'daemon',
+    name: 'rust-gui',
+    command: 'cargo test --manifest-path src-tauri/Cargo.toml --features gui --locked',
+    cwd: 'daemon/desktop',
+  },
+  {
+    module: 'daemon',
+    name: 'rust-windows',
+    command: 'node scripts/test-rust.mjs windows',
+    cwd: 'daemon/desktop',
+  },
+  {
+    module: 'daemon',
+    name: 'rust-compile-windows',
+    command: 'node scripts/test-rust.mjs compile-windows',
+    cwd: 'daemon/desktop',
+  },
+  {
+    module: 'daemon',
+    name: 'verify-dsh-prompt-accept',
+    command: 'bun scripts/verify-dsh-prompt-accept.ts',
+    cwd: 'daemon',
+  },
 ]
 
 export function splitScriptChain(script) {
@@ -62,8 +148,14 @@ export function normalizeVitestRun({ rawFiles, module, runId, sha, dirty, repoRo
       const parts = file.split(path.sep)
       const testsIndex = parts.indexOf('tests')
       const afterTests = testsIndex === -1 ? [] : parts.slice(testsIndex + 1)
-      const areaParts = module === 'webapp' && afterTests[0] === 'unit' ? afterTests.slice(1) : afterTests
-      const area = areaParts.length > 1 ? areaParts[0] : /^.*\.test\.tsx?$/.test(areaParts[0] || '') ? '(root)' : areaParts[0] || '(root)'
+      const areaParts =
+        module === 'webapp' && afterTests[0] === 'unit' ? afterTests.slice(1) : afterTests
+      const area =
+        areaParts.length > 1
+          ? areaParts[0]
+          : /^.*\.test\.tsx?$/.test(areaParts[0] || '')
+            ? '(root)'
+            : areaParts[0] || '(root)'
       let testDurationMs = 0
       for (const assertion of result.assertionResults) {
         testDurationMs += assertion.duration || 0
@@ -82,7 +174,12 @@ export function normalizeVitestRun({ rawFiles, module, runId, sha, dirty, repoRo
           durationMs: Number((assertion.duration || 0).toFixed(3)),
           failure:
             assertion.status === 'failed'
-              ? ((assertion.failureMessages || []).join('\n').split('\n').find((line) => line.trim()) || '').slice(0, 500)
+              ? (
+                  (assertion.failureMessages || [])
+                    .join('\n')
+                    .split('\n')
+                    .find((line) => line.trim()) || ''
+                ).slice(0, 500)
               : '',
         })
       }
@@ -118,7 +215,8 @@ export function compareTestRuns(baseTests, currentTests) {
       continue
     }
     if (previous.status !== test.status) flips.push({ test, previous })
-    if (previous.status !== 'failed' && test.status === 'failed') newFailures.push({ test, previous })
+    if (previous.status !== 'failed' && test.status === 'failed')
+      newFailures.push({ test, previous })
     if (previous.status === 'failed' && test.status !== 'failed') fixed.push({ test, previous })
     const delta = test.durationMs - previous.durationMs
     const threshold = Math.max(200, previous.durationMs * 0.2)
@@ -131,7 +229,11 @@ export function compareTestRuns(baseTests, currentTests) {
 }
 
 const fmtMs = (ms) =>
-  ms >= 60000 ? (ms / 60000).toFixed(1) + ' min' : ms >= 1000 ? (ms / 1000).toFixed(2) + ' s' : Math.round(ms) + ' ms'
+  ms >= 60000
+    ? (ms / 60000).toFixed(1) + ' min'
+    : ms >= 1000
+      ? (ms / 1000).toFixed(2) + ' s'
+      : Math.round(ms) + ' ms'
 const sum = (values) => values.reduce((a, b) => a + b, 0)
 const percentile = (values, p) => {
   if (values.length === 0) return 0
@@ -139,7 +241,11 @@ const percentile = (values, p) => {
   return sorted[Math.min(sorted.length - 1, Math.max(0, Math.ceil((p / 100) * sorted.length) - 1))]
 }
 const table = (head, rows) =>
-  ['| ' + head.join(' | ') + ' |', '|' + head.map(() => '---').join('|') + '|', ...rows.map((row) => '| ' + row.join(' | ') + ' |')].join('\n')
+  [
+    '| ' + head.join(' | ') + ' |',
+    '|' + head.map(() => '---').join('|') + '|',
+    ...rows.map((row) => '| ' + row.join(' | ') + ' |'),
+  ].join('\n')
 
 function git(args) {
   try {
@@ -150,7 +256,10 @@ function git(args) {
 }
 
 function timestamp() {
-  return new Date().toISOString().replace(/[-:]/g, '').replace(/\.\d+Z$/, 'Z')
+  return new Date()
+    .toISOString()
+    .replace(/[-:]/g, '')
+    .replace(/\.\d+Z$/, 'Z')
 }
 
 function parseFlags(argv) {
@@ -184,6 +293,25 @@ function readTimeFile(timePath) {
 }
 
 function runPhase(phase, outDir) {
+  const missing = (phase.requiredFiles ?? []).filter((file) => !fs.existsSync(file))
+  if (missing.length > 0) {
+    // 依赖不具备时不执行、也不算失败：报告里记 skipped 与原因，避免把「没配密钥」当成产品回归。
+    return Promise.resolve({
+      module: phase.module,
+      name: phase.name,
+      command: phase.command,
+      cwd: phase.cwd ? path.relative(REPO_ROOT, phase.cwd) || '.' : '.',
+      startedAt: Date.now(),
+      durationMs: 0,
+      exitCode: 0,
+      skipped: '缺少 ' + missing.join(', '),
+      reportOnly: phase.reportOnly === true,
+      userMs: 0,
+      sysMs: 0,
+      maxRssKb: 0,
+      log: null,
+    })
+  }
   const rawDir = path.join(outDir, 'raw', phase.module)
   fs.mkdirSync(rawDir, { recursive: true })
   const logName = phase.module + '-' + phase.name.replaceAll(/[^a-zA-Z0-9_-]/g, '_')
@@ -200,7 +328,12 @@ function runPhase(phase, outDir) {
           env,
           stdio: ['ignore', 'pipe', 'pipe'],
         })
-      : spawn(phase.command, { cwd: phase.cwd, env, shell: true, stdio: ['ignore', 'pipe', 'pipe'] })
+      : spawn(phase.command, {
+          cwd: phase.cwd,
+          env,
+          shell: true,
+          stdio: ['ignore', 'pipe', 'pipe'],
+        })
     child.stdout.pipe(log)
     child.stderr.pipe(log)
     child.on('error', (error) => {
@@ -217,6 +350,7 @@ function runPhase(phase, outDir) {
         startedAt,
         durationMs: Date.now() - startedAt,
         exitCode: code ?? 1,
+        reportOnly: phase.reportOnly === true,
         ...(useTime ? readTimeFile(timePath) : { userMs: 0, sysMs: 0, maxRssKb: 0 }),
         log: path.relative(outDir, logPath),
       })
@@ -225,7 +359,12 @@ function runPhase(phase, outDir) {
 }
 
 function readJsonl(file) {
-  return fs.readFileSync(file, 'utf8').trim().split('\n').filter(Boolean).map((line) => JSON.parse(line))
+  return fs
+    .readFileSync(file, 'utf8')
+    .trim()
+    .split('\n')
+    .filter(Boolean)
+    .map((line) => JSON.parse(line))
 }
 
 function readPhaseLog(outDir, phase) {
@@ -243,7 +382,12 @@ function enrichFailures(outDir, phases, tests) {
     const log = readPhaseLog(outDir, phase)
     if (!log) continue
     for (const test of tests) {
-      if (test.module !== phase.module || test.status !== 'failed' || !test.failure.startsWith('Error: STACK_TRACE_ERROR')) continue
+      if (
+        test.module !== phase.module ||
+        test.status !== 'failed' ||
+        !test.failure.startsWith('Error: STACK_TRACE_ERROR')
+      )
+        continue
       const marker = [
         'FAIL  ' + test.file + ' > ' + test.fullName,
         'FAIL  |' + test.layer + '| ' + test.file + ' > ' + test.fullName,
@@ -285,11 +429,26 @@ function writeCsv(outDir, tests) {
     const text = String(value ?? '')
     return /[",\n]/.test(text) ? '"' + text.replaceAll('"', '""') + '"' : text
   }
-  const rows = [['module', 'layer', 'file', 'area', 'suite', 'name', 'status', 'duration_ms', 'failure']]
+  const rows = [
+    ['module', 'layer', 'file', 'area', 'suite', 'name', 'status', 'duration_ms', 'failure'],
+  ]
   for (const test of tests) {
-    rows.push([test.module, test.layer, test.file, test.area, test.suite, test.name, test.status, test.durationMs, test.failure])
+    rows.push([
+      test.module,
+      test.layer,
+      test.file,
+      test.area,
+      test.suite,
+      test.name,
+      test.status,
+      test.durationMs,
+      test.failure,
+    ])
   }
-  fs.writeFileSync(path.join(outDir, 'tests.csv'), '\uFEFF' + rows.map((row) => row.map(escape).join(',')).join('\n') + '\n')
+  fs.writeFileSync(
+    path.join(outDir, 'tests.csv'),
+    '\uFEFF' + rows.map((row) => row.map(escape).join(',')).join('\n') + '\n',
+  )
 }
 
 export function buildReport({ outDir, compareDir }) {
@@ -300,9 +459,29 @@ export function buildReport({ outDir, compareDir }) {
   const totalWall = sum(phases.map((phase) => phase.durationMs))
   const lines = []
   lines.push('# 测试指标报告', '')
-  lines.push('- run: ' + meta.runId + '（' + meta.sha.slice(0, 7) + (meta.dirty ? '，工作区有未提交改动' : '') + '）')
-  lines.push('- 起止: ' + new Date(meta.startedAt).toISOString() + ' → ' + new Date(meta.finishedAt).toISOString())
-  lines.push('- 阶段墙钟合计: **' + fmtMs(totalWall) + '**；用例 ' + tests.length + ' 个；文件 ' + files.length + ' 个')
+  lines.push(
+    '- run: ' +
+      meta.runId +
+      '（' +
+      meta.sha.slice(0, 7) +
+      (meta.dirty ? '，工作区有未提交改动' : '') +
+      '）',
+  )
+  lines.push(
+    '- 起止: ' +
+      new Date(meta.startedAt).toISOString() +
+      ' → ' +
+      new Date(meta.finishedAt).toISOString(),
+  )
+  lines.push(
+    '- 阶段墙钟合计: **' +
+      fmtMs(totalWall) +
+      '**；用例 ' +
+      tests.length +
+      ' 个；文件 ' +
+      files.length +
+      ' 个',
+  )
   lines.push('')
   lines.push('## 阶段', '')
   lines.push(
@@ -311,7 +490,13 @@ export function buildReport({ outDir, compareDir }) {
       phases.map((phase) => [
         phase.module,
         phase.name,
-        phase.exitCode === 0 ? '✅' : '❌ ' + phase.exitCode,
+        phase.skipped
+          ? '⏭ skipped：' + phase.skipped
+          : phase.exitCode !== 0 && phase.reportOnly
+            ? '⚠ report-only ' + phase.exitCode
+            : phase.exitCode === 0
+              ? '✅'
+              : '❌ ' + phase.exitCode,
         fmtMs(phase.durationMs),
         ((phase.userMs + phase.sysMs) / 1000).toFixed(1) + 's',
         phase.maxRssKb > 0 ? (phase.maxRssKb / 1024).toFixed(0) + ' MB' : '—',
@@ -324,9 +509,16 @@ export function buildReport({ outDir, compareDir }) {
     table(
       ['模块', '墙钟', '用例', '失败'],
       [...new Set(phases.map((phase) => phase.module))].map((module) => {
-        const wall = sum(phases.filter((phase) => phase.module === module).map((phase) => phase.durationMs))
+        const wall = sum(
+          phases.filter((phase) => phase.module === module).map((phase) => phase.durationMs),
+        )
         const moduleTests = tests.filter((test) => test.module === module)
-        return [module, fmtMs(wall), String(moduleTests.length), String(moduleTests.filter((test) => test.status === 'failed').length)]
+        return [
+          module,
+          fmtMs(wall),
+          String(moduleTests.length),
+          String(moduleTests.filter((test) => test.status === 'failed').length),
+        ]
       }),
     ),
     '',
@@ -344,7 +536,10 @@ export function buildReport({ outDir, compareDir }) {
           String(layerTests.length),
           String(layerTests.filter((test) => test.status === 'passed').length),
           String(layerTests.filter((test) => test.status === 'failed').length),
-          String(layerTests.filter((test) => test.status !== 'passed' && test.status !== 'failed').length),
+          String(
+            layerTests.filter((test) => test.status !== 'passed' && test.status !== 'failed')
+              .length,
+          ),
         ]
       }),
     ),
@@ -352,14 +547,38 @@ export function buildReport({ outDir, compareDir }) {
   )
   lines.push('## 耗时分布与分位', '')
   const durations = tests.filter((test) => test.status === 'passed').map((test) => test.durationMs)
-  const buckets = [['<10ms', 0, 10], ['10–100ms', 10, 100], ['100–500ms', 100, 500], ['0.5–1s', 500, 1000], ['1–5s', 1000, 5000], ['≥5s', 5000, Infinity]]
-  lines.push(table(['区间', '用例'], buckets.map(([label, low, high]) => [label, String(durations.filter((value) => value >= low && value < high).length)])), '')
+  const buckets = [
+    ['<10ms', 0, 10],
+    ['10–100ms', 10, 100],
+    ['100–500ms', 100, 500],
+    ['0.5–1s', 500, 1000],
+    ['1–5s', 1000, 5000],
+    ['≥5s', 5000, Infinity],
+  ]
+  lines.push(
+    table(
+      ['区间', '用例'],
+      buckets.map(([label, low, high]) => [
+        label,
+        String(durations.filter((value) => value >= low && value < high).length),
+      ]),
+    ),
+    '',
+  )
   lines.push(
     table(
       ['模块', '用例', '总耗时', 'p50', 'p90', 'p99', 'max'],
       [...new Set(tests.map((test) => test.module))].map((module) => {
         const values = tests.filter((test) => test.module === module).map((test) => test.durationMs)
-        return [module, String(values.length), fmtMs(sum(values)), fmtMs(percentile(values, 50)), fmtMs(percentile(values, 90)), fmtMs(percentile(values, 99)), fmtMs(Math.max(...values, 0))]
+        return [
+          module,
+          String(values.length),
+          fmtMs(sum(values)),
+          fmtMs(percentile(values, 50)),
+          fmtMs(percentile(values, 90)),
+          fmtMs(percentile(values, 99)),
+          fmtMs(Math.max(...values, 0)),
+        ]
       }),
     ),
     '',
@@ -368,18 +587,29 @@ export function buildReport({ outDir, compareDir }) {
   const areas = [...new Set(tests.map((test) => test.module + '/' + (test.area || '(root)')))]
     .map((key) => {
       const [module, area] = key.split('/')
-      const areaTests = tests.filter((test) => test.module === module && (test.area || '(root)') === area)
+      const areaTests = tests.filter(
+        (test) => test.module === module && (test.area || '(root)') === area,
+      )
       const total = sum(areaTests.map((test) => test.durationMs))
       return { row: [module, area, String(areaTests.length), fmtMs(total)], total }
     })
     .sort((a, b) => b.total - a.total)
     .slice(0, 10)
-  lines.push(table(['模块', '领域', '用例', '总耗时'], areas.map((area) => area.row)), '')
+  lines.push(
+    table(
+      ['模块', '领域', '用例', '总耗时'],
+      areas.map((area) => area.row),
+    ),
+    '',
+  )
   lines.push('## 最慢文件 Top10', '')
   lines.push(
     table(
       ['模块', '文件', '用例', '用例耗时合计'],
-      [...files].sort((a, b) => b.testDurationMs - a.testDurationMs).slice(0, 10).map((file) => [file.module, file.file, String(file.cases), fmtMs(file.testDurationMs)]),
+      [...files]
+        .sort((a, b) => b.testDurationMs - a.testDurationMs)
+        .slice(0, 10)
+        .map((file) => [file.module, file.file, String(file.cases), fmtMs(file.testDurationMs)]),
     ),
     '',
   )
@@ -387,7 +617,15 @@ export function buildReport({ outDir, compareDir }) {
   lines.push(
     table(
       ['模块', '文件', '用例', '耗时'],
-      [...tests].sort((a, b) => b.durationMs - a.durationMs).slice(0, 20).map((test) => [test.module, test.file, test.fullName.slice(0, 70), fmtMs(test.durationMs)]),
+      [...tests]
+        .sort((a, b) => b.durationMs - a.durationMs)
+        .slice(0, 20)
+        .map((test) => [
+          test.module,
+          test.file,
+          test.fullName.slice(0, 70),
+          fmtMs(test.durationMs),
+        ]),
     ),
     '',
   )
@@ -395,12 +633,23 @@ export function buildReport({ outDir, compareDir }) {
   const failed = tests.filter((test) => test.status === 'failed')
   lines.push(
     failed.length > 0
-      ? table(['模块', '文件', '用例', '错误'], failed.map((test) => [test.module, test.file, test.fullName.slice(0, 60), (test.failure || '').slice(0, 120)]))
+      ? table(
+          ['模块', '文件', '用例', '错误'],
+          failed.map((test) => [
+            test.module,
+            test.file,
+            test.fullName.slice(0, 60),
+            (test.failure || '').slice(0, 120),
+          ]),
+        )
       : '无',
     '',
   )
   lines.push('## lint 诊断', '')
-  lines.push(table(['模块:阶段', 'error', 'warning', 'info', '诊断被截断'], lintSummary(outDir, phases)), '')
+  lines.push(
+    table(['模块:阶段', 'error', 'warning', 'info', '诊断被截断'], lintSummary(outDir, phases)),
+    '',
+  )
   if (compareDir) {
     const baseMeta = JSON.parse(fs.readFileSync(path.join(compareDir, 'meta.json'), 'utf8'))
     const comparison = compareTestRuns(readJsonl(path.join(compareDir, 'tests.jsonl')), tests)
@@ -425,7 +674,14 @@ export function buildReport({ outDir, compareDir }) {
       lines.push(
         table(
           ['模块', '文件', '用例', '基准 → 本次'],
-          comparison.flips.slice(0, 20).map(({ test, previous }) => [test.module, test.file, test.fullName.slice(0, 60), previous.status + ' → ' + test.status]),
+          comparison.flips
+            .slice(0, 20)
+            .map(({ test, previous }) => [
+              test.module,
+              test.file,
+              test.fullName.slice(0, 60),
+              previous.status + ' → ' + test.status,
+            ]),
         ),
         '',
       )
@@ -435,7 +691,14 @@ export function buildReport({ outDir, compareDir }) {
       lines.push(
         table(
           ['模块', '文件', '用例', '基准 → 本次'],
-          comparison.slower.slice(0, 10).map(({ test, previous }) => [test.module, test.file, test.fullName.slice(0, 60), fmtMs(previous.durationMs) + ' → ' + fmtMs(test.durationMs)]),
+          comparison.slower
+            .slice(0, 10)
+            .map(({ test, previous }) => [
+              test.module,
+              test.file,
+              test.fullName.slice(0, 60),
+              fmtMs(previous.durationMs) + ' → ' + fmtMs(test.durationMs),
+            ]),
         ),
         '',
       )
@@ -478,25 +741,52 @@ function normalizeRun(outDir, modules) {
   }
   const phases = JSON.parse(fs.readFileSync(path.join(outDir, 'phases.json'), 'utf8'))
   enrichFailures(outDir, phases, normalized.tests)
-  fs.writeFileSync(path.join(outDir, 'tests.jsonl'), normalized.tests.map((test) => JSON.stringify(test)).join('\n') + '\n')
-  fs.writeFileSync(path.join(outDir, 'files.jsonl'), normalized.files.map((file) => JSON.stringify(file)).join('\n') + '\n')
+  fs.writeFileSync(
+    path.join(outDir, 'tests.jsonl'),
+    normalized.tests.map((test) => JSON.stringify(test)).join('\n') + '\n',
+  )
+  fs.writeFileSync(
+    path.join(outDir, 'files.jsonl'),
+    normalized.files.map((file) => JSON.stringify(file)).join('\n') + '\n',
+  )
   return normalized
 }
 
 async function run(argv) {
   const flags = parseFlags(argv)
-  const requested = flags.modules ? String(flags.modules).split(',').map((value) => value.trim()).filter(Boolean) : MODULES
+  const requested = flags.modules
+    ? String(flags.modules)
+        .split(',')
+        .map((value) => value.trim())
+        .filter(Boolean)
+    : MODULES
   for (const module of requested) {
-    if (!MODULES.includes(module)) throw new Error('unknown module: ' + module + ' (expected: ' + MODULES.join(', ') + ')')
+    if (!MODULES.includes(module))
+      throw new Error('unknown module: ' + module + ' (expected: ' + MODULES.join(', ') + ')')
   }
-  if (requested.includes('server') && (!process.env.PG_DATABASE_URL || !process.env.PG_APP_DATABASE_URL)) {
-    throw new Error('server tests require PG_DATABASE_URL and PG_APP_DATABASE_URL (source the local PostgreSQL credential first)')
+  if (
+    requested.includes('server') &&
+    (!process.env.PG_DATABASE_URL || !process.env.PG_APP_DATABASE_URL)
+  ) {
+    throw new Error(
+      'server tests require PG_DATABASE_URL and PG_APP_DATABASE_URL (source the local PostgreSQL credential first)',
+    )
   }
   const sha = git(['rev-parse', 'HEAD']) || 'unknown'
   const dirty = git(['status', '--porcelain']) !== ''
-  const outDir = path.resolve(REPO_ROOT, flags.out ? String(flags.out) : path.join('tmp', 'test-metrics', timestamp() + '-' + sha.slice(0, 7)))
+  const outDir = path.resolve(
+    REPO_ROOT,
+    flags.out
+      ? String(flags.out)
+      : path.join('tmp', 'test-metrics', timestamp() + '-' + sha.slice(0, 7)),
+  )
   fs.mkdirSync(outDir, { recursive: true })
-  const plan = requested.flatMap((module) => (module === 'deploy' ? DEPLOY_PHASES : readModulePhases(module)))
+  const plan = [
+    ...requested.flatMap((module) =>
+      module === 'deploy' ? DEPLOY_PHASES : readModulePhases(module),
+    ),
+    ...(flags.nightly ? NIGHTLY_PHASES.filter((phase) => requested.includes(phase.module)) : []),
+  ]
   const meta = {
     runId: path.basename(outDir),
     sha,
@@ -520,21 +810,52 @@ async function run(argv) {
   fs.writeFileSync(path.join(outDir, 'meta.json'), JSON.stringify(meta, null, 2))
   const completed = []
   for (const phase of plan) {
-    process.stdout.write('[' + new Date().toISOString().slice(11, 19) + '] ' + phase.module + ':' + phase.name + ' ... ')
-    const record = await runPhase({ ...phase, cwd: phase.cwd ? path.resolve(REPO_ROOT, phase.cwd) : REPO_ROOT }, outDir)
+    process.stdout.write(
+      '[' +
+        new Date().toISOString().slice(11, 19) +
+        '] ' +
+        phase.module +
+        ':' +
+        phase.name +
+        ' ... ',
+    )
+    const record = await runPhase(
+      { ...phase, cwd: phase.cwd ? path.resolve(REPO_ROOT, phase.cwd) : REPO_ROOT },
+      outDir,
+    )
     completed.push(record)
     fs.writeFileSync(path.join(outDir, 'phases.json'), JSON.stringify(completed, null, 2))
-    console.log((record.exitCode === 0 ? 'ok' : 'FAIL ' + record.exitCode) + ' ' + fmtMs(record.durationMs))
+    console.log(
+      record.skipped
+        ? 'skipped（' + record.skipped + '）'
+        : record.exitCode !== 0 && record.reportOnly
+          ? 'report-only FAIL ' + record.exitCode + ' ' + fmtMs(record.durationMs)
+          : (record.exitCode === 0 ? 'ok' : 'FAIL ' + record.exitCode) +
+            ' ' +
+            fmtMs(record.durationMs),
+    )
   }
   meta.finishedAt = Date.now()
   fs.writeFileSync(path.join(outDir, 'meta.json'), JSON.stringify(meta, null, 2))
   const normalized = normalizeRun(outDir, requested)
   buildReport({ outDir })
   const failedTests = normalized.tests.filter((test) => test.status === 'failed').length
-  const failedPhases = completed.filter((phase) => phase.exitCode !== 0).length
+  // report-only 阶段的失败只进报告，不阻断门禁（真实模型 e2e 依赖外部 provider，抖动不代表产品回归）。
+  const failedPhases = completed.filter(
+    (phase) => phase.exitCode !== 0 && phase.reportOnly !== true,
+  ).length
   console.log('')
   console.log('run dir: ' + outDir)
-  console.log('tests ' + normalized.tests.length + ', files ' + normalized.files.length + ', failed tests ' + failedTests + ', failed phases ' + failedPhases)
+  console.log(
+    'tests ' +
+      normalized.tests.length +
+      ', files ' +
+      normalized.files.length +
+      ', failed tests ' +
+      failedTests +
+      ', failed phases ' +
+      failedPhases,
+  )
   return failedPhases > 0 ? 1 : 0
 }
 
@@ -546,8 +867,22 @@ function report(argv) {
   buildReport({ outDir, compareDir })
   console.log('report: ' + path.join(outDir, 'report.md'))
   if (compareDir) {
-    const comparison = compareTestRuns(readJsonl(path.join(compareDir, 'tests.jsonl')), readJsonl(path.join(outDir, 'tests.jsonl')))
-    console.log('flips ' + comparison.flips.length + ', new failures ' + comparison.newFailures.length + ', fixed ' + comparison.fixed.length + ', slower ' + comparison.slower.length + ', faster ' + comparison.faster.length)
+    const comparison = compareTestRuns(
+      readJsonl(path.join(compareDir, 'tests.jsonl')),
+      readJsonl(path.join(outDir, 'tests.jsonl')),
+    )
+    console.log(
+      'flips ' +
+        comparison.flips.length +
+        ', new failures ' +
+        comparison.newFailures.length +
+        ', fixed ' +
+        comparison.fixed.length +
+        ', slower ' +
+        comparison.slower.length +
+        ', faster ' +
+        comparison.faster.length,
+    )
   }
   return 0
 }
@@ -556,12 +891,15 @@ export async function main(argv) {
   const [command, ...rest] = argv
   if (command === 'run') return run(rest)
   if (command === 'report') return report(rest)
-  console.log('usage: node deploy/test-metrics.mjs run [--modules daemon,server,webapp,deploy] [--out DIR]')
+  console.log(
+    'usage: node deploy/test-metrics.mjs run [--modules daemon,server,webapp,deploy] [--out DIR] [--nightly]',
+  )
   console.log('       node deploy/test-metrics.mjs report --run DIR [--compare DIR]')
   return command === undefined || command === '--help' || command === '-h' ? 0 : 2
 }
 
-const invokedDirectly = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)
+const invokedDirectly =
+  process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)
 if (invokedDirectly) {
   main(process.argv.slice(2)).then(
     (code) => {

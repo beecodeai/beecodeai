@@ -90,6 +90,9 @@ try {
       'tests/e2e/dsh-run-code.spec.ts',
       'tests/e2e/pi-file-tools.spec.ts',
       'tests/e2e/markdown-typography.spec.ts',
+      'tests/e2e/circuit-breaker-notice.spec.ts',
+      'tests/e2e/pr-computer-selection.spec.ts',
+      'tests/e2e/pr-merge-status.spec.ts',
       ...process.argv.slice(2),
     ],
     {

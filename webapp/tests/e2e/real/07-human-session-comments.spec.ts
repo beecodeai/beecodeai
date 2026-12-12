@@ -126,7 +126,12 @@ async function createTask(
     )
   }
   return ok<{ id: number }>(
-    await post(request, 'task/create', { repoId: repo.id, title: `${runPrefix} ${suffix}` }, token),
+    await post(
+      request,
+      'task/create',
+      { repoId: repo.id, title: `${runPrefix} ${suffix}`, timezone: 'UTC' },
+      token,
+    ),
     'task/create',
   )
 }

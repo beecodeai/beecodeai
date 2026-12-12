@@ -5,6 +5,9 @@ import { join } from 'node:path'
 
 const tempRoot = await mkdtemp(join(tmpdir(), 'dsh-accept-verify-'))
 process.env.BEECODEAI_DIR = tempRoot
+// dsh 的会话落在 $DSH_HOME/sessions，跨进程持久化：不隔离的话固定 sessionId 第二次跑会撞
+// already exists，也会在跑测的机器上留会话。指到本轮临时目录，随 tempRoot 一起删除。
+process.env.DSH_HOME = join(tempRoot, 'dsh-home')
 
 const providerEnv = {
   ANTHROPIC_AUTH_TOKEN: 'dummy-token',

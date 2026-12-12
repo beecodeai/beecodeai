@@ -84,6 +84,17 @@ export async function createTeam(request: APIRequestContext, label: string) {
   })
 }
 
+/**
+ * 打开新建任务弹层。建任务已从独立路由 /home/tasks/create 改成 /home 上的弹层
+ * （旧路由现在重定向回 /home），用例必须从入口打开，不能直接 goto。
+ */
+export async function openCreateTaskDialog(page: Page) {
+  await page.goto('/home')
+  await page.getByRole('button', { name: '新建任务 (C)' }).click()
+  // 弹层用 FullscreenSheet 渲染，等表单输入框比等 role=dialog 稳定。
+  await expect(page.getByPlaceholder('输入任务标题...')).toBeVisible()
+}
+
 /** 建任务页按团队选：目标团队在平铺胶囊里直接点，否则从「更多…」进团队选择器。 */
 export async function selectTaskTeam(page: Page, teamName: string) {
   const chip = page.getByRole('button', { name: teamName, exact: true })

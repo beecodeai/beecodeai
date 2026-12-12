@@ -4,6 +4,7 @@ import {
   currentHumanUserId,
   expect,
   expectMutation,
+  openCreateTaskDialog,
   postRpc,
   runPrefix,
   selectTaskTeam,
@@ -78,7 +79,7 @@ test('Comment, Workflow and Collection UI mutations read back from the real Serv
   // 创建后落到新代码库的编辑页
   await expect(page).toHaveURL(new RegExp('/repos/' + repoId + '$'))
 
-  await page.goto('/home/tasks/create')
+  await openCreateTaskDialog(page)
   // 建任务页只平铺当前团队的库：先切到目标团队，库才可选
   await selectTaskTeam(page, team.name)
   const repoPill = page.getByRole('button', { name: repoName, exact: true })

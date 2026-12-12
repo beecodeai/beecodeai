@@ -3,6 +3,7 @@ import {
   createTeam,
   expect,
   expectMutation,
+  openCreateTaskDialog,
   postRpc,
   runPrefix,
   selectTaskTeam,
@@ -149,7 +150,7 @@ test('Repo and Task UI mutations read back from the real Server', async ({ page,
   expect(Number.isSafeInteger(taskRepoId) && taskRepoId > 0).toBe(true)
   await expect(page).toHaveURL(new RegExp('/repos/' + taskRepoId + '$'))
 
-  await page.goto('/home/tasks/create')
+  await openCreateTaskDialog(page)
   // 建任务页只平铺当前团队的库：先切到目标团队，库才可选
   await selectTaskTeam(page, team.name)
   const taskRepoPill = page.getByRole('button', { name: taskRepoName, exact: true })

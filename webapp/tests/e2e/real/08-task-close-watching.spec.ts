@@ -3,6 +3,7 @@ import {
   createTeam,
   expect,
   expectMutation,
+  openCreateTaskDialog,
   postRpc,
   rpc,
   runPrefix,
@@ -27,7 +28,7 @@ test('closing a watched Task keeps the watch toggle on without a refresh', async
     localPath: `/tmp/${runPrefix}-watch-repo`,
   })
 
-  await page.goto('/home/tasks/create')
+  await openCreateTaskDialog(page)
   // 建任务页只平铺当前团队的库：先切到目标团队，库才可选
   await selectTaskTeam(page, team.name)
   const repoPill = page.getByRole('button', { name: repoName, exact: true })

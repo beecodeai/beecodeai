@@ -1,4 +1,6 @@
+import { execFileSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
 import { analyzeDocument, formatMarkdownIssues, lintMarkdown } from '../../src/markdown-lint.js'
 
@@ -214,7 +216,6 @@ describe('markdown-lint 规则', () => {
 
 describe('与前端契约一致', () => {
   it('链接/图片协议白名单与 webapp markdown-url 一致', async () => {
-    const webapp = await import('../../../webapp/src/components/markdown/markdown-url.js')
     const samples = [
       'https://example.com',
       'http://example.com',
@@ -227,9 +228,34 @@ describe('与前端契约一致', () => {
       'data:image/png;base64,AAAA',
       'javascript:alert(1)',
     ]
-    for (const url of samples) {
-      const linkAllowed = webapp.transformMarkdownUrl(url) !== ''
-      const imageAllowed = webapp.isAllowedImageSrc(url)
+    // webapp 的 URL 过滤属主是 webapp；跨模块只走子进程（不 import），Node 26 直接执行它的 .ts 源码。
+    const webappPolicy = (urls: string[]) =>
+      JSON.parse(
+        execFileSync(
+          process.execPath,
+          [
+            '--input-type=module',
+            '-e',
+            [
+              'const m = await import(process.argv[1])',
+              'const urls = JSON.parse(process.argv[2])',
+              'console.log(JSON.stringify(urls.map((url) => ({',
+              '  link: m.transformMarkdownUrl(url) !== "",',
+              '  image: m.isAllowedImageSrc(url),',
+              '}))))',
+            ].join('\n'),
+            fileURLToPath(
+              new URL('../../../webapp/src/components/markdown/markdown-url.ts', import.meta.url),
+            ),
+            JSON.stringify(urls),
+          ],
+          { encoding: 'utf8' },
+        ),
+      ) as { link: boolean; image: boolean }[]
+    const policy = webappPolicy(samples)
+    for (const [index, url] of samples.entries()) {
+      const linkAllowed = policy[index]!.link
+      const imageAllowed = policy[index]!.image
       const content = linkAllowed ? '[x](' + url + ')' : '[x](' + url + ')'
       const issues = await lintMarkdown(content)
       const linkReported = issues.some((issue) => issue.message.includes('链接地址'))

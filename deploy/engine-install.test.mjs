@@ -1,13 +1,22 @@
 import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import test from 'node:test'
-import {
-  ENGINE_INSTALL_CATALOG,
-} from '../daemon/src/runtime/engine-install-catalog.js'
+import { fileURLToPath } from 'node:url'
 import {
   GENERATED_PATH,
   renderEngineInstallShell,
 } from './provision/generate-engine-install.mjs'
+
+// 目录清单的属主是 daemon；跨模块只走子进程 CLI（不 import）。
+const ENGINE_INSTALL_CATALOG = JSON.parse(
+  execFileSync(
+    process.execPath,
+    [join(fileURLToPath(new URL('..', import.meta.url)), 'daemon/scripts/print-runtime-catalog.mjs')],
+    { encoding: 'utf8' },
+  ),
+).catalog
 
 test('provision install commands stay generated from the daemon catalog', () => {
   const actual = readFileSync(GENERATED_PATH, 'utf8')

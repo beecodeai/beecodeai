@@ -2,7 +2,21 @@ import assert from 'node:assert/strict'
 import { execFileSync, spawn, spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import test from 'node:test'
-import { checkApkRuntimeAssets } from '../webapp/scripts/check-apk-runtime-assets.mjs'
+import { fileURLToPath } from 'node:url'
+// APK 资产检查器在 webapp；跨模块只走子进程 CLI（不 import）。
+const checkApkRuntimeAssetsScript = fileURLToPath(
+  new URL('../webapp/scripts/check-apk-runtime-assets.mjs', import.meta.url),
+)
+function checkApkRuntimeAssets(apkPath) {
+  // 缺条目时脚本按 CLI 语义退出 1，但 stdout 仍是完整结果，这里只看结果不看退出码。
+  const result = spawnSync(
+    process.execPath,
+    [checkApkRuntimeAssetsScript, '--json', apkPath],
+    { encoding: 'utf8' },
+  )
+  const parsed = JSON.parse(result.stdout)
+  return { checked: parsed.checked, missing: parsed.missing }
+}
 import { chmodSync, copyFileSync, cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import { expandSymlinks } from './android-runtime/pack-bootstrap.mjs'
 import { tmpdir } from 'node:os'

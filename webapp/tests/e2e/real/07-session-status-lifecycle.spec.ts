@@ -221,6 +221,7 @@ test('real LLM Session lifecycle keeps reusable identity and exposes failures', 
       repoId: repo.id,
       title: `${runPrefix} Session lifecycle`,
       description: 'Real LLM and Session status acceptance',
+      timezone: 'UTC',
     })
     const sessions = () =>
       rpc<{ items: SessionRow[] }>(request, 'session/list', { taskId: task.id })

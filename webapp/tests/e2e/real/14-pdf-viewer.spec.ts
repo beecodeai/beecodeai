@@ -127,6 +127,7 @@ test('PDF 内嵌预览走官方 viewer：跨域取数、不回退 demo、无 doc
   const task = await rpc<{ id: number }>(request, 'task/create', {
     repoId: repo.id,
     title: `${runPrefix} PDF 内嵌预览`,
+    timezone: 'UTC',
   })
   await rpc(request, 'comment/create', {
     taskId: task.id,

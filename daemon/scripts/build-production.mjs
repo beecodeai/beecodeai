@@ -3,7 +3,12 @@ import { createHash } from 'node:crypto'
 import { chmodSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { basename, dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { readBunVersion } from '../../deploy/tool-versions.mjs'
+
+// 版本唯一来源是仓库根的 .mise.toml，读取器在 deploy；跨模块只走 CLI（不 import）。
+const readBunVersion = (repoRoot) =>
+  execFileSync(process.execPath, [join(repoRoot, 'deploy/tool-versions.mjs'), '--print', 'bun'], {
+    encoding: 'utf8',
+  }).trim()
 
 const daemonRoot = dirname(dirname(fileURLToPath(import.meta.url)))
 const repositoryRoot = dirname(daemonRoot)

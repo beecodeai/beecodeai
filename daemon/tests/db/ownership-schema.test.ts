@@ -85,6 +85,7 @@ describe('daemon ownership database allowlist', () => {
         pk: 0,
         dflt_value: '0',
       }),
+      expect.objectContaining({ name: 'sessionCreatedAt', type: 'INTEGER', notnull: 0, pk: 0 }),
     ])
   })
 
@@ -131,7 +132,7 @@ describe('daemon ownership database allowlist', () => {
   ])('atomically rejects checkpoint DDL with %s', (_case, ddl) => {
     createFixture((sqlite) => {
       sqlite.exec(
-        `CREATE TABLE __drizzle_migrations (id INTEGER PRIMARY KEY AUTOINCREMENT, hash TEXT NOT NULL, createdAt INTEGER NOT NULL); INSERT INTO __drizzle_migrations(hash, createdAt) VALUES ('old', 99); ${ddl}`,
+        `CREATE TABLE __drizzle_migrations (id INTEGER PRIMARY KEY AUTOINCREMENT, hash TEXT NOT NULL, createdAt INTEGER NOT NULL); INSERT INTO __drizzle_migrations(hash, createdAt) VALUES ('${database.MIGRATION_HASHES[0]}', 99); ${ddl}`,
       )
     })
     const before = inspectFixture()

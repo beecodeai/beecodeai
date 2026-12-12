@@ -1,9 +1,30 @@
+import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { lstatSync, readdirSync, readFileSync, readlinkSync, writeFileSync } from 'node:fs'
-import { join } from 'node:path'
+import {
+  existsSync,
+  lstatSync,
+  readdirSync,
+  readFileSync,
+  readlinkSync,
+  writeFileSync,
+} from 'node:fs'
+import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-import { debVersion } from '../../deploy/android-runtime/build-lock.mjs'
+// 锁文件解析器在 deploy；跨模块只走 CLI（不 import）。
+// 从当前目录向上找仓库根：单测会把本模块加载进非 file: 的 import.meta.url 环境，不能用模块 URL 定位。
+function buildLockCli() {
+  for (let dir = process.cwd(); ; dir = dirname(dir)) {
+    const candidate = join(dir, 'deploy/android-runtime/build-lock.mjs')
+    if (existsSync(candidate)) return candidate
+    if (dirname(dir) === dir) throw new Error('找不到 deploy/android-runtime/build-lock.mjs')
+  }
+}
+function debVersion(file) {
+  return execFileSync(process.execPath, [buildLockCli(), '--deb-version', file], {
+    encoding: 'utf8',
+  }).trim()
+}
 
 /** 默认的 lock 位置；单测环境 import.meta.url 不是 file: 时会显式传 lockPath。 */
 function defaultLockPath() {
