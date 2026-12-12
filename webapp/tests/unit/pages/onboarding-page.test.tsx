@@ -1,6 +1,7 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter } from 'react-router'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { SdkError } from '@/lib/sdk/errors'
 import { firstComment } from '@/pages/onboarding/first-comment'
 import { shouldShowOnboarding } from '@/pages/onboarding/first-run'
 import {
@@ -762,5 +763,115 @@ describe('OnboardingPage', () => {
       timeout: 5000,
     })
     expect(mockClient.comment.create).toHaveBeenCalledWith({ taskId: 99, ...firstComment(7) })
+  })
+})
+
+describe('OnboardingPage 主机版首跑等待接入器', () => {
+  beforeEach(() => {
+    vi.resetAllMocks()
+    resetHostOnboardingDraft()
+    resetHostOnboardingRun()
+    hostState.enabled = true
+    seedStores()
+    mockClient.agent.list.mockResolvedValue([])
+    mockClient.task.listPage.mockResolvedValue({ items: [], total: 0 })
+    mockClient.agent.modelOptions.mockResolvedValue({
+      modelApis: ['anthropic.messages', 'openai.chat'],
+      defaultModelApi: 'anthropic.messages',
+      providerRecommendations: [],
+      reasoningEfforts: [null],
+    })
+  })
+
+  function offlineError() {
+    return new SdkError('Daemon is unreachable', 503, 'ComputerOffline')
+  }
+
+  it('宽限内只显示加载态，5 秒后才显示中性离线态', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    try {
+      mockClient.computer.runtimeInfo.mockRejectedValue(offlineError())
+      renderPage()
+
+      await screen.findByText('正在检测接入器…')
+      // 宽限内：不出现原始英文、错误码，也不出现中性态
+      expect(screen.queryByText(/Daemon is unreachable/)).toBeNull()
+      expect(screen.queryByText(/错误码/)).toBeNull()
+      expect(screen.queryByText('接入器还没连上服务器')).toBeNull()
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(5_000)
+      })
+      expect(screen.getByText('接入器还没连上服务器')).toBeTruthy()
+      expect(screen.getByText('去「我的 → 本机」查看接入器状态')).toBeTruthy()
+      expect(screen.getByRole('button', { name: '重新检测' })).toBeTruthy()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('宽限内接入成功直接进配置页，全程不出现中性态/错误', async () => {
+    mockClient.computer.runtimeInfo
+      .mockRejectedValueOnce(offlineError())
+      .mockResolvedValue({ items: [runtimeItem('pi')] })
+    renderPage()
+
+    await screen.findByText('正在检测接入器…')
+    // computer.updated：reachability 变 online，触发 effect 重读
+    act(() => {
+      useComputerStore.setState({
+        computers: [
+          {
+            id: 1,
+            name: '管理员电脑',
+            deletedAt: null,
+            reachability: 'online',
+          } as never,
+        ],
+      })
+    })
+
+    await screen.findByLabelText('模型 ID')
+    expect(screen.queryByText('接入器还没连上服务器')).toBeNull()
+    expect(screen.queryByText(/Daemon is unreachable/)).toBeNull()
+  })
+
+  it('离线后手动重新检测立即反馈，不再等 5 秒', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    try {
+      mockClient.computer.runtimeInfo.mockRejectedValue(offlineError())
+      renderPage()
+      await screen.findByText('正在检测接入器…')
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(5_000)
+      })
+      expect(screen.getByText('接入器还没连上服务器')).toBeTruthy()
+
+      fireEvent.click(screen.getByRole('button', { name: '重新检测' }))
+      // 手动重试不启用宽限：同样的失败马上回到中性态，不用再等 5 秒
+      await screen.findByText('接入器还没连上服务器')
+      expect(screen.queryByText('正在检测接入器…')).toBeNull()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('标准版首跑不进入宽限，保持原有错误态', async () => {
+    hostState.enabled = false
+    mockClient.computer.runtimeInfo.mockRejectedValue(offlineError())
+    renderPage()
+
+    await screen.findByText('读不到这台电脑上的引擎配置')
+    expect(screen.queryByText('正在检测接入器…')).toBeNull()
+    expect(screen.queryByText('接入器还没连上服务器')).toBeNull()
+  })
+
+  it('主机版非离线错误保持原有错误展示', async () => {
+    mockClient.computer.runtimeInfo.mockRejectedValue(new Error('boom'))
+    renderPage()
+
+    await screen.findByText('boom')
+    expect(screen.queryByText('正在检测接入器…')).toBeNull()
+    expect(screen.queryByText('接入器还没连上服务器')).toBeNull()
   })
 })

@@ -24,7 +24,7 @@ import {
   resetHostOnboardingRun,
   useHostOnboardingRun,
 } from './host-onboarding-draft'
-import { useEngineRows } from './use-engine-rows'
+import { OFFLINE_GRACE_MS, useEngineRows } from './use-engine-rows'
 import { useModelForm } from './use-model-form'
 import { useOnboardingRun } from './use-onboarding-run'
 
@@ -60,8 +60,20 @@ export function OnboardingPage({ className }: { className?: string }) {
   const hostRunStatus = hostRun.status
 
   const computer = useMemo(() => pickComputer(computers), [computers])
-  const eng = useEngineRows({ computer, computersLoaded })
-  const { engines, enginesError, setEngines, loadEngines, hostOpenedRef } = eng
+  const eng = useEngineRows({
+    computer,
+    computersLoaded,
+    offlineGraceMs: host ? OFFLINE_GRACE_MS : 0,
+  })
+  const {
+    engines,
+    enginesError,
+    enginesLoading,
+    enginesOffline,
+    setEngines,
+    loadEngines,
+    hostOpenedRef,
+  } = eng
   const hostRow = useMemo(
     () => (host ? engines?.find((row) => row.type === 'pi') : undefined),
     [host, engines],
@@ -236,14 +248,14 @@ export function OnboardingPage({ className }: { className?: string }) {
         return
       }
       if (hostUnavailable) {
-        if (computer) void loadEngines(computer)
+        if (computer) void loadEngines(computer, { grace: false })
         return
       }
       if (hostRow) {
         void runRow(hostRow, configOptions)
         return
       }
-      if (computer) void loadEngines(computer)
+      if (computer) void loadEngines(computer, { grace: false })
       else void fetchComputers()
     }
     return (
@@ -282,6 +294,8 @@ export function OnboardingPage({ className }: { className?: string }) {
               (computersLoaded && !computer ? '还没有连接电脑' : '')
             }
             unavailable={hostUnavailable}
+            loading={enginesLoading}
+            offline={enginesOffline}
             onRetry={retryHost}
           />
         )}
