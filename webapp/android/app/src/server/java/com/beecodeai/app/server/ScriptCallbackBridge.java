@@ -6,8 +6,10 @@ import android.util.Log;
 import com.android.dx.stock.ProxyBuilder;
 
 import java.io.File;
+import java.lang.reflect.Constructor;
 import java.lang.reflect.InvocationHandler;
 import java.lang.reflect.Method;
+import java.lang.reflect.Modifier;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 
@@ -37,6 +39,7 @@ public final class ScriptCallbackBridge {
     public Object create(Class<?> type, String tag) {
         if (type == null) throw new IllegalArgumentException("type == null");
         final String eventTag = tag == null || tag.isEmpty() ? type.getSimpleName() : tag;
+        requireNoArgConstructor(type);
         InvocationHandler handler = new InvocationHandler() {
             @Override
             public Object invoke(Object proxy, Method method, Object[] args) {
@@ -82,6 +85,25 @@ public final class ScriptCallbackBridge {
 
     public void close() {
         queue.clear();
+    }
+
+    /**
+     * 生成前校验无参构造：ProxyBuilder.build() 先写 dex 并把类形状记进进程缓存，
+     * 取构造器失败时类已经留在常驻的 :script 里，后面同一类的 raw 生成只能沿用这个形状。
+     */
+    static void requireNoArgConstructor(Class<?> type) {
+        Constructor<?> constructor;
+        try {
+            constructor = type.getDeclaredConstructor();
+        } catch (NoSuchMethodException missing) {
+            throw new IllegalArgumentException("类型 " + type.getName()
+                    + " 没有无参构造，callbacks.create 只能生成无参构造的类；需要构造参数时改用 ProxyBuilder", missing);
+        }
+        int modifiers = constructor.getModifiers();
+        if (!Modifier.isPublic(modifiers) && !Modifier.isProtected(modifiers)) {
+            throw new IllegalArgumentException("类型 " + type.getName()
+                    + " 的无参构造不是 public/protected，生成的子类无法调用；改用宿主封装或换可继承的类型");
+        }
     }
 
     private static Object defaultValue(Class<?> type) {

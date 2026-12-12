@@ -54,13 +54,13 @@ Android 10-13 会退出 4，提示需要 Android 14 及以上；不要在低版�
 | cwd | 你运行 beanshell 时所在的工作目录（CLI process.cwd()） |
 | Thread.sleep(ms) | 休眠 |
 | print(...) | 写到 stdout |
-| callbacks | 方案 B 回调桥：callbacks.create(Class, tag)、callbacks.poll(ms)、callbacks.close() |
+| callbacks | 队列回调桥：callbacks.create(Class, tag)、callbacks.poll(ms)、callbacks.close()；需要构造参数/方法筛选时用 ProxyBuilder（见下） |
 | accessibility | AIDL 代理，直接是 Android 原语：getServiceInfo()/getWindows()/getRootInActiveWindow()/getParent(node)/getChild(node,i)/refresh(node)/findAccessibilityNodeInfosByText(root,text)/findAccessibilityNodeInfosByViewId(root,viewId)/getRootInWindow(window)/getChildWindow(window,i)/getParentWindow(window)/performAction(node,action,Bundle)/performGlobalAction(action)/dispatchGesture(GestureDescription)/takeScreenshot() |
 | activity | ActivityBridge：startForResult(Intent, timeoutMs) → Bundle；宿主 ResultReceiver 回调，用于权限/剪贴板读 |
 
 - import android.*、java.*、org.json.* 等公开类。
 - 不能定义新类、不能用 lambda；匿名接口实现可以。
-- 抽象类回调（ScanCallback/BluetoothGattCallback 等）不能直接 new；用 callbacks.create 生成。
+- 抽象类回调（ScanCallback/BluetoothGattCallback 等）不能直接 new；用 callbacks.create 生成，需要构造参数/方法筛选时用 ProxyBuilder（见下）。
 - 不要调隐藏 API。
 - 脚本线程不是主线程；需要 Looper 的 API 自己 Looper.prepare()。
 - 文件用 new File(cwd, ...) 或绝对路径；new File("x") 不跟 cwd 走。
@@ -205,6 +205,38 @@ callbacks.close();
 - 脚本线程 poll；不要在回调线程直接跑脚本。
 - GATT 同理：class 用 android.bluetooth.BluetoothGattCallback；连接后 poll onConnectionStateChange/onCharacteristicChanged。
 - 权限：蓝牙 legacy + 位置（target 28）。先用 context.checkSelfPermission(ACCESS_FINE_LOCATION) 检查；denied 时用 `activity.startForResult(PermissionActivity)`/系统设置处理；startScan 在 Android 15/target 28 可能不抛异常，只是无结果/超时，startDiscovery 返回 false；不要假定 SecurityException。App 不做权限 UI。
+
+## 需要构造参数 / 方法筛选：直接用 ProxyBuilder
+
+`callbacks` 只服务「无参构造 + 回调入队 + 脚本线程 poll」。需要构造参数、只拦某些方法、拿真实返回值时，直接用 APK 里的 DexMaker（2.28.6）：
+
+~~~java
+import com.android.dx.stock.ProxyBuilder;
+import java.lang.reflect.InvocationHandler;
+import java.lang.reflect.Method;
+
+h = new InvocationHandler() {
+    public Object invoke(Object proxy, Method method, Object[] args) { return null; }
+};
+onReceive = android.os.ResultReceiver.class.getDeclaredMethod("onReceiveResult", int.class, android.os.Bundle.class);
+rr = (android.os.ResultReceiver) ProxyBuilder.forClass(android.os.ResultReceiver.class)
+    .handler(h)
+    .onlyMethods(new Method[]{onReceive})
+    .constructorArgTypes(new Class[]{android.os.Handler.class})
+    .constructorArgValues(new Object[]{new android.os.Handler(android.os.Looper.getMainLooper())})
+    .dexCache(context.getCodeCacheDir())
+    .build();
+print(rr.getClass().getName());
+~~~
+
+- **线程**：handler 在调用方线程同步执行；BLE 这类异步回调在 Binder 线程。handler 里只入队，不 print、不跑脚本逻辑、不碰共享变量，回到脚本线程再处理。
+- **构造器先确认再 build**：`callbacks.create` 生成前会校验无参构造；raw 没有这层保护——参数写错会先生成类再报错，类就留在常驻的 :script 里。
+- **形状缓存**：同一个类在进程内第一次生成的形状为准。`onlyMethods`/`callSuper` 要用没代理过的类；一次失败会污染到进程重启。
+- **返回值**：handler 必须按方法声明的类型返回（`int` 方法返回非 Integer 会 ClassCastException）。不要 `print("x=" + proxy)`，那会走 handler 的 `toString`。
+- **并发**：多个 `beanshell run` 不要同时对同一个类 raw 生成；并发场景用 `callbacks`（有静态锁）。
+- **接口**：不要用 ProxyBuilder，直接匿名实现（走 java.lang.reflect.Proxy）。
+- **能做**：抽象类子类、指定构造参数、只拦部分方法、`callSuper` 回父实现。
+- **不能做**：final 类/方法（VerifyError）、private 构造（IllegalAccessError）、接口、生成的 Parcelable 跨进程（对端按类名找不到这个类）、隐藏类（实测到的都是 final 或没有 public 构造）。
 
 ## 例子
 
