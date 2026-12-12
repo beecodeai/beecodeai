@@ -2,6 +2,7 @@ import { renderGuardWrappers } from '../../services/real-bin'
 import {
   buildSessionEnvironment,
   installSessionEnvironment,
+  withAgentShellPrefix,
   withLoopbackNoProxy,
 } from '../../services/session-environment'
 import { runWorkerInitialization } from '../../services/worker-initialization'
@@ -50,11 +51,13 @@ export async function loadWorkerSession(
     }),
   )
   installSessionEnvironment(process.env, runtimeEnv)
+  // 引擎进程 env：Agent 的 shell 由引擎派生，$PREFIX 必须是用户前缀；Worker 自身仍用核心前缀。
+  const engineEnv = withAgentShellPrefix(runtimeEnv)
   const warnings: string[] = []
   if (config.initialization) {
     const warning = await runWorkerInitialization(config.initialization)
     if (warning) warnings.push(warning)
   }
-  const runtime = await definition.load({ ...config, runtimeEnv })
+  const runtime = await definition.load({ ...config, runtimeEnv: engineEnv })
   return { runtime, warnings }
 }

@@ -69,6 +69,27 @@ export function withLoopbackNoProxy(env: Record<string, string>): Record<string,
   }
 }
 
+/**
+ * 交给引擎进程的会话环境：Android 上把 `PREFIX` 指向用户前缀。
+ *
+ * Agent 的 shell 由引擎进程派生，引擎进程的 `PREFIX` 就是 Agent 看到的 `$PREFIX`。
+ * Worker 自己是随包核心程序，exec 时兼容层按目标把 `PREFIX` 改回核心，所以引擎默认拿到
+ * 核心前缀——Agent 写 `$PREFIX/bin/...` 会落进升级时整棵替换的核心运行时。
+ *
+ * 这里只改「交给引擎的那份」：Worker 自身 `process.env` 保持核心（引擎发现依赖它）。
+ * 外部引擎（glibc 等）的 proot 原样透传 env，Agent 写 `$PREFIX` 落到用户前缀；核心引擎
+ * （如 Pi）exec 时仍会被兼容层改回核心，行为不变。`BEE_TERMUX_USER_PREFIX` 不在兼容层
+ * 的改写名单里，能一路带到引擎。
+ */
+export function withAgentShellPrefix(
+  env: Record<string, string>,
+  platform: NodeJS.Platform = process.platform,
+  userPrefix: string | undefined = env.BEE_TERMUX_USER_PREFIX,
+): Record<string, string> {
+  if (platform !== 'android' || !userPrefix) return env
+  return { ...env, PREFIX: userPrefix }
+}
+
 export function installSessionEnvironment(
   target: NodeJS.ProcessEnv,
   sessionEnv: Readonly<Record<string, string>>,

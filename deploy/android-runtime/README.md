@@ -231,8 +231,12 @@ APK 内置 Termux 官方 bootstrap（版本由 `packages.lock.json` 里那条官
 - **镜像**：首次解包后把 `sources.list` 固定到 bootstrap 自带镜像条目里的 `MAIN`（当前 `mirrors.aliyun.com`；
   各镜像路径格式不同，不手拼），并注入 `TERMUX_PKG_NO_MIRROR_SELECT=1`，pkg 不会重新测速改选到不可达镜像。
   已有用户环境（含用户自己改过的源）不动；镜像不可达时 pkg 明确失败。
-- **PREFIX**：不同 shell 不同，取决于该 shell 有没有切到用户前缀——Pi 的 bash 工具显式切（用户前缀），Claude Code 的 Bash 工具实测是核心前缀；登录 shell 的 rc 阶段
-  仍是核心前缀（`/etc/profile` 用 `$PREFIX` source profile.d，不能换）；核心程序在 exec 入口切回核心环境。要固定用户前缀用 `$BEE_TERMUX_USER_PREFIX`。
+- **PREFIX**：Agent 的 shell 由引擎进程派生，引擎进程的 `PREFIX` 就是 Agent 命令里的 `$PREFIX`。
+  Worker 是核心目标，exec 时兼容层按目标把 `PREFIX` 改回核心，所以 Worker 构造**引擎进程 env** 时换成用户前缀
+  （`withAgentShellPrefix`，`engineEnv` 只交给 `definition.load`）；Worker 自身的 `process.env` 仍是核心前缀——
+  引擎发现（`external-product` 查 `$PREFIX/bin`）依赖它。外部引擎的 proot 原样透传 env，Agent 写 `$PREFIX` 落到
+  用户前缀；核心引擎（如 Pi）与核心程序在 exec 入口仍被改回核心。登录 shell 的 rc 阶段仍是核心前缀
+  （`/etc/profile` 用 `$PREFIX` source profile.d，不能换），`TERMUX__PREFIX` 始终按目标前缀给。
 - **全局安装落点**：`npm install -g` 与 `pip install` 默认都装到 `$HOME/.local`（`bin` 已在 PATH 最前，
   包在 `lib/node_modules`、`lib/python3.X/site-packages`），随 App 数据目录持久，升级不丢。
   npm 由登录环境注入的 `npm_config_globalconfig=<core>/etc/npmrc` 指定：`PREFIX` 切成用户前缀的 shell
@@ -246,8 +250,8 @@ APK 内置 Termux 官方 bootstrap（版本由 `packages.lock.json` 里那条官
   里按路径取件恢复（只在损坏时扫一遍归档，正常启动不打开它）；恢复失败显式报错、不带着坏文件启动。
   其余运行时包不逐次校验，坏了走 APK 升级或人工修复。
 - **PATH**：用户前缀 `bin` 在核心 `bin` 之前——核心里有 `pkg` 脚本但没有 `apt`，顺序反了会先命中核心脚本再失败；
-  用户装了同名工具就盖住核心同名命令。`PREFIX` 仍指向核心（termux-exec 和核心脚本依赖），用户进程由 exec 入口
-  改成用户前缀；`HOME`/`TMPDIR` 仍是 `data/home`、`data/tmp`。
+  用户装了同名工具就盖住核心同名命令。Worker 与核心程序侧的 `PREFIX` 仍指向核心（引擎发现、termux-exec 和核心脚本依赖），
+  Agent shell 里的 `$PREFIX` 是用户前缀；`HOME`/`TMPDIR` 仍是 `data/home`、`data/tmp`。
   兼容层不改写这条 PATH：外部程序跑法与用户前缀跑法原样继承（外部程序跑法只在最前补 sysroot 的 `/usr/bin`），`-r` 的
   Termux 根用 guest 路径 `/data/data/com.termux/files/usr/bin:/system/bin`：宿主路径只有绑定进 rootfs 的
   才可见；HOME 绑到 guest 的 fake home，`~/.local/bin` 等虽可达，但里面是 glibc/bionic 工具，这种跑法没有

@@ -4,6 +4,7 @@ import {
   buildSessionEnvironment,
   installSessionEnvironment,
   sessionLeadingBinDir,
+  withAgentShellPrefix,
 } from '../../src/services/session-environment'
 import { taskSessionWrappersDir } from '../../src/services/task-paths'
 
@@ -99,5 +100,30 @@ describe('installSessionEnvironment', () => {
     installSessionEnvironment(target, { KEEP: 'new', ADDED: 'yes' })
 
     expect(target).toEqual({ KEEP: 'new', ADDED: 'yes' })
+  })
+})
+
+describe('withAgentShellPrefix', () => {
+  const env = {
+    HOME: '/data/home',
+    PREFIX: '/data/files/runtime/usr',
+    BEE_TERMUX_USER_PREFIX: '/data/files/data/termux/rootfs/data/data/com.termux/files/usr',
+    npm_config_globalconfig: '/data/files/runtime/usr/etc/npmrc',
+  }
+
+  it('points the engine PREFIX at the user prefix on Android', () => {
+    expect(withAgentShellPrefix(env, 'android')).toEqual({
+      ...env,
+      PREFIX: env.BEE_TERMUX_USER_PREFIX,
+    })
+  })
+
+  it('leaves other platforms untouched', () => {
+    expect(withAgentShellPrefix(env, 'linux')).toBe(env)
+  })
+
+  it('leaves Android without a user prefix untouched', () => {
+    const coreOnly = { HOME: '/data/home', PREFIX: '/data/files/runtime/usr' }
+    expect(withAgentShellPrefix(coreOnly, 'android')).toBe(coreOnly)
   })
 })
