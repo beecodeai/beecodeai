@@ -231,7 +231,7 @@ e = callbacks.poll(1000);   // 例：scan.onScanFailed [1]
 - **并发**：多个 `beanshell run` 不要同时对同一个类 raw 生成——产品构建实测会失败（`Generated_<hash>.jar: open failed: EACCES`）；并发场景用 `callbacks.create`（有静态锁）。
 - **接口**：不要用 ProxyBuilder，直接匿名实现（走 java.lang.reflect.Proxy）。
 - **能做**：抽象类子类、指定构造参数、只拦部分方法、`callSuper` 回父实现。
-- **不能做**：final 类/方法（VerifyError）、private 构造（IllegalAccessError）、接口、生成的 Parcelable 跨进程（对端按类名找不到这个类）、隐藏类（实测到的都是 final 或没有 public 构造）。
+- **不能做**：final 类（VerifyError）、private 构造（IllegalAccessError）、接口、生成的 Parcelable 跨进程（对端按类名找不到这个类）、隐藏类（实测到的都是 final 或没有 public 构造）。final/static 方法不报错，只是不被拦截、直接跑真实实现。
 
 ## 例子
 
