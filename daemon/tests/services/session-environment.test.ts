@@ -111,10 +111,13 @@ describe('withAgentShellPrefix', () => {
     npm_config_globalconfig: '/data/files/runtime/usr/etc/npmrc',
   }
 
-  it('points the engine PREFIX at the user prefix on Android', () => {
+  it('points the engine PREFIX at the user prefix and marks the Agent shell on Android', () => {
+    // 标记给兼容层看：node 脚本引擎（Pi/DSH 等）自身是核心目标，exec 时 PREFIX 会被改回核心，
+    // 只有带标记的 Agent shell 才保留用户前缀。
     expect(withAgentShellPrefix(env, 'android')).toEqual({
       ...env,
       PREFIX: env.BEE_TERMUX_USER_PREFIX,
+      BEE_AGENT_SHELL: '1',
     })
   })
 

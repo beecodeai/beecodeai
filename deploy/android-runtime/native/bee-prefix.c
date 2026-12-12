@@ -361,10 +361,26 @@ static int beeExecNativeInternal(const char *path, char *const argv[], char *con
 		/* 必须看 envp（被 exec 的目标环境），不能看当前进程的 getenv —— 父进程环境不一定是子进程的。 */
 		const char *userPrefix = beeUserPrefix();
 		if (userPrefix != NULL) {
+			/*
+			 * 引擎派生的 Agent shell 带 BEE_AGENT_SHELL=1：它给 Agent 执行用户命令，PREFIX 必须是
+			 * 用户前缀。node 脚本引擎（Pi/DSH 等）自己是核心目标，exec 时 PREFIX 已被改回核心，
+			 * 调用方 PREFIX 不能再当判据，只能靠这个标记。
+			 */
+			int agentShell = 0;
 			for (size_t source = 0; source < count; source++) {
-				if (strncmp(envp[source], "PREFIX=", 7) != 0) continue;
-				if (strcmp(envp[source] + 7, userPrefix) == 0) prefixForEnv = userPrefix;
-				break;
+				if (strcmp(envp[source], "BEE_AGENT_SHELL=1") == 0) {
+					agentShell = 1;
+					break;
+				}
+			}
+			if (agentShell) {
+				prefixForEnv = userPrefix;
+			} else {
+				for (size_t source = 0; source < count; source++) {
+					if (strncmp(envp[source], "PREFIX=", 7) != 0) continue;
+					if (strcmp(envp[source] + 7, userPrefix) == 0) prefixForEnv = userPrefix;
+					break;
+				}
 			}
 		}
 	}
