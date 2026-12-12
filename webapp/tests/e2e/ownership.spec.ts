@@ -97,7 +97,7 @@ test('CodeBuddy login offers two sites and refreshes official model IDs', async 
   await page.getByText('CodeBuddy', { exact: true }).click()
   await page.getByRole('button', { name: '选择模型' }).click()
   await page.getByRole('button', { name: '内置模型' }).click()
-  await page.getByRole('button', { name: '登录/切换 CodeBuddy' }).click()
+  await page.getByRole('button', { name: '登录 CodeBuddy' }).click()
 
   await expect(page.getByText('国内站', { exact: true })).toBeVisible()
   await expect(page.getByText('国际站', { exact: true })).toBeVisible()
@@ -112,10 +112,10 @@ test('CodeBuddy login offers two sites and refreshes official model IDs', async 
   await expect(page.getByText('hy4-preview', { exact: true })).toBeVisible()
   await expect(page.getByText('GLM-5.3', { exact: true })).toBeVisible()
   await expect(page.getByText('glm-5.3', { exact: true })).toBeVisible()
-  await expect(page.getByText('默认模型', { exact: true })).toHaveCount(0)
+  // 内置模型列表第一项是 CodeBuddy 账号的默认模型（跟随账号），后面才是刷新回来的官方模型 ID。
+  await expect(page.getByRole('button', { name: /^默认模型/ })).toBeVisible()
 
   await page.keyboard.press('Escape')
-  await page.getByRole('button', { name: '选择模型' }).click()
 
   const recorded = (await (
     await page.request.get(`${serverUrl}/__test/requests`)
@@ -130,8 +130,7 @@ test('CodeBuddy login offers two sites and refreshes official model IDs', async 
       .filter((request) => request.path === '/api/agent/modelOptions')
       .map((request) => request.body),
   ).toEqual([
-    { computerId: 1, runtimeType: 'codebuddy' },
-    { computerId: 1, runtimeType: 'codebuddy' },
+    // 选中 CodeBuddy 时拉一次（未登录态），登录成功后刷新一次官方模型。
     { computerId: 1, runtimeType: 'codebuddy' },
     { computerId: 1, runtimeType: 'codebuddy' },
   ])

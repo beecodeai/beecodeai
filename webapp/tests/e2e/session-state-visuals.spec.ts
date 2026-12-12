@@ -172,7 +172,8 @@ test('renders nine icon-only Session states and keeps long names inside narrow l
     contentType: 'image/png',
   })
 
-  await sessionInfoDialog.locator('.overflow-auto').evaluate((element) => {
+  // 内容滚动区是弹层自带 body（Modal content 变体）。滚到底拍第二张：详情必须能看全。
+  await sessionInfoDialog.locator('.overflow-y-auto').evaluate((element) => {
     element.scrollTop = element.scrollHeight
   })
   const sheetBottomScreenshot = testInfo.outputPath('session-info-sheet-bottom-360.png')

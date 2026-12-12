@@ -51,7 +51,10 @@ test('renders pi file tools with path titles and expanded content', async ({ pag
   await expect(page.getByText('+const newA = 2', { exact: false })).toBeVisible()
   await expect(page.getByText('-const oldB = 3', { exact: false })).toBeVisible()
   await expect(page.getByText('+const newB = 4', { exact: false })).toBeVisible()
-  await page.getByText('+const newB = 4', { exact: false }).scrollIntoViewIfNeeded()
+  // 虚拟列表会回收滚出视口的节点：滚到目标行后可能已脱离 DOM，重试直到滚定。
+  await expect(async () => {
+    await page.getByText('+const newB = 4', { exact: false }).scrollIntoViewIfNeeded()
+  }).toPass()
 
   const editPath = testInfo.outputPath('pi-edit-expanded.png')
   await page.screenshot({ path: editPath })

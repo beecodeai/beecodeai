@@ -55,7 +55,6 @@ export type ProfileKey =
   | 'account'
   | 'performance'
   | 'admin'
-  | 'about'
   | 'help'
 
 interface ProfileProps {

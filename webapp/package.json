@@ -24,7 +24,7 @@
     "typecheck": "tsc -b --noEmit",
     "test": "vitest run",
     "test:watch": "vitest",
-    "test:e2e": "npm run build && node tests/e2e/run-computer-e2e.mjs",
+    "test:e2e": "VITE_CLOUD_API_BASE= npm run build && node tests/e2e/run-computer-e2e.mjs",
     "check:error-messages": "node scripts/check-error-messages.mjs",
     "check:zustand": "node scripts/check-zustand-selectors.mjs",
     "check:server-only": "node scripts/check-server-only.mjs",

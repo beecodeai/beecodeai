@@ -103,15 +103,18 @@ test('shows live bulk progress and the completed rebuild state', async ({ page, 
 test('confirms a rebuild and retries a failed rebuild', async ({ page, request }) => {
   await setState(request, 'normal')
   await page.goto('/search-service')
-  page.once('dialog', (dialog) => dialog.accept())
   await page.getByRole('button', { name: '重建索引' }).click()
+  const confirm = page.getByRole('dialog', { name: '重建搜索索引？' })
+  await expect(confirm).toBeVisible()
+  await confirm.getByRole('button', { name: '重建', exact: true }).click()
   await expect(page.getByRole('heading', { name: '重建中' })).toBeVisible()
 
   await setState(request, 'normal', true)
   await page.reload()
   await expect(page.getByText('batch_rejected')).toBeVisible()
-  page.once('dialog', (dialog) => dialog.accept())
   await page.getByRole('button', { name: '重试重建' }).click()
+  await expect(confirm).toBeVisible()
+  await confirm.getByRole('button', { name: '重建', exact: true }).click()
   await expect(page.getByRole('heading', { name: '重建中' })).toBeVisible()
 })
 

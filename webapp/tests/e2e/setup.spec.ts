@@ -18,8 +18,9 @@ test('connects to the configured Server health endpoint', async ({ page }) => {
   await page.goto('/')
   await expect(page.getByRole('heading', { name: '连接艺爪编程服务器' })).toBeVisible()
   await page.getByLabel('服务器地址').fill(serverUrl)
-  await page.getByRole('button', { name: '连接' }).click()
-  await expect(page.getByRole('heading', { name: '我的' })).toBeVisible()
+  await page.getByRole('button', { name: '接入' }).click()
+  await expect(page).toHaveURL(/\/home$/)
+  await expect(page.getByTestId('desktop-nav').getByRole('button', { name: '我的' })).toBeVisible()
   for (const path of [
     'server/health',
     'computer/list',
@@ -61,7 +62,7 @@ test('shows local and connected Server build information on a direct visit', asy
   })
   await page.goto('/version')
 
-  await expect(page.getByRole('heading', { name: '关于·下载' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: '关于' })).toBeVisible()
   await expect(page.getByRole('listitem').filter({ hasText: '客户端' })).toBeVisible()
   await expect(page.getByRole('listitem').filter({ hasText: '服务器' })).toBeVisible()
   await expect(page.getByText('开发构建')).toHaveCount(2)

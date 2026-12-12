@@ -653,7 +653,7 @@ function visualTask() {
     repoId: 91,
     // 单用户测试宿主：默认「我的任务」客户端筛选要求归属字段。
     createdByUserId: 1,
-    // 负责人分支（UserRoundCheck）需要一张有归属的卡片；未指派分支由 regularNoAgentTask 成对覆盖。
+    // 负责人分支（UserRoundCheck）需要一张有归属的卡片；无负责人（显示创建人）由 regularNoAgentTask 成对覆盖。
     ownerUserId: 1,
     description: '',
     title: 'Session 状态视觉验收',
@@ -2059,6 +2059,8 @@ const server = http
               { text: ' 的事件正文', highlighted: false },
             ],
           },
+          // 命中在事件正文：点卡片要把任务对话页定位到那条事件。
+          matchTarget: { kind: 'event', eventId: 8000 + index },
         }))
       return send(res, 200, {
         items,

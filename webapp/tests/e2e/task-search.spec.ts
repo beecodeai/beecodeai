@@ -49,7 +49,8 @@ test('searches explicitly, loads more, changes scope and returns from Task detai
     element.dispatchEvent(new Event('scroll'))
   })
   await results.getByRole('button', { name: '打开任务 搜索结果任务 8', exact: true }).click()
-  await expect(page).toHaveURL(/\/home\/tasks\/7108$/)
+  // 命中事件正文：进任务对话页并带上事件锚点。
+  await expect(page).toHaveURL(/\/home\/tasks\/7108\?focus=event:8007$/)
   await page.getByRole('button', { name: '返回任务列表' }).click()
   await expect(page).toHaveURL(/\/home\/search$/)
   await expect.poll(() => results.evaluate((element) => element.scrollTop)).toBeGreaterThan(300)
@@ -78,7 +79,7 @@ test('searches explicitly, loads more, changes scope and returns from Task detai
   )
 
   await results.getByRole('button', { name: '打开任务 搜索结果任务 1', exact: true }).click()
-  await expect(page).toHaveURL(/\/home\/tasks\/7101$/)
+  await expect(page).toHaveURL(/\/home\/tasks\/7101\?focus=event:8000$/)
   await page.getByRole('button', { name: '返回任务列表' }).click()
   await expect(page).toHaveURL(/\/home\/search$/)
   await expect(page.getByPlaceholder('搜索任务和事件')).toHaveValue('中文')
