@@ -79,10 +79,28 @@ export function reconcileLocalSessionData(
   if (action.kind === 'none') return
   if (action.kind === 'lower') {
     lowerConsumedEventId(db, params.sessionId, action.watermark)
+    console.info(
+      JSON.stringify({
+        component: 'session-local-data',
+        kind: 'cursor-lowered',
+        sessionId: params.sessionId,
+        watermark: action.watermark,
+      }),
+    )
     return
   }
   const label = params.staleLabel ?? 'unknown'
   const stale = renameStaleSessionStore(params.taskId, params.sessionId, label)
+  console.info(
+    JSON.stringify({
+      component: 'session-local-data',
+      kind: 'stale-session-data',
+      sessionId: params.sessionId,
+      taskId: params.taskId,
+      reason: action.reason,
+      renamedTo: stale,
+    }),
+  )
   try {
     deleteSessionCheckpoint(db, params.sessionId)
   } catch (error) {
