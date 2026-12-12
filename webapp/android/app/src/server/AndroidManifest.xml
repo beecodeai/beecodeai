@@ -37,8 +37,6 @@
     <uses-permission android:name="android.permission.CAMERA" tools:node="remove" />
     <uses-permission android:name="android.permission.RECORD_AUDIO" tools:node="remove" />
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" tools:node="remove" />
-    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" tools:node="remove" />
-    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" tools:node="remove" />
 
     <application>
         <!-- specialUse：dataSync 在 Android 15 有 6 小时/24 小时上限，常驻服务不能用它。 -->
@@ -119,6 +117,26 @@
             android:name=".server.ScriptService"
             android:exported="false"
             android:process=":script" />
+
+        <!-- :script 绑定的无障碍 Binder 桥；和 ScreenAccessibilityService 同在 :supervisor。 -->
+        <service
+            android:name=".server.AccessibilityBridgeService"
+            android:exported="false"
+            android:process=":supervisor" />
+
+        <!-- 一次性透明 Activity：把运行时权限/剪贴板结果通过 ResultReceiver 回给 :script 宿主。 -->
+        <activity
+            android:name=".server.PermissionActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+        <activity
+            android:name=".server.ClipboardActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
 
         <!-- Agent 通过 adb shell am broadcast -p <应用包名> 触发；见技能 scripts/type-text.sh。
              exported 不额外加权限：任何 App 本来就能写自己的剪贴板，这里只是给 Agent 一个入口。 -->

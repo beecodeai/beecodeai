@@ -1,6 +1,10 @@
 package com.beecodeai.app.server;
 
+import android.content.ComponentName;
 import android.content.Context;
+import android.content.Intent;
+import android.content.ServiceConnection;
+import android.os.IBinder;
 import android.util.Log;
 
 import org.json.JSONObject;
@@ -14,6 +18,8 @@ import java.io.StringWriter;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 import bsh.EvalError;
@@ -29,6 +35,21 @@ final class ScriptExecutor {
     private final Context context;
     private final File resultDir;
     private final ConcurrentHashMap<String, ScriptRunRecord> records = new ConcurrentHashMap<>();
+    private final ActivityBridge activity;
+    private final CountDownLatch accessibilityLatch = new CountDownLatch(1);
+    private volatile AccessibilityFacade accessibility;
+    private boolean accessibilityBound;
+
+    private final ServiceConnection accessibilityConnection = new ServiceConnection() {
+        @Override public void onServiceConnected(ComponentName name, IBinder binder) {
+            accessibility = new AccessibilityFacade(IAccessibilityBridge.Stub.asInterface(binder));
+            accessibilityLatch.countDown();
+        }
+
+        @Override public void onServiceDisconnected(ComponentName name) {
+            accessibility = null;
+        }
+    };
 
     ScriptExecutor(Context context) {
         this.context = context.getApplicationContext();
@@ -37,6 +58,37 @@ final class ScriptExecutor {
             Log.w(TAG, "cannot create result dir " + resultDir);
         }
         ScriptOutput.install();
+        activity = new ActivityBridge(this.context);
+        bindAccessibility();
+    }
+
+    private void bindAccessibility() {
+        try {
+            Intent intent = new Intent(context, AccessibilityBridgeService.class);
+            accessibilityBound = context.bindService(intent, accessibilityConnection, Context.BIND_AUTO_CREATE);
+        } catch (Throwable error) {
+            Log.w(TAG, "bind accessibility bridge failed", error);
+        }
+        if (!accessibilityBound) accessibilityLatch.countDown();
+    }
+
+    private AccessibilityFacade awaitAccessibility() {
+        if (accessibility != null) return accessibility;
+        try {
+            accessibilityLatch.await(3, TimeUnit.SECONDS);
+        } catch (InterruptedException error) {
+            Thread.currentThread().interrupt();
+        }
+        return accessibility;
+    }
+
+    void close() {
+        if (accessibilityBound) {
+            try { context.unbindService(accessibilityConnection); } catch (Throwable ignored) {}
+            accessibilityBound = false;
+        }
+        accessibility = null;
+        accessibilityLatch.countDown();
     }
 
     String run(String codePath, String cwd, long timeoutMs, String jobId) throws Exception {
@@ -92,6 +144,8 @@ final class ScriptExecutor {
             interpreter.set("cwd", cwd == null ? "" : cwd);
             callbacks = new ScriptCallbackBridge(context);
             interpreter.set("callbacks", callbacks);
+            interpreter.set("activity", activity);
+            interpreter.set("accessibility", awaitAccessibility());
             watchdog.start();
             returnValue = interpreter.eval(new StringReader(code), interpreter.getNameSpace(), codeFile.getName());
         } catch (Throwable error) {

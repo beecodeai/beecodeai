@@ -74,7 +74,7 @@ android {
         }
     }
 
-    buildFeatures { buildConfig true }
+    buildFeatures { buildConfig true; aidl true }
 
     // API 兼容门禁：构建入口传 -PbeecodeaiLintNewApiOnly 时只查 NewApi。
     // 其它 lint 规则（含存量误报）不进发布门禁；完整报告仍可用 ./gradlew lint 生成。
@@ -114,6 +114,7 @@ android {
     // 虚拟屏幕服务与浏览器画面共用同一份 fMP4 封装 / 流服务（com.beecodeai.vision）。
     // 放在 productFlavors 之后：flavor 定义之前 server sourceSet 还不存在。
     sourceSets.getByName("server").java.srcDirs("../../../deploy/android-runtime/screen/src")
+    sourceSets.getByName("server").aidl.srcDirs("src/server/aidl")
 
     buildTypes {
         debug {

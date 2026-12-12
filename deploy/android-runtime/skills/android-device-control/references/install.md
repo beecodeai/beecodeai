@@ -103,6 +103,6 @@ sh ~/.agents/skills/android-device-control/scripts/adb-device.sh
 - 按文字和页面语义选操作，不按颜色：这台机上蓝色高亮的是「退出 / 开启并退出」中止，灰色才是「继续安装 / 放弃」。
 - 不要点物理屏。要操作物理屏先说明并征得用户确认；`--physical` 只用于用户明确同意的情况。如果安装器出现在物理屏、虚拟屏看不到，不要点物理屏；截图问用户，或征得同意后用 `--physical`。
 - 没有虚拟屏（Android 12 及以下，或没有 `screen acquire`）时，先 `screen acquire`；系统不支持虚拟屏时，按 `SKILL.md` 的说明征得用户同意再用 `--physical`，不要自动点。
-- 不要改系统设置、不要登录小米账号、不要为安装开启无障碍、不要装输入法。
+- 不要改系统设置、不要登录小米账号、不要装输入法。安装/点按优先用 ADB；ADB 不可用时才用无障碍（见 android-script 技能）或直接 FileProvider + `Intent.ACTION_VIEW` 走系统安装器，先征得用户同意。
 - 只处理单个 APK；split APK / `.apks` 不支持，遇到时报告，不要猜着装。
 - 安装器页面可能有广告/推荐；只点主按钮。

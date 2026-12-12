@@ -205,10 +205,10 @@ App 不自动发评论。
 
 ## 无障碍屏幕读取
 
-主机版有一个无障碍服务（`ScreenAccessibilityService`），给 Agent 读物理屏：截屏和元素树。它和 ADB 是两条独立路径，ADB 不可用或失败时由 vision 回退使用。
+主机版有一个无障碍服务（`ScreenAccessibilityService`），给 Agent 读并操作物理屏：截屏、元素树、节点动作和手势。它和 ADB 是两条独立路径，ADB 不可用或失败时由 vision 回退使用；BeanShell 通过 AIDL 直接调同一套 Android 原语。
 
-- 服务声明在 `:supervisor`，和 `LocalControlServer` 同进程；Android 11 及以上才在系统「无障碍 → 已下载的应用」里出现。服务不能自己开启自己，必须由用户在系统设置里打开；本机页的「无障碍服务」行只提供状态和入口。
-- 控制面：`GET /api/screen/accessibility/{status,capture,tree}`，鉴权沿用 `controlToken`。`status` 返回 `supported/enabled/connected/width/height`；`capture` 返回 PNG；`tree` 返回 `{nodes:[...]}`，字段与 vision tree 一致。
+- 服务声明在 `:supervisor`，和 `LocalControlServer` 同进程；`AccessibilityBridgeService` 同进程，把 Android 节点/窗口/动作/手势/截屏原语通过 AIDL 暴露给 `:script`。Android 11 及以上才在系统「无障碍 → 已下载的应用」里出现。服务不能自己开启自己，必须由用户在系统设置里打开；本机页的「无障碍服务」行只提供状态和入口。
+- 控制面：`GET /api/screen/accessibility/{status,capture,tree}`，鉴权沿用 `controlToken`。`status` 返回 `supported/enabled/connected/gestures/width/height`；`capture` 返回 PNG；`tree` 返回 `{nodes:[...]}`，字段与 vision tree 一致。写操作不新增 HTTP，只走 `:script` 的 AIDL。
 - CLI：`vision screenshot/tree --physical` 先走 ADB；ADB 失败时改用无障碍。输出 `source`：`adb`（物理屏经 ADB）、`accessibility`（物理屏经无障碍）、`virtual`（虚拟屏）；screenshot 和 tree 同口径。两条都失败时 stderr 同时给出 ADB 和无障碍的原因。
 - 系统限制：两次截图至少 333ms（服务串行并留 350ms 间隔）；安全窗口和息屏通常返回全黑图而不是错误；锁屏只能看到锁屏和通知。`isAccessibilityTool=true` 让服务能读 Settings 等敏感窗口。
 - 本机页在「设备控制」卡增加「无障碍服务」行；开启方法放在详情弹层，不在卡片里长文展示。服务模式和接入已有服务器模式共用这张卡。
@@ -232,7 +232,9 @@ App 不自动发评论。
 - 控制面：beanshell CLI 读 ~/.beecodeai/local-control.json，打 :supervisor 的 LocalControlServer /api/script/run；和 screen/browser 共用端口/token。
 - 命令：beanshell run <codefile> [--timeout 3m] [--json]；不支持 stdin；code 最大 1MB；timeout 默认 3m、上限 1h；超时先 Thread.interrupt，3 秒后杀 :script 重启。
 - 方案 B：DexMaker 2.28.6 运行时生成抽象类子类（ScanCallback/BluetoothGattCallback 等）；回调只入队，脚本用 callbacks.create(Class, tag) + callbacks.poll(ms) 取事件，避免跨线程调 Interpreter。
-- 权限：只加 manifest（蓝牙 legacy + 位置、Wi-Fi、安装、悬浮窗、FGS 配套）；没有权限 UI，用户去系统设置手动授予。无障碍/通知读取/屏幕录制不在本功能内。
+- 无障碍：`:script` 绑 `:supervisor` 的 `AccessibilityBridgeService`；AIDL 直接暴露 `AccessibilityNodeInfo`/`AccessibilityWindowInfo`/`performAction`/`dispatchGesture`/`takeScreenshot` 等原语。`GestureDescription`/`Path` 不是 Parcelable，宿主 `AccessibilityFacade` 用 `Path.approximate(0.5f)` 把每条 stroke 采成点，连同 `start`/`duration`/`willContinue`/`displayId` 放进 Bundle，服务端重建；曲线变折线，最大误差 0.5px，每条 stroke 只取一个 contour。脚本侧仍构造原生 `GestureDescription`。
+- Activity 结果：宿主 `ActivityBridge.startForResult` 创建 `ResultReceiver` 放进 Intent，`PermissionActivity`/`ClipboardActivity` 先 `send(STARTED)` 再 `send(RESULT)`；脚本同步拿 `Bundle`，没有轮询文件。
+- 权限：`check`/特殊设置跳转直接用 Android API；运行时权限用一次性 `PermissionActivity`，通过宿主 `activity.startForResult(Intent, timeoutMs)` 的 `ResultReceiver` 回调拿 `Bundle`，不写结果文件。无障碍通过 AIDL 暴露；通知读取/屏幕录制不在本功能内。
 - 不补 ClassValue；Android 10-13 直接不支持。
 
-代码：ScriptService.java、ScriptExecutor.java、ScriptRuntime.java、ScriptCallbackBridge.java；命令 deploy/android-runtime/beanshell/beanshell.mjs；技能 deploy/android-runtime/skills/android-script/SKILL.md。
+代码：ScriptService.java、ScriptExecutor.java、ScriptRuntime.java、ScriptCallbackBridge.java、ActivityBridge.java、AccessibilityBridgeService.java、AccessibilityFacade.java；命令 deploy/android-runtime/beanshell/beanshell.mjs；技能 deploy/android-runtime/skills/android-script/SKILL.md。

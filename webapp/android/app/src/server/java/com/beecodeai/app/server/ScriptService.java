@@ -64,4 +64,10 @@ public class ScriptService extends Service {
     public IBinder onBind(Intent intent) {
         return binder;
     }
+
+    @Override
+    public void onDestroy() {
+        if (executor != null) executor.close();
+        super.onDestroy();
+    }
 }
