@@ -173,8 +173,8 @@ fn capture_platform(
     quality: u8,
     sender: mpsc::Sender<Result<Vec<u8>, String>>,
 ) {
-    use webview2_com::Microsoft::Web::WebView2::Win32::COREWEBVIEW2_CAPTURE_PREVIEW_IMAGE_FORMAT_PNG;
     use webview2_com::CapturePreviewCompletedHandler;
+    use webview2_com::Microsoft::Web::WebView2::Win32::COREWEBVIEW2_CAPTURE_PREVIEW_IMAGE_FORMAT_PNG;
     use windows::Win32::UI::Shell::SHCreateMemStream;
 
     let controller = platform.controller();
@@ -301,8 +301,9 @@ fn nsimage_to_rgba(
         return Err("截图为空".to_owned());
     }
     let image = unsafe { &*image };
-    let cg = unsafe { image.CGImageForProposedRect_context_hints(std::ptr::null_mut(), None, None) }
-        .ok_or_else(|| "截图转换 CGImage 失败".to_owned())?;
+    let cg =
+        unsafe { image.CGImageForProposedRect_context_hints(std::ptr::null_mut(), None, None) }
+            .ok_or_else(|| "截图转换 CGImage 失败".to_owned())?;
     let rep = unsafe { NSBitmapImageRep::initWithCGImage(NSBitmapImageRep::alloc(), &cg) };
     let width = rep.pixelsWide();
     let height = rep.pixelsHigh();

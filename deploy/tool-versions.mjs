@@ -206,9 +206,21 @@ export function writeNodeVersion(repoRoot = REPO_ROOT) {
 }
 
 function main(argv) {
+  // --print <bun|node>：给其它模块的构建脚本当只读 CLI 用（跨模块只走子进程，不 import）。
+  const printIndex = argv.indexOf('--print')
+  if (printIndex >= 0) {
+    const what = argv[printIndex + 1]
+    const repoRootIndex = argv.indexOf('--repo-root')
+    const repoRoot = repoRootIndex >= 0 ? argv[repoRootIndex + 1] : REPO_ROOT
+    if (!repoRoot) throw new Error('--repo-root 需要一个路径')
+    if (what === 'bun') console.log(readBunVersion(repoRoot))
+    else if (what === 'node') console.log(readNodeVersion(repoRoot))
+    else throw new Error('--print 只支持 bun 或 node')
+    return
+  }
   const write = argv.includes('--write')
   const check = argv.includes('--check')
-  if (write === check) throw new Error('需要且只能指定 --check 或 --write')
+  if (write === check) throw new Error('需要且只能指定 --check、--write 或 --print')
   if (write) {
     const bunVersion = writeBunVersion()
     const nodeVersion = writeNodeVersion()

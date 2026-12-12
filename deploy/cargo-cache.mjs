@@ -9,10 +9,11 @@
 // 所以「刷新源码 mtime → 编译 → 复制产物」必须在同一把跨工作区的锁里完成：
 // 只刷新不锁，两个构建会先后刷新、后拿锁的那个仍可能把源码判成 Fresh。
 // 清理方式见 docs/release-build.md「构建缓存」。
-import { spawnSync } from 'node:child_process'
+import { spawn, spawnSync } from 'node:child_process'
 import { closeSync, openSync, readdirSync, statSync, utimesSync } from 'node:fs'
 import { homedir } from 'node:os'
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 
 /** 构建缓存根目录；同一台机器上的工作区共用。 */
 export const BUILD_CACHE_ROOT = join(homedir(), '.cache/beecodeai')
@@ -103,4 +104,100 @@ export function acquireBuildLock(lockPath) {
 		closeSync(fd)
 		throw error
 	}
+}
+/** 已在锁内的标记：持有锁的父进程通过它告诉重入的构建脚本「不要再抢锁」。 */
+export const BUILD_LOCK_HELD_ENV = 'BEECODEAI_BUILD_LOCK_HELD'
+
+/**
+ * 在共享编译目录的锁内执行一条子命令：刷新源码 mtime → 跑子命令 → 释放锁。
+ *
+ * 其它模块（daemon/desktop 的 Windows 交叉编译）通过这个 CLI 复用锁与 mtime 逻辑，
+ * 不再跨模块 import：锁仍然横跨「刷新 + 编译 + 复制产物」，与进程内调用等价。
+ */
+export function runLocked({ lockPath, repoRoot, command, args, cwd = process.cwd(), env = process.env }) {
+	const lock = acquireBuildLock(lockPath)
+	try {
+		if (repoRoot) refreshCargoSourceMtimes(repoRoot)
+		const child = spawn(command, args, {
+			cwd,
+			env: { ...env, [BUILD_LOCK_HELD_ENV]: '1' },
+			stdio: 'inherit',
+			shell: false,
+		})
+		const forward = (signal) => () => child.kill(signal)
+		const onInt = forward('SIGINT')
+		const onTerm = forward('SIGTERM')
+		process.once('SIGINT', onInt)
+		process.once('SIGTERM', onTerm)
+		child.once('exit', () => {
+			process.off('SIGINT', onInt)
+			process.off('SIGTERM', onTerm)
+		})
+		return new Promise((resolveExit, rejectExit) => {
+			child.once('error', rejectExit)
+			child.once('close', (code, signal) => {
+				if (signal) rejectExit(new Error('锁内子命令被信号中断：' + signal))
+				else resolveExit(code ?? 1)
+			})
+		})
+	} finally {
+		lock.release()
+	}
+}
+
+export function main(argv) {
+	const separator = argv.indexOf('--')
+	const head = separator >= 0 ? argv.slice(0, separator) : argv
+	const tail = separator >= 0 ? argv.slice(separator + 1) : []
+	const flag = (name) => {
+		const index = head.indexOf(name)
+		return index >= 0 ? head[index + 1] : undefined
+	}
+	if (head.includes('--paths')) {
+		const caches = windowsCaches()
+		console.log(
+			JSON.stringify({
+				base: caches.base,
+				registry: caches.registry,
+				xwin: caches.xwin,
+				target: caches.target,
+				buildLock: join(caches.base, '.build.flock'),
+				hostTarget: hostTargetDir(),
+			}),
+		)
+		return Promise.resolve(0)
+	}
+	if (head.includes('--refresh-mtimes')) {
+		const repoRoot = flag('--refresh-mtimes')
+		if (!repoRoot) throw new Error('--refresh-mtimes 需要仓库根路径')
+		console.log(String(refreshCargoSourceMtimes(resolve(repoRoot))))
+		return Promise.resolve(0)
+	}
+	if (head.includes('run-locked')) {
+		const lockPath = flag('--lock')
+		if (!lockPath) throw new Error('run-locked 需要 --lock <path>')
+		if (tail.length === 0) throw new Error('run-locked 需要 -- 之后的命令')
+		return runLocked({
+			lockPath,
+			repoRoot: flag('--refresh-mtimes-root'),
+			command: tail[0],
+			args: tail.slice(1),
+		})
+	}
+	console.error('usage: node deploy/cargo-cache.mjs --paths')
+	console.error('       node deploy/cargo-cache.mjs --refresh-mtimes <repo>')
+	console.error('       node deploy/cargo-cache.mjs run-locked --lock <path> [--refresh-mtimes-root <repo>] -- <cmd...>')
+	return Promise.resolve(2)
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+	main(process.argv.slice(2)).then(
+		(code) => {
+			process.exitCode = code
+		},
+		(error) => {
+			console.error(error instanceof Error ? error.message : String(error))
+			process.exitCode = 1
+		},
+	)
 }

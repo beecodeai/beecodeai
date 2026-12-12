@@ -9,9 +9,14 @@ import { createHash } from 'node:crypto'
 import { delimiter, join, resolve } from 'node:path'
 import { execFileSync, spawn, spawnSync } from 'node:child_process'
 
-import { acquireBuildLock, refreshCargoSourceMtimes, windowsCaches } from '../../../deploy/cargo-cache.mjs'
+import { fileURLToPath } from 'node:url'
+
 import { packVersionFromBuildId, readVpkVersion } from './velopack-version.mjs'
 import { deploymentDisplayName } from './display-name.mjs'
+import { cachePaths, ensureBuildLock } from './build-windows-lock.mjs'
+
+// 缓存路径与跨工作区锁由 build-windows-lock.mjs 引导（内部经 deploy 的 CLI，不 import）。
+ensureBuildLock(fileURLToPath(import.meta.url), process.argv.slice(2))
 
 const buildId = process.argv[4]
 if (!process.argv[2] || !process.argv[3] || !buildId) {
@@ -170,7 +175,13 @@ await mkdir(rawDir, { recursive: true })
 
 // 编译在容器里做，但缓存目录挂在宿主机：本构建机 daemon.json 的 defaultKeepStorage 为 10GB，构建缓存会被同机其它任务
 // 的构建挤掉，宿主机目录不会被回收（原因与清理方式见 docs/release-build.md「构建缓存」）。
-const caches = windowsCaches()
+const cachePathsResolved = cachePaths()
+const caches = {
+  base: cachePathsResolved.base,
+  registry: cachePathsResolved.registry,
+  xwin: cachePathsResolved.xwin,
+  target: cachePathsResolved.target,
+}
 try {
   for (const dir of [caches.registry, caches.xwin, caches.target]) await mkdir(dir, { recursive: true })
 } catch (error) {
@@ -198,12 +209,9 @@ await mkdir(genDir, { recursive: true })
 // 「刷新 mtime → 编译 → 复制产物」必须整段在同一把跨工作区锁里：
 // 只刷新不锁，两个工作区会先后刷新，后拿锁的那个仍会把源码判成 Fresh 而沿用旧产物；
 // 锁外复制则会拿到另一个构建覆盖后的文件。
-const buildLock = acquireBuildLock(join(caches.base, '.build.flock'))
-try {
-  // 共享 target 时 cargo 只按 mtime 判断新旧：新工作区的旧 mtime 会被误判成“没改过”。
-  const touched = refreshCargoSourceMtimes(repoRoot)
-  console.log(`[windows] 刷新源码 mtime：${touched} 个文件`)
-
+// 本进程由 deploy/cargo-cache.mjs run-locked 重入（见文件头），锁与 mtime 刷新都在父进程里完成，
+// 本进程退出前锁不会释放。
+{
   const imageStartedAt = Date.now()
   if (spawnSync('docker', ['image', 'inspect', toolchain.cargoXwinImage], { stdio: 'ignore' }).status === 0) {
     console.log('[windows] 工具链镜像已在本地，跳过拉取')
@@ -284,11 +292,9 @@ try {
     ],
     process.env,
     repoRoot,
-    ['inherit', 'inherit', 'inherit', buildLock.fd],
+    ['inherit', 'inherit', 'inherit'],
   )
   console.log(`[windows] 交叉编译完成 ${elapsed(compileStartedAt)}`)
-} finally {
-  buildLock.release()
 }
 await rm(genDir, { recursive: true, force: true })
 

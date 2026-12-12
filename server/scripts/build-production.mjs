@@ -9,8 +9,13 @@ import {
   writeFileSync,
 } from 'node:fs'
 import { join, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { brotliCompressSync, constants as zlibConstants } from 'node:zlib'
-import { readBunVersion } from '../../deploy/tool-versions.mjs'
+
+// 版本唯一来源是 .mise.toml，读取器在 deploy；跨模块只走 CLI（不 import）。
+const toolVersionsCli = fileURLToPath(new URL('../../deploy/tool-versions.mjs', import.meta.url))
+const readBunVersion = () =>
+  execFileSync(process.execPath, [toolVersionsCli, '--print', 'bun'], { encoding: 'utf8' }).trim()
 
 const buildId = process.env.BEECODEAI_BUILD_ID
 const outputIndex = process.argv.indexOf('--output')

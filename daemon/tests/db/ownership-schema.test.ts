@@ -85,6 +85,7 @@ describe('daemon ownership database allowlist', () => {
         pk: 0,
         dflt_value: '0',
       }),
+      expect.objectContaining({ name: 'sessionCreatedAt', type: 'INTEGER', notnull: 0, pk: 0 }),
     ])
   })
 
@@ -129,10 +130,13 @@ describe('daemon ownership database allowlist', () => {
       'CREATE TABLE sessionCheckpoints (sessionId TEXT PRIMARY KEY NOT NULL, taskId INTEGER, agentId INTEGER, runtimeType TEXT, runtimeSessionId TEXT, lastConsumedEventId INTEGER DEFAULT 0 NOT NULL CHECK(lastConsumedEventId >= 0))',
     ],
   ])('atomically rejects checkpoint DDL with %s', (_case, ddl) => {
+    // 先用真实链路迁移出一个正常库（迁移哈希由产品代码写入，测试不复制 DDL），
+    // 再用独立连接把 checkpoint 表改成违规形态。
+    database.getDatabase()
+    database.closeDatabase()
     createFixture((sqlite) => {
-      sqlite.exec(
-        `CREATE TABLE __drizzle_migrations (id INTEGER PRIMARY KEY AUTOINCREMENT, hash TEXT NOT NULL, createdAt INTEGER NOT NULL); INSERT INTO __drizzle_migrations(hash, createdAt) VALUES ('old', 99); ${ddl}`,
-      )
+      sqlite.exec('DROP TABLE sessionCheckpoints')
+      sqlite.exec(ddl)
     })
     const before = inspectFixture()
 

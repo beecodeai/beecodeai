@@ -217,10 +217,13 @@ test('real LLM Session lifecycle keeps reusable identity and exposes failures', 
       computerId: computer.id,
       localPath: repositoryPath,
     })
+    // 成员只能在创建/评论时显式指定：正文 @ 不再自动分配（评论的 @ 只是点名）。
     const task = await rpc<{ id: number }>(request, 'task/create', {
       repoId: repo.id,
       title: `${runPrefix} Session lifecycle`,
       description: 'Real LLM and Session status acceptance',
+      timezone: 'UTC',
+      agentChanges: [{ action: 'assign_agent', agentId: agent.id }],
     })
     const sessions = () =>
       rpc<{ items: SessionRow[] }>(request, 'session/list', { taskId: task.id })

@@ -281,11 +281,16 @@ export function CreateTaskDialog() {
 
   // 打开时焦点进输入区：创建是一次写作，手机也把焦点交给编辑器（键盘随焦点弹出）。
   // 有草稿时光标落在末尾；否则会落在开头，接着输入反而插到最前面。
+  // 浮层已经打开时不再抢焦点：Radix 会把这次焦点移动当成 focus outside，
+  // 刚点开的团队 / 代码库选择器会被立刻关掉（桌面浮层与手机选择器面板各有一个标记）。
   useEffect(() => {
     if (!open) return
     if (isDesktop) restoreFocusRef.current = document.activeElement as HTMLElement | null
     const timer = window.setTimeout(
-      () => editorRef.current?.focus({ atEnd: true }),
+      () => {
+        if (document.querySelector('[data-radix-popper-content-wrapper], [data-picker]')) return
+        editorRef.current?.focus({ atEnd: true })
+      },
       isDesktop ? 120 : 200,
     )
     return () => {

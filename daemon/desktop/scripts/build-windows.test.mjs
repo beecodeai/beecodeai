@@ -212,11 +212,24 @@ describe('Windows desktop build (Velopack)', () => {
   })
 
   test('keeps toolchain caches on the host, outside the Docker build cache', async () => {
-    assert.ok(script.includes('windowsCaches()'))
-    // 刷新 mtime、编译、复制必须在同一把跨工作区锁里，否则并发构建会沿用旧产物。
-    assert.ok(script.includes('acquireBuildLock('))
-    assert.ok(script.includes('buildLock.release()'))
-    assert.ok(script.includes('refreshCargoSourceMtimes(repoRoot)'))
+    // 缓存路径、锁与 mtime 刷新由 deploy/cargo-cache.mjs 以 CLI 提供（跨模块只走子进程，不 import）。
+    // 引导逻辑在 build-windows-lock.mjs：未持锁时经 run-locked 重入自身，锁覆盖整段构建。
+    const lockScript = await readFile(
+      new URL('./build-windows-lock.mjs', import.meta.url),
+      'utf8',
+    )
+    assert.ok(lockScript.includes("'--paths'"))
+    assert.ok(lockScript.includes("'run-locked'"))
+    assert.ok(lockScript.includes("'--refresh-mtimes-root'"))
+    assert.ok(lockScript.includes('BEECODEAI_BUILD_LOCK_HELD'))
+    assert.ok(script.includes('ensureBuildLock('))
+    const cargoCache = await readFile(
+      new URL('../../../deploy/cargo-cache.mjs', import.meta.url),
+      'utf8',
+    )
+    assert.ok(cargoCache.includes('acquireBuildLock('))
+    assert.ok(cargoCache.includes('lock.release()'))
+    assert.ok(cargoCache.includes('refreshCargoSourceMtimes(repoRoot)'))
     assert.ok(script.includes("'image', 'inspect'"))
     assert.ok(script.includes("'pull'"))
     for (const mount of ['caches.registry', 'caches.xwin', 'caches.target']) {

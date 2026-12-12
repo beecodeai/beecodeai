@@ -106,7 +106,7 @@ test('@phase1 Same-origin fallback and Setup create the Computer install identit
     (response) => response.url() === `${webappUrl}/api/server/health`,
   )
   await page.getByLabel('服务器地址').fill(`${webappUrl}/`)
-  await page.getByRole('button', { name: '连接', exact: true }).click()
+  await page.getByRole('button', { name: '接入', exact: true }).click()
   const healthResponse = await healthResponsePromise
   expect(healthResponse.status()).toBe(200)
   // 只断言关心的字段：health 允许追加字段（验收构建会带 buildId）。

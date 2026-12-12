@@ -75,7 +75,10 @@ jobs:
           # 本机 PG 只监听回环，把连接串的 host 换成本机回环
           export PG_DATABASE_URL="$(node -e 'const u=new URL(process.env.PG_DATABASE_URL);u.hostname="127.0.0.1";console.log(u.toString())')"
           export PG_APP_DATABASE_URL="$(node -e 'const u=new URL(process.env.PG_APP_DATABASE_URL);u.hostname="127.0.0.1";console.log(u.toString())')"
-          node deploy/test-metrics.mjs run
+          # --nightly 追加浏览器 e2e、真实模型验收（report-only）、并发验收、桌面 Rust 测试与
+          # dsh 受理脚本（实测约 +8.5 分钟，含真实模型 3.5 分钟与冷编译）；这些不进各模块 check，
+          # 本地 npm run check 与 PR 门禁的 3 分钟预算都不受影响。
+          node deploy/test-metrics.mjs run --nightly
 
       - name: 死代码门禁（knip）
         if: always()

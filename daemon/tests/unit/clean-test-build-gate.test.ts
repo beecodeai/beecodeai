@@ -1,7 +1,19 @@
+import { execFileSync } from 'node:child_process'
 import { existsSync, readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
-import { readBunVersion } from '../../../deploy/tool-versions.mjs'
 import { createSuiteCommands } from '../../scripts/run-test-suite.mjs'
+
+// 版本唯一来源是 .mise.toml，读取器在 deploy；跨模块只走 CLI（不 import）。
+const repositoryRoot = fileURLToPath(new URL('../../..', import.meta.url))
+function readBunVersion(): string {
+  return execFileSync(
+    process.execPath,
+    [join(repositoryRoot, 'deploy/tool-versions.mjs'), '--print', 'bun'],
+    { encoding: 'utf8' },
+  ).trim()
+}
 
 describe('clean-checkout test build gate', () => {
   it('keeps builds in the suite runner instead of Vitest project setup', () => {

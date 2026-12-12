@@ -4,9 +4,11 @@ import {
   currentHumanUserId,
   expect,
   expectMutation,
+  openCreateTaskDialog,
   postRpc,
   runPrefix,
   selectTaskTeam,
+  submitCreateTask,
   test,
   webappUrl,
 } from './fixtures'
@@ -78,7 +80,7 @@ test('Comment, Workflow and Collection UI mutations read back from the real Serv
   // 创建后落到新代码库的编辑页
   await expect(page).toHaveURL(new RegExp('/repos/' + repoId + '$'))
 
-  await page.goto('/home/tasks/create')
+  await openCreateTaskDialog(page)
   // 建任务页只平铺当前团队的库：先切到目标团队，库才可选
   await selectTaskTeam(page, team.name)
   const repoPill = page.getByRole('button', { name: repoName, exact: true })
@@ -97,19 +99,15 @@ test('Comment, Workflow and Collection UI mutations read back from the real Serv
   } else {
     await repoPill.click()
   }
-  await page.getByPlaceholder('输入任务标题...').fill(taskTitle)
-  await page
-    .locator('[contenteditable="true"][data-placeholder="详细描述你的任务..."]')
-    .fill(`${runPrefix} initial`)
   const taskCreatePageGetPromise = waitForPageRpc('task/get')
-  const taskCreateResponse = await expectMutation(page, 'task/create', async () => {
-    await page.locator('form').getByRole('button', { name: '创建任务', exact: true }).click()
-  })
-  expect(taskCreateResponse.request().postDataJSON()).toEqual({
+  // 编辑器里一个换行就是一个段落，Markdown 段落之间是空行（标题取第一段）。
+  const taskCreateText = `${taskTitle}\n${runPrefix} initial`
+  const taskCreateResponse = await submitCreateTask(page, taskCreateText)
+  expect(taskCreateResponse.request().postDataJSON()).toMatchObject({
     teamId: team.id,
     repoId,
     title: taskTitle,
-    description: `${runPrefix} initial`,
+    description: `${taskTitle}\n\n${runPrefix} initial`,
   })
   await expect(page).toHaveURL(/\/home\/tasks\/[^/]+$/)
   const taskId = Number(page.url().split('/').pop())

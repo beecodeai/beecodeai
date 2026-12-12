@@ -8,6 +8,8 @@ import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
+import { NIGHTLY_PHASES, missingRequiredFiles } from './test-metrics-nightly.mjs'
+
 const HERE = path.dirname(fileURLToPath(import.meta.url))
 const REPO_ROOT = path.resolve(HERE, '..')
 const MODULES = ['daemon', 'server', 'webapp', 'deploy']
@@ -17,7 +19,9 @@ export const DEPLOY_PHASES = [
   {
     module: 'deploy',
     name: 'tests',
-    command: 'node --test deploy/*.test.mjs deploy/ci/*.test.mjs deploy/acceptance/tests/*.test.mjs',
+    // 顶层 glob 只覆盖一层目录，libbun/ 与 meilisearch-android/ 子目录测试一直没被跑到（45763 盘点）。
+    command:
+      'node --test deploy/*.test.mjs deploy/ci/*.test.mjs deploy/libbun/*.test.mjs deploy/meilisearch-android/*.test.mjs deploy/acceptance/tests/*.test.mjs',
   },
   { module: 'deploy', name: 'rpc-contract', command: 'node deploy/check-rpc-contract.mjs' },
   { module: 'deploy', name: 'provision', command: 'bash deploy/provision/tests/run.sh' },
@@ -183,7 +187,39 @@ function readTimeFile(timePath) {
   }
 }
 
+function phaseLabel(phase) {
+  if (phase.skipped) return '⏭ skipped：' + phase.skipped
+  if (phase.exitCode !== 0 && phase.reportOnly) return '⚠ report-only ' + phase.exitCode
+  return phase.exitCode === 0 ? '✅' : '❌ ' + phase.exitCode
+}
+
+function phaseLine(record) {
+  if (record.skipped) return 'skipped（' + record.skipped + '）'
+  if (record.exitCode !== 0 && record.reportOnly)
+    return 'report-only FAIL ' + record.exitCode + ' ' + fmtMs(record.durationMs)
+  return (record.exitCode === 0 ? 'ok' : 'FAIL ' + record.exitCode) + ' ' + fmtMs(record.durationMs)
+}
+
 function runPhase(phase, outDir) {
+  const missing = missingRequiredFiles(phase)
+  if (missing.length > 0) {
+    // 依赖不具备时不执行、也不算失败：记 skipped 与原因，避免把「没配密钥」当成产品回归。
+    return Promise.resolve({
+      module: phase.module,
+      name: phase.name,
+      command: phase.command,
+      cwd: phase.cwd ? path.relative(REPO_ROOT, phase.cwd) || '.' : '.',
+      startedAt: Date.now(),
+      durationMs: 0,
+      exitCode: 0,
+      skipped: '缺少 ' + missing.join(', '),
+      reportOnly: phase.reportOnly === true,
+      userMs: 0,
+      sysMs: 0,
+      maxRssKb: 0,
+      log: null,
+    })
+  }
   const rawDir = path.join(outDir, 'raw', phase.module)
   fs.mkdirSync(rawDir, { recursive: true })
   const logName = phase.module + '-' + phase.name.replaceAll(/[^a-zA-Z0-9_-]/g, '_')
@@ -217,6 +253,7 @@ function runPhase(phase, outDir) {
         startedAt,
         durationMs: Date.now() - startedAt,
         exitCode: code ?? 1,
+        reportOnly: phase.reportOnly === true,
         ...(useTime ? readTimeFile(timePath) : { userMs: 0, sysMs: 0, maxRssKb: 0 }),
         log: path.relative(outDir, logPath),
       })
@@ -311,7 +348,7 @@ export function buildReport({ outDir, compareDir }) {
       phases.map((phase) => [
         phase.module,
         phase.name,
-        phase.exitCode === 0 ? '✅' : '❌ ' + phase.exitCode,
+        phaseLabel(phase),
         fmtMs(phase.durationMs),
         ((phase.userMs + phase.sysMs) / 1000).toFixed(1) + 's',
         phase.maxRssKb > 0 ? (phase.maxRssKb / 1024).toFixed(0) + ' MB' : '—',
@@ -496,7 +533,10 @@ async function run(argv) {
   const dirty = git(['status', '--porcelain']) !== ''
   const outDir = path.resolve(REPO_ROOT, flags.out ? String(flags.out) : path.join('tmp', 'test-metrics', timestamp() + '-' + sha.slice(0, 7)))
   fs.mkdirSync(outDir, { recursive: true })
-  const plan = requested.flatMap((module) => (module === 'deploy' ? DEPLOY_PHASES : readModulePhases(module)))
+  const plan = [
+    ...requested.flatMap((module) => (module === 'deploy' ? DEPLOY_PHASES : readModulePhases(module))),
+    ...(flags.nightly ? NIGHTLY_PHASES.filter((phase) => requested.includes(phase.module)) : []),
+  ]
   const meta = {
     runId: path.basename(outDir),
     sha,
@@ -524,14 +564,17 @@ async function run(argv) {
     const record = await runPhase({ ...phase, cwd: phase.cwd ? path.resolve(REPO_ROOT, phase.cwd) : REPO_ROOT }, outDir)
     completed.push(record)
     fs.writeFileSync(path.join(outDir, 'phases.json'), JSON.stringify(completed, null, 2))
-    console.log((record.exitCode === 0 ? 'ok' : 'FAIL ' + record.exitCode) + ' ' + fmtMs(record.durationMs))
+    console.log(phaseLine(record))
   }
   meta.finishedAt = Date.now()
   fs.writeFileSync(path.join(outDir, 'meta.json'), JSON.stringify(meta, null, 2))
   const normalized = normalizeRun(outDir, requested)
   buildReport({ outDir })
   const failedTests = normalized.tests.filter((test) => test.status === 'failed').length
-  const failedPhases = completed.filter((phase) => phase.exitCode !== 0).length
+  // report-only 阶段失败只进报告，不阻断门禁（真实模型验收依赖外部 provider）。
+  const failedPhases = completed.filter(
+    (phase) => phase.exitCode !== 0 && phase.reportOnly !== true,
+  ).length
   console.log('')
   console.log('run dir: ' + outDir)
   console.log('tests ' + normalized.tests.length + ', files ' + normalized.files.length + ', failed tests ' + failedTests + ', failed phases ' + failedPhases)
@@ -556,7 +599,9 @@ export async function main(argv) {
   const [command, ...rest] = argv
   if (command === 'run') return run(rest)
   if (command === 'report') return report(rest)
-  console.log('usage: node deploy/test-metrics.mjs run [--modules daemon,server,webapp,deploy] [--out DIR]')
+  console.log(
+    'usage: node deploy/test-metrics.mjs run [--modules daemon,server,webapp,deploy] [--out DIR] [--nightly]',
+  )
   console.log('       node deploy/test-metrics.mjs report --run DIR [--compare DIR]')
   return command === undefined || command === '--help' || command === '-h' ? 0 : 2
 }

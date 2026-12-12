@@ -85,12 +85,18 @@ export function checkApkRuntimeAssets(apkPath) {
 
 const isMain = process.argv[1]?.endsWith('check-apk-runtime-assets.mjs')
 if (isMain) {
-  const apk = process.argv[2]
+  // --json：给其它模块的测试当只读 CLI 用（跨模块只走子进程，不 import）；结果始终打到 stdout。
+  const asJson = process.argv.includes('--json')
+  const apk = process.argv.find((value, index) => index > 1 && value !== '--json')
   if (!apk) {
-    console.error('用法：node scripts/check-apk-runtime-assets.mjs <apk>')
+    console.error('用法：node scripts/check-apk-runtime-assets.mjs [--json] <apk>')
     process.exit(2)
   }
   const { checked, missing } = checkApkRuntimeAssets(apk)
+  if (asJson) {
+    console.log(JSON.stringify({ checked, missing }))
+    process.exit(missing.length > 0 ? 1 : 0)
+  }
   if (missing.length > 0) {
     console.error(`运行时归档里缺少：${missing.length} 个（共校验 ${checked} 个）`)
     for (const path of missing.slice(0, 10)) console.error('  - ' + path)

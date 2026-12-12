@@ -4,7 +4,12 @@ import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:f
 import { join, resolve } from 'node:path'
 import test from 'node:test'
 import { fileURLToPath } from 'node:url'
-import { readBunVersion } from '../../deploy/tool-versions.mjs'
+
+// 版本读取器在 deploy：跨模块只走 CLI（不 import）。
+const readBunVersion = (repoRoot) =>
+  execFileSync(process.execPath, [join(repoRoot, 'deploy/tool-versions.mjs'), '--print', 'bun'], {
+    encoding: 'utf8',
+  }).trim()
 
 const daemonRoot = fileURLToPath(new URL('..', import.meta.url))
 const repositoryRoot = resolve(daemonRoot, '..')

@@ -225,12 +225,9 @@ test('Model personalization stays owner-scoped in list, edit and the Agent selec
     await targetPage.getByText('Claude Code', { exact: true }).click()
     await modelOptions
     await targetPage.getByRole('button', { name: '选择模型' }).click()
-    const drawer = targetPage.locator('[data-vaul-drawer][data-state="open"]')
+    // 桌面端是 Radix 对话框（PickerModal desktopDialog），不是手机端 vaul 抽屉。
+    const drawer = targetPage.getByRole('dialog', { name: '选择模型' })
     await expect(drawer).toBeVisible()
-    // 等抽屉滑到最终位置、内容进入视口再截图，避免截到动画中途
-    await expect
-      .poll(async () => (await drawer.boundingBox())?.y ?? Number.POSITIVE_INFINITY)
-      .toBeLessThan(560)
     const expected = drawer.getByText(expectedText).first()
     await expect(expected).toBeVisible()
     await expected.scrollIntoViewIfNeeded()

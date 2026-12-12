@@ -226,11 +226,7 @@ fn inspect_definition_matches_expected_task_after_explicit_string_compare() {
     def.user_id = r"PC\user".into();
     def.trigger_user_id = r"PC\user".into();
     let expected = sample_definition();
-    assert!(same_task_definition(
-        &expected,
-        &def,
-        r"PC\user"
-    ));
+    assert!(same_task_definition(&expected, &def, r"PC\user"));
 }
 
 #[test]
@@ -412,11 +408,7 @@ fn parsed_schtasks_xml_matches_generator_definition() {
     let parsed = parse_task_definition(sample_task_xml().as_bytes())
         .unwrap()
         .expect("definition");
-    assert!(same_task_definition(
-        &sample_definition(),
-        &parsed,
-        "user"
-    ));
+    assert!(same_task_definition(&sample_definition(), &parsed, "user"));
 }
 
 #[test]
@@ -434,11 +426,7 @@ fn missing_periodic_trigger_is_treated_as_stale() {
         .unwrap()
         .expect("definition");
     assert_eq!(parsed.repetition_interval_minutes, 0);
-    assert!(!same_task_definition(
-        &sample_definition(),
-        &parsed,
-        "user"
-    ));
+    assert!(!same_task_definition(&sample_definition(), &parsed, "user"));
 }
 
 #[test]
