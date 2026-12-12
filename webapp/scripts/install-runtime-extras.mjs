@@ -1,23 +1,12 @@
-import { createHash } from 'node:crypto'
-import {
-  copyFileSync,
-  existsSync,
-  readdirSync,
-  readFileSync,
-  rmSync,
-  symlinkSync,
-  writeFileSync,
-} from 'node:fs'
+import { existsSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 /**
- * 把仓库里的 libandroid-shmem（memfd 版 SysV shim）装进手机服务端 runtime assets，
- * 覆盖 Termux 的旧库。
+ * 给手机服务端 runtime assets 补上 Pi 入口，并把 etc 里写死的 Termux 路径改成 $PREFIX/$HOME。
  *
- * 为什么需要：Termux 的 PostgreSQL 二进制直接调用 libandroid_shm*；旧库依赖
- * /data/data/com.termux 的 ashmem 路径，在 App 私有目录下起不来。我们的 shim 用
- * memfd 实现，且按 16KB page 对齐。
+ * 两件事都是装进 App 私有目录后才成立的：Pi 在 runtime/pi 里只有 node_modules、没有 bin；
+ * Termux 的 shell 启动文件写死了 /data/data/com.termux/files/{usr,home}。
  */
 const webappRoot = dirname(dirname(fileURLToPath(import.meta.url)))
 // 默认指向 Capacitor 工程的 assets 目录；服务端版打包时由 deploy/android-runtime/build.mjs 显式传入。
@@ -27,22 +16,11 @@ if (runtimeArg?.startsWith('--')) throw new Error('--runtime 需要一个目录'
 const runtimeRoot = runtimeArg
   ? resolve(runtimeArg)
   : join(webappRoot, 'android/app/src/server/assets/runtime')
-const shimSource = join(webappRoot, 'android/runtime/libandroid-shmem/libandroid-shmem.so')
 
 if (!existsSync(runtimeRoot)) {
   console.error(`runtime assets not found: ${runtimeRoot}`)
   process.exit(1)
 }
-if (!existsSync(shimSource)) {
-  console.error(`shim not found: ${shimSource} (run android/runtime/libandroid-shmem/build.sh)`)
-  process.exit(1)
-}
-
-const destination = join(runtimeRoot, 'usr/lib/libandroid-shmem.so')
-copyFileSync(shimSource, destination)
-const sha256 = createHash('sha256').update(readFileSync(destination)).digest('hex')
-console.log(`libandroid-shmem.so -> ${destination}`)
-console.log(`sha256=${sha256}`)
 
 // Pi 入口：runtime/pi 里只有 node_modules、没有 bin，daemon 按 $PREFIX/bin/pi 发现引擎并做版本检查。
 // 入口建成真实软链（和 Linux 上 npm i -g 生成的 bin 软链同形），随 tar 一起进包。

@@ -46,7 +46,6 @@ function integrityFiles(lockPath) {
     'usr/lib/libxml2.so.16.1.4',
     'usr/lib/libz.so.1.3.2',
     'usr/lib/libandroid-execinfo.so',
-    'usr/lib/libandroid-shmem.so',
   ]
 }
 

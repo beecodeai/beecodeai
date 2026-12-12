@@ -152,9 +152,9 @@ export function assemble({
 	log('物化 prefix 符号链接')
 	thirdParty(() => materializePrefixLinks({ prefixRoot, runtimeRoot }))
 
-	// 下面三步只往清单追加条目（shim 的 Pi 入口、Meilisearch、libbun），不会再重生成清单。
-	log('安装 libandroid-shmem 与 Pi 入口')
-	runCapture(process.execPath, [join(REPO_ROOT, 'webapp/scripts/install-runtime-shim.mjs'), '--runtime', runtimeRoot])
+	// 下面三步只往清单追加条目（Pi 入口、Meilisearch、libbun），不会再重生成清单。
+	log('安装 Pi 入口与 etc 前缀修正')
+	runCapture(process.execPath, [join(REPO_ROOT, 'webapp/scripts/install-runtime-extras.mjs'), '--runtime', runtimeRoot])
 
 	log('安装 Meilisearch 产物')
 	thirdParty(() =>
@@ -178,7 +178,7 @@ export function assemble({
 		]),
 	)
 
-	// 启动自愈清单要在全部资产就位后生成（shim/Meilisearch/libbun 之后）。
+	// 启动自愈清单要在全部资产就位后生成（Pi 入口/Meilisearch/libbun 之后）。
 	log('生成启动自愈清单')
 	const integrityOutput = runCapture(process.execPath, [
 		join(REPO_ROOT, 'webapp/scripts/build-runtime-integrity.mjs'),
