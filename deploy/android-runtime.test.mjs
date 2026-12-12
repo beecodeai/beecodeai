@@ -3,7 +3,7 @@ import { execFileSync, spawn, spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import test from 'node:test'
 import { checkApkRuntimeAssets } from '../webapp/scripts/check-apk-runtime-assets.mjs'
-import { chmodSync, copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
+import { chmodSync, copyFileSync, cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import { expandSymlinks } from './android-runtime/pack-bootstrap.mjs'
 import { tmpdir } from 'node:os'
 import { join, relative, sep } from 'node:path'
@@ -1240,7 +1240,7 @@ test('packRuntimeAssets 打成一个 tar.zst：目录、链接、隐藏文件都
 		links: [],
 	}))
 
-	packRuntimeAssets(runtime)
+	packRuntimeAssets(runtime, { cacheRoot: join(dir, 'cache') })
 
 	assert.equal(readFileSync(join(assets, 'termux-bootstrap.zip'), 'utf8'), 'bootstrap unchanged')
 	// 运行树被收进一个归档；assets/runtime 里只留 integrity.json。
@@ -1270,6 +1270,106 @@ test('packRuntimeAssets 打成一个 tar.zst：目录、链接、隐藏文件都
 	assert.deepEqual(checkApkRuntimeAssets(apk), { checked: 1, missing: [] })
 	execFileSync('zip', ['-qd', apk, 'assets/runtime.tar.zst'])
 	assert.deepEqual(checkApkRuntimeAssets(apk), { checked: 0, missing: ['assets/runtime.tar.zst'] })
+})
+
+test('packRuntimeAssets 两段打包：基线帧按内容哈希缓存，产物段变化仍命中且条目完整', (t) => {
+	const dir = mkdtempSync(join(tmpdir(), 'bee-android-pack-cache-'))
+	const cacheRoot = join(dir, 'cache')
+	const cacheParent = join(cacheRoot, 'runtime-archive')
+	t.after(() => {
+		chmodSync(cacheParent, 0o755)
+		rmSync(dir, { recursive: true, force: true })
+	})
+	// 基线 = 第三方资产落点；产物 = daemon/（每次构建都会变）。
+	const fixture = join(dir, 'fixture')
+	mkdirSync(join(fixture, 'usr/bin'), { recursive: true })
+	mkdirSync(join(fixture, 'usr/lib'), { recursive: true })
+	mkdirSync(join(fixture, 'daemon'), { recursive: true })
+	writeFileSync(join(fixture, 'usr/bin/node'), 'node binary')
+	writeFileSync(join(fixture, 'usr/lib/libz.so'), 'libz')
+	symlinkSync('libz.so', join(fixture, 'usr/lib/libz.so.1'))
+	writeFileSync(join(fixture, 'daemon/index.js'), 'bundle')
+	writeFileSync(join(fixture, 'integrity.json'), JSON.stringify({ version: 1, files: [], links: [] }))
+
+	const pack = (name) => {
+		const assets = join(dir, name, 'assets')
+		const runtime = join(assets, 'runtime')
+		cpSync(fixture, runtime, { recursive: true })
+		writeFileSync(join(runtime, 'daemon/index.js'), `bundle ${name}`)
+		packRuntimeAssets(runtime, { cacheRoot })
+		return join(assets, 'runtime.tar.zst')
+	}
+
+	const first = pack('a')
+	// 基线命中就不能再写缓存目录：把父目录置为只读，命中路径（直接复用）能过，
+	// 一旦退化成每次重压，mkdtemp 会 EACCES 直接失败。
+	chmodSync(cacheParent, 0o555)
+	const second = pack('b')
+
+	// 两次打包的基线内容一样，缓存里只有一个键。
+	assert.equal(readdirSync(cacheParent).filter((name) => !name.startsWith('.')).length, 1)
+	// 两帧拼起来仍是合法 tar 流，条目与运行树一致，内容各是各的。
+	for (const [archive, expected] of [[first, 'bundle a'], [second, 'bundle b']]) {
+		const listing = execFileSync('bash', ['-o', 'pipefail', '-c', 'zstd -dc "$1" | tar -tf -', 'list', archive], { encoding: 'utf8' })
+		assert.ok(listing.includes('./usr/bin/node'))
+		assert.ok(listing.includes('./usr/lib/libz.so.1'))
+		assert.ok(listing.includes('./daemon/index.js'))
+		const bundle = execFileSync('bash', ['-o', 'pipefail', '-c', 'zstd -dc "$1" | tar -xOf - ./daemon/index.js', 'read', archive], { encoding: 'utf8' })
+		assert.equal(bundle, expected)
+	}
+})
+
+test('packRuntimeAssets 基线内容变化会换缓存键', (t) => {
+	const dir = mkdtempSync(join(tmpdir(), 'bee-android-pack-key-'))
+	t.after(() => rmSync(dir, { recursive: true, force: true }))
+	const cacheRoot = join(dir, 'cache')
+	const fixture = join(dir, 'fixture')
+	mkdirSync(join(fixture, 'usr/bin'), { recursive: true })
+	mkdirSync(join(fixture, 'daemon'), { recursive: true })
+	writeFileSync(join(fixture, 'usr/bin/node'), 'node binary v1')
+	writeFileSync(join(fixture, 'daemon/index.js'), 'bundle')
+	writeFileSync(join(fixture, 'integrity.json'), JSON.stringify({ version: 1, files: [], links: [] }))
+
+	const pack = (name, nodeContent) => {
+		const runtime = join(dir, name, 'assets', 'runtime')
+		cpSync(fixture, runtime, { recursive: true })
+		writeFileSync(join(runtime, 'usr/bin/node'), nodeContent)
+		packRuntimeAssets(runtime, { cacheRoot })
+	}
+	pack('a', 'node binary v1')
+	pack('b', 'node binary v2')
+	assert.equal(readdirSync(join(cacheRoot, 'runtime-archive')).filter((name) => !name.startsWith('.')).length, 2)
+})
+
+test('拼接时没截基线 EoA，构建期归档校验会拦住（不会静默丢产物段）', (t) => {
+	const dir = mkdtempSync(join(tmpdir(), 'bee-android-pack-eoa-'))
+	t.after(() => rmSync(dir, { recursive: true, force: true }))
+	const runtime = join(dir, 'runtime')
+	mkdirSync(join(runtime, 'usr/bin'), { recursive: true })
+	mkdirSync(join(runtime, 'daemon'), { recursive: true })
+	writeFileSync(join(runtime, 'usr/bin/node'), 'node')
+	writeFileSync(join(runtime, 'daemon/index.js'), 'bundle')
+
+	const tarFlags = ['-C', runtime, '--format=gnu', '--sort=name', '--mtime=@0', '--owner=0', '--group=0', '--numeric-owner']
+	const baselineTar = join(dir, 'baseline.tar')
+	// 故意用默认 blocking factor：EoA 之后还有空块填充，正是「忘了 -b1 或忘了截」的样子。
+	execFileSync('tar', [...tarFlags, '-cf', baselineTar, './usr/bin/node'])
+	const productTar = join(dir, 'product.tar')
+	execFileSync('tar', [...tarFlags, '-cf', productTar, './daemon/index.js'])
+
+	const frames = []
+	for (const [name, tarPath] of [['baseline', baselineTar], ['product', productTar]]) {
+		const frame = join(dir, `${name}.zst`)
+		execFileSync('zstd', ['-q', '-T0', '--ultra', '-22', '--long=26', tarPath, '-o', frame, '-f'])
+		frames.push(frame)
+	}
+	const archive = join(dir, 'runtime.tar.zst')
+	writeFileSync(archive, Buffer.concat(frames.map((frame) => readFileSync(frame))))
+
+	// 解压字节数看着正常，但 tar 读到基线末尾的空块就结束了：构建期必须当场失败。
+	const unpacked = join(dir, 'unpacked.tar')
+	execFileSync('zstd', ['-q', '-d', archive, '-o', unpacked, '-f'])
+	assert.throws(() => verifyPackedArchive({ runtimeRoot: runtime, tarPath: unpacked }), /归档缺 \d+ 个条目/)
 })
 
 test('verifyPackedArchive 拦下与运行树不一致的归档', (t) => {

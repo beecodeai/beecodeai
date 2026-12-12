@@ -262,7 +262,7 @@ function readElfNeeded(path) {
 }
 
 /** 遍历运行树，返回相对路径与条目类型（f 文件 / d 目录 / l 链接）。 */
-function walkTreeEntries(root) {
+export function walkTreeEntries(root) {
 	const output = []
 	const walk = (dir, rel) => {
 		for (const entry of readdirSync(dir, { withFileTypes: true })) {
