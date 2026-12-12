@@ -50,9 +50,6 @@ const MIGRATIONS: ReadonlyArray<{ hash: string; apply(sqlite: Database): void }>
   },
 ]
 
-/** 迁移哈希序列：测试用它构造「已按正确链路迁移过」的历史库，避免复制 DDL 造成漂移。 */
-export const MIGRATION_HASHES: readonly string[] = MIGRATIONS.map((migration) => migration.hash)
-
 let db: DrizzleDb | null = null
 let lastHealthCheck = 0
 const HEALTH_CHECK_INTERVAL = 30_000
