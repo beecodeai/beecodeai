@@ -1356,13 +1356,13 @@ test('trackThirdParty 只把步骤新增的路径记进基线，之前就存在�
 		writeFileSync(join(runtime, 'usr/lib/libz.so'), 'third-party lib')
 	})
 	trackThirdParty(baselinePaths, runtime, () => {
-		writeFileSync(join(runtime, 'usr/lib/libandroid-shmem.so'), 'third-party shim, later overwritten')
+		writeFileSync(join(runtime, 'usr/lib/libthird-party.so'), 'third-party lib, later overwritten')
 	})
 	// 仓库步骤覆盖第三方路径：路径已存在，跟踪看不到它，仍归基线（内容变才换键）。
-	writeFileSync(join(runtime, 'usr/lib/libandroid-shmem.so'), 'repo shim')
+	writeFileSync(join(runtime, 'usr/lib/libthird-party.so'), 'repo override')
 
 	// 第三方步骤新建的目录与文件进基线；步骤之前就存在的路径（usr/lib、usr/bin/browser）不算。
-	assert.deepEqual([...baselinePaths].sort(), ['usr/lib/libandroid-shmem.so', 'usr/lib/libz.so', 'usr/share'])
+	assert.deepEqual([...baselinePaths].sort(), ['usr/lib/libthird-party.so', 'usr/lib/libz.so', 'usr/share'])
 	assert.equal(baselinePaths.has('usr/bin/browser'), false)
 })
 
