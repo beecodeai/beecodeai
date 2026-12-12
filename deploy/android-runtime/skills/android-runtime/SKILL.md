@@ -31,7 +31,7 @@ pkg install jq                 # 或 apt install jq
 pkg install python git clang
 ```
 
-- 装完直接按命令名运行。带假前缀 RUNPATH 的动态包走用户前缀跑法（不换根，一次 proot 约 90 ms）；不带 RUNPATH 的自编译程序原生，速度和系统命令相近。
+- 装完直接按命令名运行。带假前缀 RUNPATH 的动态包走用户前缀跑法（不换根，一次 proot 约 90 ms）；不带 RUNPATH 的自编译程序原生，速度和系统命令相近。脚本头统一用 `#!/usr/bin/env <命令>`。
 - `apt`/`dpkg` 和静态程序走 proot（每次约 90 ms）：适合安装和偶尔运行，不要用它们跑高频脚本或大量子进程的构建。
 - 用户前缀是 `$BEE_TERMUX_USER_PREFIX`；Agent 命令里的 `$PREFIX` 也是用户前缀（登录 rc 阶段是核心前缀）。
   用户装的同名命令会盖住核心同名命令；核心程序（node/git/npm）仍用自己的环境和库。
