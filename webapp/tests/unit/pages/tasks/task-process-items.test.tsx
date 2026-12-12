@@ -329,6 +329,11 @@ describe('过程项渲染', () => {
     expect(screen.queryByRole('button', { name: /未知代码库#43/ })).toBeNull()
     const tag = screen.getByTitle('未知代码库#43')
     expect(tag).toBeInTheDocument()
+    // 不可点的展示不能长得和可点按钮一样：没有蓝胶囊底色与可点反馈。
+    expect(tag.tagName).toBe('SPAN')
+    expect(tag).toHaveClass('text-slate-400')
+    expect(tag.className).not.toContain('bg-blue-50')
+    expect(tag.className).not.toContain('hover:')
     fireEvent.click(tag)
     expect(onExpandProcess).toHaveBeenCalledTimes(1)
   })

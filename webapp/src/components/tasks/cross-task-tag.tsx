@@ -7,8 +7,10 @@
  * 只认 Agent 作者：跨任务的用户 / 系统事件不标来源。
  * 空间不够时截断代码库名保住 #编号——编号才是"哪个任务"，代码库名只是消歧。
  *
- * 折叠行只展示、不提供二级动作：用户对折叠行的预期是「先展开看全文」，
- * 展开后的完整卡片里才可点跳转。
+ * 两种形态按「能不能点」分开，不要长得一样：
+ * - 完整卡片：可点的蓝色胶囊按钮（跳来源任务）；
+ * - 折叠行：只展示，用产品既有的任务引用文字样式（灰字 `代码库#编号`，同任务列表），
+ *   点它只是展开整行。用户对折叠行的预期是「先展开看全文」，这里不该出现按钮感。
  */
 import { useNavigate } from 'react-router'
 import { taskRepoLabel } from '@/lib/display-labels'
@@ -33,19 +35,12 @@ export function crossTaskSourceTaskId(
 
 interface CrossTaskTagProps {
   sourceTaskId: number | null
-  /** 两行过程记录里比完整卡片小一号，和同一行的类型标签一致。 */
-  compact?: boolean
   /** 折叠行传 false：只展示来源，点整行先展开；完整卡片里才可点跳转。 */
   interactive?: boolean
   className?: string
 }
 
-export function CrossTaskTag({
-  sourceTaskId,
-  compact = false,
-  interactive = true,
-  className,
-}: CrossTaskTagProps) {
+export function CrossTaskTag({ sourceTaskId, interactive = true, className }: CrossTaskTagProps) {
   const navigate = useNavigate()
   const tasks = useTaskStore((state) => state.taskById)
   const repos = useRepoStore((state) => state.repos)
@@ -63,17 +58,16 @@ export function CrossTaskTag({
       <span className="shrink-0">#{sourceTaskId}</span>
     </>
   )
-  const classes = cn(
-    'flex shrink-0 items-center rounded-full bg-blue-50 font-medium text-blue-500',
-    interactive && 'transition-colors hover:text-blue-600 active:text-blue-700',
-    compact
-      ? 'max-w-[9rem] px-1.5 py-0.5 text-[11px] leading-none lg:max-w-[16rem]'
-      : 'px-1.5 py-0.5 text-[12px]',
-    className,
-  )
   if (!interactive) {
+    // 只展示：用任务列表同款的任务引用文字（灰字、无底色、无 hover），不做按钮感。
     return (
-      <span className={classes} title={label}>
+      <span
+        className={cn(
+          'flex min-w-0 max-w-[9rem] shrink-0 items-center text-[12px] leading-none text-slate-400 lg:max-w-[16rem]',
+          className,
+        )}
+        title={label}
+      >
         {children}
       </span>
     )
@@ -87,7 +81,11 @@ export function CrossTaskTag({
       }}
       aria-label={label}
       title={label}
-      className={classes}
+      className={cn(
+        'flex shrink-0 items-center rounded-full bg-blue-50 px-1.5 py-0.5 text-[12px] font-medium text-blue-500 transition-colors',
+        'hover:text-blue-600 active:text-blue-700',
+        className,
+      )}
     >
       {children}
     </button>

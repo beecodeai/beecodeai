@@ -70,8 +70,8 @@ export function ProcessEventRow({
             <Puzzle size={11} className="text-muted-foreground" aria-label="程序" />
           </span>
         )}
-        {/* 折叠行只展示来源：点整行先展开，展开后的完整卡片里才可点跳转。 */}
-        <CrossTaskTag sourceTaskId={sourceTaskId} compact interactive={false} className="mr-1.5" />
+        {/* 折叠行只展示来源（灰字任务引用，不是按钮）：点整行先展开，完整卡片里才可点跳转。 */}
+        <CrossTaskTag sourceTaskId={sourceTaskId} interactive={false} className="mr-2" />
         <span className="mr-1.5 shrink-0 text-[12px] text-slate-400">{formatTime(createdAt)}</span>
         {tag && (
           <span className="shrink-0 rounded bg-slate-100 px-1.5 py-0.5 text-[11px] leading-none text-slate-500">
