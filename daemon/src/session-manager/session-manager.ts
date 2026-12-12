@@ -424,6 +424,7 @@ export class SessionManager {
           sessionId: entry.sessionId,
           taskId: entry.taskId,
           agentId: entry.agentId,
+          ...(entry.createdAt === undefined ? {} : { createdAt: entry.createdAt }),
           ...(entry.recovery ? { recovery: true } : {}),
         },
         signal,
