@@ -235,7 +235,7 @@ APK 内置 Termux 官方 bootstrap（版本由 `packages.lock.json` 里那条官
   核心前缀里被封的**只有这两个装包目录**：`etc`/`var`/`bin` 仍可写（App 每次启动要写配置与运行时状态、
   启动自愈还要在 `usr/bin` 里同目录临时文件 + rename）。所以显式把包装进核心其它目录（例如 `--target $PREFIX/bin/x`）
   仍会成功，但升级时随整棵替换丢掉——这属于显式自选，不要宣称"核心前缀整体防写"。
-- **启动自愈**：`runtime/integrity.json` 登记「启动必需集」（bun/postgres/meilisearch + 必需库含 soname 链接 +
+- **启动自愈**：`runtime/integrity.json` 登记「启动必需集」（bun/meilisearch + 必需库含 soname 链接 +
   server/daemon 资产）。服务启动时按校验戳（stat 不变就跳过哈希）校验，文件/链接坏了从同一个 `runtime.tar.zst`
   里按路径取件恢复（只在损坏时扫一遍归档，正常启动不打开它）；恢复失败显式报错、不带着坏文件启动。
   其余运行时包不逐次校验，坏了走 APK 升级或人工修复。
