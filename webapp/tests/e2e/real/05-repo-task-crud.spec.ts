@@ -7,6 +7,7 @@ import {
   postRpc,
   runPrefix,
   selectTaskTeam,
+  submitCreateTask,
   test,
   webappUrl,
 } from './fixtures'
@@ -164,19 +165,16 @@ test('Repo and Task UI mutations read back from the real Server', async ({ page,
     await repoPickerEntry.click()
   }
   await taskRepoPill.click()
-  await page.getByPlaceholder('输入任务标题...').fill(taskTitle)
-  await page
-    .locator('[contenteditable="true"][data-placeholder="详细描述你的任务..."]')
-    .fill(`${runPrefix} initial`)
   const taskCreatePageGetPromise = waitForPageRpc('task/get')
-  const taskCreateResponse = await expectMutation(page, 'task/create', async () => {
-    await page.locator('form').getByRole('button', { name: '创建任务', exact: true }).click()
-  })
-  expect(taskCreateResponse.request().postDataJSON()).toEqual({
+  // 编辑器里一个换行就是一个段落，Markdown 段落之间是空行（标题取第一段）。
+  const taskCreateText = `${taskTitle}\n${runPrefix} initial`
+  const taskCreateResponse = await submitCreateTask(page, taskCreateText)
+  expect(taskCreateResponse.request().postDataJSON()).toMatchObject({
     teamId: team.id,
     repoId: taskRepoId,
     title: taskTitle,
-    description: `${runPrefix} initial`,
+    description: `${taskTitle}\n\n${runPrefix} initial`,
+    isRecurring: false,
   })
 
   await expect(page).toHaveURL(/\/home\/tasks\/[^/]+$/)
@@ -196,31 +194,44 @@ test('Repo and Task UI mutations read back from the real Server', async ({ page,
   )
 
   await page.goto(`/home/tasks/${task.id}/edit`)
-  await page.getByPlaceholder('输入任务标题...').fill(updatedTitle)
-  await page
-    .locator('[contenteditable="true"][data-placeholder="详细描述你的任务..."]')
-    .fill(updatedDescription)
-  const taskPageGetPromise = waitForPageRpc('task/get')
-  const taskUpdateResponse = await expectMutation(page, 'task/update', async () => {
-    await page.getByRole('button', { name: '保存', exact: true }).click()
+  // 标题在单行对话框里改，描述在整页层里改：两次独立的 task/update。
+  const taskTitleGetPromise = waitForPageRpc('task/get')
+  await page.getByRole('button', { name: '编辑', exact: true }).first().click()
+  const titleDialog = page.getByRole('dialog', { name: '编辑任务标题' })
+  await titleDialog.getByLabel('标题').fill(updatedTitle)
+  const titleUpdateResponse = await expectMutation(page, 'task/update', async () => {
+    await titleDialog.getByRole('button', { name: '保存', exact: true }).click()
   })
-  expect(taskUpdateResponse.request().postDataJSON()).toEqual({
+  expect(titleUpdateResponse.request().postDataJSON()).toMatchObject({
     id: task.id,
     title: updatedTitle,
+  })
+  expect((await taskTitleGetPromise).status).toBe(200)
+  await expect(page.getByRole('heading', { name: updatedTitle, exact: true })).toBeVisible()
+
+  const taskDescriptionGetPromise = waitForPageRpc('task/get')
+  await page.getByRole('button', { name: '编辑', exact: true }).nth(1).click()
+  const descriptionDialog = page.getByRole('dialog', { name: '编辑描述' })
+  await descriptionDialog
+    .locator('[contenteditable="true"][data-placeholder="详细描述你的任务..."]')
+    .fill(updatedDescription)
+  const descriptionUpdateResponse = await expectMutation(page, 'task/update', async () => {
+    await descriptionDialog.getByRole('button', { name: '保存', exact: true }).click()
+  })
+  expect(descriptionUpdateResponse.request().postDataJSON()).toMatchObject({
+    id: task.id,
     description: updatedDescription,
-    isRecurring: false,
   })
   // 编辑保存后留在编辑页
   await expect(page).toHaveURL(new RegExp(`/home/tasks/${task.id}/edit$`))
-  const taskPageGet = await taskPageGetPromise
-  expect(taskPageGet.status).toBe(200)
-  expect(taskPageGet.body).toMatchObject({
+  const taskDescriptionGet = await taskDescriptionGetPromise
+  expect(taskDescriptionGet.status).toBe(200)
+  expect(taskDescriptionGet.body).toMatchObject({
     id: task.id,
     title: updatedTitle,
     description: updatedDescription,
   })
-  // 保存后留在编辑页，断言标题输入框的值
-  await expect(page.getByPlaceholder('输入任务标题...')).toHaveValue(updatedTitle)
+  await expect(page.getByText(updatedDescription, { exact: true })).toBeVisible()
   // 回到任务详情页执行后续关闭
   await page.goto(`/home/tasks/${task.id}`)
   await expect(page.getByRole('heading', { name: updatedTitle, exact: true })).toBeVisible()

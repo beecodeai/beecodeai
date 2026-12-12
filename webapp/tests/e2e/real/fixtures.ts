@@ -91,8 +91,18 @@ export async function createTeam(request: APIRequestContext, label: string) {
 export async function openCreateTaskDialog(page: Page) {
   await page.goto('/home')
   await page.getByRole('button', { name: '新建任务 (C)' }).click()
-  // 弹层用 FullscreenSheet 渲染，等表单输入框比等 role=dialog 稳定。
-  await expect(page.getByPlaceholder('输入任务标题...')).toBeVisible()
+  // 创建任务只有一段正文（标题取首行），等正文编辑器比等 role=dialog 稳定。
+  await expect(
+    page.locator('[contenteditable="true"][data-placeholder="输入任务描述"]'),
+  ).toBeVisible()
+}
+
+/** 在创建任务层写正文并提交；标题由首行派生，返回值里的 description 是输入原文。 */
+export async function submitCreateTask(page: Page, text: string) {
+  await page.locator('[contenteditable="true"][data-placeholder="输入任务描述"]').fill(text)
+  return expectMutation(page, 'task/create', async () => {
+    await page.getByRole('button', { name: '创建（Ctrl/⌘Enter）' }).click()
+  })
 }
 
 /** 建任务页按团队选：目标团队在平铺胶囊里直接点，否则从「更多…」进团队选择器。 */
@@ -105,7 +115,8 @@ export async function selectTaskTeam(page: Page, teamName: string) {
     return
   }
   await more.click()
-  await page.getByRole('dialog', { name: '选择团队' }).getByText(teamName, { exact: true }).click()
+  // 桌面选择器贴住「更多…」展开成浮层，没有可访问名称；按选项自身的 data-picker-id 定位。
+  await page.locator('[data-picker-id]').filter({ hasText: teamName }).first().click()
 }
 
 export async function expectMutation(page: Page, method: string, operation: () => Promise<void>) {

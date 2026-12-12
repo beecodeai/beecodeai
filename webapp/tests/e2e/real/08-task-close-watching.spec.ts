@@ -8,6 +8,7 @@ import {
   rpc,
   runPrefix,
   selectTaskTeam,
+  submitCreateTask,
   test,
 } from './fixtures'
 
@@ -47,10 +48,7 @@ test('closing a watched Task keeps the watch toggle on without a refresh', async
   } else {
     await repoPill.click()
   }
-  await page.getByPlaceholder('输入任务标题...').fill(taskTitle)
-  const createResponse = await expectMutation(page, 'task/create', async () => {
-    await page.locator('form').getByRole('button', { name: '创建任务', exact: true }).click()
-  })
+  const createResponse = await submitCreateTask(page, taskTitle)
   const created = await createResponse.json()
   const taskId = created.id as number
   expect(Number.isSafeInteger(taskId) && taskId > 0).toBe(true)
@@ -82,7 +80,7 @@ test('closing a watched Task keeps the watch toggle on without a refresh', async
   await titleSlot.click()
   await expect(page).toHaveURL(new RegExp(`/home/tasks/${taskId}/edit$`))
   const watchSwitchAfterClose = page.getByRole('button', { name: '关注动态' })
-  await expect(page.getByText(taskTitle)).toBeVisible()
+  await expect(page.getByRole('heading', { name: taskTitle, exact: true })).toBeVisible()
   await expect(watchSwitchAfterClose).toHaveAttribute('aria-pressed', 'true')
   const watchRow = page.getByText('关注动态', { exact: true }).locator('..')
   await watchRow.scrollIntoViewIfNeeded()
