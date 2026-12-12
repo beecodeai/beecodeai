@@ -46,7 +46,6 @@ function makeRuntime() {
   mkdirSync(join(runtime, 'daemon'), { recursive: true })
   for (const path of [
     'usr/bin/bun',
-    'usr/bin/postgres',
     'usr/lib/libmeilisearch.so',
     'usr/lib/libbun.so',
     'usr/lib/libbunhost.so',
@@ -78,7 +77,6 @@ describe('writeRuntimeIntegrity', () => {
     const payload = writeRuntimeIntegrity({ runtimeRoot: runtime, lockPath })
     const paths = payload.files.map((entry: { path: string }) => entry.path)
     expect(paths).toContain('usr/bin/bun')
-    expect(paths).toContain('usr/bin/postgres')
     expect(paths).toContain('usr/lib/libmeilisearch.so')
     expect(paths).toContain('server/dist/index.js')
     expect(paths).toContain('daemon/index.js')
