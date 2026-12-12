@@ -20,9 +20,9 @@ import { useNavigate } from 'react-router'
 import { useOptionalAppRuntime } from '@/app/app-controller'
 import type { AttachmentPreviewRequestHandler } from '@/components/attachment-preview/types'
 import { MarkdownRenderer, type MentionInfo } from '@/components/markdown/markdown-renderer.js'
+import { CrossTaskTag, crossTaskSourceTaskId } from '@/components/tasks/cross-task-tag'
 import type { ReactionAlign } from '@/components/tasks/reaction-chips'
 import { useClipboard } from '@/hooks/use-clipboard'
-import { formatTaskReference, formatTaskReferenceFor } from '@/lib/display-labels'
 import type {
   AppliedTaskAgentChange,
   CommentEvent,
@@ -31,7 +31,6 @@ import type {
 import type { TaskAgentChange } from '@/lib/sdk/modules/task.js'
 import { cn } from '@/lib/utils'
 import { useAgentStore } from '@/services/agent-store.js'
-import { useRepoStore } from '@/services/repo-store'
 import { useTaskStore } from '@/services/task-store'
 import { formatDateTime } from '@/utils/time-format.js'
 
@@ -96,9 +95,7 @@ export const CommentCard = memo(function CommentCard({
   const navigate = useNavigate()
   const currentUserId = useOptionalAppRuntime()?.user?.id
   const agents = useAgentStore((state) => state.agents)
-  const tasks = useTaskStore((state) => state.taskById)
   const pullRequestStates = useTaskStore((state) => state.pullRequestStates)
-  const repos = useRepoStore((state) => state.repos)
   const isUser = comment.authorType === 'user'
   const isAgent = comment.authorType === 'agent'
   const isSystem = comment.authorType === 'system'
@@ -135,8 +132,7 @@ export const CommentCard = memo(function CommentCard({
     .join('；')
 
   // 跨任务标签：仅 agent 评论且 authorTaskId 不同于当前任务时才显示
-  const showCrossTaskTag =
-    isAgent && comment.authorTaskId && currentTaskId && comment.authorTaskId !== currentTaskId
+  const crossTaskSourceId = crossTaskSourceTaskId(comment, currentTaskId)
 
   // 测量内容实际高度，判断是否需要折叠
   // 使用 scrollHeight 而非 contentRect.height，避免 max-height 导致的循环：
@@ -227,26 +223,7 @@ export const CommentCard = memo(function CommentCard({
             ) : (
               <span className="text-[16px] font-medium text-slate-600">{authorName}</span>
             )}
-            {showCrossTaskTag && (
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation()
-                  navigate(`/home/tasks/${comment.authorTaskId}`)
-                }}
-                className="text-[12px] text-blue-500 hover:text-blue-600 active:text-blue-700 bg-blue-50 px-1.5 py-0.5 rounded-full font-medium cursor-pointer transition-colors"
-              >
-                via {(() => {
-                  const sourceTask = tasks[comment.authorTaskId!]
-                  if (!sourceTask) return formatTaskReference(comment.authorTaskId!, null)
-                  const repoName =
-                    sourceTask.repoId === null
-                      ? null
-                      : repos.find((repo) => repo.id === sourceTask.repoId)?.name
-                  return formatTaskReferenceFor(sourceTask, repoName)
-                })()}
-              </button>
-            )}
+            <CrossTaskTag sourceTaskId={crossTaskSourceId} />
             <span className="-translate-y-[1px] text-[12px] leading-none text-slate-400">
               {formatDateTime(comment.createdAt)}
             </span>

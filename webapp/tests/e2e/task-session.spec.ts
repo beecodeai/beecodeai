@@ -136,7 +136,9 @@ test('opens the large-file confirm for an attachment over 10 MiB on the task pag
   await page.getByRole('button', { name: '取消' }).click()
 })
 
-test('cross-task via tag navigates to the source task detail page', async ({ page }) => {
+test('cross-task via tag on a folded process row navigates to the source task detail page', async ({
+  page,
+}) => {
   const serverUrl = process.env.PLAYWRIGHT_SERVER_URL!
   await page.request.post(`${serverUrl}/__test/cross-task-comment`)
   await page.goto('/')
@@ -144,11 +146,20 @@ test('cross-task via tag navigates to the source task detail page', async ({ pag
   await page.evaluate(() => window.dispatchEvent(new PopStateEvent('popstate')))
 
   const eventList = page.getByTestId('virtuoso-item-list')
-  const viaTag = eventList.getByRole('button', { name: /#32/ })
+  // 跨任务评论是倒数第二条：折成两行，来源标签在元数据行上。
+  const foldedRow = eventList
+    .locator('[role="button"][aria-label^="展开 "]')
+    .filter({ hasText: '跨任务回复内容' })
+  await expect(foldedRow).toBeVisible()
+  const viaTag = foldedRow.getByRole('button', { name: /^via / })
   await expect(viaTag).toBeVisible()
+  // 折叠态：没有「收起」，来源标签是可点的二级目标。
+  await expect(foldedRow.getByRole('button', { name: '收起' })).toHaveCount(0)
+
   await viaTag.click()
 
-  // 必须落在来源任务详情页，而不是被 catch-all 重定向回首页
+  // 必须落在来源任务详情页，而不是被 catch-all 重定向回首页；点标签不展开当前行
   await expect(page).toHaveURL(/\/home\/tasks\/32$/)
+  await expect(page.getByRole('button', { name: '收起' })).toHaveCount(0)
   await expect(eventList.getByText('central event one')).toBeVisible()
 })

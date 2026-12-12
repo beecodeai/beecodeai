@@ -222,8 +222,8 @@ describe('CommentCard', () => {
         <LocationDisplay />
       </MemoryRouter>,
     )
-    // 标签可见
-    const tag = screen.getByText('via 未知代码库#task-cross-42')
+    // 标签可见（标签拆成「via / 代码库 / #编号」三段，按可访问名断言）
+    const tag = screen.getByRole('button', { name: 'via 未知代码库#task-cross-42' })
     expect(tag).toBeInTheDocument()
     // 点击后路由变为来源任务详情页
     fireEvent.click(tag)

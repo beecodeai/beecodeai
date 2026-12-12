@@ -1,5 +1,6 @@
 import type { ComponentProps } from 'react'
 import { CommentCard } from '@/components/tasks/comment-card'
+import { crossTaskSourceTaskId } from '@/components/tasks/cross-task-tag'
 import { PROCESS_ROW_HEIGHT, ProcessEventRow } from '@/components/tasks/process-event-row'
 import {
   type ReactionAlign,
@@ -317,6 +318,7 @@ export function TaskDisplayItemContent({
           content={'content' in item ? (item.content ?? '') : ''}
           onExpand={() => onExpandProcess?.()}
           isProgram={item.type === 'comment' && item.authorType === 'programToken'}
+          sourceTaskId={crossTaskSourceTaskId(item, taskId)}
           focused={focused}
         />
       </div>

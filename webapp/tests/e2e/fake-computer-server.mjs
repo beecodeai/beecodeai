@@ -1204,7 +1204,7 @@ const server = http
     if (req.url === '/__test/cross-task-comment') {
       enableTaskSessionFixtures()
       crossTaskComment = true
-      taskEventVersion = 3
+      taskEventVersion = 4
       return send(res, 200, { ok: true })
     }
     if (req.url === '/__test/task-search') {
@@ -2178,6 +2178,18 @@ const server = http
                 authorTaskId: params.taskId === 32 ? 31 : 32,
                 createdAt: 3,
                 content: '跨任务回复内容',
+              },
+              // 最后一条是本任务 Agent 的消息：跨任务那条因此折成两行，
+              // 用来验折叠行的「via 代码库#编号」。
+              {
+                id: 4,
+                taskId: params.taskId,
+                type: 'comment',
+                authorId: 12,
+                authorType: 'agent',
+                authorTaskId: params.taskId,
+                createdAt: 4,
+                content: '同任务回复内容',
               },
             ]
           : []),
