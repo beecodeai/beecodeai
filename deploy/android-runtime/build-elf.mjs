@@ -160,8 +160,8 @@ export function verifyBootstrapAlignment({ zipPath }) {
  * `CANNOT LINK EXECUTABLE`。
  *
  * 所以给 **bionic** 二进制追加一条假前缀兜底：原生执行时 `$ORIGIN` 第一顺位命中、行为不变；
- * 在 proot 里被摆到任意 guest 路径时，兜底由 proot 翻译到当前跑法的真实前缀（外部跑法 → 核心
- * lib、用户前缀跑法 → 用户前缀 lib、Termux 根 → rootfs lib）。
+ * 在 proot 里被摆到任意 guest 路径时，兜底由 proot 翻译到当前跑法的真实前缀（外部跑法 → 视图前缀 lib（优先用户前缀；缺失回退核心）、
+ * 用户前缀跑法 → 用户前缀 lib、Termux 根 → rootfs lib）。
  *
  * 非 bionic（glibc/musl）**不能**加这条：它们会去假前缀里找到 bionic 的 `libz`/`libcrypto`，
  * 变成另一种加载错误。判不出或两边都命中时直接失败，不猜。

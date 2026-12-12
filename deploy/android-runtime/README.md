@@ -235,8 +235,9 @@ APK 内置 Termux 官方 bootstrap（版本由 `packages.lock.json` 里那条官
   仍是核心前缀（`/etc/profile` 用 `$PREFIX` source profile.d，不能换）；核心程序在 exec 入口切回核心环境。
 - **全局安装落点**：`npm install -g` 与 `pip install` 默认都装到 `$HOME/.local`（`bin` 已在 PATH 最前，
   包在 `lib/node_modules`、`lib/python3.X/site-packages`），随 App 数据目录持久，升级不丢。
-  npm 由 `$PREFIX/etc/npmrc` 的 `prefix=` 指定；pip 靠「核心 `site-packages` 不可写 → 它自己改装用户目录」，
-  会打一行 `Defaulting to user installation…`。
+  npm 由登录环境设置的 `npm_config_prefix=<HOME>/.local` 指定：Agent/引擎 shell 的 `PREFIX` 是用户前缀，
+  不再读核心 npmrc；核心 `$PREFIX/etc/npmrc` 的 `prefix=` 只对 `PREFIX` 是核心前缀的 App 安装器生效。
+  pip 靠「核心 `site-packages` 不可写 → 它自己改装用户目录」，会打一行 `Defaulting to user installation…`。
   核心前缀里被封的**只有这两个装包目录**：`etc`/`var`/`bin` 仍可写（App 每次启动要写配置与运行时状态、
   启动自愈还要在 `usr/bin` 里同目录临时文件 + rename）。所以显式把包装进核心其它目录（例如 `--target $PREFIX/bin/x`）
   仍会成功，但升级时随整棵替换丢掉——这属于显式自选，不要宣称"核心前缀整体防写"。
@@ -332,15 +333,17 @@ App 被 force-stop（dumpsys package <包名> | grep stopped=）时整个 UID �
 
 ### proot 的绑定（谁在什么分类下绑什么）
 
+外部程序跑法有一个**视图前缀**：优先取用户前缀；`<user>/bin/env` 或 `<user>/bin/bash` 不可执行时回退核心前缀。下表 `<view>` 即它。
+
 | 绑定 | glibc | musl | Go 静态 | 其它静态 | 作用 |
 | --- | --- | --- | --- | --- | --- |
 | `bee-sysroot/usr:/usr` | ✓ | ✓ | ✓ | ✓ | 合并 /usr：`/usr/bin`、`/usr/include`、`/usr/lib` 一次全可见 |
 | `bee-sysroot/usr/lib:/lib` | ✓ | ✓ | ✓ | ✓ | loader 与 libc（静态程序也会 spawn 动态子进程） |
 | `bee-sysroot/etc:/etc` | ✓ | ✓ | ✓ | ✓ | nsswitch / hosts / passwd / CA |
-| `<core>/bin/env:/usr/bin/env` | ✓ | ✓ | ✓ | ✓ | `#!/usr/bin/env node` 这类脚本头；**必须排在 `bee-sysroot/usr:/usr` 之后**（后绑覆盖前绑）。这份 env 是 coreutils 的软链，**要求 coreutils 的 RUNPATH 带假前缀兜底**（构建期 `patchElfRpaths` 给所有 bionic ELF 加），否则 guest 里 `$ORIGIN` 落到 sysroot 就找不到 bionic 库 |
-| `<core>/bin/bash:/bin/bash` | ✓ | ✓ | ✓ | ✓ | `#!/bin/bash` 脚本头（客户端的 `/bin` 是 Android 的 `/bin -> /system/bin`，没有 bash）。用户前缀跑法换成 `<userPrefix>/bin/bash`、Termux 根跑法换成 `<rootfs>/data/data/com.termux/files/usr/bin/bash`——**必须绑各自前缀那份**，绑核心 bash 会跨前缀配错库 |
+| `<view>/bin/env:/usr/bin/env` | ✓ | ✓ | ✓ | ✓ | `#!/usr/bin/env node` 这类脚本头；**必须排在 `bee-sysroot/usr:/usr` 之后**（后绑覆盖前绑）。外部程序跑法取视图前缀的 env，用户前缀跑法取用户前缀的 env。这份 env 是 coreutils 的软链，**要求 coreutils 的 RUNPATH 带假前缀兜底**（构建期 `patchElfRpaths` 给所有 bionic ELF 加），否则 guest 里 `$ORIGIN` 落到 sysroot 就找不到 bionic 库 |
+| `<view>/bin/bash:/bin/bash` | ✓ | ✓ | ✓ | ✓ | `#!/bin/bash` 脚本头（客户端的 `/bin` 是 Android 的 `/bin -> /system/bin`，没有 bash）。外部程序跑法取视图前缀（优先用户前缀；缺失回退核心）、用户前缀跑法换成 `<userPrefix>/bin/bash`、Termux 根跑法换成 `<rootfs>/data/data/com.termux/files/usr/bin/bash`——**必须绑各自前缀那份**，绑核心 bash 会跨前缀配错库 |
 | `<rootfs>/data/data/com.termux:/data/data/com.termux` | ✓ | ✓ | ✓ | ✓ | 假前缀根：cache/apt、files/home、var/lib/dpkg 落在持久 rootfs 上（本次修复前是临时 glue） |
-| `<core>:/data/data/com.termux/files/usr` | ✓ | ✓ | ✓ | ✓ | Termux 假前缀：旧式 `#!/data/data/com.termux/files/usr/bin/sh`（用户前缀跑法这一项换成用户前缀） |
+| `<view>:/data/data/com.termux/files/usr` | ✓ | ✓ | ✓ | ✓ | Termux 假前缀：旧式 `#!/data/data/com.termux/files/usr/bin/sh`（用户前缀跑法取用户前缀；外部程序跑法取视图前缀；Termux 根是 rootfs） |
 | `<BEE_TERMUX_HOME>:/data/data/com.termux/files/home` | ✓ | ✓ | ✓ | ✓ | 假 home 绑到宿主 `data/home`，安装脚本写的配置原生侧可见 |
 | 本次 resolv.conf（源文件不存在则跳过） | ✓ | ✓ | ✓ | ✓ | DNS；用户前缀跑法同样绑这一份 |
 | `<PROOT_TMP_DIR>/guest-tmp:/tmp` | ✓ | ✓ | ✓ | ✓ | 三种 proot 跑法共用：guest 的 `/tmp` 可写；只暴露专用子目录，proot 自己的在途文件留在父目录 |
@@ -353,8 +356,7 @@ App 被 force-stop（dumpsys package <包名> | grep stopped=）时整个 UID �
 spawn 动态子进程——Codex 自带的 `rg` 是 glibc 动态的，只按静态分类绑定时缺
 `/lib/ld-linux-aarch64.so.1`，bash 报 `cannot execute: required file not found`（exit 127）。
 脚本类子进程同理：引擎的 Bash 工具 spawn 出来的脚本要能找到 `/usr/bin/env` 或假前缀
-解释器。假前缀固定绑到核心运行时，所以 proot 内写死假前缀的旧式脚本会跑核心那份；
-走 PATH 绝对路径的用户工具不受影响（已知限制）。
+解释器。外部程序跑法把假前缀绑到视图前缀（优先用户前缀；用户前缀缺 env/bash 时回退核心），用户前缀跑法绑用户前缀，所以 proot 内写死假前缀的旧式脚本会跑对应前缀那份；用户前缀没有的解释器（例如只在核心的 `node`、`python3`）会 `ENOENT`，脚本头改用 `#!/usr/bin/env …`。走 PATH 绝对路径的用户工具不受影响。
 
 `env` 缺失时构建直接失败：`usr/bin/env` 是 coreutils 的软链，构建期就物化进运行树、随 tar 一起进包；
 `verifyRuntime` 按真实链接查"能解析到可执行文件"，不会带着不完整的兼容层发版。`REQUIRED_EXECUTABLES`
@@ -369,7 +371,7 @@ spawn 动态子进程——Codex 自带的 `rg` 是 glibc 动态的，只按静�
 `#!/bin/bash` 现在四种场景都能跑（45589）：guest 与宿主的 `/bin` 都是 Android 的 `/bin -> /system/bin`，
 里面没有 bash，所以靠两件事补上——
 
-1. **proot 内**：三种跑法各自把「自己前缀的 bash」绑到 guest `/bin/bash`（见上面的绑定表）；
+1. **proot 内**：外部程序跑法把视图前缀的 bash（优先用户前缀；缺失回退核心）、用户前缀跑法把用户前缀的 bash 绑到 guest `/bin/bash`，Termux 根跑法绑 rootfs 的 bash（见上面的绑定表）；
 2. **原生面**：shim 在 `beeExecForeignExec` 里把 `#!/bin/bash` 改写成当前前缀的 bash 执行
    （`beeExecBashShebang`，只在 `!beeInLayer()` 生效；proot 里交给第 1 条的 bind，避免拿错前缀）。
 

@@ -366,6 +366,10 @@ const loginEnvironmentManager = new LoginEnvironmentManager({
  * 只处理采集完成后的返回值（worker / Agent shell / 命令环境），不改采集时的 seed：
  * 采集用的登录 shell 仍以核心 PREFIX 启动，source 的是核心 profile/profile.d/bash.bashrc。
  * runLoginShellProcess 的命令另有登录协议（BASH_LOGIN_EXEC_SCRIPT）在 exec 前切 PREFIX。
+ *
+ * npm 的全局目录跟 PREFIX 走；用户前缀会随 Termux 环境更新被动到，全局包必须落
+ * $HOME/.local（45518 的落点）。所以切 PREFIX 的同时把 npm_config_prefix 定到
+ * $HOME/.local，否则 npm 读不到核心 npmrc 的 prefix=，会装进用户前缀。
  */
 export function withUserCommandPrefix<T extends Record<string, string | undefined>>(
   env: T,
@@ -373,7 +377,10 @@ export function withUserCommandPrefix<T extends Record<string, string | undefine
   userPrefix: string | undefined = process.env.BEE_TERMUX_USER_PREFIX,
 ): T {
   if (platform !== 'android' || !userPrefix) return env
-  return { ...env, PREFIX: userPrefix }
+  const npmPrefix = env.HOME ? `${env.HOME}/.local` : undefined
+  return npmPrefix
+    ? { ...env, PREFIX: userPrefix, npm_config_prefix: npmPrefix }
+    : { ...env, PREFIX: userPrefix }
 }
 
 export function getLoginEnvironment(cwd: string): Promise<Readonly<Record<string, string>>> {
