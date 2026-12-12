@@ -213,12 +213,16 @@ describe('Windows desktop build (Velopack)', () => {
 
   test('keeps toolchain caches on the host, outside the Docker build cache', async () => {
     // 缓存路径、锁与 mtime 刷新由 deploy/cargo-cache.mjs 以 CLI 提供（跨模块只走子进程，不 import）。
-    assert.ok(script.includes("'--paths'"))
-    // 刷新 mtime、编译、复制必须在同一把跨工作区锁里，否则并发构建会沿用旧产物。
-    // 未持锁时本脚本经 run-locked 重入自身：锁由父进程持有，覆盖整段构建。
-    assert.ok(script.includes("'run-locked'"))
-    assert.ok(script.includes("'--refresh-mtimes-root'"))
-    assert.ok(script.includes('BEECODEAI_BUILD_LOCK_HELD'))
+    // 引导逻辑在 build-windows-lock.mjs：未持锁时经 run-locked 重入自身，锁覆盖整段构建。
+    const lockScript = await readFile(
+      new URL('./build-windows-lock.mjs', import.meta.url),
+      'utf8',
+    )
+    assert.ok(lockScript.includes("'--paths'"))
+    assert.ok(lockScript.includes("'run-locked'"))
+    assert.ok(lockScript.includes("'--refresh-mtimes-root'"))
+    assert.ok(lockScript.includes('BEECODEAI_BUILD_LOCK_HELD'))
+    assert.ok(script.includes('ensureBuildLock('))
     const cargoCache = await readFile(
       new URL('../../../deploy/cargo-cache.mjs', import.meta.url),
       'utf8',

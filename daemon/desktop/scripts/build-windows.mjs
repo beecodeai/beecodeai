@@ -13,37 +13,10 @@ import { fileURLToPath } from 'node:url'
 
 import { packVersionFromBuildId, readVpkVersion } from './velopack-version.mjs'
 import { deploymentDisplayName } from './display-name.mjs'
+import { cachePaths, ensureBuildLock } from './build-windows-lock.mjs'
 
-// 跨模块只走子进程 CLI：缓存路径、共享编译目录的锁与 mtime 刷新都由 deploy/cargo-cache.mjs 提供。
-const cargoCacheCli = fileURLToPath(new URL('../../../deploy/cargo-cache.mjs', import.meta.url))
-const repositoryRootForCache = fileURLToPath(new URL('../../..', import.meta.url))
-function cachePaths() {
-  return JSON.parse(
-    execFileSync(process.execPath, [cargoCacheCli, '--paths'], { encoding: 'utf8', cwd: repositoryRootForCache }),
-  )
-}
-
-// 锁必须横跨「刷新 mtime → 编译 → 复制产物」：不在锁里就经 deploy 的 run-locked 重入自身。
-if (process.env.BEECODEAI_BUILD_LOCK_HELD !== '1') {
-  const { buildLock } = cachePaths()
-  const reentered = spawnSync(
-    process.execPath,
-    [
-      cargoCacheCli,
-      'run-locked',
-      '--lock',
-      buildLock,
-      '--refresh-mtimes-root',
-      repositoryRootForCache,
-      '--',
-      process.execPath,
-      fileURLToPath(import.meta.url),
-      ...process.argv.slice(2),
-    ],
-    { stdio: 'inherit', cwd: repositoryRootForCache },
-  )
-  process.exit(reentered.status ?? 1)
-}
+// 缓存路径与跨工作区锁由 build-windows-lock.mjs 引导（内部经 deploy 的 CLI，不 import）。
+ensureBuildLock(fileURLToPath(import.meta.url), process.argv.slice(2))
 
 const buildId = process.argv[4]
 if (!process.argv[2] || !process.argv[3] || !buildId) {
