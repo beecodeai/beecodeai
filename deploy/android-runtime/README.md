@@ -5,7 +5,12 @@
 `webapp/scripts/build-android.mjs --edition server` 打进 APK。
 
 进入 Gradle 前，把整棵运行树打成 `runtime.tar.zst`（GNU tar：目录、权限位、符号链接都由条目自带），
-外层 `zstd -19`。App 首装流式解包，启动自愈需要修文件时从同一个归档里按路径取件；
+外层 zstd `--ultra -22 --long=26`。归档由两帧 zstd 组成：第三方资产（基线）一帧 + 本仓库产物一帧。
+基线帧按基线 tar 的内容 sha256 缓存在 `~/.cache/beecodeai/android-runtime-build/runtime-archive/`，
+命中时只把已压好的帧复制过来——第三方资产不再每次重压（这一步占整次构建约 75% 的时间）。
+两帧拼起来仍是一条合法 tar 流（基线段的 EoA 在打包时去掉），设备端照旧「一个资产、一次顺序读」。
+
+App 首装流式解包，启动自愈需要修文件时从同一个归档里按路径取件；
 不再有 `manifest.txt`，也没有逐文件的 `runtime/<路径>.zst`。Termux 初始化包仍独立，不参与此封包。
 
 拼装内容：
@@ -627,7 +632,8 @@ release 即可。
   Termux bootstrap 官方 ZIP 的必需条目
   （`bin/bash`、`bin/apt`、`bin/dpkg`）与可执行位也对（缺件或不符直接失败，避免打出首启解包就失败的包）；
   `.tar.zst` 文件名里的 sha12 必须等于它自己的 sha256 前 12 位；兼容层产物在清单里恒为 2 条、同一个标签目录；
-- 打包后 `verifyPackedArchive` 比对归档与运行树：条目集合 + 文件/目录/链接数量必须一致（漏打、多打直接失败）；
+- 打包后 `verifyPackedArchive` 比对**最终的 .zst** 与运行树：条目集合 + 文件/目录/链接数量必须一致
+  （漏打、多打直接失败；解出来比，基线段的 EoA 没截干净也会在这里被拦住）；
 - 最终 APK 里 `assets/runtime.tar.zst` 必须是 Stored，且 `integrity.json` 登记的文件/链接都能在归档里找到
   （`check-apk-runtime-assets`；AGP 二次压缩会让运行时 `openFd` 直接失败，只有首启才暴露）。
 
@@ -639,3 +645,23 @@ tar 条目自带权限位与链接。`usr/` 来自 deb 解包、`pi/` 来自 tar
 
 **不要**手改 APK 里的 `runtime.tar.zst`，或用解包后的树重打包：条目与 `integrity.json` 会脱节，
 `check-apk-runtime-assets` 与启动自愈都会对不上。
+
+## 两段压缩与基线缓存
+
+第三方资产（Termux prefix、sysroot、Pi、libbun、Meilisearch、模型、时区）占运行树约 96%，每次构建内容
+都一样，却要跟着整条 tar 用 `--ultra -22 --long=26` 重压一遍（约 245 s）。所以归档按「会不会随本次构建变」
+切成两段、各压一帧，再拼成一个 `runtime.tar.zst`：
+
+| 段 | 内容 | 压缩 |
+| --- | --- | --- |
+| 基线帧 | 第三方资产 | 按基线 tar 的内容 sha256 缓存在 `~/.cache/beecodeai/android-runtime-build/runtime-archive/`，命中只复制 |
+| 产物帧 | `server/`、`daemon/`、`db/`、`skills/`、`server-artifacts/`，以及本仓库脚本写进 `usr/` 的命令/jar/shim | 每次重压（约 9 s） |
+
+分界清单是 `build-assemble.mjs` 的 `PRODUCT_PATH_PREFIXES`。**新增「构建期生成、每次可能不同」的路径要加进去**，
+否则它会落进基线帧、让缓存永远不命中（正确性不受影响——键是内容哈希，但构建时间会退回 4 分钟）。
+已知会变、最容易漏的两条：`db/seed.tar.zst`（PGlite checkpoint 时间戳）、`usr/share/vision/vtree.jar`
+（同一份源码每次 jar 的时间戳不同）。
+
+两段都用 `--blocking-factor=1`，归档正好结束在 EoA：基线段要能整段截掉自己的 EoA 再拼产物段，
+否则 `tar` 读到基线末尾的空块就结束，产物段整段静默丢掉。缓存键是内容哈希，内容变一字节就换键；
+缓存不自动清理，删 `runtime-archive/` 即可（下一步构建会重压一次，与不缓存时的耗时相同）。

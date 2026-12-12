@@ -46,6 +46,7 @@ export function materializeCache({ cacheRoot, kind, key, populate }) {
 		log(`复用 ${kind} 缓存：${root}`)
 		return root
 	}
+	log(`构建 ${kind} 缓存：${root}`)
 	mkdirSync(parent, { recursive: true })
 	const staging = mkdtempSync(join(parent, `.tmp-${key}-`))
 	try {

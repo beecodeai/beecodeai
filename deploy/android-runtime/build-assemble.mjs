@@ -191,7 +191,6 @@ const PRODUCT_PATH_PREFIXES = [
 	'server',
 	'server-artifacts',
 	'skills',
-	'usr/etc',
 	'usr/bin/pi',
 	'usr/bin/browser',
 	'usr/bin/screen',
