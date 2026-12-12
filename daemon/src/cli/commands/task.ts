@@ -99,6 +99,8 @@ const TASK_VIEW_FIELDS = [
   'title',
   'status',
   'workflowStage',
+  // 任务描述：重复任务的常设标准；服务端 task/get 已返回，投影保留。
+  'description',
   'repoId',
   'repoName',
   'teamId',
@@ -443,7 +445,8 @@ export function registerTaskCommands(program: Command, services: CliCommandServi
     .addHelpText(
       'after',
       '\n说明：lastEventId 是任务最新事件 ID（快照水位），不是已读位置；取新事件用 task events --from-id <lastEventId+1>。' +
-        '\ncreatedEventId 是任务创建事件 ID；任务描述在它的 content 里，用 task events --from-id <createdEventId> --to-id <createdEventId> 取。为 null 表示没有创建事件。',
+        '\ncreatedEventId 是任务创建事件 ID；为 null 表示没有创建事件。' +
+        '\ndescription 是任务当前描述（与创建事件正文同源）；完整上下文看 task events。',
     )
 
   // task latest-recurring-instance
@@ -509,8 +512,14 @@ export function registerTaskCommands(program: Command, services: CliCommandServi
       parsePositiveId,
     )
     .option('--clear-parent', '清除父任务，变成独立任务；与 --parent-task-id 互斥')
-    .option('--description <desc>', '任务描述（仅待办任务可修改）')
-    .option('--description-file <path>', '从文件读取任务描述（仅待办任务可修改）')
+    .option(
+      '--description <desc>',
+      '任务描述（仅待办任务可修改；重复任务已开始运行时用 task create --replace <id>）',
+    )
+    .option(
+      '--description-file <path>',
+      '从文件读取任务描述（仅待办任务可修改；重复任务已开始运行时用 task create --replace <id>）',
+    )
     .option('--is-recurring', '设为重复任务')
     .option('--no-recurring', '取消重复任务')
     .option(

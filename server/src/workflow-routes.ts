@@ -500,6 +500,12 @@ const taskUpdate: RpcHandler = async (ctx, raw) => {
         input.description !== current.description &&
         !isDescriptionEditable(current)
       ) {
+        // 重复任务已开始时描述冻结：改标准要替代出一个新实例，报错直接给出下一步。
+        if (current.status === 'open' && current.isRecurring)
+          throw new RpcError(
+            'InvalidParams',
+            `${lockedTaskMessage(current)}；改重复任务的描述用 task create --replace ${current.id} 替代`,
+          )
         throw new RpcError('InvalidParams', lockedTaskMessage(current))
       }
       // 标题只在任务关闭后锁定；开放任务（含进行中）保持可改。
