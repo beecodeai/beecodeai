@@ -1,8 +1,8 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "4ded5bb8-ecd7-4a12-a4eb-c2d0ff231dc0",
-  "prevId": "00000000-0000-0000-0000-000000000000",
+  "id": "8b1b39eb-b69d-4a25-8362-ae097bf3d566",
+  "prevId": "4ded5bb8-ecd7-4a12-a4eb-c2d0ff231dc0",
   "tables": {
     "sessionCheckpoints": {
       "name": "sessionCheckpoints",
@@ -49,6 +49,13 @@
           "notNull": true,
           "autoincrement": false,
           "default": 0
+        },
+        "sessionCreatedAt": {
+          "name": "sessionCreatedAt",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
         }
       },
       "indexes": {

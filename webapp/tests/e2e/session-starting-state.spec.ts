@@ -18,10 +18,10 @@ test('new session without a message store shows a neutral starting state and kee
     .getByRole('button', { name: /超长中英文混合 Agent Alpha Engineering Assistant：启动中/ })
     .click()
   await expect(page.getByText('编程引擎启动中')).toBeVisible()
-  await expect(page.getByText('本地消息记录已不存在')).toHaveCount(0)
+  await expect(page.getByText('本地消息记录不可用')).toHaveCount(0)
 
   await page.getByLabel('返回').click()
   // Session 202：lastStatus=idle，store 确实不在 → 仍显式报错
   await page.getByRole('button', { name: /Visual Agent 2：空闲/ }).click()
-  await expect(page.getByText('本地消息记录已不存在')).toBeVisible()
+  await expect(page.getByText('本地消息记录不可用')).toBeVisible()
 })

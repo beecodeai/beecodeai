@@ -20,7 +20,13 @@ import type { SessionManager } from './session-manager'
 
 const id = z.number().int().positive().safe()
 const taskId = z.number().int().positive()
-const ensureSchema = z.object({ sessionId: id, taskId, agentId: id })
+const ensureSchema = z.object({
+  sessionId: id,
+  taskId,
+  agentId: id,
+  // additive：服务端会话的 createdAt，用于判断本机断点是否属于这个会话；旧 Server 不下发即不知道。
+  createdAt: z.number().int().positive().optional(),
+})
 const messagesSchema = z.object({
   sessionId: id,
   afterSeq: z.number().int().nonnegative().optional(),

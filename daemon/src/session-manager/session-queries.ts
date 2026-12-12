@@ -196,6 +196,7 @@ export function status(
             runtimeType: storedCheckpoint.runtimeType,
             runtimeSessionId: storedCheckpoint.runtimeSessionId,
             lastConsumedEventId: storedCheckpoint.lastConsumedEventId,
+            sessionCreatedAt: storedCheckpoint.sessionCreatedAt,
           }
         : null
       const entry = deps.entries.get(sessionId)

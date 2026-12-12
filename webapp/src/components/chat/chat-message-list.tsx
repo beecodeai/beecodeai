@@ -106,7 +106,7 @@ export function ChatMessageList({
   if (relayState?.kind === 'unavailable' && blocks.length === 0) {
     const title =
       relayState.reason === 'store-not-found'
-        ? '本地消息记录已不存在'
+        ? '本地消息记录不可用'
         : relayState.reason === 'computer-offline'
           ? '电脑离线，暂时无法读取消息'
           : relayState.reason === 'computer-deleted'

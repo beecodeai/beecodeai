@@ -9,6 +9,8 @@ import type { SessionCheckpoint } from '../db/session-checkpoints'
 import type { RuntimeContextUsageResult, SessionRuntimeInfo } from '../runtime/interface'
 import type { SessionStreamBuffer } from '../session/buffer'
 import type { RepoType } from '../utils/repo-type'
+import type { LocalDataAction } from './session-local-data'
+import type { SessionRecoveryClassification } from './session-resume'
 
 export type PublicSessionStatus =
   | 'not_running'
@@ -38,6 +40,11 @@ export interface EnsureSessionRequest {
   sessionId: number
   taskId: number
   agentId: number
+  /**
+   * 服务端会话的 createdAt（内部字段，由服务端的 ensure 下发）。
+   * 缺失表示不知道（旧 Server / 内部恢复），此时不做身份比对。
+   */
+  createdAt?: number
   /** Daemon 本地资源熔断恢复：prepare 时校验任务/Agent 仍有效（内部字段，不走服务端协议）。 */
   recovery?: boolean
 }
@@ -53,6 +60,8 @@ export interface StopSessionRequest {
 }
 
 export interface SessionEntry extends EnsureSessionRequest {
+  /** 启动前要落地的本机数据动作（分类结果）；落地后清空。 */
+  localDataAction?: LocalDataAction
   state: 'preparing' | 'active' | 'stopping' | 'terminal'
   runtime: PreparedRuntime | null
   background: Promise<void>
@@ -128,7 +137,16 @@ export interface SessionManagerOptions {
    * 恢复前分类：返回 true 表示该会话有真实工作（未收口 turn 或未消费 Task Event），
    * 需要物化 runtime；false 表示可以 no-op 直接确认。未注入时一律按 true（照常 prepare）。
    */
-  classifyRecovery?(request: EnsureSessionRequest): Promise<boolean>
+  classifyRecovery?(request: EnsureSessionRequest): Promise<SessionRecoveryClassification>
+  /** 读消息前的本机数据可信性检查：返回提示文案表示不可读，null 表示可读。只读。 */
+  messageReadIssue?(sessionId: number): Promise<string | null>
+  /** 落地分类给出的本机数据动作（改名让位 / 删断点 / 下调游标）。 */
+  reconcileLocalData?(params: {
+    sessionId: number
+    taskId: number
+    action: LocalDataAction
+    staleLabel?: number | null
+  }): void
   operationDeadlineMs?: number
   messageStoreBusyTimeoutMs?: number
 }

@@ -1,0 +1,1 @@
+ALTER TABLE `sessionCheckpoints` ADD `sessionCreatedAt` integer;

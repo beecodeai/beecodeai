@@ -172,6 +172,7 @@ describe('Session composition restart boundary', () => {
         runtimeType: 'claude',
         runtimeSessionId: 'runtime-1',
         lastConsumedEventId: 12,
+        sessionCreatedAt: null,
       },
     })
     expect(checkpoints.getSessionCheckpoint(restartedDb, 335153)).toEqual({
@@ -181,6 +182,7 @@ describe('Session composition restart boundary', () => {
       runtimeType: 'claude',
       runtimeSessionId: 'runtime-1',
       lastConsumedEventId: 12,
+      sessionCreatedAt: null,
     })
     database.closeDatabase()
   })
@@ -239,6 +241,7 @@ describe('Session composition restart boundary', () => {
       runtimeType: 'claude',
       runtimeSessionId: 'runtime-1',
       lastConsumedEventId: 12,
+      sessionCreatedAt: null,
     })
     expect(built.manager.status([335153]).sessions[0]).toMatchObject({
       runtimePresent: true,
@@ -302,6 +305,7 @@ describe('Session composition restart boundary', () => {
       runtimeType: 'claude',
       runtimeSessionId: 'runtime-1',
       lastConsumedEventId: 12,
+      sessionCreatedAt: null,
     })
     database.closeDatabase()
   })
@@ -547,7 +551,7 @@ describe('Session composition restart boundary', () => {
     database.closeDatabase()
   })
 
-  it('fails before Worker creation when the immutable checkpoint ownership differs', async () => {
+  it('resets the stale checkpoint when the immutable ownership differs', async () => {
     const dir = await mkdtemp(join(tmpdir(), 'session-composition-binding-conflict-'))
     dirs.push(dir)
     vi.stubEnv('BEECODEAI_ENV', 'test')
@@ -571,7 +575,18 @@ describe('Session composition restart boundary', () => {
     await mkdir(dirname(storePath), { recursive: true })
     await writeFile(storePath, '')
     vi.stubGlobal('fetch', strictCompositionFetch(validContext(dir)))
-    const createWorker = vi.fn()
+    const createWorker = vi.fn(async () => {
+      const workerStore = join(dir, 'ownership-reset-store.sqlite')
+      const { SessionMessageWriter } = await import('../../src/session/message-store/sqlite-store')
+      new SessionMessageWriter(335153, workerStore).close()
+      return {
+        handle: { runtimeSessionId: 'runtime-new', close: vi.fn(async () => undefined) },
+        messageStorePath: workerStore,
+        activate: vi.fn(async () => undefined),
+        abort: vi.fn(async () => undefined),
+        warnings: [],
+      }
+    })
     const built = createSessionComposition({
       db,
       registry: new SessionRegistry({ idleTimeoutMs: 0 }),
@@ -584,15 +599,18 @@ describe('Session composition restart boundary', () => {
     await built.manager.ensure({ sessionId: 335153, taskId: 1013, agentId: 603396 })
     await built.manager.waitForBackground(335153)
 
-    expect(createWorker).not.toHaveBeenCalled()
+    // 归属不同 = 另一个会话：旧库让位、断点按本次请求重建，随后正常启动。
+    expect(createWorker).toHaveBeenCalledOnce()
     expect(built.manager.status([335153]).sessions[0]).toMatchObject({
-      runtimePresent: false,
-      lastStatus: 'failed',
+      runtimePresent: true,
+      lastStatus: 'idle',
     })
     expect(checkpoints.getSessionCheckpoint(db, 335153)).toMatchObject({
-      agentId: 999999,
-      runtimeSessionId: 'runtime-1',
+      agentId: 603396,
+      runtimeSessionId: 'runtime-new',
+      lastConsumedEventId: 0,
     })
+    expect(existsSync(storePath)).toBe(false)
     database.closeDatabase()
   })
 
@@ -1255,6 +1273,211 @@ describe('Session composition accepted checkpoint boundary', () => {
     await expect(built.manager.credentialUse(999, 138918)).rejects.toMatchObject({
       code: 'SessionNotFound',
     })
+    database.closeDatabase()
+  })
+
+  it('resets stale local data when the Server reports a different session identity', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'session-composition-identity-mismatch-'))
+    dirs.push(dir)
+    vi.stubEnv('BEECODEAI_ENV', 'test')
+    vi.stubEnv('BEECODEAI_DB_PATH', join(dir, 'daemon.db'))
+    vi.stubEnv('BEECODEAI_DIR', join(dir, 'data'))
+    const database = await import('../../src/db/database')
+    const checkpoints = await import('../../src/db/session-checkpoints')
+    const { sessionStorePath } = await import('../../src/services/task-paths')
+    const { createSessionComposition } = await import(
+      '../../src/session-manager/session-composition'
+    )
+    const db = database.getDatabase()
+    checkpoints.bindSessionCheckpoint(db, {
+      sessionId: 335153,
+      taskId: 1013,
+      agentId: 603396,
+      runtimeType: 'claude',
+      runtimeSessionId: 'runtime-old',
+      sessionCreatedAt: 1700,
+    })
+    checkpoints.advanceConsumedEventId(db, 335153, 39)
+    const storePath = sessionStorePath(1013, 335153)
+    await mkdir(dirname(storePath), { recursive: true })
+    await writeFile(storePath, 'old-messages')
+
+    const fetch = vi.fn(async (input: string | URL | Request) => {
+      const path = new URL(String(input)).pathname
+      const body = path.endsWith('executionContext/get')
+        ? validContext(dir)
+        : path.endsWith('taskEventsCatchUp')
+          ? { agentIds: [603396], items: [], readThroughEventId: 3, watermark: 3, hasMore: false }
+          : path.endsWith('credential/materialize')
+            ? {
+                credentialId: 138918,
+                name: 'Fixture credential',
+                instructions: '',
+                envKeys: ['TOKEN'],
+                envText: 'TOKEN=value',
+                files: [],
+              }
+            : path.endsWith('provider/materialize')
+              ? {
+                  providerId: 462068,
+                  apiKey: 'value',
+                  baseUrl: 'https://api.example.test',
+                  modelId: 'test-model',
+                  modelApi: 'anthropic.messages',
+                  reasoningEffort: null,
+                }
+              : { status: 'acknowledged', sessionId: 335153, observedStatus: 'idle' }
+      return new Response(JSON.stringify(body), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      })
+    })
+    vi.stubGlobal('fetch', fetch)
+    const createWorker = vi.fn(async (options: { runtimeSessionId?: string }) => {
+      expect(options.runtimeSessionId).toBeUndefined()
+      const workerStore = join(dir, 'fresh-store.sqlite')
+      const { SessionMessageWriter } = await import('../../src/session/message-store/sqlite-store')
+      new SessionMessageWriter(335153, workerStore).close()
+      return {
+        handle: { runtimeSessionId: 'runtime-new', close: vi.fn(async () => undefined) },
+        messageStorePath: workerStore,
+        activate: vi.fn(async () => undefined),
+        abort: vi.fn(async () => undefined),
+        warnings: [],
+      }
+    })
+    const built = createSessionComposition({
+      db,
+      registry: new SessionRegistry({ idleTimeoutMs: 0 }),
+      getComputerConfig: () => ({ computerId: 859458, serverUrl: 'https://server.example' }),
+      materialize: vi.fn(),
+      createWorker: createWorker as never,
+      prepareWorkdir: vi.fn(async () => dir),
+    })
+
+    const ensured = await built.manager.ensure({
+      sessionId: 335153,
+      taskId: 1013,
+      agentId: 603396,
+      createdAt: 1800,
+    })
+    expect(ensured).toMatchObject({ status: 'accepted', disposition: 'started' })
+    await built.manager.waitForBackground(335153)
+
+    expect(existsSync(storePath)).toBe(false)
+    expect(existsSync(storePath.replace(/\.sqlite$/, '.stale-1700.sqlite'))).toBe(true)
+    expect(checkpoints.getSessionCheckpoint(db, 335153)).toMatchObject({
+      sessionCreatedAt: 1800,
+      runtimeSessionId: 'runtime-new',
+      lastConsumedEventId: 0,
+    })
+    expect(createWorker).toHaveBeenCalledOnce()
+    database.closeDatabase()
+  })
+
+  it('only lowers the cursor and starts the same session instead of resetting local data', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'session-composition-cursor-ahead-'))
+    dirs.push(dir)
+    vi.stubEnv('BEECODEAI_ENV', 'test')
+    vi.stubEnv('BEECODEAI_DB_PATH', join(dir, 'daemon.db'))
+    vi.stubEnv('BEECODEAI_DIR', join(dir, 'data'))
+    const database = await import('../../src/db/database')
+    const checkpoints = await import('../../src/db/session-checkpoints')
+    const { sessionStorePath } = await import('../../src/services/task-paths')
+    const { createSessionComposition } = await import(
+      '../../src/session-manager/session-composition'
+    )
+    const db = database.getDatabase()
+    checkpoints.bindSessionCheckpoint(db, {
+      sessionId: 335153,
+      taskId: 1013,
+      agentId: 603396,
+      runtimeType: 'claude',
+      runtimeSessionId: 'runtime-1',
+      sessionCreatedAt: 1700,
+    })
+    checkpoints.advanceConsumedEventId(db, 335153, 39)
+    const storePath = sessionStorePath(1013, 335153)
+    const { SessionMessageWriter } = await import('../../src/session/message-store/sqlite-store')
+    new SessionMessageWriter(335153, storePath).close()
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: string | URL | Request) => {
+        const path = new URL(String(input)).pathname
+        const body = path.endsWith('executionContext/get')
+          ? validContext(dir)
+          : path.endsWith('taskEventsCatchUp')
+            ? {
+                agentIds: [603396],
+                items: [],
+                readThroughEventId: 20,
+                watermark: 20,
+                hasMore: false,
+              }
+            : path.endsWith('credential/materialize')
+              ? {
+                  credentialId: 138918,
+                  name: 'Fixture credential',
+                  instructions: '',
+                  envKeys: ['TOKEN'],
+                  envText: 'TOKEN=value',
+                  files: [],
+                }
+              : path.endsWith('provider/materialize')
+                ? {
+                    providerId: 462068,
+                    apiKey: 'value',
+                    baseUrl: 'https://api.example.test',
+                    modelId: 'test-model',
+                    modelApi: 'anthropic.messages',
+                    reasoningEffort: null,
+                  }
+                : { status: 'acknowledged', sessionId: 335153, observedStatus: 'idle' }
+        return new Response(JSON.stringify(body), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        })
+      }),
+    )
+    const createWorker = vi.fn(async (options: { runtimeSessionId?: string }) => {
+      // 同一会话：保留既有引擎绑定，把旧会话继续跑起来。
+      expect(options.runtimeSessionId).toBe('runtime-1')
+      return {
+        handle: { runtimeSessionId: 'runtime-new', close: vi.fn(async () => undefined) },
+        messageStorePath: storePath,
+        activate: vi.fn(async () => undefined),
+        abort: vi.fn(async () => undefined),
+        warnings: [],
+      }
+    })
+    const built = createSessionComposition({
+      db,
+      registry: new SessionRegistry({ idleTimeoutMs: 0 }),
+      getComputerConfig: () => ({ computerId: 859458, serverUrl: 'https://server.example' }),
+      materialize: vi.fn(),
+      createWorker: createWorker as never,
+      prepareWorkdir: vi.fn(async () => dir),
+    })
+
+    const ensured = await built.manager.ensure({
+      sessionId: 335153,
+      taskId: 1013,
+      agentId: 603396,
+      createdAt: 1700,
+    })
+    expect(ensured).toMatchObject({ status: 'accepted', disposition: 'started' })
+    await built.manager.waitForBackground(335153)
+    // 只下调游标：引擎绑定不作废（同一会话继续用原 runtime），身份也不变。
+    expect(checkpoints.getSessionCheckpoint(db, 335153)).toMatchObject({
+      lastConsumedEventId: 20,
+      runtimeSessionId: 'runtime-1',
+      sessionCreatedAt: 1700,
+    })
+    // 下调只改游标：消息库留在规范路径，没有 .stale-* 让位。
+    expect(existsSync(storePath)).toBe(true)
+    expect(existsSync(storePath.replace(/\.sqlite$/, '.stale-1700.sqlite'))).toBe(false)
+    expect(createWorker).toHaveBeenCalledOnce()
     database.closeDatabase()
   })
 })

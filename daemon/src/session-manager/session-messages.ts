@@ -24,6 +24,11 @@ export interface SessionMessagesDeps {
     relationship?: EnsureSessionRequest,
   ) => Promise<string>
   readonly resolveLiveBuffer?: (sessionId: number) => SessionStreamBuffer | undefined
+  /**
+   * 读消息前的本机数据可信性检查：返回一句话表示「这条会话的本地记录属于旧数据」，
+   * null 表示可以读。只读（不清理），真正的清理在会话启动的准备阶段。
+   */
+  readonly messageReadIssue?: (sessionId: number) => Promise<string | null>
   readonly messageStoreBusyTimeoutMs: number
   acquireMessageUser(sessionId: number): () => void
 }
@@ -49,6 +54,8 @@ export async function messages(
           agentId: entry.agentId,
         }
       : undefined
+    const issue = await deps.messageReadIssue?.(params.sessionId).catch(() => null)
+    if (issue) throw new RpcError('MessageStoreNotFound', issue)
     const path = await deps.resolveMessageStorePath(params.sessionId, relationship)
     if (!existsSync(path))
       throw new RpcError('MessageStoreNotFound', `会话 ${params.sessionId} 的消息记录不存在`)
@@ -124,6 +131,11 @@ export async function openMessageStream(
         agentId: entry.agentId,
       }
     : undefined
+  const issue = await deps.messageReadIssue?.(params.sessionId).catch(() => null)
+  if (issue) {
+    releaseMessageUser()
+    throw new RpcError('MessageStoreNotFound', issue)
+  }
   let path: string
   try {
     path = await deps.resolveMessageStorePath(params.sessionId, relationship)

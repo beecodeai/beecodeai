@@ -1,6 +1,7 @@
 import { RpcError } from '../errors'
 import type { SessionContextUsage, SessionRuntimeInfo } from '../runtime/interface'
 import type { SessionMessageEvent } from '../session/message-event'
+import type { LocalDataAction } from './session-local-data'
 import type {
   CredentialUseResult,
   EnsureSessionOptions,
@@ -44,6 +45,7 @@ import {
   restartAfterResourceKill,
   type SessionRecoveryDeps,
 } from './session-recovery'
+import type { SessionRecoveryClassification } from './session-resume'
 import { closeLocal, interrupt, type SessionStopDeps, stop, stopDirect } from './session-stop'
 
 export class SessionManager {
@@ -71,6 +73,7 @@ export class SessionManager {
   private readonly resolveWorkdir?: SessionManagerOptions['resolveWorkdir']
   private readonly resolveCheckpoint: NonNullable<SessionManagerOptions['resolveCheckpoint']>
   private readonly classifyRecovery?: SessionManagerOptions['classifyRecovery']
+  private readonly reconcileLocalData?: SessionManagerOptions['reconcileLocalData']
   /** 单次操作的结果上限（毫秒）；回复提醒的追平也复用它作为放弃线。 */
   readonly operationDeadlineMs: number
   private readonly messageStoreBusyTimeoutMs: number
@@ -101,6 +104,7 @@ export class SessionManager {
     this.resolveWorkdir = options.resolveWorkdir
     this.resolveCheckpoint = options.resolveCheckpoint ?? (() => undefined)
     this.classifyRecovery = options.classifyRecovery
+    this.reconcileLocalData = options.reconcileLocalData
     this.operationDeadlineMs = options.operationDeadlineMs ?? 5_000
     this.operations = new SessionOperations(this.operationDeadlineMs)
     this.messageStoreBusyTimeoutMs = options.messageStoreBusyTimeoutMs ?? 250
@@ -189,18 +193,23 @@ export class SessionManager {
     // 没有 entry：可能只是 daemon 重启后的一次目标态恢复。只有确实有工作
     // （未收口 turn 或未消费 Task Event）才物化 runtime，否则直接确认，保持 idle。
     // force 是 Daemon 本地资源熔断恢复的显式意图，跳过这个分类。
-    const hasWork = options.force
-      ? true
+    const classification: SessionRecoveryClassification = options.force
+      ? { hasWork: true, action: { kind: 'none' } }
       : this.classifyRecovery
         ? await this.classifyRecovery(request).catch((error) => {
             console.error(
               `[session-manager] recovery classification failed for ${request.sessionId}:`,
               error,
             )
-            return true
+            return { hasWork: true, action: { kind: 'none' } } as const
           })
-        : true
-    if (!hasWork) return { status: 'accepted', lastStatus: 'idle', disposition: 'noop' }
+        : { hasWork: true, action: { kind: 'none' } }
+    if (!classification.hasWork) {
+      // 不启动也要修数据：游标超前需要下调，否则之后的新事件会被过滤掉（静默停住）。
+      if (classification.action.kind !== 'none')
+        this.applyLocalDataAction(request, classification.action)
+      return { status: 'accepted', lastStatus: 'idle', disposition: 'noop' }
+    }
 
     // 普通 ensure 是新的运行意图，清掉历史 stop 标记；recovery ensure 保留标记，
     // 由 restartAfterResourceKill 在 ensure 之后再次检查，避免「检查后、ensure 前」漏 stop。
@@ -209,6 +218,7 @@ export class SessionManager {
     const abort = new AbortController()
     const entry: SessionEntry = {
       ...request,
+      ...(classification.action.kind === 'none' ? {} : { localDataAction: classification.action }),
       state: 'preparing',
       runtime: null,
       background: Promise.resolve(),
@@ -389,13 +399,33 @@ export class SessionManager {
     return this.entries.get(sessionId)?.background ?? Promise.resolve()
   }
 
+  private applyLocalDataAction(request: EnsureSessionRequest, action: LocalDataAction): void {
+    if (!this.reconcileLocalData)
+      throw new RpcError('SessionUnavailable', `会话 ${request.sessionId} 的本机数据无法校正`)
+    const checkpoint = this.resolveCheckpoint(request.sessionId)
+    const staleTaskId = action.kind === 'reset' ? action.staleTaskId : undefined
+    this.reconcileLocalData({
+      sessionId: request.sessionId,
+      taskId: staleTaskId ?? request.taskId,
+      action,
+      staleLabel: checkpoint?.sessionCreatedAt ?? null,
+    })
+  }
+
   private async runPrepare(entry: SessionEntry, signal: AbortSignal): Promise<void> {
     try {
+      // 本机数据先对账（改名让位 / 删断点 / 下调游标），失败走 prepare 失败路径：会话 failed + 日志，
+      // 数据保持原样，下次重试还能重新识别。
+      if (entry.localDataAction && entry.localDataAction.kind !== 'none') {
+        this.applyLocalDataAction(entry, entry.localDataAction)
+        entry.localDataAction = undefined
+      }
       const runtime = await this.prepare(
         {
           sessionId: entry.sessionId,
           taskId: entry.taskId,
           agentId: entry.agentId,
+          ...(entry.createdAt === undefined ? {} : { createdAt: entry.createdAt }),
           ...(entry.recovery ? { recovery: true } : {}),
         },
         signal,
@@ -438,5 +468,12 @@ export class SessionManager {
   private assertSameRelationship(entry: SessionEntry, request: EnsureSessionRequest): void {
     if (entry.taskId !== request.taskId || entry.agentId !== request.agentId)
       throw new RpcError('SessionUnavailable', `会话 ${request.sessionId} 的归属信息不匹配`)
+    // 身份：两边都知道且不同才是冲突；任一侧缺值（内部恢复 / 旧 Server / 老行）不比较。
+    if (
+      entry.createdAt !== undefined &&
+      request.createdAt !== undefined &&
+      entry.createdAt !== request.createdAt
+    )
+      throw new RpcError('SessionUnavailable', `会话 ${request.sessionId} 的身份信息不匹配`)
   }
 }

@@ -156,7 +156,7 @@ export class DaemonClient {
   }
   ensure(
     computerId: number,
-    b: { sessionId: number; taskId: number; agentId: number },
+    b: { sessionId: number; taskId: number; agentId: number; createdAt?: number },
     r: string,
     signal?: AbortSignal,
   ) {

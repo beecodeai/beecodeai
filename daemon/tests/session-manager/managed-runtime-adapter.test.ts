@@ -106,6 +106,7 @@ describe('openManagedRuntime', () => {
       agentId: 603396,
       runtimeType: 'claude',
       runtimeSessionId: 'runtime-2',
+      sessionCreatedAt: null,
     })
     expect(bindCheckpoint.mock.invocationCallOrder[0]).toBeLessThan(
       startEventDriver.mock.invocationCallOrder[0]!,

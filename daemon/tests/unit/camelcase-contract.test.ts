@@ -15,12 +15,14 @@ it('uses camelCase fresh checkpoint and Message Store identifiers', () => {
   const journal = JSON.parse(
     readFileSync(new URL('../../drizzle/meta/_journal.json', import.meta.url), 'utf8'),
   ) as { entries: Array<{ tag: string }> }
-  const migrationTag = journal.entries.at(-1)?.tag
-  expect(migrationTag).toBeTruthy()
-  const checkpoint = readFileSync(
-    new URL(`../../drizzle/${migrationTag}.sql`, import.meta.url),
-    'utf8',
-  )
+  expect(journal.entries.length).toBeGreaterThan(0)
+  // 新库由整条迁移链建出来（基线 + 追加的增量），写法要按整条链校验：
+  // 追加的 ALTER 里没有建表语句，只看链尾会把基线里的标识符口径漏掉。
+  const checkpoint = journal.entries
+    .map((entry) =>
+      readFileSync(new URL(`../../drizzle/${entry.tag}.sql`, import.meta.url), 'utf8'),
+    )
+    .join('\n')
   const messageStore = readFileSync(
     new URL('../../src/session/message-store/schema.ts', import.meta.url),
     'utf8',
