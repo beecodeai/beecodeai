@@ -2,6 +2,7 @@ import { mkdirSync, rmSync } from 'node:fs'
 import { createServer, type Server } from 'node:http'
 import { join } from 'node:path'
 import { eq } from 'drizzle-orm'
+import { Client } from 'pg'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { buildApp } from '../../src/app-builder.js'
 import { giteaSyncOutbox, repos, teamMembers, teams } from '../../src/db/schema.js'
@@ -427,35 +428,38 @@ describe('repo/create builtin_gitea', () => {
     const created = await createBuiltinRepo('并发基线')
     const id = Number(created.id)
     const oldName = String(created.name)
-    let release = (): void => {}
-    const gate = new Promise<void>((resolve) => {
-      release = resolve
-    })
-    const concurrent = target.database.orm.transaction(async (tx) => {
-      await tx.select().from(repos).where(eq(repos.id, id)).for('update')
-      await tx
-        .update(repos)
-        .set({ name: '并发新名', updatedAt: Date.now() })
-        .where(eq(repos.id, id))
-      await gate
-    })
-    // 等并发事务拿到行锁，再让请求预读旧名后阻塞在 FOR UPDATE。
-    await new Promise((resolve) => setTimeout(resolve, 100))
-    const pending = rpc('repo/update', { id, name: oldName, description: '本次描述' })
-    await new Promise((resolve) => setTimeout(resolve, 300))
-    release()
-    await concurrent
-    const updated = await pending
-    expect(updated.response.status).toBe(200)
-    expect(updated.body.name).toBe('并发新名')
-    expect(updated.body.description).toBe('本次描述')
+    // 竞态的另一方走独立连接（模拟另一个客户端），不占应用池：单连接池（主机版）下应用池
+    // 只有 1 条连接，若这里也从池里开事务，被测请求的预读就拿不到连接、只能在并发改名提交
+    // 后才读到新名，「预读旧名 → 并发改名 → 请求事务」这条链就构造不出来。
+    const rival = new Client({ connectionString: target.appUrl })
+    await rival.connect()
+    try {
+      await rival.query('BEGIN')
+      await rival.query('SELECT 1 FROM "repos" WHERE "id" = $1 FOR UPDATE', [id])
+      await rival.query('UPDATE "repos" SET "name" = $2, "updatedAt" = $3 WHERE "id" = $1', [
+        id,
+        '并发新名',
+        Date.now(),
+      ])
+      // 等并发事务拿到行锁，再让请求预读旧名后阻塞在 FOR UPDATE。
+      await new Promise((resolve) => setTimeout(resolve, 100))
+      const pending = rpc('repo/update', { id, name: oldName, description: '本次描述' })
+      await new Promise((resolve) => setTimeout(resolve, 300))
+      await rival.query('COMMIT')
+      const updated = await pending
+      expect(updated.response.status).toBe(200)
+      expect(updated.body.name).toBe('并发新名')
+      expect(updated.body.description).toBe('本次描述')
 
-    const [row] = await target.database.orm
-      .select({ name: repos.name, gitUrl: repos.gitUrl })
-      .from(repos)
-      .where(eq(repos.id, id))
-    expect(row?.name).toBe('并发新名')
-    expect(String(row?.gitUrl)).toContain(giteaRepoName('并发新名', id))
+      const [row] = await target.database.orm
+        .select({ name: repos.name, gitUrl: repos.gitUrl })
+        .from(repos)
+        .where(eq(repos.id, id))
+      expect(row?.name).toBe('并发新名')
+      expect(String(row?.gitUrl)).toContain(giteaRepoName('并发新名', id))
+    } finally {
+      await rival.end()
+    }
   })
 
   it('改名的 404 按 id 重读当前名重试，不判仓库丢失（E4）', async () => {
