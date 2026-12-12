@@ -235,8 +235,8 @@ APK 内置 Termux 官方 bootstrap（版本由 `packages.lock.json` 里那条官
   仍是核心前缀（`/etc/profile` 用 `$PREFIX` source profile.d，不能换）；核心程序在 exec 入口切回核心环境。
 - **全局安装落点**：`npm install -g` 与 `pip install` 默认都装到 `$HOME/.local`（`bin` 已在 PATH 最前，
   包在 `lib/node_modules`、`lib/python3.X/site-packages`），随 App 数据目录持久，升级不丢。
-  npm 由登录环境设置的 `npm_config_prefix=<HOME>/.local` 指定：Agent/引擎 shell 的 `PREFIX` 是用户前缀，
-  不再读核心 npmrc；核心 `$PREFIX/etc/npmrc` 的 `prefix=` 只对 `PREFIX` 是核心前缀的 App 安装器生效。
+  npm 由登录环境注入的 `npm_config_globalconfig=<core>/etc/npmrc` 指定：`PREFIX` 切成用户前缀的 shell
+  也读核心 npmrc 的 `prefix=`；用户自己的 `~/.npmrc` 优先级更高，仍可覆盖。
   pip 靠「核心 `site-packages` 不可写 → 它自己改装用户目录」，会打一行 `Defaulting to user installation…`。
   核心前缀里被封的**只有这两个装包目录**：`etc`/`var`/`bin` 仍可写（App 每次启动要写配置与运行时状态、
   启动自愈还要在 `usr/bin` 里同目录临时文件 + rename）。所以显式把包装进核心其它目录（例如 `--target $PREFIX/bin/x`）
