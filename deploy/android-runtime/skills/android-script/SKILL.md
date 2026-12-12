@@ -109,6 +109,7 @@ print(accessibility.dispatchGesture(gesture));
 - 遍历和动作必须走 `accessibility`：`accessibility.getChild(node,i)`/`getParent(node)`/`performAction(...)`/`refresh(node)`。节点对象在 :script 里只有本地字段，直接 `node.getChild(i)` 返回 null、`node.performAction(...)` 返回 false（实测）；`getText()`/`isClickable()`/`getBoundsInScreen()` 这类读字段可以直接调。
 - 用 `getRootInActiveWindow` 拿不到内容时（输入法/系统弹层压在上面），用 `getWindows()` 按包名挑目标窗口的 `getRootInWindow(window)`。
 - `performAction` 返回 Android boolean；false 就是系统没接受，不抛自定义错误码。`dispatchGesture` 异步，睡一下再重新读节点确认。
+- 手势是单段的：一次 `dispatchGesture` 只跑一段，最长 60000ms（`GestureDescription.getMaxGestureDuration()`）；`willContinue=true` 的续笔不支持，会直接抛错，长动作自己拆成多次调用。
 - `takeScreenshot` 返回 PNG 字节；黑图/安全窗口/息屏是系统限制。
 
 ## 权限
