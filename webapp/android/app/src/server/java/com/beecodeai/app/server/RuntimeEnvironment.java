@@ -46,8 +46,6 @@ final class RuntimeEnvironment {
         // 每个构建自己的 adb server 端口：App、daemon 和 Agent shell 共用同一个值，
         // 避免两个构建的 adb 都去连默认端口、互相重启 server。
         env.put("ANDROID_ADB_SERVER_PORT", String.valueOf(RuntimePorts.current().adb));
-        // SysV shim 的 keyed segment 落盘目录；不设会退回 /tmp，App 沙箱里不存在。
-        env.put("SYSVSHM_DIR", new File(dataRoot, "tmp").getAbsolutePath());
         env.put("SSL_CERT_FILE", cert);
         env.put("CURL_CA_BUNDLE", cert);
         env.put("GIT_SSL_CAINFO", cert);

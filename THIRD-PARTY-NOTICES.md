@@ -1509,7 +1509,7 @@ Android 主机版运行时安装器使用 `com.github.luben:zstd-jni:1.5.7-12`�
 ### 兼容层（外部 Linux 程序）与最小 glibc 运行库
 
 - 本仓库新增的 bee-exec-foreign.c / linux-run / termux-exec 补丁：Apache-2.0（同本仓库许可证）。
-- proot 5.1.107.102：GPL-2.0-or-later，按独立进程启动、不链接进 App；对应源码为 Termux 打包的上游 https://github.com/termux/proot （tag v5.1.107.102）与 https://github.com/termux/termux-packages 的构建脚本。源码未修改；我们分发的二进制经 patchelf 改写 RUNPATH，并把 DT_NEEDED 的 libandroid-shmem 指向随包重命名的 libbee-android-shmem.so，构建脚本见本仓库 deploy/android-runtime/build.mjs。
+- proot 5.1.107.102：GPL-2.0-or-later，按独立进程启动、不链接进 App；对应源码为 Termux 打包的上游 https://github.com/termux/proot （tag v5.1.107.102）与 https://github.com/termux/termux-packages 的构建脚本。源码未修改；我们分发的二进制经 patchelf 改写 RUNPATH，构建脚本见本仓库 deploy/android-runtime/build.mjs。
 - libtalloc 2.5.0：上游 LGPL-3.0-or-later；随包的 Termux 构建声明为 GPL-3.0（见包内 usr/share/doc/libtalloc/copyright 与 termux-packages 的 TERMUX_PKG_LICENSE），以随包声明为准。
 - usr/lib/bee-sysroot/：Debian 13（trixie）arm64 运行库，未修改，仅保留 loader 与运行期 .so
   （`lib/ld-musl-aarch64.so.1` 是 `musl` 包的 `aarch64-linux-musl/libc.so`，deb 里本是软链，这里落成真实文件）：

@@ -7,7 +7,7 @@
 
 import { chmodSync, copyFileSync, cpSync, existsSync, lstatSync, mkdirSync, readdirSync, readlinkSync, realpathSync, statSync, symlinkSync } from 'node:fs'
 import { dirname, join, relative, resolve, sep } from 'node:path'
-import { NATIVE_SOURCE_DIR, TERMUX_PREFIX, fail, log, run } from './build-common.mjs'
+import { NATIVE_SOURCE_DIR, TERMUX_PREFIX, fail, log } from './build-common.mjs'
 
 /**
  * 不进包的目录（相对 prefix 根）。
@@ -230,20 +230,10 @@ export function materializePrefixLinks({ prefixRoot, runtimeRoot }) {
  * 覆盖运行时里的 termux-exec shim，并放入 linux-run（两者由 native/build-termux-exec.mjs 产出，
  * 放在本地资产目录的 prebuilt/<标签>/ 里，随清单校验）。
  *
- * proot 需要 Termux 的 libandroid-shmem（用到 libandroid_shmdt_fd 等新符号），而运行时里
- * usr/lib/libandroid-shmem.so 稍后会被 install-runtime-shim 换成给 PostgreSQL 用的 memfd 版，
- * 那个版本没有这些符号。这里把 Termux 版另存为 libbee-android-shmem.so，并把 proot 的
- * DT_NEEDED 改过去，两个消费者互不影响。
+ * proot 的 DT_NEEDED 原样保留 libandroid-shmem.so，由 prefix 里的 Termux 版（0.7）提供：
+ * 这个版本带着 proot 需要的 libandroid_shm*_fd 符号，LOAD 段也按 16 KB 对齐。
  */
-export function installNativePrebuilt({ runtimeRoot, prefixRoot, prebuiltDir }) {
-	const termuxShmem = join(prefixRoot, 'lib/libandroid-shmem.so')
-	if (!existsSync(termuxShmem)) fail('prefix 里缺少 libandroid-shmem.so：' + termuxShmem)
-	const shmemTarget = join(runtimeRoot, 'usr/lib/libbee-android-shmem.so')
-	mkdirSync(dirname(shmemTarget), { recursive: true })
-	copyFileSync(termuxShmem, shmemTarget)
-	chmodSync(shmemTarget, 0o755)
-	run('patchelf', ['--set-soname', 'libbee-android-shmem.so', shmemTarget])
-	run('patchelf', ['--replace-needed', 'libandroid-shmem.so', 'libbee-android-shmem.so', join(runtimeRoot, 'usr/bin/proot')])
+export function installNativePrebuilt({ runtimeRoot, prebuiltDir }) {
 	// 云盘上的名字带构建标签（在目录上），文件本身保持运行时名，装进运行树不用改名。
 	const pairs = [
 		['libtermux-exec-direct-ld-preload.so', 'usr/lib/libtermux-exec-direct-ld-preload.so', 0o755],
