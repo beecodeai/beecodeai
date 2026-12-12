@@ -299,7 +299,7 @@ describe('过程项渲染', () => {
     expect(onExpandProcess).toHaveBeenCalledTimes(1)
   })
 
-  it('跨任务 Agent 过程项在折叠行标出来源，点来源不展开整行', () => {
+  it('跨任务 Agent 过程项在折叠行只展示来源，点标签仍然展开整行', () => {
     const onExpandProcess = vi.fn()
     render(
       <MemoryRouter>
@@ -325,9 +325,12 @@ describe('过程项渲染', () => {
         />
       </MemoryRouter>,
     )
-    const tag = screen.getByRole('button', { name: 'via 未知代码库#43' })
+    // 折叠行不提供二级动作：标签是纯展示，点它仍然展开整行。
+    expect(screen.queryByRole('button', { name: /未知代码库#43/ })).toBeNull()
+    const tag = screen.getByTitle('未知代码库#43')
+    expect(tag).toBeInTheDocument()
     fireEvent.click(tag)
-    expect(onExpandProcess).not.toHaveBeenCalled()
+    expect(onExpandProcess).toHaveBeenCalledTimes(1)
   })
 
   it('同任务 Agent 过程项不显示来源标签', () => {
@@ -355,7 +358,7 @@ describe('过程项渲染', () => {
         />
       </MemoryRouter>,
     )
-    expect(screen.queryByRole('button', { name: /^via / })).toBeNull()
+    expect(screen.queryByRole('button', { name: /未知代码库#42/ })).toBeNull()
   })
 })
 

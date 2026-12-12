@@ -123,7 +123,7 @@ describe('CommentCard', () => {
     const bubble = findAncestorWithClass(screen.getByText('PR 合并审计内容'), 'bg-slate-50')
     expect(bubble).not.toBeNull()
     expect(bubble).toHaveClass('border-slate-200')
-    expect(screen.queryByText(/^via #/)).toBeNull()
+    expect(screen.queryByText(/未知代码库#/)).toBeNull()
     expect(screen.queryByText('展开全文')).toBeNull()
   })
 
@@ -222,8 +222,8 @@ describe('CommentCard', () => {
         <LocationDisplay />
       </MemoryRouter>,
     )
-    // 标签可见（标签拆成「via / 代码库 / #编号」三段，按可访问名断言）
-    const tag = screen.getByRole('button', { name: 'via 未知代码库#task-cross-42' })
+    // 标签可见（标签拆成「代码库 / #编号」两段，按可访问名断言）
+    const tag = screen.getByRole('button', { name: '未知代码库#task-cross-42' })
     expect(tag).toBeInTheDocument()
     // 点击后路由变为来源任务详情页
     fireEvent.click(tag)
@@ -243,7 +243,7 @@ describe('CommentCard', () => {
         <CommentCard comment={sameTaskComment} agentDisplayName="glm52" currentTaskId="same-task" />
       </MemoryRouter>,
     )
-    expect(screen.queryByText(/^via #/)).toBeNull()
+    expect(screen.queryByText(/same-task/)).toBeNull()
   })
 
   it('human 评论即使携带不同 authorTaskId 也不显示标签', () => {
@@ -256,7 +256,7 @@ describe('CommentCard', () => {
         <CommentCard comment={humanCrossComment} currentTaskId="current-task" />
       </MemoryRouter>,
     )
-    expect(screen.queryByText(/^via #/)).toBeNull()
+    expect(screen.queryByText(/other-task/)).toBeNull()
   })
 })
 describe('CommentCard 程序令牌署名', () => {

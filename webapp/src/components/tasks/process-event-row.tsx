@@ -42,22 +42,12 @@ export function ProcessEventRow({
 }: ProcessEventRowProps) {
   const summary = stripTagPrefix(compactSummary(content), tag)
   return (
-    // 行根是 role=button 而不是 <button>：来源标签自己是按钮，按钮不能嵌按钮。
-    <div
-      role="button"
-      tabIndex={0}
+    <button
+      type="button"
       onClick={onExpand}
-      onKeyDown={(event) => {
-        // 来源标签自己的 Enter / Space 只走它自己的跳转，不能再把行展开一次。
-        if (event.target !== event.currentTarget) return
-        if (event.key === 'Enter' || event.key === ' ') {
-          event.preventDefault()
-          onExpand()
-        }
-      }}
       aria-label={`展开 ${header} 的消息`}
       className={cn(
-        'group relative block w-full cursor-pointer text-left transition-colors',
+        'group relative block w-full text-left transition-colors',
         'hover:bg-slate-100/60 active:bg-slate-100',
         'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary/40',
         // 定位高亮沿用未审评论的 inset 黄边：不产生位移。
@@ -80,7 +70,8 @@ export function ProcessEventRow({
             <Puzzle size={11} className="text-muted-foreground" aria-label="程序" />
           </span>
         )}
-        <CrossTaskTag sourceTaskId={sourceTaskId} compact className="mr-1.5" />
+        {/* 折叠行只展示来源：点整行先展开，展开后的完整卡片里才可点跳转。 */}
+        <CrossTaskTag sourceTaskId={sourceTaskId} compact interactive={false} className="mr-1.5" />
         <span className="mr-1.5 shrink-0 text-[12px] text-slate-400">{formatTime(createdAt)}</span>
         {tag && (
           <span className="shrink-0 rounded bg-slate-100 px-1.5 py-0.5 text-[11px] leading-none text-slate-500">
@@ -99,6 +90,6 @@ export function ProcessEventRow({
         aria-hidden
         className="pointer-events-none absolute bottom-0 left-3 right-3 h-px bg-slate-100"
       />
-    </div>
+    </button>
   )
 }
