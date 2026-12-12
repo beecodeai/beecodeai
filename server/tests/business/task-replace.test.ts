@@ -352,6 +352,23 @@ describe('task create --replace', () => {
     expect(await taskRow(2)).toMatchObject({ isRecurring: true })
   })
 
+  it('points a running recurring task at --replace when its description is updated', async () => {
+    // 进行中（有 Agent）：描述冻结；重复任务要直接给出替代入口。
+    await target.client.query(
+      `UPDATE "tasks" SET "agentIds"='[1]'::jsonb, "executorAgentId"=1 WHERE "id"=2`,
+    )
+    const response = await fetch(`${base}/api/task/update`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', ...humanHeaders(humanToken) },
+      body: JSON.stringify({ id: 2, description: '新标准' }),
+    })
+    const body = (await response.json()) as Record<string, unknown>
+    expect(response.status).toBe(400)
+    expect(String(body.message ?? body.error)).toBe(
+      '任务已开始运行，设置不可修改；改重复任务的描述用 task create --replace 2 替代',
+    )
+  })
+
   it('still allows title and description on a replacement', async () => {
     const { response } = await agentCreate(
       { replaceTaskId: 2, title: '新标题', description: 'v2', sourceEventId: 100 },

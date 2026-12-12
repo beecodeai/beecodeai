@@ -52,12 +52,13 @@ describe('task human output', () => {
     expect(decoded).not.toHaveProperty('pausedAgentIds')
   })
 
-  it('task get 默认 TOON 与 --json 是同一个 36 字段视图', async () => {
+  it('task get 默认 TOON 与 --json 是同一个 37 字段视图', async () => {
     const fixture = {
       id: 9,
       title: 'Test',
       status: 'open',
       workflowStage: 'discussing',
+      description: '任务描述',
       repoId: 2,
       repoName: 'Repo',
       teamId: 1,
@@ -106,9 +107,10 @@ describe('task human output', () => {
     const jsonView = JSON.parse(json.result.stdout) as Record<string, unknown>
 
     expect(Object.keys(toonView).sort()).toEqual(Object.keys(jsonView).sort())
-    expect(Object.keys(toonView)).toHaveLength(36)
+    expect(Object.keys(toonView)).toHaveLength(37)
+    // 任务描述直接在详情里：重复任务的常设标准不用再翻创建事件。
+    expect(toonView.description).toBe('任务描述')
     for (const removed of [
-      'description',
       'agentIds',
       'pausedAgentIds',
       'executorAgentId',
