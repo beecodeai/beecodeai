@@ -21,7 +21,7 @@ aarch64-linux-android  armv7-linux-androideabi  i686-linux-android  x86_64-linux
 ## 二、安装工具链（一次，约 140MB 下载 / 660MB 解开）
 
 ```sh
-M=https://mirrors.ustc.edu.cn/rust-static/dist
+M=https://mirrors.tuna.tsinghua.edu.cn/rustup/dist
 CH=$(curl -sSL $M/channel-rust-stable.toml)                       # 当前 stable 的版本与日期
 VER=$(printf '%s\n' "$CH" | grep -m1 '^version = "1\.' | cut -d'"' -f2 | cut -d' ' -f1)
 DATE=$(printf '%s\n' "$CH" | grep -m1 '^date = ' | cut -d'"' -f2)
@@ -35,7 +35,7 @@ export PATH=$R/bin:$PATH
 rustc --version; cargo --version
 ```
 
-- 官方 `static.rust-lang.org` 在这台机器上只有约 16KB/s，别直连；USTC 镜像几十秒。
+- 官方 `static.rust-lang.org` 在这台机器上只有约 16KB/s，别直连；清华 `rustup` 镜像几十秒（USTC 的 `rust-static` 在部分网络对 `.tar.xz` 返回 403，会得到 `xz: File format not recognized`，别用）。
 - **`PATH` 必须含 `$R/bin`**：否则 `cargo` 会捡到 Termux 的 bionic `rustc`，报 `CANNOT LINK EXECUTABLE "rustc": library "librustc_driver-….so" not found`。
 
 ## 三、目标怎么选
