@@ -15,13 +15,13 @@ import java.util.Set;
 /**
  * 插件方法集与合同方法集的对照：加/改一条命令时，两处不一致会在单测红。
  *
- * <p>白名单是必须留在 UI 进程的本地动作：权限、系统设置、开机自启偏好、日志读取/导出。
+ * <p>白名单是必须留在 UI 进程的本地动作：权限、系统设置、日志读取/导出。
  * 它们不走 IPC，也不属于运行时合同。
  */
 public class LocalRuntimePluginContractTest {
     private static final Set<String> LOCAL_ACTIONS = new HashSet<>(Arrays.asList(
             "openDeveloperSettings", "openAccessibilitySettings", "requestFileAccess", "openBatterySettings",
-            "setAutoStart", "openAutoStartSettings", "openAppSettings",
+            "openAutoStartSettings", "openAppSettings",
             "readLogs", "readLogPreview", "readLogEdgeLines", "exportLogArchive"));
 
     @Test
@@ -38,7 +38,7 @@ public class LocalRuntimePluginContractTest {
                         RuntimeContract.METHODS),
                 RuntimeContract.METHODS, forwarded);
         assertEquals("白名单里的本地动作在插件里不存在：" + difference(LOCAL_ACTIONS, plugin),
-                11, LOCAL_ACTIONS.size());
+                10, LOCAL_ACTIONS.size());
         for (String action : LOCAL_ACTIONS) {
             assertTrue("missing local action " + action, plugin.contains(action));
         }

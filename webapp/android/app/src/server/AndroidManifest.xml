@@ -148,10 +148,13 @@
             </intent-filter>
         </receiver>
 
-        <!-- 开机/应用更新：只有用户在本机页打开「开机自启」才会拉起服务；开关状态见 AutoStart。 -->
+        <!-- 开机/应用更新：只有用户在本机页打开「开机自启」才会拉起服务；开关状态见 AutoStart。
+             声明在 :supervisor：这个开关只在监护人进程读写，广播在同一进程读到的就是最新值
+             （曾因广播在 :main、状态读取在 :supervisor，两个进程各拿一份偏好缓存而读不到写入）。 -->
         <receiver
             android:name=".server.BootReceiver"
-            android:exported="false">
+            android:exported="false"
+            android:process=":supervisor">
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
                 <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />

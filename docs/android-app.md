@@ -41,6 +41,7 @@
 
 - 系统可能拦自启动：MIUI 等机型的开关在系统「应用信息」里；华为在「手机管家 → 应用启动管理」里（关闭自动管理后允许「自启动」和「后台活动」）。开关打开时，界面按平台把用户带到对应入口：华为打开手机管家，其余打开应用信息；只在 EMUI 13 实测，其他版本可能不同。
 - 用户点「停止」或「退出当前服务器」会同时关闭开关；失败页的「重启服务」和备份导出不会。
+- 开关只在监护人进程 `:supervisor` 读写：状态读取、开关写入（`setAutoStart` 命令）、开机/更新广播（`BootReceiver` 声明在该进程）都在这里。偏好是进程内缓存、不跨进程同步，从别的进程读写会拿到启动时的旧值——本功能第一版就是因为广播和写入在 `:main`、状态在 `:supervisor`，开关永远显示关。
 - 边界：非 direct-boot 应用在解锁后才收到开机广播；强行停止（应用信息 → 结束运行）后系统不再投递，直到再次打开 App。
 - 代码：`BootReceiver`（开机/更新广播）、`AutoStart`（开关存储）、`RuntimeSupervisorService.hasUsableDaemonConfig`（接入配置判据）、`LocalRuntimePlugin`（`autoStart` / `setAutoStart` / `openAutoStartSettings`）、`LocalSettingsIntents`（`autoStartPlatform` 与设置页 Intent）。
 

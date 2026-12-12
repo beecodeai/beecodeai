@@ -351,20 +351,20 @@ public class LocalRuntimePlugin extends Plugin {
 
     /**
      * 开机自启开关：只写用户偏好，不在这次调用里启停服务。
-     * 失败必须显式回错误，不能静默保存失败让开关看起来生效。
+     *
+     * <p>写必须经 IPC：开关值和状态、开机广播共用同一份偏好，而偏好只在监护人进程里读写；
+     * 在这里直接写会写进本进程的缓存，监护人进程读不到（本次缺陷的根因）。
+     * 失败要显式回错误，不能静默让开关看起来生效。
      */
     @PluginMethod
     public void setAutoStart(PluginCall call) {
-        Boolean enabled = call.getBoolean("enabled");
-        if (enabled == null) {
-            call.reject("缺少 enabled 参数", "InvalidParams");
-            return;
+        JSONObject payload = new JSONObject();
+        try {
+            payload.put("enabled", call.getBoolean("enabled"));
+        } catch (Exception ignored) {
+            // 参数缺失由宿主按 InvalidParams 返回。
         }
-        if (!AutoStart.setEnabled(getContext(), enabled)) {
-            call.reject("开机自启设置没有保存成功，请重试。", "SaveFailed");
-            return;
-        }
-        call.resolve();
+        forward(call, RuntimeCommands.SET_AUTO_START, payload);
     }
 
 
