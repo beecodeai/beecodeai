@@ -24,6 +24,8 @@ export interface ManagedRuntimeCheckpointBinding {
   agentId: number
   runtimeType: ManagedRuntimeType
   runtimeSessionId: string
+  /** 服务端会话的 createdAt；只在新建断点行时写入。 */
+  sessionCreatedAt?: number | null
 }
 
 interface ManagedWorker {
@@ -286,6 +288,7 @@ export async function openManagedRuntime(
       sessionId,
       taskId: options.request.taskId,
       agentId: options.request.agentId,
+      sessionCreatedAt: options.request.createdAt ?? null,
       runtimeType: options.materialization.context.agent.runtimeType,
       runtimeSessionId: worker.handle.runtimeSessionId,
     })

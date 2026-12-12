@@ -16,6 +16,8 @@ export interface SessionCheckpoint {
   runtimeType: ManagedRuntimeType | null
   runtimeSessionId: string | null
   lastConsumedEventId: number
+  /** 服务端会话的 createdAt；null = 不知道（迁移前的老行），不参与身份比对。 */
+  sessionCreatedAt: number | null
 }
 
 function toCheckpoint(row: {
@@ -25,6 +27,7 @@ function toCheckpoint(row: {
   runtimeType: ManagedRuntimeType | null
   runtimeSessionId: string | null
   lastConsumedEventId: number
+  sessionCreatedAt: number | null
 }): SessionCheckpoint {
   return {
     sessionId: row.sessionId,
@@ -33,6 +36,7 @@ function toCheckpoint(row: {
     runtimeType: row.runtimeType,
     runtimeSessionId: row.runtimeSessionId,
     lastConsumedEventId: row.lastConsumedEventId,
+    sessionCreatedAt: row.sessionCreatedAt,
   }
 }
 
@@ -59,6 +63,11 @@ export interface SessionCheckpointBinding {
   agentId: number
   runtimeType: ManagedRuntimeType
   runtimeSessionId: string
+  /**
+   * 服务端会话的 createdAt。只在新建行时写入；已存在的行不改身份
+   * （见 bindSessionCheckpoint），老数据保持 null。
+   */
+  sessionCreatedAt?: number | null
 }
 
 export type SessionCheckpointOwnership = Omit<SessionCheckpointBinding, 'runtimeSessionId'>
@@ -108,8 +117,12 @@ export function bindSessionCheckpoint(
   binding: SessionCheckpointBinding,
 ): SessionCheckpoint {
   return db.transaction((tx) => {
+    // 身份只在新建行时落库：已有行（含迁移前的老行）不补写，保持 null。
     tx.insert(sessionCheckpoints)
-      .values({ sessionId: binding.sessionId })
+      .values({
+        sessionId: binding.sessionId,
+        sessionCreatedAt: binding.sessionCreatedAt ?? null,
+      })
       .onConflictDoNothing()
       .run()
 
@@ -194,6 +207,32 @@ export function assertSessionCheckpointOwnership(
   )
     throw new Error(`Checkpoint ownership conflict for session ${ownership.sessionId}`)
   return checkpoint.runtimeSessionId
+}
+
+/** 删除一行断点（重置会话：清进度与运行环境绑定）。行不存在时静默。 */
+export function deleteSessionCheckpoint(db: DrizzleDb, sessionId: number): void {
+  db.delete(sessionCheckpoints).where(eq(sessionCheckpoints.sessionId, sessionId)).run()
+}
+
+/**
+ * 把进度**下调**到服务端水位（只降不升）。
+ *
+ * 服务端数据回退（恢复旧备份）后，本机游标可能大于任务最大事件；不下调会让之后
+ * 新生成的事件被 `id > 游标` 过滤掉，会话静默不再推进。这里不能复用
+ * `advanceConsumedEventId`（它是 MAX 语义，只会升）。
+ */
+export function lowerConsumedEventId(db: DrizzleDb, sessionId: number, watermark: number): void {
+  if (!Number.isSafeInteger(watermark) || watermark < 0)
+    throw new RangeError('watermark must be a non-negative safe integer')
+  db.update(sessionCheckpoints)
+    .set({ lastConsumedEventId: watermark })
+    .where(
+      and(
+        eq(sessionCheckpoints.sessionId, sessionId),
+        sql`${sessionCheckpoints.lastConsumedEventId} > ${watermark}`,
+      ),
+    )
+    .run()
 }
 
 export function advanceConsumedEventId(db: DrizzleDb, sessionId: number, eventId: number): void {

@@ -172,6 +172,7 @@ describe('Session composition restart boundary', () => {
         runtimeType: 'claude',
         runtimeSessionId: 'runtime-1',
         lastConsumedEventId: 12,
+        sessionCreatedAt: null,
       },
     })
     expect(checkpoints.getSessionCheckpoint(restartedDb, 335153)).toEqual({
@@ -181,6 +182,7 @@ describe('Session composition restart boundary', () => {
       runtimeType: 'claude',
       runtimeSessionId: 'runtime-1',
       lastConsumedEventId: 12,
+      sessionCreatedAt: null,
     })
     database.closeDatabase()
   })
@@ -239,6 +241,7 @@ describe('Session composition restart boundary', () => {
       runtimeType: 'claude',
       runtimeSessionId: 'runtime-1',
       lastConsumedEventId: 12,
+      sessionCreatedAt: null,
     })
     expect(built.manager.status([335153]).sessions[0]).toMatchObject({
       runtimePresent: true,
@@ -302,6 +305,7 @@ describe('Session composition restart boundary', () => {
       runtimeType: 'claude',
       runtimeSessionId: 'runtime-1',
       lastConsumedEventId: 12,
+      sessionCreatedAt: null,
     })
     database.closeDatabase()
   })

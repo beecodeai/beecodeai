@@ -93,7 +93,14 @@ describe('daemon ingress', () => {
     })
 
     expect(binding.response.status).toBe(200)
-    expect(binding.body).toEqual({ sessionId: 1, taskId: 1, agentId: 1, computerId: 1 })
+    expect(binding.body).toEqual({
+      sessionId: 1,
+      taskId: 1,
+      agentId: 1,
+      computerId: 1,
+      createdAt: 1,
+      taskLastEventId: 3,
+    })
     expect(JSON.stringify(binding.body)).not.toContain('provider-canary')
     expect(JSON.stringify(binding.body)).not.toContain('/canonical/path')
   })
@@ -128,6 +135,8 @@ describe('daemon ingress', () => {
     expect(second.body).toMatchObject({ hasMore: false })
     expect(second.body.items).toHaveLength(1)
     expect(second.body).toMatchObject({ readThroughEventId: 3 })
+    // 任务水位：daemon 用它在「本机游标超前（服务端回退）」时把游标下调，避免新事件被过滤。
+    expect(second.body).toMatchObject({ watermark: 3 })
   })
 
   it('does not expose a deleted agent name in identity maps', async () => {
@@ -619,7 +628,14 @@ describe('daemon ingress', () => {
     `)
     const binding = await rpc('daemon/session/binding/get', { sessionId: 2 })
     expect(binding.response.status).toBe(200)
-    expect(binding.body).toEqual({ sessionId: 2, taskId: 3, agentId: 1, computerId: 1 })
+    expect(binding.body).toEqual({
+      sessionId: 2,
+      taskId: 3,
+      agentId: 1,
+      computerId: 1,
+      createdAt: 1,
+      taskLastEventId: 0,
+    })
     const context = await rpc('daemon/executionContext/get', { sessionId: 2 })
     expect(context.response.status).toBe(200)
     const catchUp = await rpc('daemon/session/taskEventsCatchUp', {

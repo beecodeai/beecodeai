@@ -48,6 +48,13 @@ describe('session checkpoint repository', () => {
         pk: 0,
         dflt_value: '0',
       }),
+      expect.objectContaining({
+        name: 'sessionCreatedAt',
+        type: 'INTEGER',
+        notnull: 0,
+        pk: 0,
+        dflt_value: null,
+      }),
     ])
     expect(() =>
       sqlite
@@ -76,6 +83,7 @@ describe('session checkpoint repository', () => {
       runtimeType: null,
       runtimeSessionId: null,
       lastConsumedEventId: 0,
+      sessionCreatedAt: null,
     })
     checkpoints.bindSessionCheckpoint(db, {
       sessionId: 335153,
@@ -99,6 +107,7 @@ describe('session checkpoint repository', () => {
         runtimeType: 'claude',
         runtimeSessionId: 'runtime-1',
         lastConsumedEventId: 12,
+        sessionCreatedAt: null,
       })
       reopenedDatabase.closeDatabase()
     })
@@ -216,6 +225,7 @@ describe('session checkpoint repository', () => {
       runtimeType: 'claude',
       runtimeSessionId: 'runtime-1',
       lastConsumedEventId: 12,
+      sessionCreatedAt: null,
     })
   })
 })

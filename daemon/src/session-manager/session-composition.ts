@@ -32,6 +32,7 @@ import { requestContextReset } from './context-reset-request'
 import { openManagedRuntime } from './managed-runtime-adapter'
 import { ServerRequestError, SessionServerClient } from './server-client'
 import { createSessionDelivery, type MutableDeliveryContext } from './session-delivery'
+import { reconcileLocalSessionData } from './session-local-data'
 import { SessionManager } from './session-manager'
 import type {
   CredentialUseResult,
@@ -158,7 +159,7 @@ export function createSessionComposition(options: SessionCompositionOptions): {
    * 才物化 runtime；两者都没有就 no-op，避免 daemon 重启时把所有 idle 会话一起拉起。
    * 判定只读，不推进水位、不物化附件。
    */
-  const classifyRecovery = (request: EnsureSessionRequest): Promise<boolean> =>
+  const classifyRecovery = (request: EnsureSessionRequest) =>
     classifySessionRecovery(
       {
         db: options.db,
@@ -166,6 +167,36 @@ export function createSessionComposition(options: SessionCompositionOptions): {
       },
       request,
     )
+
+  /**
+   * 读消息前的数据可信性检查（只读）：本机断点属于另一个会话、或身份未知且游标超前时，
+   * 不把旧库当历史显示。真正的改名/删行在会话启动的准备阶段完成。
+   */
+  const messageReadIssue = async (sessionId: number): Promise<string | null> => {
+    const checkpoint = getSessionCheckpoint(options.db, sessionId)
+    if (!checkpoint) return null
+    const binding = await configuredClient(options)
+      .getSessionBinding(sessionId)
+      .catch(() => null)
+    if (!binding) return null
+    const identityMismatch =
+      checkpoint.sessionCreatedAt !== null &&
+      binding.createdAt !== undefined &&
+      checkpoint.sessionCreatedAt !== binding.createdAt
+    const ownershipMismatch =
+      (checkpoint.taskId !== null && checkpoint.taskId !== binding.taskId) ||
+      (checkpoint.agentId !== null && checkpoint.agentId !== binding.agentId)
+    const cursorAhead =
+      binding.taskLastEventId !== undefined &&
+      checkpoint.lastConsumedEventId > binding.taskLastEventId
+    if (
+      identityMismatch ||
+      ownershipMismatch ||
+      (cursorAhead && checkpoint.sessionCreatedAt === null)
+    )
+      return '本地会话记录属于旧数据，开始会话后会从新对话继续；旧记录仍保留在本机。'
+    return null
+  }
 
   // 候选处理器在 manager 之后创建；会话关闭回调先捕获它，用可选链避免时序问题。
   let contextResetCandidate: ContextResetCandidate | undefined
@@ -344,6 +375,7 @@ export function createSessionComposition(options: SessionCompositionOptions): {
     resolveLiveBuffer: (sessionId) => options.registry.getStreamBuffer(sessionId),
     resolveCheckpoint: (sessionId) => getSessionCheckpoint(options.db, sessionId),
     classifyRecovery,
+    reconcileLocalData: (params) => reconcileLocalSessionData(options.db, params),
     operationDeadlineMs: options.operationDeadlineMs,
     messageStoreBusyTimeoutMs: options.messageStoreBusyTimeoutMs,
     resolveWorkdir: async (sessionId, activeRelationship) => {
@@ -380,6 +412,7 @@ export function createSessionComposition(options: SessionCompositionOptions): {
         throw new RpcError('OutcomeUnknown', `Git status timed out: ${result.message}`)
       return result
     },
+    messageReadIssue,
     resolveMessageStorePath: async (sessionId, activeRelationship) => {
       const binding = await configuredClient(options).getSessionBinding(sessionId)
       if (activeRelationship) {

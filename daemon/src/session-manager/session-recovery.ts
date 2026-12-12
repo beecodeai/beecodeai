@@ -99,9 +99,21 @@ export async function restartAfterResourceKill(
     return
   }
 
+  // 内部恢复也要带上身份：否则 entry 没有 createdAt，之后服务端再 ensure 时会
+  // 因为「请求有值、entry 缺值」被误判（这里按缺值不比较处理，但能带上就带上）。
+  const createdAt = existing?.createdAt
   if (existing) deps.entries.delete(sessionId)
   try {
-    await deps.ensure({ sessionId, taskId, agentId, recovery: true }, { force: true })
+    await deps.ensure(
+      {
+        sessionId,
+        taskId,
+        agentId,
+        recovery: true,
+        ...(createdAt === undefined ? {} : { createdAt }),
+      },
+      { force: true },
+    )
   } catch (error) {
     console.error(`[session-manager] resource recovery failed for ${sessionId}:`, error)
     convergeTerminal(deps, sessionId, taskId, agentId, 'failed', 'runtime_failed')

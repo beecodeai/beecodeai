@@ -17,6 +17,8 @@ export const sessionCheckpoints = sqliteTable(
     runtimeType: text('runtimeType', { enum: MANAGED_RUNTIME_TYPE_ENUM }),
     runtimeSessionId: text('runtimeSessionId'),
     lastConsumedEventId: integer('lastConsumedEventId').notNull().default(0),
+    /** 服务端会话的 createdAt；null = 不知道（迁移前的老行），不参与身份比对。 */
+    sessionCreatedAt: integer('sessionCreatedAt'),
   },
   (table) => [
     check('sessionCheckpointsCursorNonNegative', sql`${table.lastConsumedEventId} >= 0`),

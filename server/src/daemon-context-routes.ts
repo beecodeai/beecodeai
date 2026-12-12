@@ -246,6 +246,9 @@ const catchUp: RpcHandler = async (ctx, raw) => {
         : []
     return {
       items,
+      // 任务当前水位：daemon 发现本机游标超前（服务端数据回退）时用它把游标下调，
+      // 不这样做的话新事件会被 `id > 游标` 过滤掉，会话静默停住。
+      watermark,
       agentIds: task.agentIds,
       agentIdentities: identities,
       userIdentities,
@@ -388,6 +391,8 @@ const sessionBinding: RpcHandler = async (ctx, raw) => {
       canonicalTaskId: tasks.id,
       canonicalComputerId: computers.id,
       computerDeletedAt: computers.deletedAt,
+      createdAt: sessions.createdAt,
+      taskLastEventId: tasks.lastEventId,
     })
     .from(sessions)
     .leftJoin(tasks, eq(tasks.id, sessions.taskId))
@@ -403,6 +408,9 @@ const sessionBinding: RpcHandler = async (ctx, raw) => {
     taskId: row.taskId,
     agentId: row.agentId,
     computerId: row.computerId,
+    // 身份与水位：daemon 用它们判断本机断点是否属于这个会话、游标是否超前。
+    createdAt: row.createdAt,
+    taskLastEventId: row.taskLastEventId ?? 0,
   }
 }
 

@@ -45,11 +45,11 @@ describe('ChatMessageList relay presentation', () => {
     renderList({ kind: 'starting' })
     expect(screen.getByText('编程引擎启动中')).toBeInTheDocument()
     expect(screen.getByText('启动完成后会自动显示对话')).toBeInTheDocument()
-    expect(screen.queryByText('本地消息记录已不存在')).not.toBeInTheDocument()
+    expect(screen.queryByText('本地消息记录不可用')).not.toBeInTheDocument()
   })
 
   it.each([
-    ['store-not-found', '本地消息记录已不存在'],
+    ['store-not-found', '本地消息记录不可用'],
     ['computer-offline', '电脑离线，暂时无法读取消息'],
     ['computer-deleted', '电脑已删除，消息不可用'],
   ] as const)('shows %s as a distinct unavailable fact', (reason, label) => {

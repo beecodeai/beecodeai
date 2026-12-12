@@ -25,7 +25,16 @@ export const cleanupCandidatesResponseSchema = z.object({
 })
 
 const sessionSchema = z.object({ id, taskId, agentId: id, computerId: id })
-export const sessionBindingSchema = z.object({ sessionId: id, taskId, agentId: id, computerId: id })
+export const sessionBindingSchema = z.object({
+  sessionId: id,
+  taskId,
+  agentId: id,
+  computerId: id,
+  /** 会话在服务端的创建时间（身份）；缺失 = 不知道，跳过身份比对。 */
+  createdAt: z.number().int().positive().optional(),
+  /** 任务当前事件水位；缺失 = 不知道，跳过游标超前校正。 */
+  taskLastEventId: z.number().int().nonnegative().optional(),
+})
 
 const agentSchema = z.object({
   id,
@@ -368,6 +377,8 @@ const taskEventSchema = z.union([
   fallbackTaskEventSchema,
 ]) as unknown as z.ZodType<TaskEvent>
 export const catchUpPageSchema = z.object({
+  /** 任务当前水位；游标大于它说明服务端数据回退，接入器据此把游标下调（只降不升）。 */
+  watermark: z.number().int().nonnegative().optional(),
   agentIds: z.array(id),
   agentIdentities: z.array(identitySchema).optional().default([]),
   // 新字段对旧 Server 可选：Server 先升级，daemon 缺席时按空处理

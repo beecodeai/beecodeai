@@ -9,6 +9,8 @@ import { logCatch } from './log-catch.js'
 type SessionJobRow = {
   taskId: number
   agentId: number
+  /** 会话在服务端的创建时间：daemon 用它判断本机断点是否属于这个会话。 */
+  createdAt: number
   desiredState: string
   desiredReason: string | null
   lastStatus: string | null
@@ -70,6 +72,7 @@ export class SessionCoordinator {
         id: sessions.id,
         taskId: sessions.taskId,
         agentId: sessions.agentId,
+        createdAt: sessions.createdAt,
         desiredState: sessions.desiredState,
         desiredReason: sessions.desiredReason,
         lastStatus: sessions.lastStatus,
@@ -217,6 +220,7 @@ export class SessionCoordinator {
           .select({
             taskId: sessions.taskId,
             agentId: sessions.agentId,
+            createdAt: sessions.createdAt,
             desiredState: sessions.desiredState,
             desiredReason: sessions.desiredReason,
             lastStatus: sessions.lastStatus,
@@ -253,7 +257,7 @@ export class SessionCoordinator {
       if (row.desiredState === 'active' && row.deletedAt === null) {
         const ensured = await this.client.ensure(
           row.computerId,
-          { sessionId: id, taskId: row.taskId, agentId: row.agentId },
+          { sessionId: id, taskId: row.taskId, agentId: row.agentId, createdAt: row.createdAt },
           requestId,
           controller.signal,
         )
