@@ -54,6 +54,13 @@ public final class AccessibilityFacade {
         for (int index = 0; index < gesture.getStrokeCount(); index++) {
             GestureDescription.StrokeDescription stroke = gesture.getStroke(index);
             if (stroke == null) continue;
+            // 续笔要靠 dispatchGesture 的 onCompleted 回调接下一段，这条链路没有回调入口；
+            // 静默按单段执行会让脚本以为长动作跑完了，所以直接失败。
+            if (stroke.willContinue()) {
+                throw new IllegalArgumentException(
+                        "不支持手势续笔（willContinue）：一次 dispatchGesture 只能派发一段，"
+                                + "单段最长 " + GestureDescription.getMaxGestureDuration() + "ms；长动作请拆成多次调用");
+            }
             float[] points = sample(stroke.getPath());
             if (points == null || points.length < 2) continue;
             Bundle item = new Bundle();
