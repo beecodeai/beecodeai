@@ -11,7 +11,7 @@ import java.util.Set;
  * UI ↔ 监护服务的命令合同：消息种类、JSON 信封、错误码、处理器接口与注册表。
  *
  * <p>为什么要有它：改造前的命令集合没有单一定义（常量、switch、插件方法、TS 接口各写一份），
- * 超时按方法名特判，错误码是散落的字符串、风格还不统一。现在 20 条命令的名字与预算由 5 个
+ * 超时按方法名特判，错误码是散落的字符串、风格还不统一。现在 21 条命令的名字与预算由 5 个
  * 业务域命令集各自声明，这里只做「信封 + 错误码 + 注册表 + 预算表」，两端引用同一份常量。
  *
  * <p>不设 version 字段：UI 与监护服务同 APK、一起升级，没有需要兼容的旧版本。
@@ -48,7 +48,7 @@ final class RuntimeContract {
 
     static final long DEFAULT_TIMEOUT_MS = 5_000L;
 
-    /** 20 条命令的客户端预算：数字在各自命令集里声明，这里只做汇总，两端共用。 */
+    /** 21 条命令的客户端预算：数字在各自命令集里声明，这里只做汇总，两端共用。 */
     private static final Map<String, Long> BUDGETS;
     /** 合同声明的全部方法名；单测用它核对处理器与插件方法集。 */
     static final Set<String> METHODS;
@@ -59,6 +59,7 @@ final class RuntimeContract {
         budgets.put(RuntimeCommands.START_RUNTIME, RuntimeCommands.T_START_RUNTIME);
         budgets.put(RuntimeCommands.STOP_RUNTIME, RuntimeCommands.T_STOP_RUNTIME);
         budgets.put(RuntimeCommands.RESTART_COMPONENT, RuntimeCommands.T_RESTART_COMPONENT);
+        budgets.put(RuntimeCommands.SET_AUTO_START, RuntimeCommands.T_SET_AUTO_START);
         budgets.put(ViewerCommands.GET_VIEWER_STATUS, ViewerCommands.T_GET_VIEWER_STATUS);
         budgets.put(ViewerCommands.START_VIEWER, ViewerCommands.T_START_VIEWER);
         budgets.put(ViewerCommands.STOP_VIEWER, ViewerCommands.T_STOP_VIEWER);

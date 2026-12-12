@@ -12,11 +12,12 @@ import org.junit.Test;
 import java.util.HashSet;
 import java.util.Set;
 
-/** 合同自检：20 条命令都有预算、处理器能注册、信封与错误码可用。 */
+/** 合同自检：21 条命令都有预算、处理器能注册、信封与错误码可用。 */
 public class RuntimeContractTest {
     private static final String[] ALL = {
             RuntimeCommands.GET_RUNTIME_STATUS, RuntimeCommands.START_RUNTIME,
             RuntimeCommands.STOP_RUNTIME, RuntimeCommands.RESTART_COMPONENT,
+            RuntimeCommands.SET_AUTO_START,
             ViewerCommands.GET_VIEWER_STATUS, ViewerCommands.START_VIEWER,
             ViewerCommands.STOP_VIEWER,
             DeviceCommands.SET_PHANTOM_GUARD, DeviceCommands.REFRESH_ADB,
@@ -30,8 +31,8 @@ public class RuntimeContractTest {
 
     @Test
     public void everyCommandHasBudget() {
-        assertEquals(20, ALL.length);
-        assertEquals(20, RuntimeContract.METHODS.size());
+        assertEquals(21, ALL.length);
+        assertEquals(21, RuntimeContract.METHODS.size());
         for (String method : ALL) {
             assertTrue("missing " + method, RuntimeContract.METHODS.contains(method));
             long budget = RuntimeContract.timeoutFor(method);
