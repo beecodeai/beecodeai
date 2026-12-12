@@ -302,7 +302,7 @@ export function preserveDetailFields(next: TaskConfig, prev: TaskConfig | undefi
 /**
  * 从事件流收集「引用了其他任务」的任务 id：
  * - tasks_linked 的 relatedTaskId（对话页「关联了任务 repo#id」用它展示）
- * - authorTaskId（跨任务评论 / 流程动作 / child_event 的 via 标签用它展示）
+ * - authorTaskId（跨任务评论 / 流程动作 / child_event 的来源标签用它展示）
  * 这些任务可能不在本地缓存（典型是已关闭任务）；补齐元数据后
  * `代码库#编号` 才能解析出真实代码库名。
  */

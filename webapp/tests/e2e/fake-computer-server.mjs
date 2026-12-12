@@ -2180,7 +2180,7 @@ const server = http
                 content: '跨任务回复内容',
               },
               // 最后一条是本任务 Agent 的消息：跨任务那条因此折成两行，
-              // 用来验折叠行的「via 代码库#编号」。
+              // 用来验折叠行的「代码库#编号」来源标签。
               {
                 id: 4,
                 taskId: params.taskId,
