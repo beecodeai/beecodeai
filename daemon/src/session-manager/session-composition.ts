@@ -169,8 +169,8 @@ export function createSessionComposition(options: SessionCompositionOptions): {
     )
 
   /**
-   * 读消息前的数据可信性检查（只读）：本机断点属于另一个会话、或身份未知且游标超前时，
-   * 不把旧库当历史显示。真正的改名/删行在会话启动的准备阶段完成。
+   * 读消息前的数据可信性检查（只读）：本机断点属于另一个会话时，不把旧库当历史显示。
+   * 真正的改名/删行在会话启动的准备阶段完成。
    */
   const messageReadIssue = async (sessionId: number): Promise<string | null> => {
     const checkpoint = getSessionCheckpoint(options.db, sessionId)
@@ -186,14 +186,7 @@ export function createSessionComposition(options: SessionCompositionOptions): {
     const ownershipMismatch =
       (checkpoint.taskId !== null && checkpoint.taskId !== binding.taskId) ||
       (checkpoint.agentId !== null && checkpoint.agentId !== binding.agentId)
-    const cursorAhead =
-      binding.taskLastEventId !== undefined &&
-      checkpoint.lastConsumedEventId > binding.taskLastEventId
-    if (
-      identityMismatch ||
-      ownershipMismatch ||
-      (cursorAhead && checkpoint.sessionCreatedAt === null)
-    )
+    if (identityMismatch || ownershipMismatch)
       return '本地会话记录属于旧数据，开始会话后会从新对话继续；旧记录仍保留在本机。'
     return null
   }

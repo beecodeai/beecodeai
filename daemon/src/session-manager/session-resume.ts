@@ -91,18 +91,10 @@ export async function classifySessionRecovery(
       watermark !== undefined &&
       checkpoint.lastConsumedEventId > watermark
     if (cursorAhead) {
-      // 身份未知的老行：证不了是同一会话，按外来数据处理（唯一会重放的分支）。
-      if (checkpoint.sessionCreatedAt === null)
-        return {
-          hasWork: true,
-          action: { kind: 'reset', reason: 'unknown-identity-overflow' },
-        }
-      // 同一会话、服务端数据回退：只把游标下调到水位，不重放、不重置引擎。
-      // 但未收口的 turn 仍要立刻续跑（重启 + 回退同时发生时不能等下一个事件）。
-      return {
-        hasWork: shouldContinueAfterRestart(request.sessionId, request.taskId),
-        action: { kind: 'lower', watermark },
-      }
+      // 服务端数据回退：本机进度比服务端新，只把游标退回水位（历史与引擎绑定都保留）。
+      // 身份未知（null）同样是「不知道」，不裁判——删行会把常见的「同一份数据恢复」变成全量重放。
+      // 必须让会话启动：否则新事件会被 `id > 游标` 过滤，表现就是「发消息没反应」。
+      return { hasWork: true, action: { kind: 'lower', watermark } }
     }
     const hasWork =
       page.items.length > 0 || shouldContinueAfterRestart(request.sessionId, request.taskId)

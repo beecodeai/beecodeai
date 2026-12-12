@@ -116,25 +116,22 @@ describe('session recovery classification', () => {
     })
   })
 
-  it('only lowers the cursor for the same session when the cursor is ahead', async () => {
+  it('lowers the cursor and starts the session when the same session is ahead', async () => {
     seed(41, 39, 1700)
     const result = await resume.classifySessionRecovery(
       { db: database.getDatabase(), client: () => client({ items: [], watermark: 20 }) },
       { sessionId: 41, taskId: 7, agentId: 9, createdAt: 1700 },
     )
-    expect(result).toEqual({ hasWork: false, action: { kind: 'lower', watermark: 20 } })
+    expect(result).toEqual({ hasWork: true, action: { kind: 'lower', watermark: 20 } })
   })
 
-  it('resets unknown-identity rows that overflow the server watermark', async () => {
+  it('lowers instead of resetting when the identity is unknown and the cursor overflows', async () => {
     seed(41, 39, null)
     const result = await resume.classifySessionRecovery(
       { db: database.getDatabase(), client: () => client({ items: [], watermark: 20 }) },
       { sessionId: 41, taskId: 7, agentId: 9, createdAt: 1700 },
     )
-    expect(result).toEqual({
-      hasWork: true,
-      action: { kind: 'reset', reason: 'unknown-identity-overflow' },
-    })
+    expect(result).toEqual({ hasWork: true, action: { kind: 'lower', watermark: 20 } })
   })
 
   it('still starts when the cursor is ahead but a turn was left unfinished', async () => {

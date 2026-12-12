@@ -26,7 +26,7 @@ export type LocalDataAction =
   | { kind: 'none' }
   | {
       kind: 'reset'
-      reason: 'identity-mismatch' | 'ownership-mismatch' | 'unknown-identity-overflow'
+      reason: 'identity-mismatch' | 'ownership-mismatch'
       /** 断点里的旧 taskId：改名旧库时要按它定位，而不是请求里的新 task。 */
       staleTaskId?: number
     }

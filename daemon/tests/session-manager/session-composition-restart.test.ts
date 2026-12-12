@@ -1375,7 +1375,7 @@ describe('Session composition accepted checkpoint boundary', () => {
     database.closeDatabase()
   })
 
-  it('only lowers the cursor for the same session instead of resetting local data', async () => {
+  it('only lowers the cursor and starts the same session instead of resetting local data', async () => {
     const dir = await mkdtemp(join(tmpdir(), 'session-composition-cursor-ahead-'))
     dirs.push(dir)
     vi.stubEnv('BEECODEAI_ENV', 'test')
@@ -1405,16 +1405,52 @@ describe('Session composition accepted checkpoint boundary', () => {
       'fetch',
       vi.fn(async (input: string | URL | Request) => {
         const path = new URL(String(input)).pathname
-        const body = path.endsWith('taskEventsCatchUp')
-          ? { agentIds: [603396], items: [], readThroughEventId: 20, watermark: 20, hasMore: false }
-          : { status: 'acknowledged', sessionId: 335153, observedStatus: 'idle' }
+        const body = path.endsWith('executionContext/get')
+          ? validContext(dir)
+          : path.endsWith('taskEventsCatchUp')
+            ? {
+                agentIds: [603396],
+                items: [],
+                readThroughEventId: 20,
+                watermark: 20,
+                hasMore: false,
+              }
+            : path.endsWith('credential/materialize')
+              ? {
+                  credentialId: 138918,
+                  name: 'Fixture credential',
+                  instructions: '',
+                  envKeys: ['TOKEN'],
+                  envText: 'TOKEN=value',
+                  files: [],
+                }
+              : path.endsWith('provider/materialize')
+                ? {
+                    providerId: 462068,
+                    apiKey: 'value',
+                    baseUrl: 'https://api.example.test',
+                    modelId: 'test-model',
+                    modelApi: 'anthropic.messages',
+                    reasoningEffort: null,
+                  }
+                : { status: 'acknowledged', sessionId: 335153, observedStatus: 'idle' }
         return new Response(JSON.stringify(body), {
           status: 200,
           headers: { 'content-type': 'application/json' },
         })
       }),
     )
-    const createWorker = vi.fn()
+    const createWorker = vi.fn(async (options: { runtimeSessionId?: string }) => {
+      // 同一会话：保留既有引擎绑定，把旧会话继续跑起来。
+      expect(options.runtimeSessionId).toBe('runtime-1')
+      return {
+        handle: { runtimeSessionId: 'runtime-new', close: vi.fn(async () => undefined) },
+        messageStorePath: storePath,
+        activate: vi.fn(async () => undefined),
+        abort: vi.fn(async () => undefined),
+        warnings: [],
+      }
+    })
     const built = createSessionComposition({
       db,
       registry: new SessionRegistry({ idleTimeoutMs: 0 }),
@@ -1430,14 +1466,18 @@ describe('Session composition accepted checkpoint boundary', () => {
       agentId: 603396,
       createdAt: 1700,
     })
-    expect(ensured).toMatchObject({ status: 'accepted', disposition: 'noop' })
+    expect(ensured).toMatchObject({ status: 'accepted', disposition: 'started' })
+    await built.manager.waitForBackground(335153)
+    // 只下调游标：引擎绑定不作废（同一会话继续用原 runtime），身份也不变。
     expect(checkpoints.getSessionCheckpoint(db, 335153)).toMatchObject({
       lastConsumedEventId: 20,
       runtimeSessionId: 'runtime-1',
       sessionCreatedAt: 1700,
     })
+    // 下调只改游标：消息库留在规范路径，没有 .stale-* 让位。
     expect(existsSync(storePath)).toBe(true)
-    expect(createWorker).not.toHaveBeenCalled()
+    expect(existsSync(storePath.replace(/\.sqlite$/, '.stale-1700.sqlite'))).toBe(false)
+    expect(createWorker).toHaveBeenCalledOnce()
     database.closeDatabase()
   })
 })
