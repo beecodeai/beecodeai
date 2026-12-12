@@ -137,6 +137,40 @@ describe('session recovery classification', () => {
     })
   })
 
+  it('still starts when the cursor is ahead but a turn was left unfinished', async () => {
+    seed(41, 39, 1700)
+    // 读不出控制事实时按「需要续跑」处理（宁可多拉起一次也不丢工作）。
+    const store = paths.sessionStorePath(7, 41)
+    await mkdir(dirname(store), { recursive: true })
+    await writeFile(store, 'not-a-sqlite-file')
+    const result = await resume.classifySessionRecovery(
+      { db: database.getDatabase(), client: () => client({ items: [], watermark: 20 }) },
+      { sessionId: 41, taskId: 7, agentId: 9, createdAt: 1700 },
+    )
+    expect(result).toEqual({ hasWork: true, action: { kind: 'lower', watermark: 20 } })
+  })
+
+  it('resets with the old task id when ownership differs', async () => {
+    seed(41, 5, 1700)
+    const result = await resume.classifySessionRecovery(
+      { db: database.getDatabase(), client: () => client({ items: [], watermark: 20 }) },
+      { sessionId: 41, taskId: 8, agentId: 9, createdAt: 1700 },
+    )
+    expect(result).toEqual({
+      hasWork: true,
+      action: { kind: 'reset', reason: 'ownership-mismatch', staleTaskId: 7 },
+    })
+  })
+
+  it('does not lower the cursor when the Server omits the watermark', async () => {
+    seed(41, 39, 1700)
+    const result = await resume.classifySessionRecovery(
+      { db: database.getDatabase(), client: () => client({ items: [] }) },
+      { sessionId: 41, taskId: 7, agentId: 9, createdAt: 1700 },
+    )
+    expect(result).toEqual({ hasWork: false, action: { kind: 'none' } })
+  })
+
   it('reports work when unconsumed events exist', async () => {
     seed(41, 5, 1700)
     const result = await resume.classifySessionRecovery(

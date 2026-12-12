@@ -236,11 +236,9 @@ function initializeDatabase(sqlite: Database): DrizzleDb {
       if (hash !== MIGRATIONS[index].hash)
         throw new Error(`Unknown Daemon database migration at index ${index}: ${hash}`)
     }
-    // 表已存在但没有迁移记录（基线之前的历史库）：按 v1 认领，不重放建表。
-    const checkpointTable = objects.some(
-      (object) => object.type === 'table' && object.name === 'sessionCheckpoints',
-    )
-    const start = applied.length === 0 && checkpointTable ? 1 : applied.length
+    // 表已存在但没有迁移记录（基线之前的历史库）：从 v1 开始补，v1 的 DDL 是 IF NOT EXISTS，
+    // 幂等；这样 v1 的哈希也会落库，下次启动的前缀校验才对得上。
+    const start = applied.length
     const insert = sqlite.prepare(
       'INSERT INTO __drizzle_migrations (hash, createdAt) VALUES (?, ?)',
     )

@@ -551,7 +551,7 @@ describe('Session composition restart boundary', () => {
     database.closeDatabase()
   })
 
-  it('fails before Worker creation when the immutable checkpoint ownership differs', async () => {
+  it('resets the stale checkpoint when the immutable ownership differs', async () => {
     const dir = await mkdtemp(join(tmpdir(), 'session-composition-binding-conflict-'))
     dirs.push(dir)
     vi.stubEnv('BEECODEAI_ENV', 'test')
@@ -575,7 +575,18 @@ describe('Session composition restart boundary', () => {
     await mkdir(dirname(storePath), { recursive: true })
     await writeFile(storePath, '')
     vi.stubGlobal('fetch', strictCompositionFetch(validContext(dir)))
-    const createWorker = vi.fn()
+    const createWorker = vi.fn(async () => {
+      const workerStore = join(dir, 'ownership-reset-store.sqlite')
+      const { SessionMessageWriter } = await import('../../src/session/message-store/sqlite-store')
+      new SessionMessageWriter(335153, workerStore).close()
+      return {
+        handle: { runtimeSessionId: 'runtime-new', close: vi.fn(async () => undefined) },
+        messageStorePath: workerStore,
+        activate: vi.fn(async () => undefined),
+        abort: vi.fn(async () => undefined),
+        warnings: [],
+      }
+    })
     const built = createSessionComposition({
       db,
       registry: new SessionRegistry({ idleTimeoutMs: 0 }),
@@ -588,15 +599,18 @@ describe('Session composition restart boundary', () => {
     await built.manager.ensure({ sessionId: 335153, taskId: 1013, agentId: 603396 })
     await built.manager.waitForBackground(335153)
 
-    expect(createWorker).not.toHaveBeenCalled()
+    // 归属不同 = 另一个会话：旧库让位、断点按本次请求重建，随后正常启动。
+    expect(createWorker).toHaveBeenCalledOnce()
     expect(built.manager.status([335153]).sessions[0]).toMatchObject({
-      runtimePresent: false,
-      lastStatus: 'failed',
+      runtimePresent: true,
+      lastStatus: 'idle',
     })
     expect(checkpoints.getSessionCheckpoint(db, 335153)).toMatchObject({
-      agentId: 999999,
-      runtimeSessionId: 'runtime-1',
+      agentId: 603396,
+      runtimeSessionId: 'runtime-new',
+      lastConsumedEventId: 0,
     })
+    expect(existsSync(storePath)).toBe(false)
     database.closeDatabase()
   })
 
@@ -1384,8 +1398,8 @@ describe('Session composition accepted checkpoint boundary', () => {
     })
     checkpoints.advanceConsumedEventId(db, 335153, 39)
     const storePath = sessionStorePath(1013, 335153)
-    await mkdir(dirname(storePath), { recursive: true })
-    await writeFile(storePath, 'kept-messages')
+    const { SessionMessageWriter } = await import('../../src/session/message-store/sqlite-store')
+    new SessionMessageWriter(335153, storePath).close()
 
     vi.stubGlobal(
       'fetch',

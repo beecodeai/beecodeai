@@ -56,8 +56,20 @@ export async function classifySessionRecovery(
 ): Promise<SessionRecoveryClassification> {
   const checkpoint = getSessionCheckpoint(deps.db, request.sessionId)
 
-  // 归属不同不是「旧数据」的可靠信号（也可能是服务端下发了错的归属），
-  // 保持原有的失败闭合：照常启动，由 openRuntime 的归属校验报错，不动本机文件。
+  // 归属不同 = 一定是另一个会话：本机这行不能复用（按断点里的旧 task 清理）。
+  if (
+    checkpoint &&
+    ((checkpoint.taskId !== null && checkpoint.taskId !== request.taskId) ||
+      (checkpoint.agentId !== null && checkpoint.agentId !== request.agentId))
+  )
+    return {
+      hasWork: true,
+      action: {
+        kind: 'reset',
+        reason: 'ownership-mismatch',
+        ...(checkpoint.taskId === null ? {} : { staleTaskId: checkpoint.taskId }),
+      },
+    }
 
   // 身份不同（两边都知道）= 服务端会话换了（换库/重建后编号撞车）。
   if (
@@ -72,8 +84,12 @@ export async function classifySessionRecovery(
     const page = await deps
       .client()
       .catchUpTaskEvents(request.sessionId, checkpoint?.lastConsumedEventId ?? 0, 1)
-    const watermark = page.watermark ?? 0
-    const cursorAhead = checkpoint !== undefined && checkpoint.lastConsumedEventId > watermark
+    // 水位缺失 = 不知道：不下调（默认成 0 会把整段历史重放一遍）。
+    const watermark = page.watermark
+    const cursorAhead =
+      checkpoint !== undefined &&
+      watermark !== undefined &&
+      checkpoint.lastConsumedEventId > watermark
     if (cursorAhead) {
       // 身份未知的老行：证不了是同一会话，按外来数据处理（唯一会重放的分支）。
       if (checkpoint.sessionCreatedAt === null)
@@ -82,7 +98,11 @@ export async function classifySessionRecovery(
           action: { kind: 'reset', reason: 'unknown-identity-overflow' },
         }
       // 同一会话、服务端数据回退：只把游标下调到水位，不重放、不重置引擎。
-      return { hasWork: false, action: { kind: 'lower', watermark } }
+      // 但未收口的 turn 仍要立刻续跑（重启 + 回退同时发生时不能等下一个事件）。
+      return {
+        hasWork: shouldContinueAfterRestart(request.sessionId, request.taskId),
+        action: { kind: 'lower', watermark },
+      }
     }
     const hasWork =
       page.items.length > 0 || shouldContinueAfterRestart(request.sessionId, request.taskId)

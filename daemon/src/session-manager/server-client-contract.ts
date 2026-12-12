@@ -377,7 +377,10 @@ const taskEventSchema = z.union([
   fallbackTaskEventSchema,
 ]) as unknown as z.ZodType<TaskEvent>
 export const catchUpPageSchema = z.object({
-  /** 任务当前水位；游标大于它说明服务端数据回退，接入器据此把游标下调（只降不升）。 */
+  /**
+   * 任务当前水位：游标大于它说明服务端数据回退，接入器据此把游标下调（只降不升）。
+   * 缺失 = 不知道（旧/异常 Server），按「不知道就不动」处理，绝不默认成 0（那会整段重放）。
+   */
   watermark: z.number().int().nonnegative().optional(),
   agentIds: z.array(id),
   agentIdentities: z.array(identitySchema).optional().default([]),

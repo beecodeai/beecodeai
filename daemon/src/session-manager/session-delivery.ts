@@ -6,7 +6,11 @@
  * 两种 runtime 的「未读回复」拦截判定。
  */
 
-import { advanceConsumedEventId, getOrCreateSessionCheckpoint } from '../db/session-checkpoints'
+import {
+  advanceConsumedEventId,
+  getOrCreateSessionCheckpoint,
+  lowerConsumedEventId,
+} from '../db/session-checkpoints'
 import { selectCredentialIdsToRefresh } from '../services/delivery-refresh'
 import {
   formatCredentialAvailableContext,
@@ -26,6 +30,7 @@ import {
   resourceFailureMessage,
 } from './resource-materialization'
 import type { SessionServerClient } from './server-client'
+import { fetchPageLoweringWatermark } from './session-catch-up'
 import type { SessionCompositionOptions } from './session-composition'
 import type { SessionManager } from './session-manager'
 import type { EnsureSessionRequest, SessionUnread } from './session-manager-contract'
@@ -103,8 +108,17 @@ export function createSessionDelivery(deps: SessionDeliveryDeps): {
   const coordinator = new EventAdmissionCoordinator({
     persistedCursor: (sessionId) =>
       getOrCreateSessionCheckpoint(options.db, sessionId).lastConsumedEventId,
+    // 每次抓取都校验水位：运行中遇到服务端回退时把游标下调并重取，否则新事件会被
+    // `id > 游标` 过滤掉，会话静默停住（ensure 此时返回 already_exists，不会重新分类）。
     fetchPage: ({ sessionId, afterEventId }) =>
-      deps.client().catchUpTaskEvents(sessionId, afterEventId, 100),
+      fetchPageLoweringWatermark({
+        sessionId,
+        afterEventId,
+        limit: 100,
+        fetchPage: (sid, after, limit) => deps.client().catchUpTaskEvents(sid, after, limit),
+        lower: (sid, watermark) => lowerConsumedEventId(options.db, sid, watermark),
+        log: (line) => console.info(line),
+      }),
     materializeDeliveryContext: async (request, events) => {
       const active = deliveryContexts.get(request.sessionId)
       if (!active) throw new Error(`Session ${request.sessionId} delivery context is unavailable`)

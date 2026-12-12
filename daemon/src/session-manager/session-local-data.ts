@@ -24,7 +24,12 @@ export class LocalSessionDataError extends Error {
 
 export type LocalDataAction =
   | { kind: 'none' }
-  | { kind: 'reset'; reason: 'identity-mismatch' | 'unknown-identity-overflow' }
+  | {
+      kind: 'reset'
+      reason: 'identity-mismatch' | 'ownership-mismatch' | 'unknown-identity-overflow'
+      /** 断点里的旧 taskId：改名旧库时要按它定位，而不是请求里的新 task。 */
+      staleTaskId?: number
+    }
   | { kind: 'lower'; watermark: number }
 
 /**

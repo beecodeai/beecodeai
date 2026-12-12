@@ -113,6 +113,29 @@ describe('daemon database migrations', () => {
     })
   })
 
+  it('adopts a database that has the table but no migration rows, twice', async () => {
+    const sqlite = new Database(process.env.BEECODEAI_DB_PATH as string)
+    sqlite.exec(`
+      ${V1_DDL};
+      ${INDEX_DDL};
+    `)
+    sqlite
+      .prepare('INSERT INTO sessionCheckpoints (sessionId, lastConsumedEventId) VALUES (5, 7)')
+      .run()
+    sqlite.close()
+
+    const first = await import('../../src/db/database.js')
+    expect(() => first.getDatabase()).not.toThrow()
+    expect(appliedHashes()).toHaveLength(2)
+    first.closeDatabase()
+
+    // 第二次启动同样要能过：前缀校验必须对得上。
+    vi.resetModules()
+    const second = await import('../../src/db/database.js')
+    expect(() => second.getDatabase()).not.toThrow()
+    expect(columns()).toContain('sessionCreatedAt')
+  })
+
   it('refuses a database written by a newer build', async () => {
     const sqlite = new Database(process.env.BEECODEAI_DB_PATH as string)
     sqlite.exec(`

@@ -403,9 +403,10 @@ export class SessionManager {
     if (!this.reconcileLocalData)
       throw new RpcError('SessionUnavailable', `会话 ${request.sessionId} 的本机数据无法校正`)
     const checkpoint = this.resolveCheckpoint(request.sessionId)
+    const staleTaskId = action.kind === 'reset' ? action.staleTaskId : undefined
     this.reconcileLocalData({
       sessionId: request.sessionId,
-      taskId: request.taskId,
+      taskId: staleTaskId ?? request.taskId,
       action,
       staleLabel: checkpoint?.sessionCreatedAt ?? null,
     })
