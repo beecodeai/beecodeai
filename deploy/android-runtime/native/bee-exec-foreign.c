@@ -968,10 +968,23 @@ static bool beeRunProotExternal(BeeKind kind, const char *path, char *const argv
 	next[count++] = "-b";
 	next[count++] = bindEtc;
 	/*
+	 * 视图前缀：假前缀、/usr/bin/env、/bin/bash 同取这一个前缀。
+	 * 默认核心前缀；用户前缀就绪（bin/env 与 bin/bash 都可执行）时取用户前缀，
+	 * 让 pkg/apt 和写死假前缀的脚本落到用户前缀。任一项缺失回退核心，保证引擎还能起。
+	 */
+	const char *view = prefix;
+	const char *userPrefix = beeUserPrefix();
+	if (userPrefix != NULL && userPrefix[0] != '\0') {
+		char userEnv[PATH_MAX], userBash[PATH_MAX];
+		snprintf(userEnv, sizeof(userEnv), "%s/bin/env", userPrefix);
+		snprintf(userBash, sizeof(userBash), "%s/bin/bash", userPrefix);
+		if (beeExecutableExists(userEnv) && beeExecutableExists(userBash)) view = userPrefix;
+	}
+	/*
 	 * 所有外来程序分类都要这条：scripts 用 #!/usr/bin/env X 或 Termux 假前缀 shebang。
 	 * proot 会给不存在的 guest 目录建 glue，所以宿主机有 env 就够；必须排在 /usr 之后。
 	 */
-	snprintf(envHost, sizeof(envHost), "%s/bin/env", prefix);
+	snprintf(envHost, sizeof(envHost), "%s/bin/env", view);
 	if (!beeFileExists(envHost)) {
 		beeError("运行时缺少 /usr/bin/env 的替代程序（%s），请升级 App。", envHost);
 		return false;
@@ -981,10 +994,10 @@ static bool beeRunProotExternal(BeeKind kind, const char *path, char *const argv
 	next[count++] = bindEnv;
 	/*
 	 * /bin/bash：内核按 shebang 显式找这个路径，guest 的 /bin 是 Android 的 /bin -> /system/bin，
-	 * 里面没有 bash。绑核心前缀这一份；它的库解析靠 RUNPATH 里的假前缀兜底（构建期 patchElfRpaths
+	 * 里面没有 bash。绑视图前缀这一份；它的库解析靠 RUNPATH 里的假前缀兜底（构建期 patchElfRpaths
 	 * 给 bionic ELF 加的那条），所以不能用「裸绑」的旧结论判断它跑不起来。
 	 */
-	snprintf(bashHost, sizeof(bashHost), "%s/bin/bash", prefix);
+	snprintf(bashHost, sizeof(bashHost), "%s/bin/bash", view);
 	if (beeFileExists(bashHost)) {
 		snprintf(bindBash, sizeof(bindBash), "%s:/bin/bash", bashHost);
 		next[count++] = "-b";
@@ -1001,7 +1014,7 @@ static bool beeRunProotExternal(BeeKind kind, const char *path, char *const argv
 		next[count++] = "-b";
 		next[count++] = bindRoot;
 	}
-	snprintf(bindFakePrefix, sizeof(bindFakePrefix), "%s:%s", prefix, BEE_TERMUX_FAKE_PREFIX);
+	snprintf(bindFakePrefix, sizeof(bindFakePrefix), "%s:%s", view, BEE_TERMUX_FAKE_PREFIX);
 	next[count++] = "-b";
 	next[count++] = bindFakePrefix;
 	/*
