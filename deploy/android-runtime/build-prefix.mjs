@@ -257,12 +257,21 @@ export function installNativePrebuilt({ runtimeRoot, prefixRoot, prebuiltDir }) 
 		cpSync(source, target)
 		chmodSync(target, mode)
 	}
-	// 安装期 Node 平台伪装：daemon 用 NODE_OPTIONS 注入，只作用于安装子进程，运行期不加载。
+	log('安装兼容层：patched termux-exec + linux-run')
+}
+
+/**
+ * 安装期 Node 平台伪装：daemon 用 NODE_OPTIONS 注入，只作用于安装子进程，运行期不加载。
+ *
+ * 和上面的兼容层产物分开装：这份来自本仓库源码（native/bee-node-linux-shim.cjs），不是下载
+ * 资产，按出处派生时归产物段——改它不该换基线缓存键。
+ */
+export function installNodePlatformShim({ runtimeRoot }) {
 	const nodeShim = join(NATIVE_SOURCE_DIR, 'bee-node-linux-shim.cjs')
 	if (!existsSync(nodeShim)) fail('缺少 Node 平台 shim：' + nodeShim)
 	const nodeShimTarget = join(runtimeRoot, 'usr/lib/bee-node-linux-shim.cjs')
 	mkdirSync(dirname(nodeShimTarget), { recursive: true })
 	copyFileSync(nodeShim, nodeShimTarget)
 	chmodSync(nodeShimTarget, 0o644)
-	log('安装兼容层：patched termux-exec + linux-run + Node 平台 shim')
+	log('安装 Node 平台 shim')
 }

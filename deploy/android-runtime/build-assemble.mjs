@@ -19,7 +19,7 @@ import { installBeanshell, installBrowser, installCcusage, installScreen, instal
 import { DEFAULT_ASSETS_DIR, DEFAULT_BUILD_CACHE_DIR, REPO_ROOT, fail, log, run, runCapture } from './build-common.mjs'
 import { patchElfRpaths } from './build-elf.mjs'
 import { readLock } from './build-lock.mjs'
-import { copyPrefixFiles, installNativePrebuilt, materializePrefixLinks } from './build-prefix.mjs'
+import { copyPrefixFiles, installNativePrebuilt, installNodePlatformShim, materializePrefixLinks } from './build-prefix.mjs'
 import { verifyPackedArchive, verifyRuntime, walkTreeEntries } from './build-verify.mjs'
 
 export function assemble({
@@ -114,6 +114,7 @@ export function assemble({
 		}),
 	)
 	thirdParty(() => installNativePrebuilt({ runtimeRoot, prefixRoot, prebuiltDir: assets.prebuiltDir }))
+	installNodePlatformShim({ runtimeRoot })
 
 	log('安装 ccusage')
 	thirdParty(() => installCcusage({ runtimeRoot, archivePath: assets.ccusagePath }))

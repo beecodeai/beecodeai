@@ -51,7 +51,7 @@ export {
 } from './build-lock.mjs'
 export { readZipEntryTable, readZipEntries, readZipEntryText, parseSymlinkList, isCriticalBootstrapPath, buildBootstrapCheckList, verifyBootstrapZip, verifyAssets } from './build-assets.mjs'
 export { materializeCache, extractPrefix, extractSysroot, sysrootCacheKey, parseDebFileList, androidToolsSkipList } from './build-cache.mjs'
-export { copyPrefixFiles, materializePrefixLinks } from './build-prefix.mjs'
+export { copyPrefixFiles, installNodePlatformShim, materializePrefixLinks } from './build-prefix.mjs'
 export { ELF_PAGE_ALIGNMENT, ELF_ALIGNMENT_ALLOWLIST, readElfLoadAligns, verifyElfAlignment, verifyBootstrapAlignment, readElfDynamicInfo, classifyElf, patchElfRpaths } from './build-elf.mjs'
 export { prunePiRuntime, installScreen, installBeanshell, installVisionCommands, installVisionModels } from './build-commands.mjs'
 export { resolveAndroidSdk, installAndroidJars } from './build-android-jars.mjs'
