@@ -122,7 +122,7 @@ describe('设备控制行', () => {
     renderPage()
     expect(await screen.findByText('ADB 无线调试')).toBeInTheDocument()
     expect(screen.getByText('无障碍服务')).toBeInTheDocument()
-    expect(screen.getByText('开启后，智能体可以截屏、读取屏幕内容。')).toBeInTheDocument()
+    expect(screen.getByText('开启后，智能体可以截屏、读取并操作屏幕。')).toBeInTheDocument()
   })
 })
 

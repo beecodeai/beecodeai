@@ -243,31 +243,55 @@ interface HostStartingPageProps {
   phase: HostPhase
   failure: string
   unavailable: boolean
+  /** 正在检测接入器：首跑读引擎在飞，或主机版宽限期内。 */
+  loading: boolean
+  /** 宽限期过后仍未接入：显示中性态，不当作错误。 */
+  offline: boolean
   onRetry: () => void
 }
 
-export function HostStartingPage({ phase, failure, unavailable, onRetry }: HostStartingPageProps) {
+export function HostStartingPage({
+  phase,
+  failure,
+  unavailable,
+  loading,
+  offline,
+  onRetry,
+}: HostStartingPageProps) {
   const busy = BUSY_PHASES.includes(phase)
   const showError = unavailable || phase === 'error' || Boolean(failure)
   return (
     <HostShell>
       <div className="mt-6 flex flex-col items-center px-5 py-10">
-        {busy ? (
+        {busy || loading ? (
           <>
             <Loader2 className="size-6 animate-spin text-muted-foreground" />
-            <p className="mt-3 text-sm text-muted-foreground">{busyLabel(phase)}</p>
+            <p className="mt-3 text-sm text-muted-foreground">
+              {busy ? busyLabel(phase) : '正在检测接入器…'}
+            </p>
           </>
         ) : (
           <>
-            <p className="text-center text-sm text-foreground">
-              {failure || (unavailable ? '内置模型暂时不可用' : '正在准备…')}
-            </p>
-            {unavailable && (
+            {failure ? (
+              <p className="text-center text-sm text-foreground">{failure}</p>
+            ) : offline ? (
+              <>
+                <p className="text-center text-sm text-foreground">接入器还没连上服务器</p>
+                <p className="mt-1 text-center text-xs text-muted-foreground">
+                  去「我的 → 本机」查看接入器状态
+                </p>
+              </>
+            ) : (
+              <p className="text-center text-sm text-foreground">
+                {unavailable ? '内置模型暂时不可用' : '正在准备…'}
+              </p>
+            )}
+            {!offline && unavailable && (
               <p className="mt-1 text-center text-xs text-muted-foreground">
                 请稍后重试，或去「我的 → 本机」查看运行状态
               </p>
             )}
-            {showError && (
+            {(showError || offline) && (
               <Button variant="outline" size="sm" className="mt-4" onClick={onRetry}>
                 重新检测
               </Button>
