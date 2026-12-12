@@ -82,7 +82,8 @@ public final class AccessibilityFacade {
     private static float[] sample(Path path) {
         if (path == null) return null;
         try {
-            // 0.5px 误差把曲线采成折线；approximate 是 (contour,x,y) 三元组。
+            // 0.5px 误差把曲线采成折线。approximate 每 3 个 float 是一组 (路径长度比例, x, y)：
+            // 第一列是沿整条路径比例、不是 contour 序号；单 contour 由 StrokeDescription 构造器保证。
             float[] approximate = path.approximate(0.5f);
             if (approximate == null || approximate.length < 3) return null;
             int count = approximate.length / 3;
