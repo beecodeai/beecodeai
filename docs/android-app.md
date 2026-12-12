@@ -231,7 +231,9 @@ App 不自动发评论。
 - 进程：独立 :script，由 :supervisor 用 ManagedProcess 绑定；只提供 Binder，不监听 HTTP。Binder 只传 codePath/resultPath/jobId/cwd/timeout，脚本和结果走 App 私有临时文件。
 - 控制面：beanshell CLI 读 ~/.beecodeai/local-control.json，打 :supervisor 的 LocalControlServer /api/script/run；和 screen/browser 共用端口/token。
 - 命令：beanshell run <codefile> [--timeout 3m] [--json]；不支持 stdin；code 最大 1MB；timeout 默认 3m、上限 1h；超时先 Thread.interrupt，3 秒后杀 :script 重启。
-- 方案 B：DexMaker 2.28.6 运行时生成抽象类子类（ScanCallback/BluetoothGattCallback 等）；回调只入队，脚本用 callbacks.create(Class, tag) + callbacks.poll(ms) 取事件，避免跨线程调 Interpreter。
+- 方案 B：DexMaker 2.28.6 运行时生成抽象类子类（ScanCallback/BluetoothGattCallback 等）；回调只入队，脚本用 callbacks.create(Class, tag) + callbacks.poll(ms) 取事件，避免跨线程调 Interpreter。create 生成前校验无参构造（失败不留类）。
+- callbacks 是线程桥：callbacks.handler(tag) 返回 Java InvocationHandler（只入队），create 是它的无参便利入口；异步回调必须用宿主 handler，不要在脚本里写匿名 InvocationHandler（bsh 无并发保证，回调线程执行脚本会丢状态）。
+- 直接生成：脚本可以 import com.android.dx.stock.ProxyBuilder，用 handler(tag) 加构造参数（constructorArgTypes/Values）、onlyMethods、callSuper；接口仍用匿名实现，生成的 Parcelable 不能跨进程。
 - 无障碍：`:script` 绑 `:supervisor` 的 `AccessibilityBridgeService`；AIDL 直接暴露 `AccessibilityNodeInfo`/`AccessibilityWindowInfo`/`performAction`/`dispatchGesture`/`takeScreenshot` 等原语。`GestureDescription`/`Path` 不是 Parcelable，宿主 `AccessibilityFacade` 用 `Path.approximate(0.5f)` 把每条 stroke 采成点，连同 `start`/`duration`/`willContinue`/`displayId` 放进 Bundle，服务端重建；曲线变折线，最大误差 0.5px，每条 stroke 只取一个 contour。脚本侧仍构造原生 `GestureDescription`。
 - Activity 结果：宿主 `ActivityBridge.startForResult` 创建 `ResultReceiver` 放进 Intent，`PermissionActivity`/`ClipboardActivity` 先 `send(STARTED)` 再 `send(RESULT)`；脚本同步拿 `Bundle`，没有轮询文件。
 - 权限：`check`/特殊设置跳转直接用 Android API；运行时权限用一次性 `PermissionActivity`，通过宿主 `activity.startForResult(Intent, timeoutMs)` 的 `ResultReceiver` 回调拿 `Bundle`，不写结果文件。无障碍通过 AIDL 暴露；通知读取/屏幕录制不在本功能内。
