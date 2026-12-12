@@ -113,7 +113,7 @@ export function assemble({
 			cacheRoot: DEFAULT_BUILD_CACHE_DIR,
 		}),
 	)
-	thirdParty(() => installNativePrebuilt({ runtimeRoot, prefixRoot, prebuiltDir: assets.prebuiltDir }))
+	thirdParty(() => installNativePrebuilt({ runtimeRoot, prebuiltDir: assets.prebuiltDir }))
 	installNodePlatformShim({ runtimeRoot })
 
 	log('安装 ccusage')

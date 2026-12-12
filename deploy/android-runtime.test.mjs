@@ -754,6 +754,19 @@ test('verifyRuntime 拦下未打补丁的 termux-exec shim', (t) => {
 	)
 })
 
+test('verifyRuntime 拦下 proot 的依赖库缺失', (t) => {
+	// 用宿主 node 当 proot（真实动态链接 ELF）。静态链接的 node 没有 NEEDED，跳过。
+	const needed = readElfDynamicInfo(process.execPath)?.needed ?? []
+	if (needed.length === 0) return t.skip('当前 node 没有动态依赖')
+	const { runtimeRoot } = makeRuntime(t, (root) => {
+		write(join(root, 'usr/bin/proot'), readFileSync(process.execPath), 0o755)
+	})
+	assert.throws(
+		() => verifyRuntime({ runtimeRoot, lock: EMPTY_VISION_LOCK }),
+		/usr\/bin\/proot 依赖的库不在运行时里/,
+	)
+})
+
 test('verifyRuntime 拦下缺失的 linux-run', (t) => {
 	const { runtimeRoot } = makeRuntime(t, (root) => {
 		rmSync(join(root, 'usr/bin/linux-run'))

@@ -176,6 +176,9 @@ export function verifyRuntime({ runtimeRoot, lock }) {
 	if (!existsSync(join(runtimeRoot, 'usr/lib/libtalloc.so.2'))) {
 		problems.push('缺少 proot 依赖库：usr/lib/libtalloc.so.2')
 	}
+	// proot 直接加载 Termux 的 libandroid-shmem.so（不再改名成 libbee-*）；deb 升级把它改名或
+	// 裁掉时，真机上第一条外部程序命令才会失败，这里提前拦住。
+	checkElfNeeded({ runtimeRoot, executable: 'usr/bin/proot', problems })
 
 	for (const model of visionModels(lock)) {
 		const absolute = join(runtimeRoot, 'usr/share/vision/models', model.file)
@@ -232,19 +235,8 @@ export function verifyRuntime({ runtimeRoot, lock }) {
 			problems.push(`缺少必需工具：${required}`)
 		}
 	}
-	const adbVersion = join(runtimeRoot, 'usr/bin/adb')
-	if (existsSync(adbVersion)) {
-		// adb 是动态链接的，缺库时 available() 仍为 true 但真执行会失败；这里至少确认依赖库都在。
-		const needed = readElfNeeded(adbVersion)
-		const present = new Set(readdirSync(join(runtimeRoot, 'usr/lib')))
-		const systemLibs = new Set(['libc.so', 'liblog.so', 'libdl.so', 'libm.so', 'libz.so', 'libandroid.so', 'libstdc++.so'])
-		for (const name of needed) {
-			if (present.has(name) || systemLibs.has(name)) continue
-			// 版本化 soname 是运行树里的软链（例如 libz.so.1 -> libz.so.1.3.2），existsSync 已跟随。
-			if (existsSync(join(runtimeRoot, 'usr/lib', name))) continue
-			problems.push(`adb 依赖的库不在运行时里：${name}`)
-		}
-	}
+	// 动态链接的程序缺库时，构建期看不出来、真机执行才失败；这里确认依赖库都在运行树里。
+	checkElfNeeded({ runtimeRoot, executable: 'usr/bin/adb', problems })
 
 	problems.push(...verifyElfAlignment({ root: runtimeRoot }))
 
@@ -259,6 +251,24 @@ function readElfNeeded(path) {
 	const output = spawnSync('readelf', ['-d', path], { encoding: 'utf8' })
 	if (output.status !== 0) return []
 	return [...output.stdout.matchAll(/\((?:NEEDED)\).*?\[(.*?)\]/g)].map((m) => m[1])
+}
+
+/**
+ * 动态链接的可执行文件：NEEDED 的库必须能在 usr/lib 或系统库里解析。
+ *
+ * 缺库时 available() 仍为 true、构建也不报错，只有真执行才失败；所以构建期至少确认依赖都在。
+ */
+function checkElfNeeded({ runtimeRoot, executable, problems }) {
+	const absolute = join(runtimeRoot, executable)
+	if (!existsSync(absolute)) return
+	const present = new Set(readdirSync(join(runtimeRoot, 'usr/lib')))
+	const systemLibs = new Set(['libc.so', 'liblog.so', 'libdl.so', 'libm.so', 'libz.so', 'libandroid.so', 'libstdc++.so'])
+	for (const name of readElfNeeded(absolute)) {
+		if (present.has(name) || systemLibs.has(name)) continue
+		// 版本化 soname 是运行树里的软链（例如 libz.so.1 -> libz.so.1.3.2），existsSync 已跟随。
+		if (existsSync(join(runtimeRoot, 'usr/lib', name))) continue
+		problems.push(`${executable} 依赖的库不在运行时里：${name}`)
+	}
 }
 
 /** 遍历运行树，返回相对路径与条目类型（f 文件 / d 目录 / l 链接）。 */

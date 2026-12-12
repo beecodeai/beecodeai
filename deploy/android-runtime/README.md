@@ -640,7 +640,7 @@ release 即可。
 ## 为什么归档只在构建末尾打一次
 
 tar 条目自带权限位与链接。`usr/` 来自 deb 解包、`pi/` 来自 tar，两者都保留原始 mode；运行树在全部内容
-就位（shim 的 pi 链接、Meilisearch、libbun 的 bunx）后才打成一个包，`integrity.json` 也在同一时点生成，
+就位（Pi 链接、Meilisearch、libbun 的 bunx）后才打成一个包，`integrity.json` 也在同一时点生成，
 两者必须来自同一棵树。
 
 **不要**手改 APK 里的 `runtime.tar.zst`，或用解包后的树重打包：条目与 `integrity.json` 会脱节，
