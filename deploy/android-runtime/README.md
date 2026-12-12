@@ -657,10 +657,14 @@ tar 条目自带权限位与链接。`usr/` 来自 deb 解包、`pi/` 来自 tar
 | 基线帧 | 第三方资产 | 按基线 tar 的内容 sha256 缓存在 `~/.cache/beecodeai/android-runtime-build/runtime-archive/`，命中只复制 |
 | 产物帧 | `server/`、`daemon/`、`db/`、`skills/`、`server-artifacts/`，以及本仓库脚本写进 `usr/` 的命令/jar/shim | 每次重压（约 9 s） |
 
-分界清单是 `build-assemble.mjs` 的 `PRODUCT_PATH_PREFIXES`。**新增「构建期生成、每次可能不同」的路径要加进去**，
-否则它会落进基线帧、让缓存永远不命中（正确性不受影响——键是内容哈希，但构建时间会退回 4 分钟）。
-已知会变、最容易漏的两条：`db/seed.tar.zst`（PGlite checkpoint 时间戳）、`usr/share/vision/vtree.jar`
-（同一份源码每次 jar 的时间戳不同）。
+分界不靠路径清单，靠出处：`build-assemble.mjs` 的 `trackThirdParty` 在「安装第三方下载资产」的步骤
+前后各遍历一次运行树，步骤新增的路径归基线帧，其余全部归产物帧。所以**新增本仓库写出的文件不用登记**
+——它默认进产物帧，最坏只是自己被重压一次，缓存不会因此失效；新增第三方资产时把安装步骤包进
+`trackThirdParty` 即可自动归基线（忘了包也只是落进产物帧，慢一点，不影响正确性）。
+
+代价是构建期多约 0.4 s（运行树 15,201 条，遍历一次 15–20 ms，约 22 次）。例外要知道一个：
+`usr/lib/libandroid-shmem.so` 由 deb 提供、随后被仓库的 shim 覆盖，按「谁创建」它归基线——内容是仓库提交的
+`.so`，只有重新编译 shim 时才变，代价是那一次冷构建。
 
 两段都用 `--blocking-factor=1`，归档正好结束在 EoA：基线段要能整段截掉自己的 EoA 再拼产物段，
 否则 `tar` 读到基线末尾的空块就结束，产物段整段静默丢掉。缓存键是内容哈希，内容变一字节就换键；

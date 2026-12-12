@@ -101,8 +101,8 @@ export function installBeanshell({ runtimeRoot, sourceDir = BEANSHELL_SOURCE_DIR
 	log(`beanshell: 安装命令（${modules.length} 个模块）`)
 }
 
-/** 安装 vision：代码、入口脚本、模型与许可文本。放在生成清单之前，清单会自动收录。 */
-export function installVision({ runtimeRoot, visionModels }) {
+/** 安装 vision 命令：Python 模块与入口脚本，来自本仓库源码。 */
+export function installVisionCommands({ runtimeRoot }) {
 	const libDir = join(runtimeRoot, 'usr/lib/vision')
 	mkdirSync(libDir, { recursive: true })
 	for (const entry of readdirSync(VISION_SOURCE_DIR)) {
@@ -114,6 +114,15 @@ export function installVision({ runtimeRoot, visionModels }) {
 	const launcher = join(binDir, 'vision')
 	cpSync(join(VISION_SOURCE_DIR, 'vision'), launcher)
 	chmodSync(launcher, 0o755)
+	log(`vision: 代码 ${readdirSync(libDir).length} 个文件`)
+}
+
+/**
+ * 安装 vision 模型与模型许可文本，来自下载资产。
+ *
+ * 和命令分开装：模型属于第三方资产（进基线帧），代码属于本仓库产物（进产物段）。
+ */
+export function installVisionModels({ runtimeRoot, visionModels }) {
 	const modelsDir = join(runtimeRoot, 'usr/share/vision/models')
 	mkdirSync(modelsDir, { recursive: true })
 	for (const model of visionModels) {
@@ -122,7 +131,7 @@ export function installVision({ runtimeRoot, visionModels }) {
 	const licenseDir = join(runtimeRoot, 'usr/share/licenses/ppocr')
 	mkdirSync(licenseDir, { recursive: true })
 	cpSync(join(VISION_SOURCE_DIR, 'LICENSE'), join(licenseDir, 'LICENSE'))
-	log(`vision: 代码 ${readdirSync(libDir).length} 个文件，模型 ${visionModels.length} 个`)
+	log(`vision: 模型 ${visionModels.length} 个`)
 }
 
 /** 解出 ccusage 静态二进制与 LICENSE；归档来自 npm 的 @ccusage/ccusage-linux-arm64。 */

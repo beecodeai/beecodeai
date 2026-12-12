@@ -53,10 +53,10 @@ export { readZipEntryTable, readZipEntries, readZipEntryText, parseSymlinkList, 
 export { materializeCache, extractPrefix, extractSysroot, sysrootCacheKey, parseDebFileList, androidToolsSkipList } from './build-cache.mjs'
 export { copyPrefixFiles, materializePrefixLinks } from './build-prefix.mjs'
 export { ELF_PAGE_ALIGNMENT, ELF_ALIGNMENT_ALLOWLIST, readElfLoadAligns, verifyElfAlignment, verifyBootstrapAlignment, readElfDynamicInfo, classifyElf, patchElfRpaths } from './build-elf.mjs'
-export { prunePiRuntime, installScreen, installBeanshell } from './build-commands.mjs'
+export { prunePiRuntime, installScreen, installBeanshell, installVisionCommands, installVisionModels } from './build-commands.mjs'
 export { resolveAndroidSdk, installAndroidJars } from './build-android-jars.mjs'
-export { verifyRuntime, verifyPackedArchive } from './build-verify.mjs'
-export { assemble, packRuntimeAssets } from './build-assemble.mjs'
+export { verifyRuntime, verifyPackedArchive, walkTreeEntries } from './build-verify.mjs'
+export { assemble, packRuntimeAssets, trackThirdParty } from './build-assemble.mjs'
 
 function arg(argv, name, fallback) {
 	const index = argv.indexOf(name)
@@ -73,8 +73,8 @@ function main() {
 	const assetsDir = resolve(arg(argv, '--assets-dir', process.env.BEECODEAI_ANDROID_RUNTIME_DIR ?? DEFAULT_ASSETS_DIR))
 	const buildId = arg(argv, '--build-id', process.env.BEECODEAI_BUILD_ID)
 	const deployment = arg(argv, '--deployment', process.env.BEECODEAI_APP_ENV || 'prod')
-	assemble({ runtimeRoot, webDir, assetsDir, buildId, deployment })
-	packRuntimeAssets(runtimeRoot)
+	const { baselinePaths } = assemble({ runtimeRoot, webDir, assetsDir, buildId, deployment })
+	packRuntimeAssets(runtimeRoot, { baselinePaths })
 	log('完成')
 }
 

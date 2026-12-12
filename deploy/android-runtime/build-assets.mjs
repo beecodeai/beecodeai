@@ -241,7 +241,7 @@ export function verifyAssets({ assetsDir, lock }) {
 
 	const models = visionModels(lock)
 	if (models.length === 0) problems.push('清单里没有 vision 模型')
-	// installVision 直接按绝对路径拷贝模型。
+	// installVisionModels 直接按绝对路径拷贝模型。
 	for (const model of models) model.path = resolved.get(model.path) ?? model.path
 
 	const bootstrap = bootstrapFiles(lock)

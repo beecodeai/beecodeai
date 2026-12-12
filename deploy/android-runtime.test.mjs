@@ -44,6 +44,8 @@ import {
 	verifyLockShape,
 	verifyRuntime,
 	materializePrefixLinks,
+	trackThirdParty,
+	walkTreeEntries,
 	writeLock,
 } from './android-runtime/build.mjs'
 import { applyChanges } from './android-runtime/update-lock.mjs'
@@ -1291,12 +1293,19 @@ test('packRuntimeAssets 两段打包：基线帧按内容哈希缓存，产物�
 	writeFileSync(join(fixture, 'daemon/index.js'), 'bundle')
 	writeFileSync(join(fixture, 'integrity.json'), JSON.stringify({ version: 1, files: [], links: [] }))
 
+	// 基线 = 第三方资产落点（除 daemon/ 之外的全部路径），daemon/ 是每次构建都会变的本仓库产物。
+	const baselinePaths = new Set(
+		walkTreeEntries(fixture)
+			.map((entry) => entry.path)
+			.filter((path) => path !== 'daemon' && !path.startsWith('daemon/')),
+	)
+
 	const pack = (name) => {
 		const assets = join(dir, name, 'assets')
 		const runtime = join(assets, 'runtime')
 		cpSync(fixture, runtime, { recursive: true })
 		writeFileSync(join(runtime, 'daemon/index.js'), `bundle ${name}`)
-		packRuntimeAssets(runtime, { cacheRoot })
+		packRuntimeAssets(runtime, { baselinePaths, cacheRoot })
 		return join(assets, 'runtime.tar.zst')
 	}
 
@@ -1319,6 +1328,51 @@ test('packRuntimeAssets 两段打包：基线帧按内容哈希缓存，产物�
 	}
 })
 
+test('trackThirdParty 只把步骤新增的路径记进基线，之前就存在的路径不算', (t) => {
+	const dir = mkdtempSync(join(tmpdir(), 'bee-android-provenance-'))
+	t.after(() => rmSync(dir, { recursive: true, force: true }))
+	const runtime = join(dir, 'runtime')
+	mkdirSync(join(runtime, 'usr/lib'), { recursive: true })
+	mkdirSync(join(runtime, 'usr/bin'), { recursive: true })
+	// 已经装好的本仓库产物：第三方步骤没建它，之后也不该被算进基线。
+	writeFileSync(join(runtime, 'usr/bin/browser'), 'repo script')
+
+	const baselinePaths = new Set()
+	trackThirdParty(baselinePaths, runtime, () => {
+		mkdirSync(join(runtime, 'usr/share'), { recursive: true })
+		writeFileSync(join(runtime, 'usr/lib/libz.so'), 'third-party lib')
+	})
+	trackThirdParty(baselinePaths, runtime, () => {
+		writeFileSync(join(runtime, 'usr/lib/libandroid-shmem.so'), 'third-party shim, later overwritten')
+	})
+	// 仓库步骤覆盖第三方路径：路径已存在，跟踪看不到它，仍归基线（内容变才换键）。
+	writeFileSync(join(runtime, 'usr/lib/libandroid-shmem.so'), 'repo shim')
+
+	// 第三方步骤新建的目录与文件进基线；步骤之前就存在的路径（usr/lib、usr/bin/browser）不算。
+	assert.deepEqual([...baselinePaths].sort(), ['usr/lib/libandroid-shmem.so', 'usr/lib/libz.so', 'usr/share'])
+	assert.equal(baselinePaths.has('usr/bin/browser'), false)
+})
+
+test('packRuntimeAssets 不给 baselinePaths 时打单帧，不写归档缓存', (t) => {
+	const dir = mkdtempSync(join(tmpdir(), 'bee-android-pack-single-'))
+	t.after(() => rmSync(dir, { recursive: true, force: true }))
+	const assets = join(dir, 'assets')
+	const runtime = join(assets, 'runtime')
+	mkdirSync(join(runtime, 'usr/bin'), { recursive: true })
+	writeFileSync(join(runtime, 'usr/bin/node'), 'node')
+	writeFileSync(join(runtime, 'integrity.json'), JSON.stringify({ version: 1, files: [], links: [] }))
+
+	const cacheRoot = join(dir, 'cache')
+	packRuntimeAssets(runtime, { cacheRoot })
+
+	// 单帧：zstd -l 只报 1 帧，也不该凭空建出基线缓存目录。
+	const frames = execFileSync('zstd', ['-l', join(assets, 'runtime.tar.zst')], { encoding: 'utf8' })
+	assert.match(frames, /^\s+1\s+0\s/m)
+	assert.equal(existsSync(join(cacheRoot, 'runtime-archive')), false)
+	const listing = execFileSync('bash', ['-o', 'pipefail', '-c', 'zstd -dc "$1" | tar -tf -', 'list', join(assets, 'runtime.tar.zst')], { encoding: 'utf8' })
+	assert.ok(listing.includes('./usr/bin/node'))
+})
+
 test('packRuntimeAssets 基线内容变化会换缓存键', (t) => {
 	const dir = mkdtempSync(join(tmpdir(), 'bee-android-pack-key-'))
 	t.after(() => rmSync(dir, { recursive: true, force: true }))
@@ -1330,11 +1384,13 @@ test('packRuntimeAssets 基线内容变化会换缓存键', (t) => {
 	writeFileSync(join(fixture, 'daemon/index.js'), 'bundle')
 	writeFileSync(join(fixture, 'integrity.json'), JSON.stringify({ version: 1, files: [], links: [] }))
 
+	const baselinePaths = new Set(walkTreeEntries(fixture).map((entry) => entry.path).filter((path) => path !== 'daemon' && !path.startsWith('daemon/')))
+
 	const pack = (name, nodeContent) => {
 		const runtime = join(dir, name, 'assets', 'runtime')
 		cpSync(fixture, runtime, { recursive: true })
 		writeFileSync(join(runtime, 'usr/bin/node'), nodeContent)
-		packRuntimeAssets(runtime, { cacheRoot })
+		packRuntimeAssets(runtime, { baselinePaths, cacheRoot })
 	}
 	pack('a', 'node binary v1')
 	pack('b', 'node binary v2')
