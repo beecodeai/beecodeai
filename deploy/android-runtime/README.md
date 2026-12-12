@@ -325,6 +325,11 @@ Android 没有 `/etc/resolv.conf`，静态 Go 会回退到 `127.0.0.1:53` 直接
 断网、飞行模式、VPN / Private DNS 未就绪会一直保留旧文件直到网络恢复。共性的「运行中进程不跟随新 DNS」
 见已知限制。
 
+**排查提示**：判断文件是否「过期」要比 App 自己的默认网络，而不是底层 Wi-Fi——App 在 VPN 里时
+（例如 Tailscale），resolv.conf 写的就是该 VPN 的 DNS，和 Wi-Fi 的 DNS 不同是正常的。
+App 被 force-stop（dumpsys package <包名> | grep stopped=）时整个 UID 没有网络，
+读到的只是最后一次快照；重新打开 App 清除 stopped 后网络与文件都会恢复。
+
 ### proot 的绑定（谁在什么分类下绑什么）
 
 | 绑定 | glibc | musl | Go 静态 | 其它静态 | 作用 |
