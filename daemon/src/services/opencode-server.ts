@@ -11,7 +11,7 @@
 
 import { type ChildProcess, spawn } from 'node:child_process'
 import { resolveOpenCodeCompactionBuffer } from '../runtime/compaction-capability'
-import { buildExternalProductInvocation } from '../runtime/external-product'
+import { buildExternalProductSpawnInvocation } from '../runtime/external-product'
 import { extractSemver } from '../runtime/version-utils'
 import {
   type ProviderFormat,
@@ -126,14 +126,19 @@ const COMMAND_CONFIGS: Record<string, CommandConfig> = {
   },
 }
 
+/**
+ * opencode / mimo 引擎的启动 invocation。
+ *
+ * 与 daemon 其它外部产品共用同一份构建器：Windows 走 ComSpec 启动 .cmd/.bat shim，Android 走
+ * 兼容层的显式入口 `linux-run`（接入器进程自身不带预载库），其余平台直接 exec 目标。
+ */
 export function buildRuntimeSpawnInvocation(
   executable: string,
   args: string[],
   options: { platform?: NodeJS.Platform; env?: NodeJS.ProcessEnv } = {},
 ): { executable: string; args: string[] } {
   const platform = options.platform ?? process.platform
-  if (platform !== 'win32') return { executable, args }
-  return buildExternalProductInvocation(executable, args, options.env)
+  return buildExternalProductSpawnInvocation(platform, executable, args, options.env ?? process.env)
 }
 
 function getCommandConfig(serveCommand: string): CommandConfig {

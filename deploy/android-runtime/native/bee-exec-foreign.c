@@ -1798,6 +1798,15 @@ int beeLinuxRunMain(int argc, char **argv) {
 		beeRunProotExternal(kind, command, childArgv, environ);
 		return 126;
 	}
+	/*
+	 * 原生目标：先走与预载入口同一套「脚本 / 前缀」处理，不是外来程序时再 execv 兜底。
+	 *
+	 * 不能直接 execv：`#!/usr/bin/env node` 这类脚本（npm -g 装的引擎 CLI 就是）在 Android 上
+	 * 找不到 /usr/bin/env，内核直接 ENOENT（127）；`#!/bin/bash`、假前缀 shebang 同理。
+	 * beeExecForeignExec 会把 shebang 换成目标前缀的解释器、给核心前缀程序切回核心环境，
+	 * 判定为原生程序时返回 0。这样 linux-run 与「没有预载库的调用方」那条入口行为一致。
+	 */
+	if (beeExecForeignExec(command, childArgv, environ) != 0) return 126;
 	execv(command, childArgv);
 	return errno == ENOENT ? 127 : 126;
 }

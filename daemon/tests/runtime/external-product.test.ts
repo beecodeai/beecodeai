@@ -72,17 +72,11 @@ describe('external Runtime product discovery', () => {
         resolveExternalProduct('codex', { cwd: root, platform: 'android', run }),
       ).resolves.toEqual({ executable: join(userBin, 'codex'), version: 'codex-cli 0.172.0' })
       expect(run).toHaveBeenCalledTimes(1)
-      // 版本探测必须经过登录 shell 的 exec 入口：daemon 跑在 ART 进程里，兼容层只对
-      // 「被 exec 启动的进程」生效（直接 spawn 会 ENOENT）。
+      // 版本探测必须经过兼容层的显式入口：daemon 跑在 ART 进程里，自身不带预载库，
+      // 直接 spawn 目标不会按程序类型分发（静态 Go 读不到 resolv.conf、脚本 ENOENT）。
       expect(run.mock.calls[0]![0]).toMatchObject({
-        executable: join(root, 'runtime/usr/bin/bash'),
-        args: [
-          '-c',
-          'exec "$@"',
-          'beecodeai-external-product',
-          join(userBin, 'codex'),
-          '--version',
-        ],
+        executable: join(root, 'runtime/usr/bin/linux-run'),
+        args: ['--', join(userBin, 'codex'), '--version'],
       })
 
       // 两处都有时预装（核心）优先：Pi 的「升级成功但版本没变」正是这个顺序的表现。
@@ -324,7 +318,7 @@ describe('resolveNodeScriptEntry', () => {
 })
 
 describe('buildExternalProductSpawnInvocation', () => {
-  it('Android 走登录 shell 的 exec 入口，参数按 argv 传递', () => {
+  it('Android 走兼容层的显式入口 linux-run，参数按 argv 传递', () => {
     expect(
       buildExternalProductSpawnInvocation(
         'android',
@@ -333,14 +327,8 @@ describe('buildExternalProductSpawnInvocation', () => {
         { PREFIX: '/data/app/files/runtime/usr' },
       ),
     ).toEqual({
-      executable: '/data/app/files/runtime/usr/bin/bash',
-      args: [
-        '-c',
-        'exec "$@"',
-        'beecodeai-external-product',
-        '/data/app/files/home/.local/bin/claude',
-        '--version',
-      ],
+      executable: '/data/app/files/runtime/usr/bin/linux-run',
+      args: ['--', '/data/app/files/home/.local/bin/claude', '--version'],
     })
   })
 

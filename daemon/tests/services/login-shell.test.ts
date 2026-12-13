@@ -14,10 +14,13 @@ import { join } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
 import {
   BASH_LOGIN_EXEC_SCRIPT,
+  buildForeignCommandInvocation,
   buildLoginSeed,
   buildLoginShellInvocation,
+  coreutilPath,
   LoginShellCommandError,
   mergeProductPath,
+  resolveCorePrefix,
   runLoginShellCommand,
   runLoginShellProcess,
   SYSTEM_LOGIN_PATH,
@@ -822,3 +825,56 @@ describe('mergeProductPath', () => {
     )
   })
 })
+
+describe('resolveCorePrefix', () => {
+  it('优先 env.PREFIX，其次 daemon 进程环境', () => {
+    expect(resolveCorePrefix({ PREFIX: '/data/app/files/runtime/usr' })).toBe(
+      '/data/app/files/runtime/usr',
+    )
+  })
+})
+
+describe('buildForeignCommandInvocation', () => {
+  it('Android 交给兼容层的显式入口 linux-run，参数用 -- 分隔', () => {
+    expect(
+      buildForeignCommandInvocation(
+        'android',
+        '/data/app/files/home/.local/bin/tea',
+        ['login', 'add'],
+        { PREFIX: '/data/app/files/runtime/usr' },
+      ),
+    ).toEqual({
+      executable: '/data/app/files/runtime/usr/bin/linux-run',
+      args: ['--', '/data/app/files/home/.local/bin/tea', 'login', 'add'],
+    })
+  })
+
+  it('目标以 - 开头也不会被入口当成选项', () => {
+    expect(
+      buildForeignCommandInvocation('android', '-weird', [], {
+        PREFIX: '/data/app/files/runtime/usr',
+      }).args,
+    ).toEqual(['--', '-weird'])
+  })
+
+  it('桌面端直接 exec，不额外包一层', () => {
+    expect(buildForeignCommandInvocation('linux', '/usr/bin/git', ['--version'], {})).toEqual({
+      executable: '/usr/bin/git',
+      args: ['--version'],
+    })
+  })
+
+  it('不修改调用方传入的 args 数组', () => {
+    const args = ['--version']
+    buildForeignCommandInvocation('android', '/x/tea', args, { PREFIX: '/p' })
+    expect(args).toEqual(['--version'])
+  })
+})
+
+describe('coreutilPath', () => {
+  it('Android 用随包 coreutils 绝对路径，其它平台保持裸名', () => {
+    if (process.platform === 'android') return
+    expect(coreutilPath('cp', { PREFIX: '/data/app/files/runtime/usr' })).toBe('cp')
+  })
+})
+

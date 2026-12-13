@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import { promisify } from 'node:util'
 import { parse as parseYaml } from 'yaml'
 import { getBeecodeaiDir } from '../env-config'
+import { buildForeignCommandInvocation, coreutilPath } from './login-shell'
 import { BEECODEAI_TEA_LOGIN_PREFIX, resolveTeaConfigPath } from './tea-config-path'
 
 const execFileAsync = promisify(execFile)
@@ -19,7 +20,12 @@ export async function resolveTeaCommandCwd(): Promise<string> {
   const dir = join(getBeecodeaiDir(), TEA_SCRATCH_DIR)
   await mkdir(dir, { recursive: true })
   if (!existsSync(join(dir, '.git'))) {
-    await execFileAsync('git', ['init', '-q'], { cwd: dir })
+    // 产品内部的临时仓：固定用随包 git（接入器 PATH 只有系统目录，裸调 git 解析不到）。
+    const invocation = buildForeignCommandInvocation(process.platform, coreutilPath('git'), [
+      'init',
+      '-q',
+    ])
+    await execFileAsync(invocation.executable, invocation.args, { cwd: dir })
   }
   return dir
 }
