@@ -877,4 +877,3 @@ describe('coreutilPath', () => {
     expect(coreutilPath('cp', { PREFIX: '/data/app/files/runtime/usr' })).toBe('cp')
   })
 })
-
