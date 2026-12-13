@@ -42,12 +42,27 @@ public final class BrowserCoordinator {
     /** 状态：unsupported / unavailable / starting / idle / running。 */
     public String state() {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return "unsupported";
-        if (bindFailed && !bound) return "unavailable";
+        return stateFor(bound, bindFailed, forwardState());
+    }
+
+    /**
+     * 绑定事实 → 页面状态。
+     *
+     * <p>没绑定就是没在跑（idle，页面显示「未运行」）；绑定失败才是不可用；已绑定但控制通道
+     * 还没就绪是正在启动；通道可用就按服务自己报的状态。抽成纯函数是为了能直接断言，
+     * 也避免「读不到通道」被一律说成正在启动。
+     */
+    static String stateFor(boolean bound, boolean bindFailed, String channelState) {
+        if (!bound) return bindFailed ? "unavailable" : "idle";
+        if (channelState == null) return "starting";
+        return channelState;
+    }
+
+    /** 控制通道报的状态；读不到（文件没写、端口失效、服务没起）返回 null。 */
+    private String forwardState() {
         Forward forward = tryForward("GET", "/api/browser/status", null);
-        if (forward == null || forward.status >= 400) return "starting";
-        String status = json(forward.body, "state");
-        if (status == null) return "starting";
-        return status;
+        if (forward == null || forward.status >= 400) return null;
+        return json(forward.body, "state");
     }
 
     /** 转发一条 browser 命令（start/acquire/release/close）。 */
@@ -111,7 +126,9 @@ public final class BrowserCoordinator {
             // status / 查看器是页面在等的短操作；start / acquire 要建 WebView，最多十几秒，
             // 用 3 秒会把它当成不可用（退出码 6），实例却在后台建好了。
             connection.setReadTimeout(readTimeoutMs(path));
-            if (body != null) {
+            // 空串不是 body：GET 写成 setDoOutput(true) 会被 HttpURLConnection 改成 POST，
+            // 控制面的 GET /api/browser/status 就会收到「只支持 GET」。
+            if (body != null && !body.isEmpty()) {
                 connection.setDoOutput(true);
                 connection.setRequestProperty("Content-Type", "application/json");
                 try (OutputStream out = connection.getOutputStream()) {

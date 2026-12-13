@@ -317,12 +317,12 @@ export const localRuntime = {
     knownLocalServerUrl = resolveLocalServerUrl(status.server)
     return status
   },
-  /** 两个画面入口的状态；读不到时页面按未打开 / 不可用展示。 */
+  /** 两个画面入口的状态；读不到时页面按未打开 / 未运行 / 不可用展示。 */
   viewerStatus: async (): Promise<LocalViewerStatus> => {
     ensureAvailable()
     return LocalRuntime.getViewerStatus()
   },
-  /** 拿查看器的流地址；null = 现在没有画面（未打开 / 不可用 / 不支持）。 */
+  /** 拿查看器的流地址；null = 现在没有画面（未打开 / 未运行 / 不可用 / 不支持）。 */
   startViewer: async (source: LocalViewerSource): Promise<string | null> => {
     ensureAvailable()
     const result = await LocalRuntime.startViewer({ source })

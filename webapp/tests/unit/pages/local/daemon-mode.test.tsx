@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { useCallback, useRef, useState } from 'react'
 import { MemoryRouter } from 'react-router'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -186,6 +186,29 @@ describe('接入模式的本机页', () => {
     expect(await screen.findByText('接入器已停止')).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: '启动' }))
     await waitFor(() => expect(mocks.startDaemon).toHaveBeenCalledTimes(1))
+  })
+
+  it('已停止时每 2 秒复查本机状态，原生把接入器拉起来后页面能跟上', async () => {
+    vi.useFakeTimers()
+    try {
+      const refresh = vi.fn(async () => true)
+      render(
+        <MemoryRouter initialEntries={['/local']}>
+          <DaemonModePage status={status({ state: 'stopped', link: null })} refresh={refresh} />
+        </MemoryRouter>,
+      )
+      // 挂载时的首读不算，只看停止态有没有建立复查节拍。
+      await act(async () => {
+        await Promise.resolve()
+      })
+      refresh.mockClear()
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(2_000)
+      })
+      expect(refresh).toHaveBeenCalled()
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('退出需要确认，确认后先关开机自启再清配置回首页', async () => {

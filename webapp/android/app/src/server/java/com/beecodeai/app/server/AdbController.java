@@ -107,6 +107,11 @@ final class AdbController {
     volatile ContentObserver wirelessObserver;
     volatile ConnectivityManager.NetworkCallback networkCallback;
     volatile int failedCycles;
+    /**
+     * 连续「端口可达但 adb 不认」的轮数。adb server 冷启动后的第一次握手会假失败，
+     * 一轮就下「配对失效」的结论会让页面提示用户去重新配对（而他什么都不用做）。
+     */
+    volatile int authFailures;
     final java.util.concurrent.atomic.AtomicLong candidateGeneration =
             new java.util.concurrent.atomic.AtomicLong();
     final Object connectRequestLock = new Object();
@@ -212,6 +217,8 @@ final class AdbController {
         connectCandidates.clear();
         pairingCandidates.clear();
         failedCycles = 0;
+        // 计数器按「一次运行会话」算：不清零，上一次会话的失败会被记到下一次冷启动头上。
+        authFailures = 0;
         candidateGeneration.incrementAndGet();
         connector.syncTarget();
         stopWatchdog();
@@ -262,6 +269,12 @@ final class AdbController {
             checkState();
             return;
         }
+        // 已经连上时不能再推「连接中」：connectCycle 在 connected 为真时直接返回，
+        // 状态就没人写回「已连接」了（看着像没连上，其实设备控制是好的）。只回读一次。
+        if (connected) {
+            checkState();
+            return;
+        }
         setState(STATE_SEARCHING, "user refresh");
         lastError = "";
         discovery.startDiscovery();
@@ -275,6 +288,7 @@ final class AdbController {
         prefs.edit().putBoolean("disabled", true).apply();
         connectCandidates.clear();
         pairingCandidates.clear();
+        authFailures = 0;
         connected = false;
         connectedTarget = null;
         setState(STATE_DISABLED, "user disable");
@@ -298,6 +312,7 @@ final class AdbController {
         prefs.edit().putBoolean("disabled", false).apply();
         lastStateCheck = 0;
         failedCycles = 0;
+        authFailures = 0;
         discovery.startDiscovery();
         refresh(true);
         connector.scheduleTick(0);

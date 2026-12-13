@@ -31,7 +31,7 @@ export function useLocalViewerStatus(enabled = true) {
         }
         return true
       } catch {
-        // 读不到就保留上一次的状态；首次失败时页面按未打开 / 不可用展示。
+        // 读不到就保留上一次的状态；首次失败时页面按各自的未打开 / 未运行或不可用展示。
         return false
       }
     }

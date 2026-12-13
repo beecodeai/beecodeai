@@ -159,11 +159,14 @@ function attachFmp4(
 export function ScreenViewer({
   source,
   deviceControl,
+  host = 'server',
   onClose,
 }: {
   source: LocalViewerSource
   /** 页面正在显示的设备控制状态：viewer 的服务端快照可能滞后，空态以页面状态为准。 */
   deviceControl?: LocalAdbState
+  /** 空态提示要说对接入入口：接入器模式没有「本机服务」。 */
+  host?: 'server' | 'daemon'
   onClose: () => void
 }) {
   const title = source === 'screen' ? '虚拟屏幕' : '浏览器'
@@ -209,7 +212,7 @@ export function ScreenViewer({
       const deviceState = deviceControl ?? status?.deviceState ?? 'connected'
       const text =
         source === 'screen'
-          ? screenInfo(status?.screenState ?? 'off', deviceState)
+          ? screenInfo(status?.screenState ?? 'off', deviceState, host)
           : browserInfo(status?.browserState ?? 'idle')
       const available =
         status === null ||
@@ -248,7 +251,7 @@ export function ScreenViewer({
       setPhase('live')
       return 'live'
     },
-    [source, stop, deviceControl],
+    [source, stop, deviceControl, host],
   )
 
   /**
@@ -304,14 +307,14 @@ export function ScreenViewer({
       const deviceState = deviceControl ?? last?.deviceState ?? 'connected'
       const text =
         source === 'screen'
-          ? screenInfo(last?.screenState ?? 'off', deviceState)
+          ? screenInfo(last?.screenState ?? 'off', deviceState, host)
           : browserInfo(last?.browserState ?? 'idle')
       setReason(text.hint || FALLBACK_HINT[source])
       setPhase('empty')
       return
     }
     setPhase('error')
-  }, [source, stop, deviceControl, load])
+  }, [source, stop, deviceControl, host, load])
   useEffect(() => {
     // 依赖变化（如 deviceControl 更新）会让 effect 重跑：重新挂载时复位，只有真的卸载才算关闭。
     closedRef.current = false

@@ -50,6 +50,9 @@ final class DaemonRuntime {
                 notifyChanged();
                 AdbController adb = AdbController.get(context);
                 adb.startDiscovery();
+                // 与本机服务启动路径一致：先把 adb 状态对齐到真实运行状态，再起看护。
+                // 放在 markDaemonConnected() 之后，runtimeActive() 才为真，连接不会早退。
+                adb.refresh(true);
                 adb.startWatchdog();
             }
 

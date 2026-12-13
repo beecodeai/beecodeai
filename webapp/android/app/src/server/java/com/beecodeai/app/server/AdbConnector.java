@@ -81,10 +81,13 @@ final class AdbConnector {
                     String target = "127.0.0.1:" + candidate.port;
                     String output = exec(2, "connect", target);
                     if (isDevice(target)) {
-                        if (owner.disabled || AdbController.STATE_NOT_READY.equals(AdbController.state)) return;
+                        // 只看运行时是不是还在跑：not_ready 也可能是「adb 缺失」或读状态的残留，
+                        // 拿它当终止条件会把已经连上的结果丢掉。
+                        if (owner.disabled || !runtimeActive()) return;
                         owner.connected = true;
                         owner.connectedTarget = target;
                         owner.failedCycles = 0;
+                        owner.authFailures = 0;
                         owner.setState(AdbController.STATE_CONNECTED, "connected " + candidate.port);
                         owner.lastError = "";
                         owner.prefs.edit().putBoolean("paired", true).apply();
@@ -103,14 +106,27 @@ final class AdbConnector {
                         break;
                     }
                 }
-                if (owner.disabled || AdbController.STATE_NOT_READY.equals(AdbController.state)) return;
+                if (owner.disabled || !runtimeActive()) return;
+                if (!candidates.isEmpty() && tried == 0) {
+                    // 候选都在 3 秒去抖窗口内：这一轮没真正尝试，不记失败轮次也不改状态。
+                    // 否则空轮会把上一轮的 AUTH 失败清零，「连接中」被降级成未连接。
+                    return;
+                }
+                owner.authFailures = authFailure ? owner.authFailures + 1 : 0;
                 if (!owner.pairingCandidates.isEmpty()) {
                     // 配对弹窗还在：这个状态对用户最可操作，先不要被上一次认证失败覆盖。
                     owner.setState(AdbController.STATE_WAITING_PAIR, "pairing service present");
                     owner.lastError = "";
-                } else if (authFailure || wasNeedsPair) {
+                } else if (AdbFailure.needsPairing(owner.authFailures, wasNeedsPair)) {
                     owner.setState(AdbController.STATE_NEEDS_PAIR, "auth failure");
                     owner.lastError = "配对已失效，重新配对后才能操作这台手机。";
+                    owner.controlLog.write("needs_pair after " + owner.authFailures + " auth rounds");
+                } else if (authFailure) {
+                    // adb server 冷启动后的第一次握手会假失败：先保持「连接中」，下一轮看护节拍
+                    // （30 秒）再试；连续两轮都失败才判配对失效（needsPairing）。
+                    owner.setState(AdbController.STATE_SEARCHING, "auth failure, wait watchdog");
+                    owner.lastError = "";
+                    owner.controlLog.write("auth failure round " + owner.authFailures);
                 } else {
                     owner.setState(AdbController.STATE_DISCONNECTED, "no candidate connected");
                     owner.lastError = "没找到无线调试端口。正在自动重试；一直连不上可以重新配对。";

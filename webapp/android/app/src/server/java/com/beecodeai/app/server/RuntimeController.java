@@ -369,6 +369,8 @@ final class RuntimeController {
         desiredServer = false;
         desiredDaemon = false;
         if (daemon.isAlive() || daemon.isBound()) daemon.stopForReconcile();
+        // 这里不经过 reconcile，设备控制要自己收口，否则会停在「运行中」的假状态。
+        if (device != null) device.stopDeviceControl();
         onStateChanged.run();
     }
 
@@ -436,6 +438,8 @@ final class RuntimeController {
 
         if (!wantServer && !wantDaemon) {
             clearRestartIntents();
+            // 运行时真的停了：设备控制跟着收口（浏览器 + adb），不留在半运行状态。
+            if (device != null) device.stopDeviceControl();
             maybeStopSupervisor();
             return;
         }

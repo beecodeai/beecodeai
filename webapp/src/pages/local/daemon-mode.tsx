@@ -348,10 +348,10 @@ export function DaemonModePage({ status, refresh }: DaemonModePageProps) {
     return () => clearInterval(timer)
   }, [daemon.state, daemon.link, refreshInfo])
 
-  // 设备控制卡按 adb 状态读本地状态（不查服务器）：未连接 2s、已连接 30s。
+  // 设备控制卡只读本地状态（不查服务器）：停止态 2s 等原生拉起，运行中未连接 2s、已连接 30s。
   useEffect(() => {
-    if (daemon.state !== 'running') return
-    const delay = adb.state === 'connected' ? 30_000 : 2_000
+    if (daemon.state !== 'running' && daemon.state !== 'stopped') return
+    const delay = daemon.state === 'stopped' || adb.state !== 'connected' ? 2_000 : 30_000
     const timer = setInterval(() => {
       if (!document.hidden) void refresh()
     }, delay)
@@ -379,7 +379,7 @@ export function DaemonModePage({ status, refresh }: DaemonModePageProps) {
   const adbState = adb.state
   const adbText = adbInfo(adbState)
   const adbLabel = adbAction(adbState)
-  const screenText = screenInfo(viewer.status?.screenState ?? 'off', adbState)
+  const screenText = screenInfo(viewer.status?.screenState ?? 'off', adbState, 'daemon')
   const browserText = browserInfo(viewer.status?.browserState ?? 'idle')
 
   return (
@@ -506,7 +506,7 @@ export function DaemonModePage({ status, refresh }: DaemonModePageProps) {
                 </div>
               </div>
               <p className="mt-1 text-[15px] leading-6 text-muted-foreground">
-                {adbDescription(adbState, 'daemon', adb.paired)}
+                {adbDescription(adbState, 'daemon', adb.paired, daemon.state === 'starting')}
               </p>
             </div>
 
@@ -676,6 +676,7 @@ export function DaemonModePage({ status, refresh }: DaemonModePageProps) {
       {viewerSource ? (
         <ScreenViewer
           source={viewerSource}
+          host="daemon"
           deviceControl={adb.state}
           onClose={() => setViewerSource(null)}
         />

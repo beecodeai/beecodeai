@@ -570,7 +570,7 @@ export function LocalPage({ standalone = false }: { standalone?: boolean }) {
   if (state === 'running') {
     const daemonInfo = DAEMON_LABEL[daemon?.state ?? 'unconfigured']
     const info = adbInfo(adbState)
-    const screenText = screenInfo(viewer.status?.screenState ?? 'off', adbState)
+    const screenText = screenInfo(viewer.status?.screenState ?? 'off', adbState, 'server')
     const browserText = browserInfo(viewer.status?.browserState ?? 'idle')
     const adbBusy = busy === 'adb'
     const actionLabel = adbAction(adbState)
