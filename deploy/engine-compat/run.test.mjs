@@ -54,7 +54,6 @@ test('parseArgs 缺 env-file、相对路径、未知参数都按用法错误退�
   for (const args of [
     [],
     ['--env-file=relative.env'],
-    ['--env-file=/tmp/a.env', '--home=relative'],
     ['--env-file=/tmp/a.env', '--nope=1'],
     ['--env-file=/tmp/a.env', '--force=1'],
   ]) {
@@ -80,6 +79,8 @@ test('selectEngines 只接受 daemon 清单里的引擎', () => {
       }),
     (error) => error.status === 2,
   )
+  // 相对路径是常见写法（SOP 示例），不能拦
+  assert.ok(parseArgs(['--env-file=/tmp/a.env', '--state=./tmp/state.json']).statePath)
 })
 
 test('runtimeTestDir 把 mimocode 映射到 mimo 目录', () => {

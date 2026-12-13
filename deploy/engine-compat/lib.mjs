@@ -61,12 +61,6 @@ export function parseArgs(argv) {
   if (!envFile || !envFile.startsWith('/')) {
     throw new UsageError(`--env-file 必须是绝对路径\n\n${USAGE}`)
   }
-  for (const name of ['state', 'notes', 'report-dir', 'home']) {
-    const value = values.get(name)
-    if (value !== undefined && !value.startsWith('/')) {
-      throw new UsageError(`--${name} 必须是绝对路径`)
-    }
-  }
   const reviewed = new Map()
   for (const pair of (values.get('reviewed') ?? '')
     .split(',')

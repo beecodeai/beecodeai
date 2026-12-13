@@ -325,6 +325,9 @@ async function main() {
   const notes = await loadNotes(options.notesPath)
 
   setStage('准备隔离 HOME')
+  // 相对路径按调用方的当前目录解析，SOP 里的示例就是相对路径。
+  options.reportDir = options.reportDir === undefined ? undefined : resolve(options.reportDir)
+  options.home = options.home === undefined ? undefined : resolve(options.home)
   const createdHome = options.home === undefined
   options.home = options.home ?? (await mkdtemp(join(tmpdir(), 'engine-compat-')))
   await mkdir(join(options.home, '.local'), { recursive: true })
