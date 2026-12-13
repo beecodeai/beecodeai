@@ -58,7 +58,7 @@ export interface CreateRuntimeWorkerSessionOptions {
   signal?: AbortSignal
 }
 
-const WORKER_RUNTIME_STARTUP_TIMEOUT_MS = 45_000
+const WORKER_RUNTIME_STARTUP_TIMEOUT_MS = 90_000
 
 /** Covers Runtime readiness plus the optional repository initialization on every Worker start. */
 export function resolveWorkerStartupTimeoutMs(hasInitialization: boolean): number {

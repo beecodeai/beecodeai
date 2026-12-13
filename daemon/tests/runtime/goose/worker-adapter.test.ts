@@ -17,7 +17,7 @@ vi.mock('../../../src/runtime/goose/client-connection', () => ({
 }))
 
 vi.mock('../../../src/runtime/external-product', () => ({
-  resolveExternalProduct: mockResolveExternalProduct,
+  resolveSessionStartupProduct: mockResolveExternalProduct,
 }))
 
 const config = {

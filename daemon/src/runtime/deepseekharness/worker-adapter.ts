@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto'
+import { resolveSessionStartupProduct } from '../external-product'
 import { stripRuntimeProviderEnv } from '../provider-env'
 import {
   type ResolvedWorkerConfig,
@@ -31,7 +32,7 @@ export async function createDeepSeekHarnessWorkerSession(
     config.modelApi === undefined
       ? undefined
       : resolveDeepSeekHarnessProvider(config.modelApi, config.providerEnv, config.originalBaseUrl)
-  const product = await resolveDeepSeekHarnessProduct()
+  const product = await resolveDeepSeekHarnessProduct({}, resolveSessionStartupProduct)
   if (!product) {
     throw new Error('DeepSeek Harness 不可用：dsh 未安装或无法启动')
   }

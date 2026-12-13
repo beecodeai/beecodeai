@@ -16,7 +16,7 @@ vi.mock('../../../src/runtime/kimicode/client-connection', () => ({
   createKimiConnection: mockCreateKimiConnection,
 }))
 vi.mock('../../../src/runtime/external-product', () => ({
-  resolveExternalProduct: mockResolveExternalProduct,
+  resolveSessionStartupProduct: mockResolveExternalProduct,
 }))
 
 const config = {

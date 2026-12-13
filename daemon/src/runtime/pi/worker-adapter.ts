@@ -2,7 +2,7 @@ import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { join } from 'node:path'
 import { v7 } from 'uuid'
 import { ensurePiShellPath } from '../../services/git-dependency'
-import { resolveExternalProduct, resolveNodeScriptEntry } from '../external-product'
+import { resolveNodeScriptEntry, resolveSessionStartupProduct } from '../external-product'
 import { stripRuntimeProviderEnv } from '../provider-env'
 import { extractSemver } from '../version-utils'
 import {
@@ -24,8 +24,8 @@ import { PiRpcClient } from './rpc-client'
 export type PiResumeInvalidReason = RuntimeWorkerResumeInvalidReason
 export { RuntimeWorkerResumeInvalidError as PiResumeInvalidError }
 
-/** pi 进程握手与 RPC 请求的超时；小于 daemon→Worker HTTP 10s 上限的调用面。 */
-const PI_RPC_HANDSHAKE_TIMEOUT_MS = 8_000
+/** 刚启动的 Pi 进程首条请求；Worker 控制 HTTP 客户端此时尚未创建。 */
+const PI_RPC_HANDSHAKE_TIMEOUT_MS = 15_000
 
 /** 低版本告警只打一次，避免每个会话刷一行。 */
 let warnedBashBackgroundVersion = false
@@ -53,7 +53,7 @@ export async function createPiWorkerSession(
   // models.json/settings.json overlay，仍随任务目录清理。
   const piSessionDir = join(config.piSessionsRoot, runtimeSessionId)
   try {
-    const product = await resolveExternalProduct('pi')
+    const product = await resolveSessionStartupProduct('pi')
     if (!product) {
       throw new Error('Pi is unavailable: pi is not installed or could not be started')
     }
@@ -146,7 +146,7 @@ export async function createPiWorkerSession(
     let launchExecutable = product.executable
     let launchArgs = args
     if (entry) {
-      const node = await resolveExternalProduct('node')
+      const node = await resolveSessionStartupProduct('node')
       if (!node) throw new Error('Pi 需要 Node.js：无法在部署环境找到 node')
       launchExecutable = node.executable
       launchArgs = [entry, ...args]

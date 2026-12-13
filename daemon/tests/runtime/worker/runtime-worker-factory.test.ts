@@ -126,11 +126,11 @@ describe('cleanStaleLease', () => {
 
 describe('resolveWorkerStartupTimeoutMs', () => {
   it('allows the generic Runtime startup path to finish a 30s server readiness check', () => {
-    expect(resolveWorkerStartupTimeoutMs(false)).toBe(45_000)
+    expect(resolveWorkerStartupTimeoutMs(false)).toBe(90_000)
   })
 
   it('adds the full repository initialization budget before Runtime startup', () => {
-    expect(resolveWorkerStartupTimeoutMs(true)).toBe(165_000)
+    expect(resolveWorkerStartupTimeoutMs(true)).toBe(210_000)
   })
 })
 

@@ -28,6 +28,7 @@ export interface CodeBuddyIdentity {
 
 interface ResolveCodeBuddyIdentityOptions {
   cwd?: string
+  resolveProduct?: typeof resolveExternalProduct
   getEnvironment?: (cwd: string) => Promise<Readonly<Record<string, string>>>
 }
 
@@ -41,14 +42,15 @@ export async function resolveCodeBuddyIdentity(
   const environment = stripCodeBuddyProviderEnv({
     ...(await (options.getEnvironment ?? getLoginEnvironment)(cwd)),
   })
-  const product = await resolveExternalProduct('codebuddy', {
+  const resolveProduct = options.resolveProduct ?? resolveExternalProduct
+  const product = await resolveProduct('codebuddy', {
     cwd,
     resolvedEnv: environment,
   })
   if (!product) return undefined
   // Native CodeBuddy installs do not need Node; npm installs do, and the launch
   // resolver reports a clear error when a Node-script CLI has no Node available.
-  const node = await resolveExternalProduct('node', { cwd, resolvedEnv: environment })
+  const node = await resolveProduct('node', { cwd, resolvedEnv: environment })
   return {
     executable: product.executable,
     ...(node?.executable ? { nodeExecutable: node.executable } : {}),

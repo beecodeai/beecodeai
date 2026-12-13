@@ -265,6 +265,23 @@ export async function resolveExternalProduct(
   command: string,
   options: ResolveExternalProductOptions = {},
 ): Promise<ExternalProduct | undefined> {
+  // Synchronous discovery (runtimeInfo, install checks, credentials) retains 10s.
+  return resolveProductVersion(command, options, 10_000)
+}
+
+/** Session startup can wait longer for a CLI or Node launched with cold files. */
+export async function resolveSessionStartupProduct(
+  command: string,
+  options: ResolveExternalProductOptions = {},
+): Promise<ExternalProduct | undefined> {
+  return resolveProductVersion(command, options, 20_000)
+}
+
+async function resolveProductVersion(
+  command: string,
+  options: ResolveExternalProductOptions,
+  timeoutMs: number,
+): Promise<ExternalProduct | undefined> {
   const run = options.run ?? runLoginShellProcess
   const cwd = options.cwd ?? getBeecodeaiDir()
   const platform = options.platform ?? process.platform
@@ -283,7 +300,7 @@ export async function resolveExternalProduct(
       executable: versionInvocation.executable,
       args: versionInvocation.args,
       ...(options.resolvedEnv ? { resolvedEnv: options.resolvedEnv } : {}),
-      timeoutMs: 10_000,
+      timeoutMs,
       maxOutputBytes: 16_384,
       captureStdout: true,
       discardStderr: true,

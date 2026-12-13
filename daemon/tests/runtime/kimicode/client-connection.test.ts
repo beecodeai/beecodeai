@@ -59,6 +59,37 @@ beforeEach(() => {
 afterEach(() => vi.clearAllMocks())
 
 describe('createKimiConnection', () => {
+  it('accepts a cold first response after two seconds', async () => {
+    vi.useFakeTimers()
+    try {
+      acp.initialize.mockImplementationOnce(
+        () => new Promise((resolve) => setTimeout(() => resolve({}), 3_000)),
+      )
+      const result = expect(
+        createKimiConnection({}, '/workspace/kimi', '/bin/kimi'),
+      ).resolves.toMatchObject({ proc: expect.anything() })
+      await Promise.all([result, vi.advanceTimersByTimeAsync(3_000)])
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('reports initialize timeout at five seconds and terminates the child', async () => {
+    vi.useFakeTimers()
+    try {
+      acp.initialize.mockImplementationOnce(() => new Promise(() => {}))
+      const result = expect(
+        createKimiConnection({}, '/workspace/kimi', '/bin/kimi'),
+      ).rejects.toThrow(/initialize.*5000ms/)
+      await vi.advanceTimersByTimeAsync(4_999)
+      expect(children[0]?.kill).not.toHaveBeenCalled()
+      await Promise.all([result, vi.advanceTimersByTimeAsync(10)])
+      expect(children[0]?.kill).toHaveBeenCalledWith('SIGTERM')
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('spawns only kimi acp and declares no client fs/terminal capability', async () => {
     await createKimiConnection(
       { PATH: '/login/bin', KIMI_MODEL_API_KEY: 'secret' },

@@ -8,11 +8,30 @@ import {
   resolveExternalProduct,
   resolveExternalProductPath,
   resolveNodeScriptEntry,
+  resolveSessionStartupProduct,
   resolveWindowsNpmShim,
 } from '../../src/runtime/external-product'
 import { LoginShellCommandError } from '../../src/services/login-shell'
 
 describe('external Runtime product discovery', () => {
+  it('changes only the version budget for session startup, including Node', async () => {
+    for (const command of ['pi', 'node']) {
+      for (const [resolve, timeoutMs] of [
+        [resolveExternalProduct, 10_000],
+        [resolveSessionStartupProduct, 20_000],
+      ] as const) {
+        const run = vi
+          .fn()
+          .mockResolvedValueOnce(Buffer.from(`/managed/bin/${command}\n`))
+          .mockResolvedValueOnce(Buffer.from('1.2.3\n'))
+        await expect(
+          resolve(command, { cwd: '/managed', platform: 'linux', run }),
+        ).resolves.toEqual({ executable: `/managed/bin/${command}`, version: '1.2.3' })
+        expect(run.mock.calls.map(([call]) => call.timeoutMs)).toEqual([5_000, timeoutMs])
+      }
+    }
+  })
+
   it('runs a Windows command shim through ComSpec', () => {
     expect(
       buildExternalProductInvocation(

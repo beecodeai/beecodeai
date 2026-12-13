@@ -17,6 +17,7 @@ vi.mock('node:child_process', async (importOriginal) => ({
 vi.mock('../../../src/services/real-bin.js', () => ({ renderGuardWrappers: vi.fn() }))
 vi.mock('../../../src/runtime/external-product', () => ({
   resolveExternalProduct: mocks.resolveExternalProduct,
+  resolveSessionStartupProduct: mocks.resolveExternalProduct,
 }))
 vi.mock('../../../src/services/login-shell', () => ({
   getLoginEnvironment: vi.fn(async () => ({

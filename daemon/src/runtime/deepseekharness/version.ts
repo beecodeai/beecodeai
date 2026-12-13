@@ -131,10 +131,12 @@ export function selectDeepSeekHarnessProduct(
  * Resolve the npm-installed dsh and its Node. Keep the error separate: macOS
  * can fall back to an installed desktop app when npm is missing, old, or broken.
  */
-async function resolveNpmDeepSeekHarnessProduct(): Promise<NpmDeepSeekHarnessResolution> {
+async function resolveNpmDeepSeekHarnessProduct(
+  resolveProduct: typeof resolveExternalProduct,
+): Promise<NpmDeepSeekHarnessResolution> {
   let product: ExternalProduct | undefined
   try {
-    product = await resolveExternalProduct('dsh')
+    product = await resolveProduct('dsh')
   } catch (error) {
     return { error: error instanceof Error ? error : new Error(String(error)) }
   }
@@ -148,7 +150,7 @@ async function resolveNpmDeepSeekHarnessProduct(): Promise<NpmDeepSeekHarnessRes
   }
   let node: ExternalProduct | undefined
   try {
-    node = await resolveExternalProduct('node')
+    node = await resolveProduct('node')
   } catch (error) {
     return { error: error instanceof Error ? error : new Error(String(error)) }
   }
@@ -181,6 +183,7 @@ async function resolveNpmDeepSeekHarnessProduct(): Promise<NpmDeepSeekHarnessRes
  */
 export async function resolveDeepSeekHarnessProduct(
   options: DesktopRuntimeOptions = {},
+  resolveProduct = resolveExternalProduct,
 ): Promise<ResolvedDeepSeekHarnessProduct | undefined> {
   const platform = options.platform ?? process.platform
   // Windows 只装、只用官方桌面版；没有桌面版就不工作，不回退 npm。
@@ -194,7 +197,7 @@ export async function resolveDeepSeekHarnessProduct(
     return desktop
   }
   const desktop = platform === 'darwin' ? resolveDesktopDeepSeekHarness(options) : undefined
-  const npm = await resolveNpmDeepSeekHarnessProduct()
+  const npm = await resolveNpmDeepSeekHarnessProduct(resolveProduct)
   const selected = selectDeepSeekHarnessProduct(desktop, npm.product)
   if (selected) return selected
   if (npm.error) throw npm.error

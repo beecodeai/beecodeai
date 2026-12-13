@@ -3,7 +3,7 @@ import {
   buildOpencodeProviderFromEnv,
   createPerSessionServer,
 } from '../../services/opencode-server'
-import { resolveExternalProduct } from '../external-product'
+import { resolveSessionStartupProduct } from '../external-product'
 import { stripRuntimeProviderEnv } from '../provider-env'
 import {
   type ResolvedWorkerConfig,
@@ -34,7 +34,7 @@ export async function createOpenCodeWorkerSession(
   if (providerID !== undefined && (!providerConfig || !modelInfo))
     throw new Error(`Failed to resolve OpenCode provider/model for "${providerID}"`)
 
-  const product = await resolveExternalProduct('opencode')
+  const product = await resolveSessionStartupProduct('opencode')
   if (!product)
     throw new Error('OpenCode is unavailable: opencode is not installed or could not be started')
 

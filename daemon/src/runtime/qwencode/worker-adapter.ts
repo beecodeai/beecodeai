@@ -3,7 +3,7 @@ import { dirname, join, win32 } from 'node:path'
 import type { Query, SDKUserMessage as QwenSDKUserMessage } from '@qwen-code/sdk'
 import { v4 } from 'uuid'
 import { resolveProviderModelInfo } from '../../services/model-utils'
-import { resolveExternalProduct } from '../external-product'
+import { resolveSessionStartupProduct } from '../external-product'
 import { stripRuntimeProviderEnv } from '../provider-env'
 import { InputInbox } from '../shared/input-inbox'
 import {
@@ -49,7 +49,7 @@ export async function createQwenWorkerSession(
   const effort = resolveQwenReasoningEffort(config.reasoningEffort)
 
   const info = resolveProviderModelInfo(providerEnv)
-  const product = await resolveExternalProduct('qwen')
+  const product = await resolveSessionStartupProduct('qwen')
   if (!product) {
     throw new Error('Qwen Code is unavailable: qwen is not installed or could not be started')
   }

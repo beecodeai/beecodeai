@@ -3,8 +3,8 @@ import { join } from 'node:path'
 import { Writable } from 'node:stream'
 import {
   buildExternalProductInvocation,
-  resolveExternalProduct,
   resolveNodeScriptEntry,
+  resolveSessionStartupProduct,
 } from '../external-product'
 import type { IRuntimeSession } from '../interface'
 import { interruptDescendantProcesses } from '../worker/process-tree'
@@ -50,7 +50,7 @@ export async function createCodexWorkerSession(
     ...stripCodexProviderEnv(workerConfig.runtimeEnv),
     ...(builtin ? {} : { CODEX_API_KEY: config.apiKey }),
   }
-  const product = await resolveExternalProduct('codex')
+  const product = await resolveSessionStartupProduct('codex')
   if (!product)
     throw new Error('Codex is unavailable: codex is not installed or could not be started')
   const launch = await resolveCodexLaunch(product.executable, env)
@@ -275,7 +275,7 @@ async function resolveCodexLaunch(
   if (process.platform !== 'win32') {
     const entry = resolveNodeScriptEntry(executable)
     if (entry) {
-      const node = await resolveExternalProduct('node')
+      const node = await resolveSessionStartupProduct('node')
       if (!node) throw new Error('Codex 需要 Node.js：无法在部署环境找到 node')
       return { executable: node.executable, args: [entry] }
     }

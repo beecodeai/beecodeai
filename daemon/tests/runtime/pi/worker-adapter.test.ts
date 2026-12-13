@@ -14,7 +14,7 @@ import type { ResolvedWorkerConfig } from '../../../src/runtime/worker/worker-pr
 
 const mocks = vi.hoisted(() => {
   return {
-    resolveExternalProduct: vi.fn(),
+    resolveSessionStartupProduct: vi.fn(),
     resolveNodeScriptEntry: vi.fn(),
     rpcOptions: undefined as Record<string, unknown> | undefined,
     rpcRequest: vi.fn(),
@@ -26,7 +26,7 @@ const mocks = vi.hoisted(() => {
 })
 
 vi.mock('../../../src/runtime/external-product', () => ({
-  resolveExternalProduct: mocks.resolveExternalProduct,
+  resolveSessionStartupProduct: mocks.resolveSessionStartupProduct,
   resolveNodeScriptEntry: mocks.resolveNodeScriptEntry,
 }))
 
@@ -106,7 +106,7 @@ beforeEach(() => {
   mocks.rpcEchoSessionId = undefined
   mocks.rpcRequestOverride = false
   mocks.rpcClose.mockClear()
-  mocks.resolveExternalProduct.mockImplementation(async (command: string) => {
+  mocks.resolveSessionStartupProduct.mockImplementation(async (command: string) => {
     if (command === 'node') return { executable: '/usr/local/bin/node', version: '24.21.0' }
     return { executable: '/usr/local/bin/pi', version: '0.84.4' }
   })
@@ -125,7 +125,7 @@ describe('Pi Worker adapter', () => {
     const session = await createPiWorkerSession(cfg)
 
     expect(session.runtimeSessionId).toEqual(expect.any(String))
-    expect(mocks.resolveExternalProduct).toHaveBeenCalledWith('pi')
+    expect(mocks.resolveSessionStartupProduct).toHaveBeenCalledWith('pi')
     expect(mocks.rpcOptions).toMatchObject({
       executable: '/usr/local/bin/pi',
       cwd: '/work',
@@ -173,9 +173,15 @@ describe('Pi Worker adapter', () => {
     await session.close()
   })
 
+  it('gives only the first get_state a cold-start budget of 15 seconds', async () => {
+    const session = await createPiWorkerSession(config())
+    expect(mocks.rpcRequest).toHaveBeenCalledWith({ type: 'get_state' }, 15_000)
+    await session.close()
+  })
+
   describe('codemode', () => {
     function usePiVersion(version: string) {
-      mocks.resolveExternalProduct.mockImplementation(async (command: string) => {
+      mocks.resolveSessionStartupProduct.mockImplementation(async (command: string) => {
         if (command === 'node') return { executable: '/usr/local/bin/node', version: '24.21.0' }
         return { executable: '/usr/local/bin/pi', version }
       })
@@ -224,7 +230,7 @@ describe('Pi Worker adapter', () => {
 
   describe('bash background extension', () => {
     function usePiVersion(version: string) {
-      mocks.resolveExternalProduct.mockImplementation(async (command: string) => {
+      mocks.resolveSessionStartupProduct.mockImplementation(async (command: string) => {
         if (command === 'node') return { executable: '/usr/local/bin/node', version: '24.21.0' }
         return { executable: '/usr/local/bin/pi', version }
       })
@@ -258,7 +264,7 @@ describe('Pi Worker adapter', () => {
 
   describe('media extension', () => {
     function usePiVersion(version: string) {
-      mocks.resolveExternalProduct.mockImplementation(async (command: string) => {
+      mocks.resolveSessionStartupProduct.mockImplementation(async (command: string) => {
         if (command === 'node') return { executable: '/usr/local/bin/node', version: '24.21.0' }
         return { executable: '/usr/local/bin/pi', version }
       })
@@ -531,7 +537,7 @@ describe('Pi Worker adapter', () => {
   })
 
   it('fails fast when pi is not installed', async () => {
-    mocks.resolveExternalProduct.mockResolvedValue(undefined)
+    mocks.resolveSessionStartupProduct.mockResolvedValue(undefined)
     await expect(createPiWorkerSession(config())).rejects.toThrow(
       'Pi is unavailable: pi is not installed',
     )
