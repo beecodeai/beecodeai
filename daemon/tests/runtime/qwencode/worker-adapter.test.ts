@@ -19,7 +19,7 @@ const { mockQuery, mockResolveExternalProduct } = vi.hoisted(() => ({
 
 vi.mock('@qwen-code/sdk', () => ({ query: mockQuery }))
 vi.mock('../../../src/runtime/external-product', () => ({
-  resolveExternalProduct: mockResolveExternalProduct,
+  resolveSessionStartupProduct: mockResolveExternalProduct,
 }))
 
 import { createQwenWorkerSession } from '../../../src/runtime/qwencode/worker-adapter'

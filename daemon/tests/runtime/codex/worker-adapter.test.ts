@@ -17,7 +17,7 @@ const mocks = vi.hoisted(() => ({
   notificationListeners: [] as Array<(notification: { method?: string; params?: unknown }) => void>,
   requestListeners: [] as Array<(request: unknown) => void>,
   unsubscribe: vi.fn(),
-  resolveExternalProduct: vi.fn(),
+  resolveSessionStartupProduct: vi.fn(),
 }))
 
 vi.mock('codex-app-server-client', () => ({
@@ -26,7 +26,7 @@ vi.mock('codex-app-server-client', () => ({
 
 vi.mock('../../../src/runtime/external-product.js', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../../src/runtime/external-product.js')>()),
-  resolveExternalProduct: (...args: unknown[]) => mocks.resolveExternalProduct(...args),
+  resolveSessionStartupProduct: (...args: unknown[]) => mocks.resolveSessionStartupProduct(...args),
 }))
 
 vi.mock('../../../src/runtime/codex/model-catalog.js', () => ({
@@ -79,7 +79,7 @@ describe('createCodexWorkerSession', () => {
     mocks.threadResume.mockResolvedValue(undefined)
     mocks.close.mockResolvedValue(undefined)
     mocks.getBundledModel.mockResolvedValue(undefined)
-    mocks.resolveExternalProduct.mockResolvedValue({
+    mocks.resolveSessionStartupProduct.mockResolvedValue({
       executable: '/home/user/.local/bin/codex',
       version: 'codex-cli 1.2.3',
     })
@@ -180,7 +180,7 @@ describe('createCodexWorkerSession', () => {
   })
 
   it('runs the official Windows npm command shim through ComSpec', async () => {
-    mocks.resolveExternalProduct.mockResolvedValue({
+    mocks.resolveSessionStartupProduct.mockResolvedValue({
       executable: 'C:\\Users\\tester\\AppData\\Roaming\\npm\\codex.cmd',
       version: 'codex-cli 0.149.0',
     })

@@ -1,4 +1,4 @@
-import { resolveExternalProduct } from '../external-product'
+import { resolveSessionStartupProduct } from '../external-product'
 import { stripRuntimeProviderEnv } from '../provider-env'
 import {
   type ResolvedWorkerConfig,
@@ -23,7 +23,7 @@ export async function createGooseWorkerSession(
 ): Promise<GooseRuntimeSession> {
   if (!config.providerEnv) throw new Error('Goose Worker start config is missing providerEnv')
   const provider = mapGooseProviderEnv(config.providerEnv)
-  const product = await resolveExternalProduct('goose')
+  const product = await resolveSessionStartupProduct('goose')
   if (!product)
     throw new Error('Goose is unavailable: goose is not installed or could not be started')
   requireSupportedGooseVersion(product.version)

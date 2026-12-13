@@ -9,11 +9,14 @@ import type { ChildProcess } from 'node:child_process'
 import { spawn } from 'node:child_process'
 import { Readable, Writable } from 'node:stream'
 import * as acp from '@agentclientprotocol/sdk'
-import { resolveExternalProduct, resolveNodeScriptEntry } from '../external-product'
+import { resolveNodeScriptEntry, resolveSessionStartupProduct } from '../external-product'
 import { stripRuntimeProviderEnv } from '../provider-env'
 import { terminateGooseProcess, withGooseTimeout } from './process-cleanup'
 
 /** Goose provider 配置 */
+// The first ACP reply waits for a cold child; control calls keep their shorter deadline.
+const GOOSE_ACP_INITIALIZE_TIMEOUT_MS = 5_000
+
 export interface GooseConfig {
   /** GOOSE_PROVIDER 值；内置模式下不设置，由 goose 自身配置决定。 */
   provider?: string
@@ -55,7 +58,7 @@ export async function createGooseConnection(
   let launchExecutable = executable
   let gooseArgs = ['acp', '--with-builtin', 'developer']
   if (entry) {
-    const node = await resolveExternalProduct('node')
+    const node = await resolveSessionStartupProduct('node')
     if (!node) throw new Error('Goose 需要 Node.js：无法在部署环境找到 node')
     launchExecutable = node.executable
     gooseArgs = [entry, 'acp', '--with-builtin', 'developer']
@@ -154,6 +157,7 @@ export async function createGooseConnection(
         spawnFailure,
       ]),
       'initialize',
+      GOOSE_ACP_INITIALIZE_TIMEOUT_MS,
     )
 
     // 如果 initialize 成功了但进程已经退出，说明 initialize 之后立刻崩溃

@@ -5,7 +5,7 @@ import {
   MIMO_OFFICIAL_PROVIDER_KEY,
   type ServerInstance,
 } from '../../services/opencode-server'
-import { resolveExternalProduct } from '../external-product'
+import { resolveSessionStartupProduct } from '../external-product'
 import { stripRuntimeProviderEnv } from '../provider-env'
 import {
   type ResolvedWorkerConfig,
@@ -39,7 +39,7 @@ export async function createMimoWorkerSession(
   if (providerID !== undefined && !providerConfig)
     throw new Error(`Failed to build provider config for "${providerID}"`)
 
-  const product = await resolveExternalProduct('mimo')
+  const product = await resolveSessionStartupProduct('mimo')
   if (!product)
     throw new Error('MiMo Code is unavailable: mimo is not installed or could not be started')
 

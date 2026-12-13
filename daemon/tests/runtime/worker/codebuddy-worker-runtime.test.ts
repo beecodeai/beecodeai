@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { resolveSessionStartupProduct } from '../../../src/runtime/external-product'
 
 const mocks = vi.hoisted(() => ({
   request: vi.fn(),
@@ -163,7 +164,9 @@ describe('createRuntimeWorkerSession CodeBuddy environment isolation', () => {
         HOME: '/computer/home',
         CODEBUDDY_CONFIG_DIR: '/computer/codebuddy',
       })
-      expect(mocks.resolveCodeBuddyIdentity).toHaveBeenCalledWith()
+      expect(mocks.resolveCodeBuddyIdentity).toHaveBeenCalledWith({
+        resolveProduct: resolveSessionStartupProduct,
+      })
 
       const supervisorOptions = mocks.supervisorOptions as { spawn(): unknown }
       supervisorOptions.spawn()

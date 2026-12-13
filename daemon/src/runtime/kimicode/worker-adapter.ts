@@ -1,5 +1,5 @@
 import { parseModelWithContextWindow } from '../../services/model-utils'
-import { resolveExternalProduct } from '../external-product'
+import { resolveSessionStartupProduct } from '../external-product'
 import { stripRuntimeProviderEnv } from '../provider-env'
 import {
   type ResolvedWorkerConfig,
@@ -44,7 +44,7 @@ function kimiBudgetEnv(
 export async function createKimiWorkerSession(
   config: KimiWorkerStartConfig,
 ): Promise<KimiCodeRuntimeSession> {
-  const product = await resolveExternalProduct('kimi')
+  const product = await resolveSessionStartupProduct('kimi')
   if (!product) {
     throw new Error('Kimi Code is unavailable: kimi is not installed or could not be started')
   }

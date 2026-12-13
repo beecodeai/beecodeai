@@ -98,6 +98,37 @@ afterEach(() => vi.clearAllMocks())
 // ─── 测试 ────────────────────────────────────────────────────────────────
 
 describe('createGooseConnection', () => {
+  it('accepts a cold first response after two seconds', async () => {
+    vi.useFakeTimers()
+    try {
+      mockInitialize.mockImplementationOnce(
+        () => new Promise((resolve) => setTimeout(() => resolve({}), 3_000)),
+      )
+      const result = expect(
+        createGooseConnection(config, '/tmp/test', '/opt/goose/bin/goose'),
+      ).resolves.toMatchObject({ proc: expect.anything() })
+      await Promise.all([result, vi.advanceTimersByTimeAsync(3_000)])
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('reports initialize timeout at five seconds and terminates the child', async () => {
+    vi.useFakeTimers()
+    try {
+      mockInitialize.mockImplementationOnce(() => new Promise(() => {}))
+      const result = expect(
+        createGooseConnection(config, '/tmp/test', '/opt/goose/bin/goose'),
+      ).rejects.toThrow(/initialize.*5000ms/)
+      await vi.advanceTimersByTimeAsync(4_999)
+      expect(allChildren[0]?.kill).not.toHaveBeenCalled()
+      await Promise.all([result, vi.advanceTimersByTimeAsync(10)])
+      expect(allChildren[0]?.kill).toHaveBeenCalledWith('SIGTERM')
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('正常创建连接（无 resourceScope）', async () => {
     const conn = await createGooseConnection(config, '/tmp/test', '/opt/goose/bin/goose')
     expect(conn.proc).toBeDefined()

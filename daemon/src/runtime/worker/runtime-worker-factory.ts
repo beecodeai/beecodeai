@@ -58,7 +58,7 @@ export interface CreateRuntimeWorkerSessionOptions {
   signal?: AbortSignal
 }
 
-const WORKER_RUNTIME_STARTUP_TIMEOUT_MS = 45_000
+const WORKER_RUNTIME_STARTUP_TIMEOUT_MS = 90_000
 
 /** Covers Runtime readiness plus the optional repository initialization on every Worker start. */
 export function resolveWorkerStartupTimeoutMs(hasInitialization: boolean): number {
@@ -196,7 +196,7 @@ export async function createRuntimeWorkerSession(
   let client: WorkerHttpClient | undefined
   try {
     const startup = supervisor.start()
-    // 会话被 abort 时不等满启动超时（45s + 初始化 120s），立即终止正在启动的 worker。
+    // 会话被 abort 时不等满启动超时（90s + 初始化 120s），立即终止正在启动的 worker。
     let removeAbortListener: () => void = () => undefined
     const aborted = new Promise<never>((_, reject) => {
       const onAbort = () => reject(new DOMException('Session preparation aborted', 'AbortError'))

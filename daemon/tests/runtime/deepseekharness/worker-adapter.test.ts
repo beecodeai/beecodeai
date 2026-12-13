@@ -1,5 +1,6 @@
 import { EventEmitter } from 'node:events'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { resolveSessionStartupProduct } from '../../../src/runtime/external-product'
 import type { ResolvedWorkerConfig } from '../../../src/runtime/worker/worker-protocol'
 
 const { createConnection, resolveProduct, terminate } = vi.hoisted(() => ({
@@ -79,6 +80,7 @@ describe('DeepSeek Harness Worker adapter', () => {
 
     const session = await createDeepSeekHarnessWorkerSession(makeConfig())
 
+    expect(resolveProduct).toHaveBeenCalledWith({}, resolveSessionStartupProduct)
     expect(createConnection).toHaveBeenCalledWith(
       expect.objectContaining({
         env: { HOME: '/home/user', PATH: '/usr/bin' },

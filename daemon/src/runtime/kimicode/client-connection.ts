@@ -2,12 +2,15 @@ import type { ChildProcess } from 'node:child_process'
 import { spawn } from 'node:child_process'
 import { Readable, Writable } from 'node:stream'
 import * as acp from '@agentclientprotocol/sdk'
-import { resolveExternalProduct, resolveNodeScriptEntry } from '../external-product'
+import { resolveNodeScriptEntry, resolveSessionStartupProduct } from '../external-product'
 import { stripRuntimeProviderEnv } from '../provider-env'
 import { terminateKimiProcess, withKimiTimeout } from './process-cleanup'
 
 export type KimiSessionUpdate = Record<string, unknown>
 export type KimiSessionUpdateHandler = (update: KimiSessionUpdate) => void
+
+// The first ACP reply waits for a cold child; control calls keep their shorter deadline.
+const KIMI_ACP_INITIALIZE_TIMEOUT_MS = 5_000
 
 export interface KimiConnection {
   conn: acp.ClientSideConnection
@@ -26,7 +29,7 @@ export async function createKimiConnection(
   let launchExecutable = executable
   let launchArgs = ['acp']
   if (entry) {
-    const node = await resolveExternalProduct('node')
+    const node = await resolveSessionStartupProduct('node')
     if (!node) throw new Error('Kimi Code 需要 Node.js：无法在部署环境找到 node')
     launchExecutable = node.executable
     launchArgs = [entry, 'acp']
@@ -97,6 +100,7 @@ export async function createKimiConnection(
         spawnFailure,
       ]),
       'initialize',
+      KIMI_ACP_INITIALIZE_TIMEOUT_MS,
     )
     if (proc.exitCode != null || proc.signalCode != null) {
       throw new Error(

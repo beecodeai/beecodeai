@@ -28,7 +28,7 @@ vi.mock('../../../src/services/opencode-server.js', () => ({
 }))
 
 vi.mock('../../../src/runtime/external-product.js', () => ({
-  resolveExternalProduct: (...args: unknown[]) => mockResolveExternalProduct(...args),
+  resolveSessionStartupProduct: (...args: unknown[]) => mockResolveExternalProduct(...args),
 }))
 
 vi.mock('@opencode-ai/sdk', () => ({

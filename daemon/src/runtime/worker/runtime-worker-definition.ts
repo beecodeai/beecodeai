@@ -6,6 +6,7 @@ import { buildSystemPrompt } from '../../services/system-prompt'
 import { taskPiSessionsDir, taskSessionsDir } from '../../services/task-paths'
 import { resolveCodeBuddyIdentity } from '../codebuddy/context'
 import { materializeDeepSeekHarnessLaunch } from '../deepseekharness/config'
+import { resolveSessionStartupProduct } from '../external-product'
 import type { IRuntimeSession } from '../interface'
 import type { ManagedRuntimeType } from '../managed-runtime-manifest'
 import { resolvePiModel } from '../pi/config'
@@ -233,7 +234,7 @@ async function buildCodeBuddy(
   path: string,
   context: WorkerDefinitionContext,
 ): Promise<WorkerStartConfig> {
-  const identity = await resolveCodeBuddyIdentity()
+  const identity = await resolveCodeBuddyIdentity({ resolveProduct: resolveSessionStartupProduct })
   if (!identity)
     throw new Error('CodeBuddy is unavailable: codebuddy is not installed or could not be started')
   return baseConfig('codebuddy', options, path, context, {
