@@ -189,7 +189,8 @@ set -a && . <PG env 文件路径> && set +a
   }
   ```
 
-  `pendingVerifications` / `fixTaskIds` 不给就沿用上一实例（不会自动清空）；显式给 `[]` 才清空。
+  `risks` / `pendingVerifications` / `fixTaskIds` 不给就沿用上一实例（不会自动清空）；显式给 `[]` 才清空。
+  `report.md` 的「风险与核实」小节会列出每个引擎的风险与未覆盖项，作为每天要看的决策材料。
 
 ### 4.10 报告与状态
 
@@ -198,7 +199,7 @@ set -a && . <PG env 文件路径> && set +a
 | 文件 | 内容 |
 |---|---|
 | `report.json` | 运行元信息（北京时间、隔离 HOME、daemon SHA）+ 每引擎一条：`latestVersion / installedVersion / action / status / unitTests / l2 / probe / versionMismatch / risks / pendingVerifications / fixTaskIds` |
-| `report.md` | 评论摘要（版本、三层结果、需要修复、环境不可用、未覆盖项、已开修复任务） |
+| `report.md` | 评论摘要（版本、三层结果、**风险与核实**、需要修复、环境不可用、未覆盖项、已开修复任务） |
 | `state.json` | 下一轮输入（每引擎 `version` = registry 探测值、`installedVersion` = 实际安装版本（增量基准）、结论、上次真实测试时间与平台、已审阅版本、未完成核实项与轮次、已开修复任务 ID、风险表） |
 
 引擎结论只有这几种：`passed / failed / pending / unavailable / probed / skipped`。

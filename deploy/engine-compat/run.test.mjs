@@ -170,21 +170,24 @@ test('mergeVerification 不会洗掉未核实项，只有显式给空数组才�
     pendingVerifications: ['Windows 未实测'],
     pendingRounds: 2,
     fixTaskIds: [45801],
+    risks: ['旧风险：Windows 路径'],
   }
-  // 本轮没给 notes：沿用上一实例，轮次加一
+  // 本轮没给 notes：沿用上一实例的风险、核实项和修复任务，轮次加一
   assert.deepEqual(mergeVerification(previous, undefined), {
-    risks: [],
+    risks: ['旧风险：Windows 路径'],
     pendingVerifications: ['Windows 未实测'],
     pendingRounds: 3,
     fixTaskIds: [45801],
   })
-  // 显式空数组：人工确认已覆盖，清空
+  // 显式空数组：人工确认已覆盖，清空；没给的 risks 仍沿用
   assert.deepEqual(mergeVerification(previous, { pendingVerifications: [], fixTaskIds: [] }), {
-    risks: [],
+    risks: ['旧风险：Windows 路径'],
     pendingVerifications: [],
     pendingRounds: 0,
     fixTaskIds: [],
   })
+  // 显式空 risks 才清空风险表
+  assert.deepEqual(mergeVerification(previous, { risks: [] }).risks, [])
 })
 
 test('engineStatus 区分引擎不兼容与 L2 环境不可用', () => {
@@ -309,6 +312,7 @@ test('renderMarkdown 标出跳过、修复、环境不可用和未完成核实',
         status: 'pending',
         unitTests: { status: 'passed' },
         l2: { status: 'passed' },
+        risks: ['Windows 路径风险'],
         pendingVerifications: ['Windows 未实测'],
         pendingRounds: 3,
       },
@@ -333,6 +337,9 @@ test('renderMarkdown 标出跳过、修复、环境不可用和未完成核实',
   assert.match(markdown, /\| pi \|.*computer\/installConfig invalid/)
   assert.match(markdown, /未完成核实：codex（Windows 未实测）/)
   assert.match(markdown, /升级：codex 已连续 3 轮未覆盖/)
+  // 风险表要进 report.md，不能只藏在 JSON/state 里
+  assert.match(markdown, /### 风险与核实/)
+  assert.match(markdown, /\| codex \| Windows 路径风险 \| Windows 未实测 \|/)
 })
 
 test('renderMarkdown 对 probed 明确写「仅探测」，不能说全部通过', () => {
@@ -360,8 +367,8 @@ async function writeFakeSupport(dir) {
     [
       "const cmd = process.argv[2]",
       "const out = (value) => console.log(JSON.stringify(value))",
-      "if (cmd === 'engines') out({ engines: [{ id: 'claude', command: 'claude', kind: 'npm' }] })",
-      "else if (cmd === 'versions') out({ versions: { claude: { version: '2.1.346', command: 'claude', kind: 'npm' } } })",
+      "if (cmd === 'engines') out({ engines: [{ id: 'claude', command: 'claude', kind: 'npm' }, { id: 'qwencode', command: 'qwen', kind: 'script' }] })",
+      "else if (cmd === 'versions') out({ versions: { claude: { version: '2.1.346', command: 'claude', kind: 'npm' }, qwencode: { version: '0.29.10', command: 'qwen', kind: 'script' } } })",
       "else { console.error(`unexpected ${cmd}`); process.exit(1) }",
     ].join('\n'),
   )
@@ -459,6 +466,7 @@ test('run.mjs 的 --reviewed 在 skipped 轮次推进 reviewedTo', async () => {
             installedVersion: '2.1.346',
             status: 'passed',
             reviewedTo: null,
+            risks: ['旧风险：Windows 路径'],
             pendingVerifications: [],
             pendingRounds: 0,
             fixTaskIds: [],
@@ -482,6 +490,45 @@ test('run.mjs 的 --reviewed 在 skipped 轮次推进 reviewedTo', async () => {
     const next = JSON.parse(await readFile(join(reportDir, 'state.json'), 'utf8'))
     assert.equal(next.engines.claude.reviewedTo, '2.1.346')
     assert.equal(next.engines.claude.status, 'skipped')
+    // 不给 --notes 时，上一实例的风险表不能被清空
+    assert.deepEqual(next.engines.claude.risks, ['旧风险：Windows 路径'])
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
+})
+
+test('run.mjs 的 previousVersion 用实际安装版本，不用 registry 值', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'engine-compat-previous-'))
+  try {
+    const fakeSupport = await writeFakeSupport(dir)
+    const statePath = join(dir, 'state.json')
+    await writeFile(
+      statePath,
+      JSON.stringify({
+        schemaVersion: 2,
+        engines: {
+          qwencode: {
+            version: '0.29.10',
+            installedVersion: '0.30.0',
+            status: 'passed',
+            reviewedTo: '0.30.0',
+            pendingVerifications: [],
+            pendingRounds: 0,
+            fixTaskIds: [],
+          },
+        },
+      }),
+    )
+    const reportDir = join(dir, 'report')
+    const result = runCli(
+      ['--engines=qwencode', `--state=${statePath}`, '--no-install', '--skip-tests', `--report-dir=${reportDir}`],
+      fakeSupport,
+    )
+    // 漂移时不允许跳过，走 probed；报告里的上一版本必须是实际装的 0.30.0
+    assert.equal(result.status, 1, result.stderr)
+    const report = JSON.parse(await readFile(join(reportDir, 'report.json'), 'utf8'))
+    assert.equal(report.engines[0].previousVersion, '0.30.0')
+    assert.match(report.engines[0].skipReason, /上次安装 0\.30\.0/)
   } finally {
     await rm(dir, { recursive: true, force: true })
   }

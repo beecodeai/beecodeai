@@ -361,9 +361,6 @@ async function main() {
       const previous = state.engines?.[engine]
       if (skip === 'ok') {
         const merged = mergeVerification(previous, notes[engine])
-        // 跳过时人工结论仍要生效：--notes 里的 risks 没给就沿用上一实例，
-        // 否则「跳过」会把上一轮的风险表悄悄清空。
-        if (notes[engine]?.risks === undefined) merged.risks = previous?.risks ?? []
         const skipped = {
           engine,
           command: entry.command,
@@ -396,7 +393,7 @@ async function main() {
       return {
         ...withVerification,
         status: engineStatus(withVerification),
-        previousVersion: previous?.version,
+        previousVersion: previous?.installedVersion ?? previous?.version,
       }
     })
 

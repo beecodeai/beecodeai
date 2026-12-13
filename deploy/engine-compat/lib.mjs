@@ -213,12 +213,12 @@ export function isPassing(status) {
  * 把上一实例的人工结论与本轮输入合并。
  *
  * 语义：`--notes` 里明确给出的字段覆盖（空数组 = 清空）；没给就沿用上一实例——
- * 未完成的核实项和未关闭的修复任务不能被自动测试「洗掉」。
+ * 未完成的核实项、未关闭的修复任务和风险表不能被自动测试或「跳过」洗掉。
  */
 export function mergeVerification(previous, note) {
   const pendingVerifications = note?.pendingVerifications ?? previous?.pendingVerifications ?? []
   const fixTaskIds = note?.fixTaskIds ?? previous?.fixTaskIds ?? []
-  const risks = note?.risks ?? []
+  const risks = note?.risks ?? previous?.risks ?? []
   const rounds =
     pendingVerifications.length > 0 ? (previous?.pendingRounds ?? 0) + 1 : 0
   return {
@@ -281,6 +281,20 @@ export function renderMarkdown(report) {
       `| ${cell(record.engine)} | ${cell(record.latestVersion ?? '未知')} | ${cell(record.status)} | ` +
         `${layer(record.unitTests)} | ${layer(record.l2)} | ${layer(record.probe)} | ${cell(note)} |`,
     )
+  }
+  // 风险表是每天要看的决策材料，不能只藏在 report.json / state 里。
+  const riskRows = report.engines.filter(
+    (record) =>
+      (record.risks ?? []).length > 0 || (record.pendingVerifications ?? []).length > 0,
+  )
+  if (riskRows.length > 0) {
+    lines.push('', '### 风险与核实', '', '| 引擎 | 风险 | 未覆盖 |', '|---|---|---|')
+    for (const record of riskRows) {
+      lines.push(
+        `| ${cell(record.engine)} | ${cell((record.risks ?? []).join('；') || '—')} | ` +
+          `${cell((record.pendingVerifications ?? []).join('；') || '—')} |`,
+      )
+    }
   }
   const failures = report.engines.filter((record) => record.status === 'failed')
   const unavailable = report.engines.filter((record) => record.status === 'unavailable')
