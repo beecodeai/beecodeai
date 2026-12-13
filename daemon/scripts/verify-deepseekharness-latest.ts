@@ -92,6 +92,7 @@ try {
       executable,
       nodeExecutable: node.executable,
       carrier,
+      dshVersion,
       ...(toolsMode === undefined ? {} : { toolsMode }),
     })
 

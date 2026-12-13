@@ -6,7 +6,7 @@ import {
   isOpenCodeContentFilterError,
   readMessageId,
 } from '../shared/content-filter'
-import { convertPart } from '../shared/opencode-v1-converter'
+import { convertPart, PartEmissionTracker } from '../shared/opencode-v1-converter'
 import { OpencodeV1UsageTracker } from '../shared/opencode-v1-usage'
 import { describeRuntimeError } from '../shared/runtime-error'
 import { TurnOrientedSession } from '../shared/turn-oriented-session'
@@ -63,8 +63,8 @@ export class MimoRuntimeSession extends TurnOrientedSession {
   private interruptRequested = false
   private messageError: string | null = null
   private receivedPart = false
-  /** 已产出 context_compaction 标记的 compaction part id，避免 upsert 重复。 */
-  private readonly emittedCompactionPartIds = new Set<string>()
+  /** `message.part.updated` 是 upsert 语义：同一个 part 只投影一次 normalized。 */
+  private readonly partEmission = new PartEmissionTracker()
   /** message.updated / session.error 已确认本轮是供应商内容审查。 */
   private contentFilter = false
 
@@ -189,21 +189,13 @@ export class MimoRuntimeSession extends TurnOrientedSession {
       // 有真实产出：此后到达的 idle 属于续跑本身，不再当作陈旧 idle 吞掉。
       this.contentFilterRecovery.clearPending()
       const part = event.properties?.part
-      // CompactionPart 没有终态字段（不像 TextPart 有 time.end），而 message.part.updated
-      // 是 upsert 语义；同一次压缩的 part 被多次更新时只能产一条标记。raw 仍忠实记录。
-      const compactionPartId =
-        part && typeof part === 'object' && (part as { type?: unknown }).type === 'compaction'
-          ? (part as { id?: unknown }).id
-          : undefined
-      if (
-        typeof compactionPartId === 'string' &&
-        this.emittedCompactionPartIds.has(compactionPartId)
-      ) {
+      const messages = convertPart(part).map((message) => toSDKMessage(message))
+      // upsert 语义：同一个 part 重复投递（MiMo 0.1.18 会把同一个 completed 的 tool part
+      // 连投 3 次）只投影一次 normalized；raw 仍全量保留，便于排查引擎原始事件。
+      if (messages.length > 0 && !this.partEmission.claim(part as Record<string, unknown>)) {
         this.pushRaw(event)
         return
       }
-      if (typeof compactionPartId === 'string') this.emittedCompactionPartIds.add(compactionPartId)
-      const messages = convertPart(part).map((message) => toSDKMessage(message))
       this.pushOutput({ raw: event, normalized: messages, rawContentType: 'durable_event' })
       return
     }

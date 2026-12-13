@@ -1003,7 +1003,7 @@ describe('MimoRuntimeSession - content-filter worker terminal', () => {
   })
 })
 
-describe('MimoRuntimeSession - compaction part 去重', () => {
+describe('MimoRuntimeSession - part 去重（upsert 语义）', () => {
   it('同一 compaction part 多次 updated 只产一条 context_compaction，raw 全保留', async () => {
     const { session, stream } = createFixture()
     await session.ready()
@@ -1033,6 +1033,52 @@ describe('MimoRuntimeSession - compaction part 去重', () => {
         (output) => (output.raw as { type?: string })?.type === 'message.part.updated',
       ),
     ).toHaveLength(2)
+
+    await session.close()
+    await done
+  })
+
+  it('同一 completed tool part 连投 3 次只产一组 tool_use/tool_result，raw 全保留', async () => {
+    const { session, stream } = createFixture()
+    await session.ready()
+    const outputs: RuntimeOutput[] = []
+    const done = (async () => {
+      for await (const output of session.messages()) outputs.push(output)
+    })()
+
+    const part = {
+      id: 'part-tool-dup',
+      sessionID: 'ses-current',
+      messageID: 'msg-tool-dup',
+      type: 'tool',
+      callID: 'call-dup-1',
+      tool: 'Read file',
+      state: { status: 'completed', input: { path: 'README.md' }, output: 'contents' },
+    }
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      stream.push({ type: 'message.part.updated', properties: { sessionID: 'ses-current', part } })
+    }
+
+    const blocksOfType = (type: string) =>
+      outputs
+        .flatMap((output) => output.normalized)
+        .flatMap(
+          (message) =>
+            (message as { message?: { content?: Array<{ type?: string }> } }).message?.content ??
+            [],
+        )
+        .filter((block) => block.type === type)
+
+    await vi.waitFor(() => {
+      expect(blocksOfType('tool_use')).toHaveLength(1)
+    })
+    // 每个 tool_use 必须恰好一条成功 tool_result：重复投递会让 L2 的一对一配对直接失败。
+    expect(blocksOfType('tool_result')).toHaveLength(1)
+    expect(
+      outputs.filter(
+        (output) => (output.raw as { type?: string })?.type === 'message.part.updated',
+      ),
+    ).toHaveLength(3)
 
     await session.close()
     await done

@@ -1,5 +1,6 @@
 import { readFile, rm, stat } from 'node:fs/promises'
 import { describe, expect, it, vi } from 'vitest'
+import { usesToolRegistryPlugins } from '../../../src/runtime/deepseekharness/compatibility'
 import {
   buildDeepSeekHarnessPatch,
   isOfficialDeepSeekMessagesBaseURL,
@@ -226,16 +227,52 @@ describe('DeepSeek Harness launch config', () => {
     expect(patch.some((row) => row.id === 'tool-executor-ptc')).toBe(false)
   })
 
+  it('mounts the PTC registry instead of the executor from dsh 0.2.3-alpha.3', () => {
+    for (const version of ['0.2.3-alpha.3', '0.3.0-rc.1', '0.3.0', '1.0.0']) {
+      const patch = build({ dshVersion: version })
+      expect(patch.some((row) => row.id === 'tools')).toBe(false)
+      expect(patch).toEqual(
+        expect.arrayContaining([
+          { id: 'tool-registry-native', disabled: true },
+          { id: 'tool-registry-ptc', disabled: false },
+        ]),
+      )
+      // 旧 id 在新版 base profile 里不存在，下发会被静默忽略——PTC 静默失效。
+      expect(patch.some((row) => row.id === 'tool-executor-ptc')).toBe(false)
+    }
+  })
+
+  it('leaves the default native registry alone from dsh 0.2.3-alpha.3 in native mode', () => {
+    const patch = build({ dshVersion: '0.3.0-rc.1', toolsMode: 'native' })
+    expect(patch.some((row) => row.id === 'tools')).toBe(false)
+    expect(patch.some((row) => row.id === 'tool-registry-native')).toBe(false)
+    expect(patch.some((row) => row.id === 'tool-registry-ptc')).toBe(false)
+  })
+
   it.each([
     ['0.2.0-rc.2', false],
     ['0.2.1-rc.5', false],
     ['0.2.2-alpha.3', true],
     ['0.2.2-rc.1', true],
     ['0.2.2', true],
-    ['0.3.0', true],
+    ['0.2.3-alpha.1', true],
+    ['0.2.3-alpha.2', true],
+    ['0.2.3-alpha.3', false],
+    ['0.3.0', false],
     [undefined, false],
   ])('detects the executor-plugin era for %s', (version, expected) => {
     expect(usesToolExecutorPlugins(version as string | undefined)).toBe(expected)
+  })
+
+  it.each([
+    ['0.2.2-rc.5', false],
+    ['0.2.3-alpha.2', false],
+    ['0.2.3-alpha.3', true],
+    ['0.2.3', true],
+    ['0.3.0-rc.1', true],
+    [undefined, false],
+  ])('detects the registry-plugin era for %s', (version, expected) => {
+    expect(usesToolRegistryPlugins(version as string | undefined)).toBe(expected)
   })
 
   it('selects the official DeepSeek adapter when the base is the official Messages endpoint', () => {
@@ -380,6 +417,40 @@ describe('DeepSeek Harness launch config', () => {
         expect.arrayContaining([
           { id: 'tool-executor-native', disabled: true },
           { id: 'tool-executor-ptc', disabled: false },
+        ]),
+      )
+      await rm(launch.directory, { recursive: true, force: true })
+    } finally {
+      dshVersion.current = '0.2.1-rc.5'
+    }
+  })
+
+  it('materializes the PTC registry instead of tools.mode on 0.3.0', async () => {
+    vi.stubEnv('BEECODEAI_DIR', `/tmp/beecodeai-dsh-ptc-030-${process.pid}-${Date.now()}`)
+    dshVersion.current = '0.3.0-rc.1'
+    try {
+      const launch = await materializeDeepSeekHarnessLaunch({
+        taskId: 45793,
+        sessionId: 9005,
+        workerInstanceId: 'worker-ptc-030',
+        workdir: '/workspace',
+        systemPrompt: 'prompt',
+        providerEnv: {
+          OPENAI_API_KEY: 'secret-canary',
+          OPENAI_BASE_URL: 'https://provider.example/v1',
+          OPENAI_MODEL: 'model-a',
+        },
+        modelApi: 'openai.responses',
+        toolsMode: 'ptc',
+      })
+      const patch = JSON.parse(await readFile(launch.patchPath, 'utf8')) as Array<
+        Record<string, any>
+      >
+      expect(patch.some((row) => row.id === 'tools')).toBe(false)
+      expect(patch).toEqual(
+        expect.arrayContaining([
+          { id: 'tool-registry-native', disabled: true },
+          { id: 'tool-registry-ptc', disabled: false },
         ]),
       )
       await rm(launch.directory, { recursive: true, force: true })

@@ -59,6 +59,11 @@ export interface DeepSeekHarnessAssemblyProbeOptions {
   executable: string
   nodeExecutable: string
   carrier?: DeepSeekHarnessAssemblyCarrier
+  /**
+   * 探针自己装的那份引擎的版本。装了临时 prefix 时必须传，否则 launch patch 会按
+   * 机器上另一份安装的版本选插件 id，测出来的不是这份引擎的行为。
+   */
+  dshVersion?: string
 }
 
 export interface DeepSeekHarnessAssemblyResult {
@@ -256,6 +261,7 @@ export async function probeDeepSeekHarnessAssembly(
       ...(options.reasoningEffort === undefined
         ? {}
         : { reasoningEffort: options.reasoningEffort }),
+      ...(options.dshVersion === undefined ? {} : { dshVersion: options.dshVersion }),
     })
     if (options.officialDeepSeekRoute) {
       const patch = JSON.parse(await readFile(launch.patchPath, 'utf8')) as Array<
