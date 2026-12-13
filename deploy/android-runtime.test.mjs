@@ -17,7 +17,7 @@ function checkApkRuntimeAssets(apkPath) {
   const parsed = JSON.parse(result.stdout)
   return { checked: parsed.checked, missing: parsed.missing }
 }
-import { chmodSync, copyFileSync, cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
+import { chmodSync, copyFileSync, cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import { expandSymlinks } from './android-runtime/pack-bootstrap.mjs'
 import { tmpdir } from 'node:os'
 import { join, relative, sep } from 'node:path'
@@ -697,7 +697,7 @@ test('installBeanshell 装命令：usr/bin/beanshell 可执行，模块落在 us
 	assert.equal(readFileSync(launcher, 'utf8'), readFileSync(source, 'utf8'))
 })
 
-test('verifyRuntime 拦下缺失的迁移目录、可执行位不一致与断链', (t) => {
+test('verifyRuntime 拦下缺失的迁移目录、可执行位不一致与缺少 Pi CLI', (t) => {
 	const missingDrizzle = makeRuntime(t, (root) => {
 		rmSync(join(root, 'server/drizzle'), { recursive: true, force: true })
 	})
@@ -714,12 +714,12 @@ test('verifyRuntime 拦下缺失的迁移目录、可执行位不一致与断链
 		/文件不可执行：usr\/bin\/bun/,
 	)
 
-	const brokenLink = makeRuntime(t, (root) => {
+	const missingPiCli = makeRuntime(t, (root) => {
 		rmSync(join(root, 'pi/node_modules/@earendil-works/pi-coding-agent/dist/bundle/cli.js'))
 	})
 	assert.throws(
-		() => verifyRuntime({ runtimeRoot: brokenLink.runtimeRoot, lock: EMPTY_VISION_LOCK }),
-		/符号链接目标不存在：usr\/bin\/pi/,
+		() => verifyRuntime({ runtimeRoot: missingPiCli.runtimeRoot, lock: EMPTY_VISION_LOCK }),
+		/缺少运行时文件：pi\/node_modules\/@earendil-works\/pi-coding-agent\/dist\/bundle\/cli\.js/,
 	)
 })
 
@@ -801,24 +801,48 @@ test('verifyRuntime 拦下运行树里的断链', (t) => {
 	)
 })
 
-test('verifyRuntime 要求 Pi 入口是软链', (t) => {
-	const { runtimeRoot } = makeRuntime(t, (root) => {
-		rmSync(join(root, 'usr/bin/pi'))
+test('安卓 Pi 入口从运行树选内置 Bun，保持任务目录和参数', (t) => {
+	const root = workspace(t)
+	const runtimeRoot = join(root, 'android runtime')
+	const cli = 'pi/node_modules/@earendil-works/pi-coding-agent/dist/bundle/cli.js'
+	const launcher = join(runtimeRoot, 'usr/bin/pi')
+	write(join(runtimeRoot, cli), '#!/usr/bin/env node\n', 0o755)
+	write(join(runtimeRoot, 'usr/bin/bun'), '#!/bin/sh\nprintf "%s\\n" "$PWD" "$@"\n', 0o755)
+	mkdirSync(join(runtimeRoot, 'usr/etc'))
+	symlinkSync(`../../${cli}`, launcher)
+	const script = fileURLToPath(new URL('../webapp/scripts/install-runtime-extras.mjs', import.meta.url))
+	execFileSync(process.execPath, [script, '--runtime', runtimeRoot])
+	assert.ok(lstatSync(launcher).isFile())
+	assert.equal(statSync(launcher).mode & 0o777, 0o755)
+	assert.match(readFileSync(launcher, 'utf8'), /^#!\/system\/bin\/sh\n/)
+	assert.match(readFileSync(join(runtimeRoot, cli), 'utf8'), /^#!\/usr\/bin\/env node\n/)
+	const result = execFileSync('/bin/sh', [launcher, '--version', 'argument with spaces & symbols'], {
+		cwd: root,
+		encoding: 'utf8',
+		// 不提供 PATH 中的 bun：必须是启动入口的兄弟文件。
+		env: { PATH: '/nonexistent' },
 	})
-	assert.throws(
-		() => verifyRuntime({ runtimeRoot, lock: EMPTY_VISION_LOCK }),
-		/usr\/bin\/pi 不是软链/,
-	)
+	const [cwd, run, config, envFile, install, entry, ...args] = result.trimEnd().split('\n')
+	assert.equal(realpathSync(cwd), realpathSync(root))
+	assert.deepEqual([run, config, envFile, install], ['run', '--config=/dev/null', '--no-env-file', '--no-install'])
+	assert.equal(realpathSync(entry), realpathSync(join(runtimeRoot, cli)))
+	assert.deepEqual(args, ['--version', 'argument with spaces & symbols'])
 })
 
-test('verifyRuntime 要求 Pi 入口软链指向 cli.js', (t) => {
-	const { runtimeRoot } = makeRuntime(t, (root) => {
-		rmSync(join(root, 'usr/bin/pi'))
-		symlinkSync('../bin/node', join(root, 'usr/bin/pi'))
-	})
+test('verifyRuntime 拒绝旧的 Pi 软链和不可执行的入口', (t) => {
+	const { runtimeRoot } = makeRuntime(t)
+	const launcher = join(runtimeRoot, 'usr/bin/pi')
+	rmSync(launcher)
+	symlinkSync('../../pi/node_modules/@earendil-works/pi-coding-agent/dist/bundle/cli.js', launcher)
 	assert.throws(
 		() => verifyRuntime({ runtimeRoot, lock: EMPTY_VISION_LOCK }),
-		/Pi 入口软链没有指向 cli\.js/,
+		/Pi 入口不是可执行文件/,
+	)
+	rmSync(launcher)
+	write(launcher, '#!/system/bin/sh\n', 0o644)
+	assert.throws(
+		() => verifyRuntime({ runtimeRoot, lock: EMPTY_VISION_LOCK }),
+		/Pi 入口不是可执行文件/,
 	)
 })
 
@@ -991,10 +1015,10 @@ function makeRuntime(t, mutate) {
 	write(join(runtimeRoot, 'skills/android-dev/scripts/build-capacitor-apk.sh'), '#!/system/bin/sh\n', 0o755)
 	write(join(runtimeRoot, 'skills/rust-dev/SKILL.md'), '---\nname: rust-dev\n---\n')
 	write(join(runtimeRoot, 'skills/go-dev/SKILL.md'), '---\nname: go-dev\n---\n')
+	write(join(runtimeRoot, 'usr/bin/pi'), '#!/system/bin/sh\n', 0o755)
 	// 运行树里的链接就是真链：安装器不再从清单重建。
 	for (const [link, target] of [
 		['usr/bin/bunx', 'bun'],
-		['usr/bin/pi', '../../pi/node_modules/@earendil-works/pi-coding-agent/dist/bundle/cli.js'],
 		['usr/bin/python3', 'python3.14'],
 		['usr/bin/env', 'coreutils'],
 		['usr/bin/npm', '../lib/node_modules/npm/bin/npm-cli.js'],

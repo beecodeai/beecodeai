@@ -34,6 +34,7 @@ const REQUIRED_EXECUTABLES = [
 
 /** 必须存在、但不需要可执行位的运行时文件（搜索/Bun/宿主都是共享库，由受管进程 System.load）。 */
 const REQUIRED_RUNTIME_FILES = [
+	'pi/node_modules/@earendil-works/pi-coding-agent/dist/bundle/cli.js',
 	'usr/lib/libmeilisearch.so',
 	'usr/lib/libbun.so',
 	'usr/lib/libbunhost.so',
@@ -127,24 +128,10 @@ export function verifyRuntime({ runtimeRoot, lock }) {
 		problems.push('usr/bin/env 不可执行')
 	}
 
-	// Pi 入口是运行树里的软链，必须解析到 Pi 自带的 cli.js。
-	const piPath = join(runtimeRoot, 'usr/bin/pi')
-	const piInfo = lstatSync(piPath, { throwIfNoEntry: false })
-	if (!piInfo || !piInfo.isSymbolicLink()) {
-		problems.push('usr/bin/pi 不是软链（Pi 入口必须是软链）')
-	} else {
-		const piTarget = readlinkSync(piPath)
-		const piResolved = resolve(dirname(piPath), piTarget)
-		let canonical = null
-		try {
-			canonical = realpathSync(piResolved)
-		} catch {
-			canonical = null
-		}
-		if (!existsSync(piResolved)) problems.push(`Pi 入口软链目标不存在：usr/bin/pi -> ${piTarget}`)
-		else if (!canonical || !canonical.endsWith('/dist/bundle/cli.js')) {
-			problems.push(`Pi 入口软链没有指向 cli.js：usr/bin/pi -> ${piTarget}`)
-		}
+	// 内置 Pi 必须是可执行的启动脚本，不能退回指向 Node CLI 的旧软链。
+	const piInfo = lstatSync(join(runtimeRoot, 'usr/bin/pi'), { throwIfNoEntry: false })
+	if (!piInfo?.isFile() || (piInfo.mode & 0o111) === 0) {
+		problems.push('usr/bin/pi：Pi 入口不是可执行文件')
 	}
 
 	// 兼容层：proot + loader、最小 glibc 运行库、补丁版 termux-exec、linux-run。
