@@ -134,7 +134,7 @@ describe('pi bash background extension source', () => {
 })
 
 describe('pi bash background extension shell configuration', () => {
-  it('uses settings shellPath / shellCommandPrefix and keeps the Android user PREFIX', async () => {
+  it('uses settings shellPath / shellCommandPrefix and passes the engine env through', async () => {
     const piCli = spawnSync('which', ['pi'], { encoding: 'utf8' }).stdout.trim()
     expect(piCli).not.toBe('')
     const piPackageRoot = dirname(dirname(dirname(realpathSync(piCli))))
@@ -150,16 +150,25 @@ describe('pi bash background extension shell configuration', () => {
     const shellPath = join(tempRoot, 'fake-shell.sh')
     const shellScript = [
       '#!/bin/sh',
-      'printf \'%s\\n---\\n\' "$PREFIX" "$2" > "' + marker + '"',
+      'printf \'%s\\n---\\n%s\\n---\\n%s\\n---\\n\' "$PREFIX" "$BEE_AGENT_SHELL" "$2" > "' +
+        marker +
+        '"',
       'exec /bin/sh "$@"',
       '',
     ].join('\n')
     writeFileSync(shellPath, shellScript)
     chmodSync(shellPath, 0o755)
 
-    const userPrefix = join(tempRoot, 'user-prefix')
+    // 产品里引擎进程 env 由 withAgentShellPrefix 给出（PREFIX=用户前缀 + BEE_AGENT_SHELL=1），
+    // 扩展只透传 SDK 给的 env；保留用户 PREFIX 由兼容层按标记决定（bee-prefix.c 的 keepPrefix），
+    // 这里用不同的 PREFIX 值证明扩展自己不改写。
+    const corePrefix = join(tempRoot, 'core-prefix')
     const previousUserPrefix = process.env.BEE_TERMUX_USER_PREFIX
-    process.env.BEE_TERMUX_USER_PREFIX = userPrefix
+    const previousPrefix = process.env.PREFIX
+    const previousAgentShell = process.env.BEE_AGENT_SHELL
+    process.env.BEE_TERMUX_USER_PREFIX = join(tempRoot, 'user-prefix')
+    process.env.PREFIX = corePrefix
+    process.env.BEE_AGENT_SHELL = '1'
 
     type BashDefinition = {
       execute: (
@@ -190,13 +199,20 @@ describe('pi bash background extension shell configuration', () => {
       expect(result.content[0].text).toContain('from-prefix')
       expect(result.content[0].text).toContain('from-command')
 
-      const [recordedPrefix, recordedCommand] = readFileSync(marker, 'utf8').split('\n---\n')
-      expect(recordedPrefix).toBe(userPrefix)
+      const [recordedPrefix, recordedMarker, recordedCommand] = readFileSync(marker, 'utf8').split(
+        '\n---\n',
+      )
+      expect(recordedPrefix).toBe(corePrefix)
+      expect(recordedMarker).toBe('1')
       expect(recordedCommand).toContain('echo from-prefix')
       expect(recordedCommand).toContain('echo from-command')
     } finally {
       if (previousUserPrefix === undefined) delete process.env.BEE_TERMUX_USER_PREFIX
       else process.env.BEE_TERMUX_USER_PREFIX = previousUserPrefix
+      if (previousPrefix === undefined) delete process.env.PREFIX
+      else process.env.PREFIX = previousPrefix
+      if (previousAgentShell === undefined) delete process.env.BEE_AGENT_SHELL
+      else process.env.BEE_AGENT_SHELL = previousAgentShell
     }
   }, 30_000)
 })

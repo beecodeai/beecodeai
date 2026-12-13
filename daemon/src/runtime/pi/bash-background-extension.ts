@@ -58,18 +58,6 @@ function formatDuration(seconds) {
 }
 
 /**
- * 安卓：Agent 的 shell 是随包运行时 bash；兼容层只在 spawn env 的 PREFIX 等于
- * BEE_TERMUX_USER_PREFIX 时才保留调用方的 PREFIX（beeExecNativePreservePrefix 的
- * keepPrefix 分支）。Pi 进程的 PREFIX 是核心前缀，不显式覆盖会让 Agent 里的 $PREFIX
- * 变成核心前缀，违背 README「Agent 命令环境里 PREFIX 是用户前缀」的契约。
- */
-function withUserCommandPrefix(env) {
-  const userPrefix = env?.BEE_TERMUX_USER_PREFIX
-  if (!userPrefix) return env
-  return { ...env, PREFIX: userPrefix }
-}
-
-/**
  * pi 内置 bash 工具用 settingsManager 归一化后的 shellPath；SDK 没导出 normalizePath，
  * 这里只处理能确定的绝对路径与 ~，拿不准时交回默认解析（与替换前的行为一致）。
  */
@@ -169,7 +157,7 @@ export default function (pi) {
           const stdinMode = shell.commandTransport === 'stdin'
           const child = spawn(shell.shell, stdinMode ? shell.args : [...shell.args, command], {
             cwd,
-            env: withUserCommandPrefix(env),
+            env,
             detached: true,
             windowsHide: true,
             stdio: [stdinMode ? 'pipe' : 'ignore', 'pipe', 'pipe'],

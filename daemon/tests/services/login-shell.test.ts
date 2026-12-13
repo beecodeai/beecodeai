@@ -136,6 +136,7 @@ describe('buildLoginSeed', () => {
         npm_config_registry: 'https://registry.npmmirror.com',
         PIP_INDEX_URL: 'https://mirrors.aliyun.com/pypi/simple/',
         TERMUX_PKG_NO_MIRROR_SELECT: '1',
+        BEE_AGENT_SHELL: '1',
         HTTPS_PROXY: 'http://daemon-proxy',
       },
     })
@@ -152,8 +153,10 @@ describe('buildLoginSeed', () => {
       PIP_INDEX_URL: 'https://mirrors.aliyun.com/pypi/simple/',
       TERMUX_PKG_NO_MIRROR_SELECT: '1',
     })
-    // 名单外的 daemon 变量仍然不进会话环境。
+    // 名单外的 daemon 变量仍然不进会话环境；BEE_AGENT_SHELL 是引擎进程的标记，
+    // 进了登录 seed 会让内部 rc 的 shell 也拿用户前缀。
     expect(seed.HTTPS_PROXY).toBeUndefined()
+    expect(seed.BEE_AGENT_SHELL).toBeUndefined()
   })
 
   it('OPENSSL_CONF 只对 Android 透传，其它平台保持原白名单', () => {

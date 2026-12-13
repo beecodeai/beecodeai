@@ -69,6 +69,29 @@ export function withLoopbackNoProxy(env: Record<string, string>): Record<string,
   }
 }
 
+/**
+ * 交给引擎进程的会话环境：Android 上把 `PREFIX` 指向用户前缀，并标记这是 Agent 的 shell 环境。
+ *
+ * Agent 的 shell 由引擎进程派生，引擎进程的 `PREFIX` 就是 Agent 看到的 `$PREFIX`。
+ * Worker 自己是随包核心程序，exec 时兼容层按目标把 `PREFIX` 改回核心，所以引擎默认拿到
+ * 核心前缀——Agent 写 `$PREFIX/bin/...` 会落进升级时整棵替换的核心运行时。
+ *
+ * 外部引擎（glibc 等）的 proot 原样透传 env，`PREFIX` 这一项就够。node 脚本引擎（Pi/DSH 等）
+ * exec 链落在核心 node，`PREFIX` 会被改回核心，所以还要 `BEE_AGENT_SHELL=1`：它派生 Agent
+ * shell 时，兼容层见到标记才把 PREFIX 保留成用户前缀（bee-prefix.c 的 keepPrefix 分支）。
+ *
+ * 这里只改「交给引擎的那份」：Worker 自身 `process.env` 保持核心（引擎发现依赖它）。
+ * 登录/采集环境走 login-shell 的键白名单，不带这个标记，内部 rc 仍用核心前缀。
+ */
+export function withAgentShellPrefix(
+  env: Record<string, string>,
+  platform: NodeJS.Platform = process.platform,
+  userPrefix: string | undefined = env.BEE_TERMUX_USER_PREFIX,
+): Record<string, string> {
+  if (platform !== 'android' || !userPrefix) return env
+  return { ...env, PREFIX: userPrefix, BEE_AGENT_SHELL: '1' }
+}
+
 export function installSessionEnvironment(
   target: NodeJS.ProcessEnv,
   sessionEnv: Readonly<Record<string, string>>,

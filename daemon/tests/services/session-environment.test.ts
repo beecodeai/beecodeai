@@ -4,6 +4,7 @@ import {
   buildSessionEnvironment,
   installSessionEnvironment,
   sessionLeadingBinDir,
+  withAgentShellPrefix,
 } from '../../src/services/session-environment'
 import { taskSessionWrappersDir } from '../../src/services/task-paths'
 
@@ -99,5 +100,33 @@ describe('installSessionEnvironment', () => {
     installSessionEnvironment(target, { KEEP: 'new', ADDED: 'yes' })
 
     expect(target).toEqual({ KEEP: 'new', ADDED: 'yes' })
+  })
+})
+
+describe('withAgentShellPrefix', () => {
+  const env = {
+    HOME: '/data/home',
+    PREFIX: '/data/files/runtime/usr',
+    BEE_TERMUX_USER_PREFIX: '/data/files/data/termux/rootfs/data/data/com.termux/files/usr',
+    npm_config_globalconfig: '/data/files/runtime/usr/etc/npmrc',
+  }
+
+  it('points the engine PREFIX at the user prefix and marks the Agent shell on Android', () => {
+    // 标记给兼容层看：node 脚本引擎（Pi/DSH 等）自身是核心目标，exec 时 PREFIX 会被改回核心，
+    // 只有带标记的 Agent shell 才保留用户前缀。
+    expect(withAgentShellPrefix(env, 'android')).toEqual({
+      ...env,
+      PREFIX: env.BEE_TERMUX_USER_PREFIX,
+      BEE_AGENT_SHELL: '1',
+    })
+  })
+
+  it('leaves other platforms untouched', () => {
+    expect(withAgentShellPrefix(env, 'linux')).toBe(env)
+  })
+
+  it('leaves Android without a user prefix untouched', () => {
+    const coreOnly = { HOME: '/data/home', PREFIX: '/data/files/runtime/usr' }
+    expect(withAgentShellPrefix(coreOnly, 'android')).toBe(coreOnly)
   })
 })
