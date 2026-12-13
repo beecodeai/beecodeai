@@ -1,6 +1,7 @@
 import { mkdir, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { CACHE_DIR, execFileAsync } from './exec-utils'
+import { buildForeignCommandInvocation, coreutilPath } from './login-shell'
 
 let cowSupported: boolean | null = null
 
@@ -42,7 +43,12 @@ export async function detectCoWSupport(): Promise<boolean> {
   const copyFile = `${testFile}.copy`
   try {
     await writeFile(testFile, 'beecodeai-cow-probe\n')
-    await execFileAsync('cp', ['--reflink=always', testFile, copyFile])
+    const invocation = buildForeignCommandInvocation(process.platform, coreutilPath('cp'), [
+      '--reflink=always',
+      testFile,
+      copyFile,
+    ])
+    await execFileAsync(invocation.executable, invocation.args)
     cowSupported = true
   } catch {
     cowSupported = false

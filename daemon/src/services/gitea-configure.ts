@@ -8,7 +8,7 @@ import { getBeecodeaiDir } from '../env-config'
 import { RpcError } from '../rpc'
 import { readGlobalGitConfig as gitConfigGet } from './git-identity'
 import { resolveHomeDir } from './home-dir'
-import { getLoginEnvironment, productBinDir } from './login-shell'
+import { buildForeignCommandInvocation, getLoginEnvironment, productBinDir } from './login-shell'
 import { resolveRealBin } from './real-bin'
 import {
   isTeaTargetSupported,
@@ -300,7 +300,8 @@ async function runCommand(
   cwd: string,
   timeoutMs = COMMAND_TIMEOUT_MS,
 ): Promise<{ stdout: string; stderr: string }> {
-  return (await execFileAsync(executable, args, {
+  const invocation = buildForeignCommandInvocation(process.platform, executable, args, env)
+  return (await execFileAsync(invocation.executable, invocation.args, {
     env,
     cwd,
     timeout: timeoutMs > 0 ? timeoutMs : 1,

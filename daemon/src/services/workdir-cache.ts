@@ -5,7 +5,12 @@ import { isDevEnv } from '../env-config'
 import { type DiskCapacity, getDiskCapacityService } from '../resources/disk-capacity'
 import { detectCoWSupport } from './cow-support'
 import { CACHE_DIR, execFileAsync } from './exec-utils'
-import { getRepoLoginEnvironment, runLoginShellCommand } from './login-shell'
+import {
+  buildForeignCommandInvocation,
+  coreutilPath,
+  getRepoLoginEnvironment,
+  runLoginShellCommand,
+} from './login-shell'
 import {
   loadWorkdirCacheConfigFromSource,
   resolveEntryPath,
@@ -86,7 +91,12 @@ export async function copyTree(
 ): Promise<void> {
   await rm(dst, { recursive: true, force: true })
   await mkdir(dirname(dst), { recursive: true })
-  await execute('cp', copyTreeArgs(process.platform, src, dst))
+  const invocation = buildForeignCommandInvocation(
+    process.platform,
+    coreutilPath('cp'),
+    copyTreeArgs(process.platform, src, dst),
+  )
+  await execute(invocation.executable, invocation.args)
 }
 
 /** 解析 du -s -k 的输出：GNU 与 BSD 的 -k 都是 1024-byte blocks，×1024 得字节。 */
@@ -107,7 +117,12 @@ export function parseAllocatedBytes(stdout: string): number {
 async function allocatedBytes(paths: string[]): Promise<number> {
   if (paths.length === 0) return 0
   // -B1 是 GNU 专有语义；BSD du 会接受 -B 但静默按 512-byte blocks 输出。
-  const { stdout } = await execFileAsync('du', ['-s', '-k', ...paths])
+  const invocation = buildForeignCommandInvocation(process.platform, coreutilPath('du'), [
+    '-s',
+    '-k',
+    ...paths,
+  ])
+  const { stdout } = await execFileAsync(invocation.executable, invocation.args)
   return parseAllocatedBytes(stdout)
 }
 

@@ -2,7 +2,7 @@ import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 import { getBeecodeaiDir } from '../env-config'
 import { resolveHomeDir } from './home-dir'
-import { getLoginEnvironment } from './login-shell'
+import { buildForeignCommandInvocation, getLoginEnvironment } from './login-shell'
 
 const execFileAsync = promisify(execFile)
 
@@ -31,7 +31,8 @@ async function runGit(
   cwd: string,
   timeoutMs: number,
 ): Promise<{ stdout: string; stderr: string }> {
-  return (await execFileAsync('git', args, {
+  const invocation = buildForeignCommandInvocation(process.platform, 'git', args, env)
+  return (await execFileAsync(invocation.executable, invocation.args, {
     env,
     cwd,
     timeout: timeoutMs > 0 ? timeoutMs : 1,

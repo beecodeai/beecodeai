@@ -3,8 +3,8 @@ import { homedir } from 'node:os'
 import { posix, win32 } from 'node:path'
 import { getBeecodeaiDir } from '../env-config'
 import {
+  buildForeignCommandInvocation,
   LoginShellCommandError,
-  resolveLoginShellExecutable,
   runLoginShellProcess,
 } from '../services/login-shell'
 
@@ -126,14 +126,13 @@ interface ResolveExternalProductOptions {
 }
 
 /**
- * 按平台拼出真正要 spawn 的 invocation：Windows 用 ComSpec 启动 .cmd/.bat shim，Android 走登录
- * shell 的 exec 入口，其余平台直接 exec 目标。
+ * 按平台拼出真正要 spawn 的 invocation：Windows 用 ComSpec 启动 .cmd/.bat shim，Android 交给
+ * 兼容层的显式入口 `linux-run`，其余平台直接 exec 目标。
  *
- * Android 上 daemon 跑在 ART 受管进程里（libbun 内嵌），兼容层的预载库只在该进程「被 exec 启动」
- * 时由 linker 加载；daemon 自己发起的 exec 是裸系统调用，兼容层没法分发——glibc 程序会
- * `ENOENT`（缺 PT_INTERP）。所以外部产品一律交给登录 shell 去 exec：shell 是带预载库启动的
- * 新进程，它 exec 目标时兼容层正常分发（glibc/musl 动态程序进 proot、`#!/usr/bin/env` 脚本
- * 改写解释器、Android 原生程序原样执行）。桌面端没有兼容层，直接 exec。
+ * Android 上 daemon 跑在 ART 受管进程里（libbun 内嵌），进程自身不加载兼容层的预载库；
+ * 它发起的 exec 是裸系统调用，不会按程序类型分发——glibc 程序 `ENOENT`（缺 PT_INTERP）、
+ * 静态 Go 读不到 resolv.conf、`#!/usr/bin/env` 脚本找不到解释器。`linux-run` 自己判定目标
+ * 类型并决定原生 execv 还是进 proot，不依赖调用方环境里有没有预载库。
  *
  * 这里只拼 invocation、不关心命令做什么：版本探测与登录探测共用同一个入口，不按引擎写分支。
  */
@@ -144,12 +143,8 @@ export function buildExternalProductSpawnInvocation(
   env: Readonly<Record<string, string | undefined>> = process.env,
 ): { executable: string; args: string[] } {
   if (platform === 'win32') return buildExternalProductInvocation(executable, [...args], env)
-  if (platform !== 'android') return { executable, args: [...args] }
-  return {
-    executable: resolveLoginShellExecutable(platform, env),
-    // `exec "$@"` 让 shell 直接换成目标程序：参数按 argv 传递，不拼字符串、不需要转义。
-    args: ['-c', 'exec "$@"', 'beecodeai-external-product', executable, ...args],
-  }
+  // Android 走兼容层的显式入口；与 daemon 其它外部命令共用同一份构建器。
+  return buildForeignCommandInvocation(platform, executable, args, env)
 }
 
 /**

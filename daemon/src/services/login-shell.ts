@@ -285,6 +285,21 @@ export async function runLoginShellCommand(options: {
   })
 }
 
+/**
+ * 核心运行时前缀：daemon 自己就在 `<prefix>/bin/bun` 下。
+ *
+ * 调用方传进来的 env 可能只是登录种子（没有 PREFIX），所以优先读 daemon 进程环境，
+ * 再退到 bun 自身位置推导出的 runtime 根。
+ */
+export function resolveCorePrefix(
+  source: Readonly<Record<string, string | undefined>> = process.env,
+  execPath: string = process.execPath,
+): string | undefined {
+  const fromEnv = process.env.PREFIX || source.PREFIX
+  if (fromEnv) return fromEnv
+  return execPath.startsWith('/') ? dirname(dirname(execPath)) : undefined
+}
+
 export function resolveLoginShellExecutable(
   platform: NodeJS.Platform,
   source: NodeJS.ProcessEnv,
@@ -292,16 +307,52 @@ export function resolveLoginShellExecutable(
   if (platform === 'darwin') return '/bin/zsh'
   if (platform === 'win32') return source.ComSpec || process.env.ComSpec || 'cmd.exe'
   if (platform === 'android') {
-    // 调用方传进来的 env 可能只是登录种子（没有 PREFIX），所以优先读 daemon 进程环境，
-    // 再退到 bun 自身位置推导出的 runtime 根。
-    const prefix =
-      process.env.PREFIX ||
-      source.PREFIX ||
-      (process.execPath.startsWith('/') ? dirname(dirname(process.execPath)) : '')
+    const prefix = resolveCorePrefix(source)
     if (prefix) return `${prefix}/bin/bash`
     return '/system/bin/sh'
   }
   return source.SHELL || '/bin/bash'
+}
+
+/**
+ * 外部程序的统一入口：Android 上交给兼容层的显式分发入口 `linux-run`，其它平台直接执行。
+ *
+ * 接入器跑在 App 进程里（libbun 内嵌），进程自身不加载兼容层的预载库，它发起的 exec 是裸
+ * 系统调用、不会按程序类型分发：静态 Go 读不到 resolv.conf、用户前缀的 bionic 程序 CANNOT LINK、
+ * `#!/usr/bin/env` 脚本直接 ENOENT。`linux-run` 自己判定目标类型（原生 / 用户前缀 / 外部 Linux /
+ * 脚本 shebang），再决定原生 execv 还是进 proot——不依赖调用方环境里有没有预载库。
+ */
+export function buildForeignCommandInvocation(
+  platform: NodeJS.Platform,
+  executable: string,
+  args: readonly string[],
+  env: Readonly<Record<string, string | undefined>> = process.env,
+): { executable: string; args: string[] } {
+  // 桌面端没有兼容层，直接执行目标（零行为变化）。
+  if (platform !== 'android') return { executable, args: [...args] }
+  const prefix = resolveCorePrefix(env)
+  if (!prefix) return { executable, args: [...args] }
+  return {
+    executable: `${prefix}/bin/linux-run`,
+    // `--` 让目标命令自己以 `-` 开头时也不会被当成入口选项。
+    args: ['--', executable, ...args],
+  }
+}
+
+/**
+ * 产品自带 coreutils 的绝对路径。
+ *
+ * 接入器的 PATH 只有系统目录（用户 pkg 前缀存在时还可能排在前面），裸调 `cp`/`du` 要么
+ * 找不到、要么命中用户前缀里 RUNPATH 写死假前缀的二进制（CANNOT LINK）。CoW 探测与 workdir
+ * 缓存是产品内部实现，固定用随包 coreutils；桌面端不变。
+ */
+export function coreutilPath(
+  name: string,
+  env: Readonly<Record<string, string | undefined>> = process.env,
+): string {
+  if (process.platform !== 'android') return name
+  const prefix = resolveCorePrefix(env)
+  return prefix ? `${prefix}/bin/${name}` : name
 }
 
 export interface LoginShellCommandOutput {
@@ -693,8 +744,15 @@ export function runLoginShellProcess(
         // child_process.spawn() 会同步抛错；这里转成 LoginShellCommandError，
         // 避免原始错误绕过下面的 error/close 分类。
         let child: ChildProcess
+        // Android 上交给兼容层的显式入口：接入器进程自身不带预载库，直接 exec 目标不会分发。
+        const invocation = buildForeignCommandInvocation(
+          process.platform,
+          options.executable,
+          options.args ?? [],
+          runtimeEnv,
+        )
         try {
-          child = spawn(options.executable, options.args ?? [], {
+          child = spawn(invocation.executable, invocation.args, {
             cwd: options.cwd,
             env: runtimeEnv,
             stdio: [

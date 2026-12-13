@@ -80,9 +80,14 @@ bootstrap 文件名按 Termux 官方 release tag 派生（`bootstrap-aarch64-<�
 
 Gitea CLI `tea` 不内置（45252）：与桌面端一致，在「配置 Gitea 身份」时由 daemon 从
 `dl.gitea.com` 下载官方 `linux-arm64` 制品到 `~/.local/bin/tea`。官方是关闭 CGO 的静态 Go
-程序、不是 PIE，由兼容层交给 proot + 最小运行库执行，daemon 的 `execFile` 校验、登录
-和 `tea repos list` 都能跑通（45252 真机实测）。首次配置需要网络；完全离线时按桌面端的
+程序、不是 PIE，由兼容层交给 proot + 最小运行库执行。首次配置需要网络；完全离线时按桌面端的
 做法手工安装。
+
+daemon 侧起 `tea`（以及任何外部程序）**必须经 `linux-run` 入口**（45778）：45630 之后 daemon
+跑在 App 进程里（libbun 内嵌），进程自身不加载预载库，它发起的 exec 是裸系统调用、不会按程序
+类型分发——静态 Go 能跑起来但读不到 `/etc/resolv.conf`，`tea login add` 会退到本机 53 端口。
+45252 当年「daemon `execFile` 校验、登录和 `tea repos list` 都能跑通」是接入器还是独立子进程
+（带预载库）时的结论，不能当永久前提。
 
 > 文件名必须与清单里的 `path` 最后一段一致（例如 `termux-licenses_2.2_all.deb`，
 > 不是 `termux-licenses.deb`）。移动云盘不收 ASCII 冒号，deb 文件名里的 epoch 冒号写成
@@ -384,11 +389,14 @@ spawn 动态子进程——Codex 自带的 `rg` 是 glibc 动态的，只按静�
 `libandroid-support.so` 找不到」就是缺这条兜底，**不是 bash 不能绑**。
 `#!/bin/sh` 仍可（guest 的 `/bin/sh` 存在）。
 显式入口是 `linux-run`（例如没有 preload 的调用方），退出码 126 = 无法启动，127 = 找不到命令。
+它自己判定目标类型，**脚本类目标（`#!/usr/bin/env`、`#!/bin/bash`、假前缀 shebang）与预载入口
+走同一套改写**，所以调用方不需要自己判断该不该包一层，也不依赖环境里有没有 `LD_PRELOAD`。
 
-（44754 补测）daemon/bun 的 `execFileSync`、`$PREFIX/bin/bash`、`$PREFIX/bin/node` 起外来
-ELF 都会经过 preload 的 exec 拦截（真机 exit 0）；只有用 `/system/bin/sh` 直接 exec 外来
-程序才会报 `No such file or directory`（exit 126），原因未证实（可能是 bionic 忽略
-`/system` 程序的 `LD_PRELOAD`）。所以兼容层当前不需要补 `posix_spawn` 钩子。
+（45778 更正 44754 补测）44754 当时「daemon/bun 的 `execFileSync` 起外来 ELF 都经过 preload
+拦截」成立的前提是接入器还是独立子进程、进程本身带预载库。45630 之后接入器跑在 App 进程里，
+**它自身不加载预载库**，第一层 exec 不会被拦截：静态 Go 拿不到 DNS、用户前缀的 bionic 程序
+`CANNOT LINK`、`#!/usr/bin/env` 脚本 `ENOENT`。daemon 侧起外部程序统一交给 `linux-run`，
+不要直接 `execFile`/`spawn` 目标。
 
 ### 假路径软链（`/data/data/com.termux/...` 开头）
 

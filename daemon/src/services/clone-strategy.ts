@@ -11,6 +11,7 @@ import { detectCoWSupport } from './cow-support'
 import { execFileAsync, validateGitUrl, WORKDIR_CLONE_TIMEOUT_MS } from './exec-utils'
 import { ensureRepoCached, withRepoLock } from './git-cache'
 import { runGitCommand } from './git-command'
+import { buildForeignCommandInvocation, coreutilPath } from './login-shell'
 import { hydrateWorkdirCache, prepareWorkdirCache } from './workdir-cache'
 
 function isErrnoException(e: unknown): e is NodeJS.ErrnoException {
@@ -55,7 +56,12 @@ export function cowCloneArgs(
 async function cloneWithCoW(cachePath: string, tmpWorkdir: string): Promise<boolean> {
   try {
     await cleanupDir(tmpWorkdir)
-    await execFileAsync('cp', cowCloneArgs(process.platform, cachePath, tmpWorkdir))
+    const invocation = buildForeignCommandInvocation(
+      process.platform,
+      coreutilPath('cp'),
+      cowCloneArgs(process.platform, cachePath, tmpWorkdir),
+    )
+    await execFileAsync(invocation.executable, invocation.args)
     return true
   } catch {
     console.error('[clone-strategy] CoW clone failed')
