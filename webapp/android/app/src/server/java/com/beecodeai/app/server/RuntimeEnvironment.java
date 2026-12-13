@@ -106,6 +106,10 @@ final class RuntimeEnvironment {
      * #!/usr/bin/env node。运行时自带的 termux-exec 会拦截 execve 改写 shebang，
      * 只在被执行的程序位于 App 数据目录时生效；因此只给 daemon 及其子进程注入，
      * Database / Server / Meilisearch 不注入，避免影响常驻服务。
+     *
+     * <p>注入后 daemon 及其子进程里的 /usr/bin/* 会被改写到随包前缀（例如 /usr/bin/ps 是运行时
+     * 自带的 procps）。adb shell / run-as 没有这些预载库，看不到 /usr/bin 下的程序，不代表接入器
+     * 运行时也没有——判断某个 Linux 工具在接入器里能不能用，要在 daemon 或 worker 进程里复现。
      */
     static void applyAgentExecShim(Map<String, String> env, File root, File dataRoot) {
         String prefix = new File(root, "usr").getAbsolutePath();
