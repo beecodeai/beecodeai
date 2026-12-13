@@ -157,19 +157,23 @@ test('@phase1 Same-origin fallback and Setup create the Computer install identit
   expect(installResponse.status()).toBe(200)
   const installed = InstallConfigResultSchema.parse(await installResponse.json())
   expect(installed.computerId).toBe(created.computerId)
-  expect(installed.serverUrl).toBe(serverUrl)
   expect(installed.expiresAt).toBeGreaterThan(Date.now())
-  const install = parseDaemonInstallConfig(installed.daemonInstallConfig)
+  // 安装方式按地址一份；取与本次环境地址匹配的那一项（默认项是第一项）。
+  const option =
+    installed.installOptions.find((item) => item.serverUrl === serverUrl) ??
+    installed.installOptions[0]
+  expect(option.serverUrl).toBe(serverUrl)
+  const install = parseDaemonInstallConfig(option.daemonInstallConfig)
   expect(install.serverUrl).toBe(serverUrl)
   expect(install.computerId).toBe(created.computerId)
 
-  // 安装面板：有 Server 制品时渲染一行命令，制品缺失时给出明确空态
+  // 安装面板：有 Server 制品时渲染一行命令；制品缺失时给配置码粘贴入口。
   await expect(
     page
       .getByRole('button', { name: '复制命令' })
-      .or(page.getByText(/暂无可用的安装包|服务端尚未完成配置/)),
+      .or(page.getByRole('button', { name: '复制配置码' })),
   ).toBeVisible()
-  expect(installed.daemonInstallConfig).not.toMatch(/--listen-port|--data-dir/)
+  expect(option.daemonInstallConfig).not.toMatch(/--listen-port|--data-dir/)
 
   process.stdout.write(
     `ST5_COMPUTER_CREATED ${JSON.stringify({ computerId: created.computerId })}\n`,

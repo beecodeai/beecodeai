@@ -11,6 +11,12 @@ const install = {
   enrollmentCode: 'AB7KM3Q9X2P4',
 }
 const daemonInstallConfig = `beecodeai_${Buffer.from(JSON.stringify(install)).toString('base64url')}`
+const installConfig = {
+  computerId: install.computerId,
+  expiresAt: 1_800_000_000_000,
+  buildId: null,
+  installOptions: [{ serverUrl: install.serverUrl, daemonInstallConfig, installCommand: null }],
+}
 
 test('parses the canonical daemon install config', () => {
   assert.deepEqual(parseDaemonInstallConfig(daemonInstallConfig), install)
@@ -19,7 +25,7 @@ test('parses the canonical daemon install config', () => {
 test('enrolls through the product endpoint without exposing credentials in errors', async () => {
   let request
   const result = await enrollComputerForAcceptance({
-    installConfig: { ...install, daemonInstallConfig },
+    installConfig,
     fetchImpl: async (url, init) => {
       request = { url: String(url), init }
       return Response.json({ computerToken: `42.${'x'.repeat(43)}` })
@@ -39,7 +45,7 @@ test('enrolls through the product endpoint without exposing credentials in error
   // 旧三字段响应不再被接受。
   await assert.rejects(
     enrollComputerForAcceptance({
-      installConfig: { ...install, daemonInstallConfig },
+      installConfig,
       fetchImpl: async () =>
         Response.json({
           computerId: install.computerId,
@@ -53,7 +59,7 @@ test('enrolls through the product endpoint without exposing credentials in error
   // token 必须内嵌同一个 computerId。
   await assert.rejects(
     enrollComputerForAcceptance({
-      installConfig: { ...install, daemonInstallConfig },
+      installConfig,
       fetchImpl: async () => Response.json({ computerToken: `43.${'x'.repeat(43)}` }),
     }),
     /invalid final Computer config/,
@@ -61,7 +67,7 @@ test('enrolls through the product endpoint without exposing credentials in error
 
   await assert.rejects(
     enrollComputerForAcceptance({
-      installConfig: { ...install, daemonInstallConfig },
+      installConfig,
       fetchImpl: async () =>
         Response.json(
           { code: 'EnrollmentCodeInvalid', message: 'Enrollment code is invalid' },
@@ -77,7 +83,7 @@ test('enrolls through the product endpoint without exposing credentials in error
 
   await assert.rejects(
     enrollComputerForAcceptance({
-      installConfig: { ...install, daemonInstallConfig },
+      installConfig,
       fetchImpl: async () =>
         Response.json(
           { code: 'EnrollmentCodeExpired', message: 'Enrollment code expired' },
@@ -93,7 +99,7 @@ test('enrolls through the product endpoint without exposing credentials in error
 
   await assert.rejects(
     enrollComputerForAcceptance({
-      installConfig: { ...install, daemonInstallConfig },
+      installConfig,
       fetchImpl: async () =>
         Response.json({ code: 'EnrollmentCodeExpired', message: 'Enrollment code expired' }),
     }),
