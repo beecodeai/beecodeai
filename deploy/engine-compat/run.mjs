@@ -146,6 +146,22 @@ async function runUnitTests(engine) {
   }
 }
 
+/**
+ * 读 L2 的结构化报告：stdout 里只有 markdown 路径，JSON 在同目录。
+ *
+ * 读不到/不是 JSON 时返回 undefined，调用方按「没有报告」用退出码兜底；
+ * 不能把 markdown 当 JSON 解析，也不能猜字段。
+ */
+export async function readL2Report(stdout) {
+  const jsonPath = l2JsonReportPath(stdout)
+  if (!jsonPath) return undefined
+  try {
+    return JSON.parse(await readFile(jsonPath, 'utf8'))
+  } catch {
+    return undefined
+  }
+}
+
 /** 安装与 L2 串行：两者都会写隔离前缀（daemon 发现引擎缺失时会自己装）。 */
 let heavyChain = Promise.resolve()
 function withHeavyLock(work) {
@@ -180,15 +196,7 @@ async function runL2(engine, options, commands) {
   // 真实报告是文件：CLI 只打印 `Report: <markdown>`，stdout 末尾没有 JSON。
   // 机器要读的是同目录的 report.json，不是 markdown。
   const reportPath = /^Report: (.+)$/m.exec(result.stdout)?.[1]?.trim()
-  const jsonPath = l2JsonReportPath(result.stdout)
-  let report
-  if (jsonPath) {
-    try {
-      report = JSON.parse(await readFile(jsonPath, 'utf8'))
-    } catch {
-      report = undefined
-    }
-  }
+  const report = await readL2Report(result.stdout)
   // 退出码 3 = 环境不可用/输入无效（setup 阶段就失败），不是引擎不兼容。
   const status =
     report?.status ?? (result.code === 0 ? 'passed' : result.code === 3 ? 'unavailable' : 'failed')

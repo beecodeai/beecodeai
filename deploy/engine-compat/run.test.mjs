@@ -20,6 +20,7 @@ import {
   versionMismatchReason,
 } from './lib.mjs'
 import { isolationEnv, resolveInstalledBinary } from './proc.mjs'
+import { readL2Report } from './run.mjs'
 
 // 用 Bun 跑：Node 会把自己的 --env-file 当成入口参数吃掉（Node 26 实测）。
 const script = join(fileURLToPath(new URL('.', import.meta.url)), 'run.mjs')
@@ -225,8 +226,11 @@ test('l2JsonReportPath 从 Report: 的 markdown 路径读同目录 JSON，并比
     // CLI 只打印 markdown 路径，解析器必须换成同目录的 report.json
     const stdout = `some noise\nReport: ${markdown}\n`
     assert.equal(l2JsonReportPath(stdout), json)
-    const report = JSON.parse(await readFile(l2JsonReportPath(stdout), 'utf8'))
+    // 走生产代码里的同一个函数：Report: → report.json → JSON.parse
+    const report = await readL2Report(stdout)
     assert.equal(report.target.runtimeVersion, '1.2.3')
+    // 没有 Report: 行就返回 undefined，不能把 markdown 当 JSON
+    assert.equal(await readL2Report('noise only'), undefined)
     assert.equal(versionMismatchReason('1.2.3', '1.2.3'), undefined)
     assert.match(
       versionMismatchReason('1.2.3', '1.2.4'),
