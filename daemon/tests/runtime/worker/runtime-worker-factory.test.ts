@@ -421,7 +421,7 @@ describe('abortable Worker startup', () => {
       await vi.waitFor(() => expect(startCalled).toBe(true))
       abort.abort()
 
-      // 不等到 45s/165s：abort 立即让 startup 失败并终止 worker。
+      // 不等到 90s/210s：abort 立即让 startup 失败并终止 worker。
       await expect(pending).rejects.toMatchObject({ name: 'AbortError' })
       expect(workerMocks.unregister).toHaveBeenCalled()
     } finally {
