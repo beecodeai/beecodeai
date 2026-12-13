@@ -69,8 +69,6 @@ final class AdbController {
     static final long WATCHDOG_DISCONNECTED_MS = 30_000L;
     static final long WATCHDOG_OFF_MS = 60_000L;
     static final int MAX_CANDIDATES = 4;
-    /** 第一次认证失败后的重试间隔：够 adb server 起完，又不用等看护的 30 秒节拍。 */
-    static final long AUTH_RETRY_MS = 8_000L;
     static final int MAX_FOLLOW_UP = 2;
 
     private static AdbController instance;

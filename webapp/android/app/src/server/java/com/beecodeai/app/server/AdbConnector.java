@@ -65,7 +65,6 @@ final class AdbConnector {
             long generation = owner.candidateGeneration.get();
             long deadline = System.currentTimeMillis() + 8000L;
             boolean authFailure = false;
-            boolean retryAfterAuthFailure = false;
             boolean wasNeedsPair = AdbController.STATE_NEEDS_PAIR.equals(AdbController.state);
             try {
                 long now = System.currentTimeMillis();
@@ -108,6 +107,11 @@ final class AdbConnector {
                     }
                 }
                 if (owner.disabled || !runtimeActive()) return;
+                if (!candidates.isEmpty() && tried == 0) {
+                    // 候选都在 3 秒去抖窗口内：这一轮没真正尝试，不记失败轮次也不改状态。
+                    // 否则空轮会把上一轮的 AUTH 失败清零，「连接中」被降级成未连接。
+                    return;
+                }
                 owner.authFailures = authFailure ? owner.authFailures + 1 : 0;
                 if (!owner.pairingCandidates.isEmpty()) {
                     // 配对弹窗还在：这个状态对用户最可操作，先不要被上一次认证失败覆盖。
@@ -118,12 +122,11 @@ final class AdbConnector {
                     owner.lastError = "配对已失效，重新配对后才能操作这台手机。";
                     owner.controlLog.write("needs_pair after " + owner.authFailures + " auth rounds");
                 } else if (authFailure) {
-                    // adb server 冷启动后的第一次握手会假失败：8 秒后再试一轮，别急着让用户去重新配对，
-                    // 也别让他盯着「连接中」等满 30 秒的看护节拍。
-                    owner.setState(AdbController.STATE_SEARCHING, "auth retry");
+                    // adb server 冷启动后的第一次握手会假失败：先保持「连接中」，下一轮看护节拍
+                    // （30 秒）再试；连续两轮都失败才判配对失效（needsPairing）。
+                    owner.setState(AdbController.STATE_SEARCHING, "auth failure, wait watchdog");
                     owner.lastError = "";
-                    owner.controlLog.write("auth retry round " + owner.authFailures);
-                    retryAfterAuthFailure = true;
+                    owner.controlLog.write("auth failure round " + owner.authFailures);
                 } else {
                     owner.setState(AdbController.STATE_DISCONNECTED, "no candidate connected");
                     owner.lastError = "没找到无线调试端口。正在自动重试；一直连不上可以重新配对。";
@@ -136,11 +139,6 @@ final class AdbConnector {
             } finally {
                 owner.busy = false;
                 syncTarget();
-                if (retryAfterAuthFailure) {
-                    retryAfterAuthFailure = false;
-                    // adb server 冷启动后的第一次握手假失败：8 秒后再试，别等满 30 秒的看护节拍。
-                    wakeAfter(AdbController.AUTH_RETRY_MS);
-                }
                 if (owner.candidateGeneration.get() != generation && followUps < AdbController.MAX_FOLLOW_UP) {
                     connectCycle(false, followUps + 1);
                 }
