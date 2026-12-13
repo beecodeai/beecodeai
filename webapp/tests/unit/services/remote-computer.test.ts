@@ -112,7 +112,15 @@ describe('connectRemoteComputer', () => {
   it('creates 本机 · hostname, installs the config and saves it', async () => {
     const computer = mocks.client!.computer
     computer.create.mockResolvedValue({ computerId: 12 })
-    computer.installConfig.mockResolvedValue({ daemonInstallConfig: 'beecodeai_code' })
+    computer.installConfig.mockResolvedValue({
+      installOptions: [
+        {
+          serverUrl: 'http://server.test:9630',
+          daemonInstallConfig: 'beecodeai_code',
+          installCommand: null,
+        },
+      ],
+    })
     mocks.status.mockResolvedValueOnce(localStatus).mockResolvedValueOnce(healthyStatus)
 
     await expect(
@@ -146,7 +154,11 @@ describe('connectRemoteComputer', () => {
     const computer = mocks.client!.computer
     mocks.deviceName.mockResolvedValue('')
     computer.create.mockResolvedValue({ computerId: 12 })
-    computer.installConfig.mockResolvedValue({ daemonInstallConfig: 'code' })
+    computer.installConfig.mockResolvedValue({
+      installOptions: [
+        { serverUrl: 'http://server.test:9630', daemonInstallConfig: 'code', installCommand: null },
+      ],
+    })
     mocks.status.mockResolvedValueOnce(localStatus).mockResolvedValueOnce(healthyStatus)
 
     await connectRemoteComputer({ serverUrl: 'http://192.168.1.20:9630', user })
@@ -193,7 +205,11 @@ describe('connectRemoteComputer', () => {
     const computer = mocks.client!.computer
     computer.create.mockRejectedValue(sdkError('Timeout', 'timeout', 504))
     computer.list.mockResolvedValue([computerRow])
-    computer.installConfig.mockResolvedValue({ daemonInstallConfig: 'code' })
+    computer.installConfig.mockResolvedValue({
+      installOptions: [
+        { serverUrl: 'http://server.test:9630', daemonInstallConfig: 'code', installCommand: null },
+      ],
+    })
     mocks.status.mockResolvedValueOnce(localStatus).mockResolvedValueOnce(healthyStatus)
 
     await expect(
@@ -242,7 +258,11 @@ describe('connectRemoteComputer', () => {
   it('does not claim the config was written when saveConfig fails', async () => {
     const computer = mocks.client!.computer
     computer.create.mockResolvedValue({ computerId: 12 })
-    computer.installConfig.mockResolvedValue({ daemonInstallConfig: 'code' })
+    computer.installConfig.mockResolvedValue({
+      installOptions: [
+        { serverUrl: 'http://server.test:9630', daemonInstallConfig: 'code', installCommand: null },
+      ],
+    })
     mocks.saveConfig.mockRejectedValue(new Error('connection refused'))
     mocks.status.mockResolvedValueOnce(localStatus)
 
@@ -261,7 +281,11 @@ describe('connectRemoteComputer', () => {
   it('reports start failure after the config was written', async () => {
     const computer = mocks.client!.computer
     computer.create.mockResolvedValue({ computerId: 12 })
-    computer.installConfig.mockResolvedValue({ daemonInstallConfig: 'code' })
+    computer.installConfig.mockResolvedValue({
+      installOptions: [
+        { serverUrl: 'http://server.test:9630', daemonInstallConfig: 'code', installCommand: null },
+      ],
+    })
     mocks.status.mockResolvedValueOnce(localStatus).mockResolvedValueOnce(unhealthyStatus)
     mocks.startDaemon.mockRejectedValue(new Error('start failed'))
 
@@ -279,7 +303,11 @@ describe('connectRemoteComputer', () => {
 
   it('reuses the provided id on retry instead of creating a new computer', async () => {
     const computer = mocks.client!.computer
-    computer.installConfig.mockResolvedValue({ daemonInstallConfig: 'code' })
+    computer.installConfig.mockResolvedValue({
+      installOptions: [
+        { serverUrl: 'http://server.test:9630', daemonInstallConfig: 'code', installCommand: null },
+      ],
+    })
     mocks.status.mockResolvedValueOnce(localStatus).mockResolvedValueOnce(healthyStatus)
 
     await connectRemoteComputer({

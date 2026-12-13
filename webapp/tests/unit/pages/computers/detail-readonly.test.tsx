@@ -136,11 +136,15 @@ describe('电脑详情页安装区与只读账号', () => {
     })
     api.installConfig.mockResolvedValue({
       computerId: 1,
-      serverUrl: 'http://browser.test:9630',
-      daemonInstallConfig: 'beecodeai_x',
       expiresAt: Date.now() + 86_400_000,
       buildId: BUILD,
-      installCommand: { posix: 'posix-command', windows: 'windows-command' },
+      installOptions: [
+        {
+          serverUrl: 'http://browser.test:9630',
+          daemonInstallConfig: 'beecodeai_x',
+          installCommand: { posix: 'posix-command', windows: 'windows-command' },
+        },
+      ],
     })
   })
 

@@ -60,8 +60,12 @@ it('creates named product objects with Server-generated numeric IDs', async () =
   expect((await rpc('computer/installConfig', { id: 1 })).body).toMatchObject({
     computerId: 1,
     // 测试监听地址是回环：安装命令改用部署配置的 daemon 地址（这里未配 internalUrl，等于 publicUrl）。
-    serverUrl: 'https://center.example.test',
-    daemonInstallConfig: expect.stringMatching(/^beecodeai_/),
+    installOptions: [
+      {
+        serverUrl: 'https://center.example.test',
+        daemonInstallConfig: expect.stringMatching(/^beecodeai_/),
+      },
+    ],
   })
 
   const provider = await rpc('modelProvider/create', {

@@ -85,15 +85,15 @@ describe('computer/installConfig authorization', () => {
     expect(byOwner.response.status).toBe(200)
     expect(byOwner.body).toMatchObject({
       computerId,
-      daemonInstallConfig: expect.stringMatching(/^beecodeai_/),
+      installOptions: [{ daemonInstallConfig: expect.stringMatching(/^beecodeai_/) }],
     })
 
     const bySuperadmin = await rpc('computer/installConfig', { id: computerId }, superadminToken)
     expect(bySuperadmin.response.status).toBe(200)
     // TTL 内复用同一注册码：owner 与超管拿到同一个 code。
-    expect(decodeInstallConfig(bySuperadmin.body.daemonInstallConfig).enrollmentCode).toBe(
-      decodeInstallConfig(byOwner.body.daemonInstallConfig).enrollmentCode,
-    )
+    expect(
+      decodeInstallConfig(bySuperadmin.body.installOptions[0].daemonInstallConfig).enrollmentCode,
+    ).toBe(decodeInstallConfig(byOwner.body.installOptions[0].daemonInstallConfig).enrollmentCode)
   })
 
   it('returns 404 for a missing computer and never leaks a deleted computer to a non-owner', async () => {
@@ -119,7 +119,7 @@ describe('computer/installConfig authorization', () => {
     const created = await rpc('computer/create', { name: 'Prepare laptop' }, ownerToken)
     const computerId = created.body.computerId as number
     const installed = await rpc('computer/installConfig', { id: computerId }, ownerToken)
-    const original = String(installed.body.daemonInstallConfig)
+    const original = String(installed.body.installOptions[0].daemonInstallConfig)
 
     const response = await fetch(`${base}/api/daemon/computer/prepareInstallConfig`, {
       method: 'POST',
@@ -169,7 +169,7 @@ describe('computer/installConfig authorization', () => {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({
-        code: installed.body.daemonInstallConfig,
+        code: installed.body.installOptions[0].daemonInstallConfig,
         serverUrl: 'http://evil.example.test:9630',
       }),
     })
@@ -181,7 +181,7 @@ describe('computer/installConfig authorization', () => {
     const created = await rpc('computer/create', { name: 'Enroll laptop' }, ownerToken)
     const computerId = created.body.computerId as number
     const installed = await rpc('computer/installConfig', { id: computerId }, ownerToken)
-    const config = decodeInstallConfig(installed.body.daemonInstallConfig)
+    const config = decodeInstallConfig(installed.body.installOptions[0].daemonInstallConfig)
 
     const response = await fetch(`${base}/api/daemon/computer/enroll`, {
       method: 'POST',

@@ -117,7 +117,7 @@ describe.sequential('audit device & agent end-to-end', () => {
   async function installCode(computerId: number): Promise<string> {
     const result = await post('computer/installConfig', { id: computerId }, { token: humanToken })
     expect(result.status).toBe(200)
-    const encoded = result.body.daemonInstallConfig as string
+    const encoded = result.body.installOptions[0].daemonInstallConfig as string
     const decoded = JSON.parse(
       Buffer.from(encoded.replace('beecodeai_', ''), 'base64url').toString('utf8'),
     ) as { enrollmentCode: string }

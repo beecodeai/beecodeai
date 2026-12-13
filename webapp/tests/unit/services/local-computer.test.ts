@@ -66,7 +66,15 @@ describe('ensureLocalComputerAccess', () => {
     mocks.startDaemon.mockResolvedValue('ok')
     mocks.getComputer.mockResolvedValue({ id: 3 })
     mocks.listComputers.mockResolvedValue([{ id: 3 }])
-    mocks.installConfig.mockResolvedValue({ daemonInstallConfig: 'beecodeai_cfg' })
+    mocks.installConfig.mockResolvedValue({
+      installOptions: [
+        {
+          serverUrl: 'http://server.test:9630',
+          daemonInstallConfig: 'beecodeai_cfg',
+          installCommand: null,
+        },
+      ],
+    })
   })
 
   it('does not provision a computer for a remote server', async () => {
@@ -185,7 +193,15 @@ describe('ensureLocalComputerAccess', () => {
       daemon: { state: 'unconfigured', computerId: null, serverUrl: null },
     })
     mocks.listComputers.mockResolvedValue([{ id: 7 }])
-    mocks.installConfig.mockResolvedValue({ daemonInstallConfig: 'beecodeai_cfg' })
+    mocks.installConfig.mockResolvedValue({
+      installOptions: [
+        {
+          serverUrl: 'http://server.test:9630',
+          daemonInstallConfig: 'beecodeai_cfg',
+          installCommand: null,
+        },
+      ],
+    })
 
     await ensureLocalComputerAccess('http://127.0.0.1:9630')
 

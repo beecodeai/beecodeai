@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { buildApp } from '../../src/app-builder.js'
 import { computerTokenHash } from '../../src/computer-token.js'
+import { decodeDaemonInstallConfig } from '../../src/daemon-install-config.js'
 import type { ServerDatabase } from '../../src/db/database.js'
 import { createServerDependencies, type ServerDependencies } from '../../src/dependencies.js'
 import { toNodeHandler } from '../../src/http-bridge.js'
@@ -512,16 +513,22 @@ describe('central business HTTP API', () => {
     expect(installed.response.status).toBe(200)
     expect(installed.body).toEqual({
       computerId: body.computerId,
-      // 测试请求来自 127.0.0.1（本机地址）：安装命令不能写它，改用部署配置的 daemon 地址。
-      serverUrl: 'http://server.tailnet.test:9630',
       expiresAt: expect.any(Number),
-      daemonInstallConfig: expect.stringMatching(/^beecodeai_[A-Za-z0-9_-]+$/),
       buildId: null,
-      installCommand: null,
+      installOptions: [
+        {
+          // 测试请求来自 127.0.0.1（本机地址）：安装命令不能写它，改用部署配置的 daemon 地址。
+          serverUrl: 'http://server.tailnet.test:9630',
+          daemonInstallConfig: expect.stringMatching(/^beecodeai_[A-Za-z0-9_-]+$/),
+          installCommand: null,
+        },
+      ],
     })
-    const payload = String(installed.body.daemonInstallConfig).slice('beecodeai_'.length)
+    const payload = String(installed.body.installOptions[0].daemonInstallConfig).slice(
+      'beecodeai_'.length,
+    )
     expect(JSON.parse(Buffer.from(payload, 'base64url').toString('utf8'))).toEqual({
-      serverUrl: installed.body.serverUrl,
+      serverUrl: installed.body.installOptions[0].serverUrl,
       computerId: installed.body.computerId,
       enrollmentCode: expect.stringMatching(/^[A-Za-z0-9_-]{12}$/),
     })
@@ -545,11 +552,49 @@ describe('central business HTTP API', () => {
       id: created.body.computerId,
     })
     expect(installed.status).toBe(200)
-    expect(installed.body.serverUrl).toBe('http://203.0.113.9:9630')
-    const payload = String(installed.body.daemonInstallConfig).slice('beecodeai_'.length)
+    expect(installed.body.installOptions[0].serverUrl).toBe('http://203.0.113.9:9630')
+    const payload = String(installed.body.installOptions[0].daemonInstallConfig).slice(
+      'beecodeai_'.length,
+    )
     expect(JSON.parse(Buffer.from(payload, 'base64url').toString('utf8'))).toMatchObject({
       serverUrl: 'http://203.0.113.9:9630',
     })
+  })
+
+  it('lists every configured address, default first, with one config code per address', async () => {
+    const created = await rpc('computer/create', { name: 'Multi address' })
+    const configured = [
+      'http://192.168.1.20:9630',
+      'http://100.64.0.10:9630',
+      // 与默认项重复：只留一项。
+      'http://server.tailnet.test:9630',
+    ]
+    ;(deps as { publicUrls: string[] }).publicUrls = configured
+    const installed = await rpc('computer/installConfig', { id: created.body.computerId })
+    expect(installed.response.status).toBe(200)
+
+    const options = installed.body.installOptions as Array<{
+      serverUrl: string
+      daemonInstallConfig: string
+      installCommand: { posix: string; windows: string } | null
+    }>
+    expect(options.map((option) => option.serverUrl)).toEqual([
+      'http://server.tailnet.test:9630',
+      'http://192.168.1.20:9630',
+      'http://100.64.0.10:9630',
+    ])
+
+    const codes = options.map((option) => {
+      const decoded = decodeDaemonInstallConfig(option.daemonInstallConfig)
+      expect(decoded).toMatchObject({
+        serverUrl: option.serverUrl,
+        computerId: created.body.computerId,
+        enrollmentCode: expect.stringMatching(/^[A-Za-z0-9_-]{12}$/),
+      })
+      return decoded?.enrollmentCode
+    })
+    // 同一个注册码，只换地址。
+    expect(new Set(codes).size).toBe(1)
   })
 
   it('returns an install command when artifact and deployment exist', async () => {
@@ -568,11 +613,14 @@ describe('central business HTTP API', () => {
     })
     expect(installed.response.status).toBe(200)
     expect(installed.body.buildId).toBe(buildId)
-    expect(installed.body.installCommand).toEqual({
+    expect(installed.body.installOptions[0].installCommand).toEqual({
       posix: expect.stringContaining('http://server.tailnet.test:9630/install.sh'),
       windows: expect.stringContaining('http://server.tailnet.test:9630/install.ps1'),
     })
-    const command = installed.body.installCommand as { posix: string; windows: string }
+    const command = installed.body.installOptions[0].installCommand as {
+      posix: string
+      windows: string
+    }
     expect(command.posix).toContain("--config 'beecodeai_")
     expect(command.posix).not.toContain('--deployment')
     expect(command.posix).not.toContain('--build')
@@ -584,7 +632,9 @@ describe('central business HTTP API', () => {
     const computerId = (await rpc('computer/create', { name: 'Expired enrollment' })).body
       .computerId as number
     const installed = await rpc('computer/installConfig', { id: computerId })
-    const encoded = String(installed.body.daemonInstallConfig).slice('beecodeai_'.length)
+    const encoded = String(installed.body.installOptions[0].daemonInstallConfig).slice(
+      'beecodeai_'.length,
+    )
     const config = JSON.parse(Buffer.from(encoded, 'base64url').toString('utf8')) as {
       enrollmentCode: string
     }
@@ -612,7 +662,9 @@ describe('central business HTTP API', () => {
     const computerId = (await rpc('computer/create', { name: 'Token identity' })).body
       .computerId as number
     const installed = await rpc('computer/installConfig', { id: computerId })
-    const encoded = String(installed.body.daemonInstallConfig).slice('beecodeai_'.length)
+    const encoded = String(installed.body.installOptions[0].daemonInstallConfig).slice(
+      'beecodeai_'.length,
+    )
     const config = JSON.parse(Buffer.from(encoded, 'base64url').toString('utf8')) as {
       enrollmentCode: string
     }
@@ -646,7 +698,9 @@ describe('central business HTTP API', () => {
       computerId,
     ])
     const reinstalled = await rpc('computer/installConfig', { id: computerId })
-    const reencoded = String(reinstalled.body.daemonInstallConfig).slice('beecodeai_'.length)
+    const reencoded = String(reinstalled.body.installOptions[0].daemonInstallConfig).slice(
+      'beecodeai_'.length,
+    )
     const reconfig = JSON.parse(Buffer.from(reencoded, 'base64url').toString('utf8')) as {
       enrollmentCode: string
     }
@@ -668,7 +722,9 @@ describe('central business HTTP API', () => {
     const computerId = (await rpc('computer/create', { name: 'Deleted enrollment' })).body
       .computerId as number
     const installed = await rpc('computer/installConfig', { id: computerId })
-    const encoded = String(installed.body.daemonInstallConfig).slice('beecodeai_'.length)
+    const encoded = String(installed.body.installOptions[0].daemonInstallConfig).slice(
+      'beecodeai_'.length,
+    )
     const config = JSON.parse(Buffer.from(encoded, 'base64url').toString('utf8')) as {
       enrollmentCode: string
     }

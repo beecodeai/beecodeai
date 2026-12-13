@@ -1778,20 +1778,24 @@ const server = http
       const id = String(params.id ?? 1)
       const base = `http://${req.headers.host || `${host}:${port}`}`
       const enrollmentCode = 'EnrollCode01'
+      const buildId = '20260816051456-6a335a4155d9'
       const daemonInstallConfig = `beecodeai_${Buffer.from(
         JSON.stringify({ serverUrl: base, computerId: Number(id), enrollmentCode }),
       ).toString('base64url')}`
-      const buildId = '20260816051456-6a335a4155d9'
       return send(res, 200, {
         computerId: Number(id),
-        serverUrl: base,
-        daemonInstallConfig,
         expiresAt: Date.now() + 86_400_000,
         buildId,
-        installCommand: {
-          posix: `curl -fsSL '${base}/install.sh' -o /tmp/beecodeai.sh && bash /tmp/beecodeai.sh --config '${daemonInstallConfig}'`,
-          windows: `iwr '${base}/install.ps1' -OutFile $env:TEMP\\beecodeai-install.ps1 -UseBasicParsing; if ($?) { powershell -NoProfile -ExecutionPolicy Bypass -File $env:TEMP\\beecodeai-install.ps1 -Config '${daemonInstallConfig}' } else { throw '下载安装脚本失败' }`,
-        },
+        installOptions: [
+          {
+            serverUrl: base,
+            daemonInstallConfig,
+            installCommand: {
+              posix: `curl -fsSL '${base}/install.sh' -o /tmp/beecodeai.sh && bash /tmp/beecodeai.sh --config '${daemonInstallConfig}'`,
+              windows: `iwr '${base}/install.ps1' -OutFile $env:TEMP\\beecodeai-install.ps1 -UseBasicParsing; if ($?) { powershell -NoProfile -ExecutionPolicy Bypass -File $env:TEMP\\beecodeai-install.ps1 -Config '${daemonInstallConfig}' } else { throw '下载安装脚本失败' }`,
+            },
+          },
+        ],
       })
     }
     if (req.url === '/api/computer/get') {

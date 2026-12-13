@@ -56,7 +56,7 @@ Daemon listener 缺省只绑 `127.0.0.1`（IPv4 loopback），不监听非 loopb
 - Agent 会话内的 `beecodeai` 由 Daemon 自动注入、指向本部署二进制，Agent 侧无需配置。
 - 升级/卸载只影响本部署：只操作本部署的服务定义、二进制与数据根，不触碰其他部署。
 
-Server 的 `computer/installConfig` 返回 `serverUrl`、`computerId` 和 `daemonInstallConfig`。安装入口统一只接收 `daemonInstallConfig`（格式为 `beecodeai_<无填充 Base64URL JSON>`），不分别传 Server URL 和 Computer ID。完整安装配置包含 24 小时有效的短期安装授权，在有效期内可重复 enrollment；每次 enrollment 都会签发新 Token，旧 Token 立即失效、旧隧道断开，因此必须按敏感凭据处理：不要写入日志、公共工单、聊天记录或长期保留的 Shell history；安装和失败重试期间只在受控位置临时保存，安装成功或决定放弃且不再重试后立即清理。`serverUrl` 和 `computerId` 本身不是秘密。安装配置过期后失效，Computer 删除后也立即失效；不要修改、拆分或重新编码。更新后等待注册完成，再通过 Server 的 `computer/status` 检查在线状态和当前 Build ID；不要手填会随重启变化的 instanceId，也不要直调内部 Daemon health 作为常规验收命令。
+Server 的 `computer/installConfig` 返回 `computerId` 和 `installOptions`；每项是一个可用地址（`serverUrl`）与它的 `daemonInstallConfig`，第一项是默认项。安装入口统一只接收 `daemonInstallConfig`（格式为 `beecodeai_<无填充 Base64URL JSON>`），不分别传 Server URL 和 Computer ID。完整安装配置包含 24 小时有效的短期安装授权，在有效期内可重复 enrollment；每次 enrollment 都会签发新 Token，旧 Token 立即失效、旧隧道断开，因此必须按敏感凭据处理：不要写入日志、公共工单、聊天记录或长期保留的 Shell history；安装和失败重试期间只在受控位置临时保存，安装成功或决定放弃且不再重试后立即清理。`serverUrl` 和 `computerId` 本身不是秘密。安装配置过期后失效，Computer 删除后也立即失效；不要修改、拆分或重新编码。更新后等待注册完成，再通过 Server 的 `computer/status` 检查在线状态和当前 Build ID；不要手填会随重启变化的 instanceId，也不要直调内部 Daemon health 作为常规验收命令。
 
 ## 平台安装与启动
 

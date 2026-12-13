@@ -15,6 +15,7 @@ import { GiteaSyncWorker } from './gitea-sync-worker.js'
 import { GlobalEventPublisher } from './global-events.js'
 import { HumanAuthService } from './human-auth.js'
 import { HumanSessionRevocations } from './human-session-revocations.js'
+import { parsePublicUrls } from './install-addresses.js'
 import { OidcService } from './oidc/oidc-service.js'
 import { Scheduler } from './scheduler.js'
 import { resolveRebuildBatchLimits } from './search/search-rebuild.js'
@@ -39,6 +40,8 @@ export const SEARCH_REQUEST_TIMEOUT_MS = 30_000
 export interface ServerDependencyOptions {
   publicUrl?: string
   internalUrl?: string
+  /** 部署配置的可选访问地址；缺省读 BEECODEAI_SERVER_PUBLIC_URLS。 */
+  publicUrls?: string[]
   attachmentDir?: string
   daemonTimeoutMs?: number
   retryBaseMs?: number
@@ -73,6 +76,7 @@ export interface ServerDependencies {
   readonly db: ServerDatabase
   readonly publicUrl: string
   readonly internalUrl: string
+  readonly publicUrls: string[]
   readonly attachmentDir: string
   readonly daemonClient: DaemonClient
   readonly daemonTunnel: DaemonTunnelRegistry
@@ -119,6 +123,7 @@ export function createServerDependencies(
   ).replace(/\/+$/, '')
   if (!internalUrl || !/^https?:\/\//.test(internalUrl))
     throw new Error('BEECODEAI_SERVER_INTERNAL_URL must be an HTTP(S) URL')
+  const publicUrls = options.publicUrls ?? parsePublicUrls(process.env.BEECODEAI_SERVER_PUBLIC_URLS)
   const attachmentDir = options.attachmentDir ?? join(process.cwd(), 'data', 'attachments')
   mkdirSync(attachmentDir, { recursive: true })
   const secretBox = options.secretBox ?? createSecretBox()
@@ -207,6 +212,7 @@ export function createServerDependencies(
     db,
     publicUrl,
     internalUrl,
+    publicUrls,
     attachmentDir,
     daemonClient,
     daemonTunnel,

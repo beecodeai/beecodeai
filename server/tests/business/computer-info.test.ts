@@ -45,7 +45,7 @@ async function enrollComputer(name: string): Promise<{ computerId: number; token
   const created = await rpc('computer/create', { name }, humanHeaders(ownerToken))
   const computerId = created.body.computerId as number
   const config = await rpc('computer/installConfig', { id: computerId }, humanHeaders(ownerToken))
-  const decoded = decodeInstallConfig(config.body.daemonInstallConfig)
+  const decoded = decodeInstallConfig(config.body.installOptions[0].daemonInstallConfig)
   const enrolled = await rpc(
     'daemon/computer/enroll',
     { computerId },

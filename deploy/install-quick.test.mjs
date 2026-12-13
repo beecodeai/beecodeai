@@ -746,6 +746,8 @@ test("成功安装：13 个开始字段、127.0.0.1 自检、写入 INSTALLED_BU
 		assert.match(compose, /postgres-data:\/var\/lib\/postgresql\s*$/m);
 		assert.doesNotMatch(compose, /\/var\/lib\/postgresql\/data/);
 		assert.doesNotMatch(compose, /PGDATA:/);
+		// 没写 PUBLIC_URLS 时不产生该键（空值会覆盖 --only-server 的 server.env）。
+		assert.doesNotMatch(compose, /BEECODEAI_SERVER_PUBLIC_URLS/);
 		assert.ok(body.diskFreeGb > 0);
 		assert.equal(body.publicUrlSource, "cloud-metadata");
 		const ends = endBodies(env);
@@ -792,6 +794,32 @@ test("成功安装：13 个开始字段、127.0.0.1 自检、写入 INSTALLED_BU
 			[],
 			"容器健康时不能删除",
 		);
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+});
+
+test("PUBLIC_URLS 原样写进 compose；没有这个键时与今天一致", { skip: process.platform !== "linux" }, async () => {
+	const dir = makeDir();
+	try {
+		const env = makeEnv(dir);
+		seedEnv(env, [
+			"DEPLOYMENT=prod",
+			"PORT=9630",
+			"PUBLIC_URL=http://203.0.113.10:9630",
+			"PUBLIC_URL_AUTO=0",
+			"PUBLIC_URL_SOURCE=explicit",
+			"PUBLIC_URLS=http://192.168.1.20:9630,http://100.64.0.10:9630",
+		]);
+		const result = await runInstaller(env, []);
+		assert.equal(result.code, 0, result.stderr);
+		const compose = readFileSync(join(deploymentDir(env, "prod"), "compose.yaml"), "utf8");
+		assert.match(
+			compose,
+			/BEECODEAI_SERVER_PUBLIC_URLS: http:\/\/192\.168\.1\.20:9630,http:\/\/100\.64\.0\.10:9630/,
+		);
+		// 重跑安装器时用户手工加的键要保留。
+		assert.equal(readEnvFile(env).PUBLIC_URLS, "http://192.168.1.20:9630,http://100.64.0.10:9630");
 	} finally {
 		rmSync(dir, { recursive: true, force: true });
 	}

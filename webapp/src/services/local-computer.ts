@@ -179,6 +179,6 @@ export async function ensureLocalComputerAccess(serverUrl: string): Promise<void
   }
 
   const config = await client.computer.installConfig({ id: computerId })
-  await target.applyConfig(config.daemonInstallConfig)
+  await target.applyConfig(config.installOptions[0]!.daemonInstallConfig)
   localStorage.setItem(cacheKey, String(computerId))
 }

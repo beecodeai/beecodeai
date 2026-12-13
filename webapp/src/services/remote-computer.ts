@@ -187,7 +187,8 @@ async function installConfig(computerId: number): Promise<string> {
   }
   try {
     const config = await client.computer.installConfig({ id: computerId })
-    return config.daemonInstallConfig
+    // 默认项是给别的电脑用的那个地址（resolveInstallOrigin 的结果）。
+    return config.installOptions[0]!.daemonInstallConfig
   } catch (error) {
     if (isSdkError(error) && error.code === 'ComputerNotFound') {
       throw new RemoteConnectError({

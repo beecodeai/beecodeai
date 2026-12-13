@@ -121,11 +121,15 @@ describe('daemon upgrade UI', () => {
     api.upgradeDaemon.mockResolvedValue({ accepted: true, buildId: NEW })
     api.installConfig.mockResolvedValue({
       computerId: 1,
-      serverUrl: 'http://browser.test:9630',
-      daemonInstallConfig: 'beecodeai_x',
       expiresAt: Date.now() + 86_400_000,
       buildId: '20260816051456-6a335a4155d9',
-      installCommand: { posix: 'posix-command', windows: 'windows-command' },
+      installOptions: [
+        {
+          serverUrl: 'http://browser.test:9630',
+          daemonInstallConfig: 'beecodeai_x',
+          installCommand: { posix: 'posix-command', windows: 'windows-command' },
+        },
+      ],
     })
   })
 

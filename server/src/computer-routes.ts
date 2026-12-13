@@ -39,8 +39,8 @@ import {
 } from './daemon-upgrade.js'
 import { agents, computers, sessions, users } from './db/schema.js'
 import { enqueueGiteaSync } from './gitea-sync-outbox.js'
+import { resolveInstallAddresses } from './install-addresses.js'
 import { mapPostgresError } from './postgres-errors.js'
-import { resolveInstallOrigin } from './request-origin.js'
 import { assertComputerControl, requireResourceActor } from './resource-access.js'
 import { RpcError, type RpcHandler } from './rpc.js'
 import { SECRET_AAD } from './secret-fields.js'
@@ -198,25 +198,37 @@ const computerInstall: RpcHandler = async (ctx, raw) => {
     })
     return issued
   })
-  const encoded = encodeDaemonInstallConfig({
-    // 本机地址对别的电脑不可达：命令与配置码写部署配置的 daemon 地址（见 resolveInstallOrigin）。
-    serverUrl: resolveInstallOrigin(ctx.requestOrigin, ctx.deps.internalUrl, ctx.deps.publicUrl),
-    computerId: p.id,
-    enrollmentCode: result.enrollmentCode,
-  })
   // 制品与部署代号都取自 Server 运行期事实：任一缺失时命令为 null，仍返回 200，
   // 由界面给出明确空态/配置提示，不抛错也不拼出会失败的命令。
   const buildId = listDaemonBuildIds(resolveServerArtifactsDir())[0] ?? null
+  // 每个可用地址一份安装方式；第一项是默认项（resolveInstallOrigin 的结果）。
+  const installOptions = resolveInstallAddresses({
+    requestOrigin: ctx.requestOrigin,
+    internalUrl: ctx.deps.internalUrl,
+    publicUrl: ctx.deps.publicUrl,
+    configuredUrls: ctx.deps.publicUrls,
+  }).map((serverUrl) => {
+    const encoded = encodeDaemonInstallConfig({
+      serverUrl,
+      computerId: p.id,
+      enrollmentCode: result.enrollmentCode,
+    })
+    return {
+      serverUrl: encoded.serverUrl,
+      daemonInstallConfig: encoded.daemonInstallConfig,
+      installCommand: buildDaemonInstallCommand({
+        serverUrl: encoded.serverUrl,
+        buildId,
+        daemonInstallConfig: encoded.daemonInstallConfig,
+        deployment: readServerDeployment(),
+      }),
+    }
+  })
   return {
-    ...encoded,
+    computerId: p.id,
     expiresAt: result.expiresAt,
     buildId,
-    installCommand: buildDaemonInstallCommand({
-      serverUrl: encoded.serverUrl,
-      buildId,
-      daemonInstallConfig: encoded.daemonInstallConfig,
-      deployment: readServerDeployment(),
-    }),
+    installOptions,
   }
 }
 

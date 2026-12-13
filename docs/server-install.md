@@ -13,6 +13,7 @@ Linux（Ubuntu / Debian / CentOS 系 / Fedora / Alibaba Cloud Linux 3 / TencentO
 - **不需要 root**。安装器以当前用户运行，部署在 ~/deploy；只有「机器上没装 Docker、要自动装」和「安装本机接入器（systemd / launchd 服务）」会调 sudo。
 - 不需要管道安装；命令是先落盘再执行。真用管道调用时，安装器会打印这一行并退出。
 - 装完会打印**访问地址**与**登录码**，用它给预创建的管理员设置密码（账号已经建好，不需要再填用户名或显示名）。登录码也在 config/deploy.env 的 BOOTSTRAP_CODE，仅在还没有设置管理员密码时有效。
+- 有多块网卡（局域网 + Tailscale）时，可在 `config/deploy.env` 写 `PUBLIC_URLS=http://192.168.1.20:9630,http://100.64.0.10:9630`，重跑安装命令后安装面板可以切换地址；不写就只有默认地址。
 
 参数：
 
