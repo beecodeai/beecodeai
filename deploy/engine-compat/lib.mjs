@@ -232,6 +232,11 @@ export function renderMarkdown(report) {
     return value.status === 'unavailable' ? '环境不可用' : value.status
   }
   for (const record of report.engines) {
+    // 环境不可用时把原因的最后一行（真正的错误）带进表格，避免读者去翻 JSON。
+    const l2Reason =
+      record.status === 'unavailable'
+        ? record.l2?.failure?.split('\n').filter(Boolean).at(-1)
+        : undefined
     const note =
       record.status === 'skipped'
         ? `跳过（${record.skipReason}）`
@@ -239,6 +244,7 @@ export function renderMarkdown(report) {
           record.versionMismatch ??
           record.skipReason ??
           record.versionDrift ??
+          l2Reason ??
           '')
     lines.push(
       `| ${cell(record.engine)} | ${cell(record.latestVersion ?? '未知')} | ${cell(record.status)} | ` +

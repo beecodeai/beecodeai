@@ -197,7 +197,8 @@ async function runL2(engine, options, commands) {
       status === 'passed'
         ? undefined
         : (report?.setup?.error ??
-          tail(stripAnsi(`${result.stderr}\n${result.stdout}`), 30)),
+          // 失败原因在 stderr 末尾；stdout 放前面，避免数据库日志把真正的错误盖住。
+          `${tail(stripAnsi(result.stdout), 8)}\n${tail(stripAnsi(result.stderr), 20)}`),
   }
 }
 

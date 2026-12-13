@@ -247,7 +247,7 @@ test('renderMarkdown 标出跳过、修复、环境不可用和未完成核实',
         action: 'tested',
         status: 'unavailable',
         unitTests: { status: 'passed' },
-        l2: { status: 'unavailable' },
+        l2: { status: 'unavailable', failure: 'build noise\ncomputer/installConfig invalid' },
       },
       {
         engine: 'codex',
@@ -276,6 +276,8 @@ test('renderMarkdown 标出跳过、修复、环境不可用和未完成核实',
   assert.ok(gooseRow)
   assert.match(gooseRow, /line one \\\| pipe line two line three/)
   assert.match(markdown, /L2 环境不可用：pi。这是环境问题，不是引擎不兼容/)
+  // 真正的原因（最后一行）要出现在表格里
+  assert.match(markdown, /\| pi \|.*computer\/installConfig invalid/)
   assert.match(markdown, /未完成核实：codex（Windows 未实测）/)
   assert.match(markdown, /升级：codex 已连续 3 轮未覆盖/)
 })
