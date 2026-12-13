@@ -141,7 +141,9 @@ describe('SEC-01 secret encryption', () => {
     const created = await rpc('computer/create', { name: 'sec01-computer' })
     const computerId = Number(created.body.computerId)
     const install = await rpc('computer/installConfig', { id: computerId })
-    const encoded = String(install.body.daemonInstallConfig).slice('beecodeai_'.length)
+    const encoded = String(install.body.installOptions[0].daemonInstallConfig).slice(
+      'beecodeai_'.length,
+    )
     const config = JSON.parse(Buffer.from(encoded, 'base64url').toString('utf8')) as {
       enrollmentCode: string
     }

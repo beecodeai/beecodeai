@@ -3,7 +3,7 @@
  * 安装命令与配置码由 Server 返回，前端只渲染，不再本地拼接。
  */
 
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { SdkError } from '@/lib/sdk/errors'
 import { installAppDiagnostics } from '@/utils/app-diagnostics'
@@ -44,11 +44,9 @@ const installCommand = {
 }
 const result = {
   computerId: 7,
-  serverUrl: SERVER,
-  daemonInstallConfig,
   expiresAt: Date.now() + 24 * 60 * 60 * 1000,
   buildId: BUILD,
-  installCommand,
+  installOptions: [{ serverUrl: SERVER, daemonInstallConfig, installCommand }],
 }
 const posixCommand = installCommand.posix
 const windowsCommand = installCommand.windows
@@ -141,9 +139,71 @@ describe('InstallPanel', () => {
     fireEvent.click(screen.getByRole('button', { name: '下载艺爪编程安装程序.exe' }))
     expect(useActionSheetStore.getState().target).toEqual({
       kind: 'link',
+      // 下载基地址用默认项：这个面板的链接是给别的电脑用的，不跟着地址切换走。
       href: `${SERVER}/dl/${BUILD}/beecodeai-setup-windows-x64.exe`,
       label: '艺爪编程安装程序',
       filename: `艺爪编程安装程序-${BUILD}.exe`,
+      actions: ['download', 'copy-link'],
+    })
+  })
+
+  it('lists every configured address and switches command + config code without refetching', async () => {
+    const lan = 'http://192.168.1.20:9630'
+    const lanConfig = 'beecodeai_lan'
+    const lanCommand = {
+      posix: `curl -fsSL '${lan}/install.sh' -o /tmp/beecodeai.sh && bash /tmp/beecodeai.sh --config '${lanConfig}'`,
+      windows: `iwr '${lan}/install.ps1' -OutFile $env:TEMP\\beecodeai-install.ps1 -UseBasicParsing`,
+    }
+    installConfig.mockResolvedValue({
+      ...result,
+      installOptions: [
+        result.installOptions[0],
+        { serverUrl: lan, daemonInstallConfig: lanConfig, installCommand: lanCommand },
+      ],
+    })
+    render(<InstallPanel computerId={7} />)
+    await screen.findByText(posixCommand)
+    // 两个地址才出现地址行，默认显示第一项。
+    expect(screen.getByRole('button', { name: new RegExp(SERVER) })).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: new RegExp(SERVER) }))
+    const dialog = await screen.findByRole('dialog')
+    fireEvent.click(within(dialog).getByText(lan))
+
+    expect(await screen.findByText(lanCommand.posix)).toBeInTheDocument()
+    expect(screen.queryByText(posixCommand)).not.toBeInTheDocument()
+    expect(installConfig).toHaveBeenCalledTimes(1)
+
+    // 配置码跟着选中项；下载链接仍用默认项（给别人用的地址）。
+    fireEvent.click(screen.getByRole('tab', { name: 'Windows' }))
+    expect(screen.getByText(lanConfig)).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: '下载艺爪编程安装程序.exe' }))
+    expect(useActionSheetStore.getState().target?.href).toBe(
+      `${SERVER}/dl/${BUILD}/beecodeai-setup-windows-x64.exe`,
+    )
+  })
+
+  it('hides the address row when the Server offers a single address', async () => {
+    installConfig.mockResolvedValue(result)
+    render(<InstallPanel computerId={7} />)
+    await screen.findByText(posixCommand)
+
+    expect(screen.queryByRole('button', { name: /服务器地址/ })).not.toBeInTheDocument()
+  })
+
+  it('always renders the Android tab and links the host-version APK like the Windows installer', async () => {
+    installConfig.mockResolvedValue(result)
+    render(<InstallPanel computerId={7} />)
+    await screen.findByText(posixCommand)
+
+    fireEvent.click(screen.getByRole('tab', { name: '安卓' }))
+    expect(screen.getByText('第 1 步：下载安卓主机版')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: '下载安卓主机版' }))
+    expect(useActionSheetStore.getState().target).toEqual({
+      kind: 'link',
+      href: `${SERVER}/dl/${BUILD}/beecodeai-app-android-server.apk`,
+      label: '安卓主机版',
+      filename: `艺爪编程主机-${BUILD}.apk`,
       actions: ['download', 'copy-link'],
     })
   })
@@ -206,22 +266,32 @@ describe('InstallPanel', () => {
     expect(reported.find((item) => item.message.includes('获取安装配置失败'))).toBeDefined()
   })
 
-  it('shows an explicit empty state when no artifact is available', async () => {
-    installConfig.mockResolvedValue({ ...result, buildId: null, installCommand: null })
+  it('shows the no-artifact state without a dead retry button', async () => {
+    installConfig.mockResolvedValue({
+      ...result,
+      buildId: null,
+      installOptions: result.installOptions.map((o) => ({ ...o, installCommand: null })),
+    })
     status.mockResolvedValue(statusBody({ latestBuildId: null, versions: [] }))
     render(<InstallPanel computerId={7} />)
 
-    expect(await screen.findByText(/暂无可用的安装包/)).toBeInTheDocument()
+    expect(await screen.findByText(/这台服务器不提供安装包/)).toBeInTheDocument()
+    expect(screen.getByRole('tab', { name: '安卓' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '重试' })).toBeNull()
   })
 
   it('主机版空态给出配置码，且不显示死「重试」', async () => {
     localRuntime.enabled = true
-    installConfig.mockResolvedValue({ ...result, buildId: null, installCommand: null })
+    installConfig.mockResolvedValue({
+      ...result,
+      buildId: null,
+      installOptions: result.installOptions.map((o) => ({ ...o, installCommand: null })),
+    })
     status.mockResolvedValue(statusBody({ latestBuildId: null, versions: [] }))
     render(<InstallPanel computerId={7} />)
 
     expect(
-      await screen.findByText(/如果这台电脑上已经装好「艺爪编程」，用下面的配置码接入/),
+      await screen.findByText(/这台服务器不提供安装包。如果电脑上已经装好「艺爪编程」/),
     ).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '重试' })).toBeNull()
     expect(screen.getByText(daemonInstallConfig, { exact: false })).toBeInTheDocument()
@@ -230,7 +300,10 @@ describe('InstallPanel', () => {
   })
 
   it('explains when the Server has no configured deployment code', async () => {
-    installConfig.mockResolvedValue({ ...result, installCommand: null })
+    installConfig.mockResolvedValue({
+      ...result,
+      installOptions: result.installOptions.map((o) => ({ ...o, installCommand: null })),
+    })
     render(<InstallPanel computerId={7} />)
 
     expect(await screen.findByText(/服务端尚未完成配置/)).toBeInTheDocument()

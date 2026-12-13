@@ -127,16 +127,20 @@ describe('Computer SDK HTTP contract', () => {
       { id: 31 },
       {
         computerId: 31,
-        serverUrl: 'http://server.tailnet.test:9630',
-        daemonInstallConfig: 'beecodeai_eyJjb21wdXRlcklkIjozMX0',
         expiresAt: 1_800_000_000_000,
         buildId: '20260816051457-aaaaaaaaaaaa',
-        installCommand: {
-          posix:
-            "curl -fsSL 'http://server.tailnet.test:9630/install.sh' -o /tmp/beecodeai.sh && bash /tmp/beecodeai.sh --config 'beecodeai_x'",
-          windows:
-            "iwr 'http://server.tailnet.test:9630/install.ps1' -OutFile $env:TEMP\\beecodeai-install.ps1 -UseBasicParsing; if ($?) { powershell -NoProfile -ExecutionPolicy Bypass -File $env:TEMP\\beecodeai-install.ps1 -Config 'beecodeai_x' } else { throw '下载安装脚本失败' }",
-        },
+        installOptions: [
+          {
+            serverUrl: 'http://server.tailnet.test:9630',
+            daemonInstallConfig: 'beecodeai_eyJjb21wdXRlcklkIjozMX0',
+            installCommand: {
+              posix:
+                "curl -fsSL 'http://server.tailnet.test:9630/install.sh' -o /tmp/beecodeai.sh && bash /tmp/beecodeai.sh --config 'beecodeai_x'",
+              windows:
+                "iwr 'http://server.tailnet.test:9630/install.ps1' -OutFile $env:TEMP\\beecodeai-install.ps1 -UseBasicParsing; if ($?) { powershell -NoProfile -ExecutionPolicy Bypass -File $env:TEMP\\beecodeai-install.ps1 -Config 'beecodeai_x' } else { throw '下载安装脚本失败' }",
+            },
+          },
+        ],
       },
     ],
     ['rename', { id: 31, name: 'Renamed' }, { ...computer, name: 'Renamed' }],

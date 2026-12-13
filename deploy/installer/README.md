@@ -31,6 +31,14 @@ macOS 需要 13.0 及以上；安装器不校验系统版本，低于 13.0 时�
 - `config/deploy.env`：0600，部署配置与登录码
 - `config/server.env`：0600，只有 `--only-server` 才有，放外部 PostgreSQL / Meilisearch / Gitea 连接信息
 
+## 多个访问地址（可选）
+
+在 `config/deploy.env` 加一行（逗号分隔的完整 URL，写其他设备能连上的地址，不要写 localhost）：
+
+    PUBLIC_URLS=http://192.168.1.20:9630
+
+重跑安装命令后生效：安装面板的「服务器地址」可在这些地址之间切换。
+
 默认安装 postgres、meilisearch、server，并在本机装好接入器（`--no-daemon` 跳过）。
 
 ## 只装服务端

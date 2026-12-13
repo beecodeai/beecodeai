@@ -36,14 +36,26 @@ export const CreateComputerResultSchema = z.object({
 })
 export type CreateComputerResult = z.infer<typeof CreateComputerResultSchema>
 
+const InstallCommandSchema = z.object({ posix: z.string().min(1), windows: z.string().min(1) })
+const DaemonInstallConfigSchema = z.string().regex(/^beecodeai_[A-Za-z0-9_-]+$/)
+
+export const InstallOptionSchema = z.object({
+  /** 这条安装方式使用的服务器地址（完整 URL）。 */
+  serverUrl: z.string().min(1),
+  /** 配置码：serverUrl + 这台电脑 + 注册码。 */
+  daemonInstallConfig: DaemonInstallConfigSchema,
+  /** 无制品时为 null。 */
+  installCommand: InstallCommandSchema.nullable(),
+})
+export type InstallOption = z.infer<typeof InstallOptionSchema>
+
 export const InstallConfigResultSchema = z.object({
   computerId: z.number().int().positive().safe(),
-  serverUrl: z.string().min(1),
-  daemonInstallConfig: z.string().regex(/^beecodeai_[A-Za-z0-9_-]+$/),
   expiresAt: z.number(),
-  // 由 Server 单点拼装：无制品时为 null，未配置部署代号时 installCommand 为 null。
+  // 由 Server 单点拼装：无制品时为 null。
   buildId: BuildIdSchema.nullable(),
-  installCommand: z.object({ posix: z.string().min(1), windows: z.string().min(1) }).nullable(),
+  /** 每种可用地址一份安装方式；第一项是默认项（优先非回环，部署本身只有回环时就是回环）。 */
+  installOptions: z.array(InstallOptionSchema).min(1),
 })
 export type InstallConfigResult = z.infer<typeof InstallConfigResultSchema>
 

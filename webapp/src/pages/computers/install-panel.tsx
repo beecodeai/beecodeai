@@ -17,7 +17,7 @@ import type { InstallConfigResult } from '@/lib/schemas/computers-api'
 import { errorText } from '@/lib/sdk'
 import { cn } from '@/lib/utils'
 import { getClient } from '@/services/agent-client'
-import { hasLocalRuntime } from '@/services/local-runtime'
+import { ServerAddressRow } from './server-address-row'
 
 /** 等待电脑上线的轮询间隔与放弃提示时限。 */
 const WAIT_POLL_INTERVAL_MS = 3_000
@@ -28,7 +28,7 @@ type InstallConfigState =
   | { phase: 'ready'; result: InstallConfigResult }
   | { phase: 'error'; message: string }
 
-type Platform = 'posix' | 'windows'
+type Platform = 'posix' | 'windows' | 'android'
 
 function trimTrailingSlash(url: string): string {
   return url.replace(/\/+$/, '')
@@ -85,6 +85,8 @@ export function InstallPanel({
   const [advancedOpen, setAdvancedOpen] = useState(false)
   const [online, setOnline] = useState(false)
   const [waitTimedOut, setWaitTimedOut] = useState(false)
+  /** 用户选中的服务器地址；为 null 时用服务端给的第一项（本次访问地址）。 */
+  const [selectedUrl, setSelectedUrl] = useState<string | null>(null)
   const requestGeneration = useRef(0)
   const onOnlineRef = useRef(onOnline)
   onOnlineRef.current = onOnline
@@ -92,6 +94,7 @@ export function InstallPanel({
   const load = useCallback(async (targetComputerId: number) => {
     const generation = ++requestGeneration.current
     setState({ phase: 'loading' })
+    setSelectedUrl(null)
     const client = getClient()
     if (!client) {
       if (generation === requestGeneration.current) {
@@ -169,41 +172,23 @@ export function InstallPanel({
   }
 
   const { result } = state
-  // 用服务端算出的可达地址：主机版 localStorage 里存的是本机 127.0.0.1，复制给别人打不开。
-  const downloadBase = trimTrailingSlash(result.serverUrl)
+  const options = result.installOptions
+  const selected = options.find((option) => option.serverUrl === selectedUrl) ?? options[0]!
+  // 下载与「复制链接」用默认项：这个面板的链接是给别的电脑用的，不跟着地址切换走。
+  const downloadBase = trimTrailingSlash(options[0]!.serverUrl)
+  const addressRow = (
+    <ServerAddressRow
+      addresses={options.map((option) => option.serverUrl)}
+      value={selected.serverUrl}
+      onSelect={setSelectedUrl}
+    />
+  )
 
-  if (result.buildId === null) {
-    // 没带制品清单的构建（--without-artifacts）没有安装包：「重试」是死按钮，文案也要说清下一步。
-    const local = hasLocalRuntime()
-    return (
-      <div className="space-y-3 px-4 py-3">
-        <p className="text-sm text-muted-foreground">
-          {local
-            ? '暂无可用的安装包。如果这台电脑上已经装好「艺爪编程」，用下面的配置码接入。'
-            : '暂无可用的安装包，请联系管理员后重试。'}
-        </p>
-        {!local && (
-          <Button variant="outline" size="sm" onClick={() => void load(computerId)}>
-            重试
-          </Button>
-        )}
-        <div className="space-y-2 border-t border-border pt-3">
-          <p className="text-sm font-medium">配置码</p>
-          <ConfigCodeBlock
-            code={result.daemonInstallConfig}
-            description="复制下面的配置码，粘贴到这台电脑上的「艺爪编程」里："
-            copied={configClipboard.copied}
-            onCopy={() => void configClipboard.copy(result.daemonInstallConfig)}
-          />
-        </div>
-        <p className="text-xs text-muted-foreground">
-          配置码 24 小时内有效，重新打开页面会自动续期。
-        </p>
-      </div>
-    )
-  }
-
-  if (result.installCommand === null) {
+  const buildId = result.buildId
+  // 没有制品（--without-artifacts 构建、制品尚未发布）：不给下载与命令，但平台 tab 照常显示，
+  // 用户可以从别处取得安装包，再粘贴配置码接入。
+  const noArtifacts = buildId === null
+  if (!noArtifacts && selected.installCommand === null) {
     return (
       <div className="space-y-3 px-4 py-3">
         <p className="text-sm text-destructive">
@@ -216,139 +201,216 @@ export function InstallPanel({
     )
   }
 
-  const buildId = result.buildId
-  const posixCommand = result.installCommand.posix
-  const windowsCommand = result.installCommand.windows
-  const configCode = result.daemonInstallConfig
-  const setupExeUrl = `${downloadBase}/dl/${buildId}/beecodeai-setup-windows-x64.exe`
+  const posixCommand = selected.installCommand?.posix ?? null
+  const windowsCommand = selected.installCommand?.windows ?? null
+  const configCode = selected.daemonInstallConfig
+  const setupExeUrl = noArtifacts
+    ? null
+    : `${downloadBase}/dl/${buildId}/beecodeai-setup-windows-x64.exe`
+  // 和 Windows 安装程序同一套：buildId + 固定文件名，不判断这个制品有没有。
+  const apkUrl = noArtifacts
+    ? null
+    : `${downloadBase}/dl/${buildId}/beecodeai-app-android-server.apk`
 
   return (
-    <div className="space-y-4 px-4 pb-4 pt-1">
-      <div
-        role="tablist"
-        aria-label="目标电脑系统"
-        className="grid grid-cols-2 border-b border-border"
-      >
-        <InstallTab
-          label="macOS / Linux"
-          active={platform === 'posix'}
-          onClick={() => setPlatform('posix')}
-        />
-        <InstallTab
-          label="Windows"
-          active={platform === 'windows'}
-          onClick={() => setPlatform('windows')}
-        />
-      </div>
-
-      {platform === 'posix' ? (
-        <div className="space-y-2">
-          <p className="text-sm text-muted-foreground">
-            打开电脑的「终端」，粘贴下面的命令并回车：
-          </p>
-          <pre className="overflow-auto whitespace-pre-wrap break-all rounded-lg bg-muted p-3 text-xs">
-            {posixCommand}
-          </pre>
-          <Button
-            variant="primary"
-            size="lg"
-            className="w-full"
-            onClick={() => void posixClipboard.copy(posixCommand)}
-          >
-            {posixClipboard.copied ? '已复制' : '复制命令'}
-          </Button>
+    <div className="pb-4">
+      {addressRow}
+      <div className="space-y-4 px-4 pt-4">
+        <div
+          role="tablist"
+          aria-label="目标电脑系统"
+          className="grid grid-cols-3 border-b border-border"
+        >
+          <InstallTab
+            label="macOS / Linux"
+            active={platform === 'posix'}
+            onClick={() => setPlatform('posix')}
+          />
+          <InstallTab
+            label="Windows"
+            active={platform === 'windows'}
+            onClick={() => setPlatform('windows')}
+          />
+          <InstallTab
+            label="安卓"
+            active={platform === 'android'}
+            onClick={() => setPlatform('android')}
+          />
         </div>
-      ) : (
-        <div className="space-y-4">
-          <div className="space-y-2">
-            <p className="text-sm font-medium">第 1 步：下载安装程序</p>
-            <Button
-              variant="primary"
-              size="lg"
-              className="w-full"
-              onClick={(event) =>
-                requestActionSheet(
-                  {
-                    kind: 'link',
-                    href: setupExeUrl,
-                    label: '艺爪编程安装程序',
-                    filename: `艺爪编程安装程序-${buildId}.exe`,
-                    actions: ['download', 'copy-link'],
-                  },
-                  event.currentTarget,
-                )
-              }
-            >
-              下载艺爪编程安装程序.exe
-            </Button>
-            <p className="text-sm text-muted-foreground">双击安装；安装完成后打开「艺爪编程」。</p>
-          </div>
-          <div className="space-y-2">
-            <p className="text-sm font-medium">第 2 步：粘贴配置码</p>
+
+        {platform === 'posix' ? (
+          noArtifacts || posixCommand === null ? (
             <ConfigCodeBlock
               code={configCode}
-              description="复制下面的配置码，粘贴到「艺爪编程」里："
+              description="这台服务器不提供安装包。如果电脑上已经装好「艺爪编程」，复制下面的配置码粘贴进去："
               copied={configClipboard.copied}
               onCopy={() => void configClipboard.copy(configCode)}
             />
-          </div>
-        </div>
-      )}
-
-      <div>
-        {online ? (
-          <p className="text-sm text-emerald-600">电脑已上线，可以开始使用。</p>
-        ) : (
-          <p className="flex items-center gap-2 text-sm text-muted-foreground">
-            <Loader2 size={14} className="animate-spin" />
-            正在等待电脑上线…
-          </p>
-        )}
-        {!online && waitTimedOut && (
-          <p className="mt-1 text-sm text-destructive">
-            长时间未上线：请确认目标电脑与服务器在同一网络（VPN），并检查命令是否报错。
-          </p>
-        )}
-      </div>
-
-      <p className="text-xs text-muted-foreground">
-        命令和配置码 24 小时内有效，重新打开页面会自动续期。
-      </p>
-
-      {platform === 'windows' && (
-        <div className="rounded-lg border border-border">
-          <button
-            type="button"
-            aria-expanded={advancedOpen}
-            className="flex w-full items-center justify-between px-3 py-2.5 text-left text-sm"
-            onClick={() => setAdvancedOpen((value) => !value)}
-          >
-            <span>高级：自动化部署命令（PowerShell）</span>
-            <ChevronDown
-              size={16}
-              className={cn(
-                'text-muted-foreground transition-transform',
-                advancedOpen && 'rotate-180',
-              )}
-            />
-          </button>
-          {advancedOpen && (
-            <div className="border-t border-border px-3 py-2.5">
+          ) : (
+            <div className="space-y-2">
+              <p className="text-sm text-muted-foreground">
+                打开电脑的「终端」，粘贴下面的命令并回车：
+              </p>
               <pre className="overflow-auto whitespace-pre-wrap break-all rounded-lg bg-muted p-3 text-xs">
-                {windowsCommand}
+                {posixCommand}
               </pre>
               <Button
-                variant="outline"
+                variant="primary"
                 size="lg"
-                className="mt-2 w-full"
-                onClick={() => void advancedClipboard.copy(windowsCommand)}
+                className="w-full"
+                onClick={() => void posixClipboard.copy(posixCommand)}
               >
-                {advancedClipboard.copied ? '已复制' : '复制自动化命令'}
+                {posixClipboard.copied ? '已复制' : '复制命令'}
               </Button>
             </div>
+          )
+        ) : platform === 'windows' ? (
+          <div className="space-y-4">
+            <div className="space-y-2">
+              <p className="text-sm font-medium">第 1 步：下载安装程序</p>
+              {setupExeUrl === null ? (
+                <p className="text-sm text-muted-foreground">
+                  这台服务器不提供安装程序。从别处取得「艺爪编程」安装包，双击安装后继续下一步。
+                </p>
+              ) : (
+                <>
+                  <Button
+                    variant="primary"
+                    size="lg"
+                    className="w-full"
+                    onClick={(event) =>
+                      requestActionSheet(
+                        {
+                          kind: 'link',
+                          href: setupExeUrl,
+                          label: '艺爪编程安装程序',
+                          filename: `艺爪编程安装程序-${buildId}.exe`,
+                          actions: ['download', 'copy-link'],
+                        },
+                        event.currentTarget,
+                      )
+                    }
+                  >
+                    下载艺爪编程安装程序.exe
+                  </Button>
+                  <p className="text-sm text-muted-foreground">
+                    双击安装；安装完成后打开「艺爪编程」。
+                  </p>
+                </>
+              )}
+            </div>
+            <div className="space-y-2">
+              <p className="text-sm font-medium">第 2 步：粘贴配置码</p>
+              <ConfigCodeBlock
+                code={configCode}
+                description="复制下面的配置码，粘贴到「艺爪编程」里："
+                copied={configClipboard.copied}
+                onCopy={() => void configClipboard.copy(configCode)}
+              />
+            </div>
+          </div>
+        ) : (
+          <div className="space-y-4">
+            <div className="space-y-2">
+              <p className="text-sm font-medium">第 1 步：下载安卓主机版</p>
+              {apkUrl === null ? (
+                <p className="text-sm text-muted-foreground">
+                  这台服务器不提供安装包。从别处取得安卓主机版安装后，继续下一步。
+                </p>
+              ) : (
+                <>
+                  <Button
+                    variant="primary"
+                    size="lg"
+                    className="w-full"
+                    onClick={(event) =>
+                      requestActionSheet(
+                        {
+                          kind: 'link',
+                          href: apkUrl,
+                          label: '安卓主机版',
+                          filename: `艺爪编程主机-${buildId}.apk`,
+                          actions: ['download', 'copy-link'],
+                        },
+                        event.currentTarget,
+                      )
+                    }
+                  >
+                    下载安卓主机版
+                  </Button>
+                  <p className="text-sm text-muted-foreground">安装后打开「艺爪编程主机」。</p>
+                </>
+              )}
+            </div>
+            <div className="space-y-2">
+              <p className="text-sm font-medium">第 2 步：粘贴配置码</p>
+              <ConfigCodeBlock
+                code={configCode}
+                description="在连接页选「仅配置接入器」，粘贴下面的配置码："
+                copied={configClipboard.copied}
+                onCopy={() => void configClipboard.copy(configCode)}
+              />
+            </div>
+          </div>
+        )}
+
+        <div>
+          {online ? (
+            <p className="text-sm text-emerald-600">电脑已上线，可以开始使用。</p>
+          ) : (
+            <p className="flex items-center gap-2 text-sm text-muted-foreground">
+              <Loader2 size={14} className="animate-spin" />
+              正在等待电脑上线…
+            </p>
+          )}
+          {!online && waitTimedOut && (
+            <p className="mt-1 text-sm text-destructive">
+              长时间未上线：请确认目标电脑与服务器在同一网络（VPN），并检查命令是否报错。
+            </p>
           )}
         </div>
-      )}
+
+        <p className="text-xs text-muted-foreground">
+          {platform === 'android' || noArtifacts
+            ? '配置码 24 小时内有效，重新打开页面会自动续期。'
+            : '命令和配置码 24 小时内有效，重新打开页面会自动续期。'}
+        </p>
+
+        {platform === 'windows' && windowsCommand !== null && (
+          <div className="rounded-lg border border-border">
+            <button
+              type="button"
+              aria-expanded={advancedOpen}
+              className="flex w-full items-center justify-between px-3 py-2.5 text-left text-sm"
+              onClick={() => setAdvancedOpen((value) => !value)}
+            >
+              <span>高级：自动化部署命令（PowerShell）</span>
+              <ChevronDown
+                size={16}
+                className={cn(
+                  'text-muted-foreground transition-transform',
+                  advancedOpen && 'rotate-180',
+                )}
+              />
+            </button>
+            {advancedOpen && (
+              <div className="border-t border-border px-3 py-2.5">
+                <pre className="overflow-auto whitespace-pre-wrap break-all rounded-lg bg-muted p-3 text-xs">
+                  {windowsCommand}
+                </pre>
+                <Button
+                  variant="outline"
+                  size="lg"
+                  className="mt-2 w-full"
+                  onClick={() => void advancedClipboard.copy(windowsCommand)}
+                >
+                  {advancedClipboard.copied ? '已复制' : '复制自动化命令'}
+                </Button>
+              </div>
+            )}
+          </div>
+        )}
+      </div>
     </div>
   )
 }

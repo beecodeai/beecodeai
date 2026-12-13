@@ -64,6 +64,7 @@ PostgreSQL 与 Meilisearch 由外面维护（同一台机上的独立容器、�
 | `BEECODEAI_SERVER_MEILISEARCH_INDEX` | 否 | 默认 `tasks`；多套部署共用一个 Meili 时必须分开写 |
 | `BEECODEAI_SERVER_MEILISEARCH_MEMORY_MB` | 否 | 只决定重建批次：≥4096 用 64 MiB / 4096 篇，否则 16 MiB / 1000 篇。按 Meili 容器的内存上限填，数值单位是 MiB（键名不改，避免已有部署失效） |
 | `BEECODEAI_SERVER_GITEA_*`、`BEECODEAI_SERVER_OIDC_*` | 否 | 接入外部 Gitea 用，见 §4 |
+| `BEECODEAI_SERVER_PUBLIC_URLS` | 否 | 可选访问地址，逗号分隔；安装面板可切换。一键安装写在 `config/deploy.env` 的 `PUBLIC_URLS`，`--only-server` 直接写这个键 |
 
 数据库和搜索若在自定义 Docker 网络上（不在默认 bridge），在 `config/deploy.env` 里加 `EXTERNAL_NETWORK=shared`。
 

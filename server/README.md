@@ -27,6 +27,7 @@ All duration values are integer milliseconds, except `BEECODEAI_SERVER_TASK_TTL`
 |---|---:|---|
 | `BEECODEAI_SERVER_PUBLIC_URL` | derived listener URL | external URL used by App and execution context |
 | `BEECODEAI_SERVER_INTERNAL_URL` | public URL | Tailscale/MagicDNS URL embedded in Computer install commands for Daemon access |
+| `BEECODEAI_SERVER_PUBLIC_URLS` | none | additional externally reachable URLs listed in Computer install options (comma separated) |
 | `BEECODEAI_SERVER_HOST` / `BEECODEAI_SERVER_PORT` | `0.0.0.0` / `9630` | HTTP listener |
 | `BEECODEAI_SERVER_DATABASE_URL` | required | canonical PostgreSQL connection URL (17 or 18) |
 | `BEECODEAI_SERVER_SECRET_KEY` | non-prod: built-in dev key; prod: required | read-only 主密钥；任意非空字符串经 HKDF-SHA256 派生 32B，用于凭据类字段静态加密（SEC-01）；prod 缺失或等于内置默认值即启动失败 |

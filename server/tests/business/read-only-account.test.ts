@@ -210,7 +210,7 @@ describe.sequential('read-only demo account', () => {
     expect(issued.response.status).toBe(200)
     const code = JSON.parse(
       Buffer.from(
-        String(issued.body.daemonInstallConfig).slice('beecodeai_'.length),
+        String(issued.body.installOptions[0].daemonInstallConfig).slice('beecodeai_'.length),
         'base64url',
       ).toString('utf8'),
     ).enrollmentCode as string
@@ -288,7 +288,7 @@ describe.sequential('read-only demo account', () => {
     expect(issued.response.status).toBe(200)
     const enrollmentCode = JSON.parse(
       Buffer.from(
-        String(issued.body.daemonInstallConfig).slice('beecodeai_'.length),
+        String(issued.body.installOptions[0].daemonInstallConfig).slice('beecodeai_'.length),
         'base64url',
       ).toString('utf8'),
     ).enrollmentCode as string

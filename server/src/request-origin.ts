@@ -57,7 +57,7 @@ export function resolveReachableOrigin(
 }
 
 /** 该地址是否只对本机有效：部署配置也可能配成本机地址（安装器探测不到局域网地址时就是如此）。 */
-function isLocalUrl(value: string): boolean {
+export function isLocalUrl(value: string): boolean {
   try {
     return isLocalHostname(new URL(value).hostname)
   } catch {

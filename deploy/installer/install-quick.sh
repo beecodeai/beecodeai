@@ -920,6 +920,9 @@ esac
 PUBLIC_URL=${PUBLIC_URL%/}
 [ -n "$PUBLIC_URL_SOURCE" ] || PUBLIC_URL_SOURCE=unknown
 
+# 可选访问地址列表：运维写在 deploy.env，原样传进容器；缺省为空 = 与今天一致。
+PUBLIC_URLS=$(env_get "$CONFIG_FILE" PUBLIC_URLS)
+
 # 本次运行开始时服务端在跑的版本；读不到就看上次完整成功的版本。
 health_build_id() {
   local body
