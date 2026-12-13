@@ -171,7 +171,7 @@ export function TaskSearch() {
         ) : (
           <div className="flex flex-col items-center gap-2 px-8 py-20 text-center text-muted-foreground">
             <Search size={38} className="opacity-30" />
-            <p className="text-sm">输入关键词，搜索任务标题、描述和事件正文</p>
+            <p className="text-sm">输入关键词，搜索任务标题、描述、事件正文和任务 ID</p>
           </div>
         )}
       </div>

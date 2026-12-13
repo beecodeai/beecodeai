@@ -96,7 +96,7 @@ describe('Meilisearch HTTP client', () => {
     expect(result).toMatchObject({ estimatedTotalHits: 21, hits: [{ taskId: 3 }] })
   })
 
-  it('configures createdAt as sortable and deletes documents with a batch POST', async () => {
+  it('配置 taskId 在前的可搜索字段与 createdAt 排序，并用批量 POST 写文档', async () => {
     const requests: Array<{ method: string; path: string; body: unknown }> = []
     const url = await fakeMeilisearch(async (request) => {
       const path = new URL(request.url).pathname
@@ -121,7 +121,11 @@ describe('Meilisearch HTTP client', () => {
 
     const settings = requests.find((item) => item.path === '/indexes/tasks/settings')
     expect(settings?.method).toBe('PATCH')
-    expect(settings?.body).toMatchObject({ sortableAttributes: ['createdAt'] })
+    // taskId 排第一：查询数字任务 ID 时，ID 命中的排序先于标题/正文命中。
+    expect(settings?.body).toMatchObject({
+      searchableAttributes: ['taskId', 'title', 'content'],
+      sortableAttributes: ['createdAt'],
+    })
     expect(requests.some((item) => item.path.startsWith('/tasks'))).toBe(true)
   })
 

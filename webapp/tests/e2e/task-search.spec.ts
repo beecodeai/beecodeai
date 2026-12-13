@@ -16,6 +16,8 @@ test('searches explicitly, loads more, changes scope and returns from Task detai
   await page.getByRole('button', { name: '搜索任务' }).click()
   await expect(page).toHaveURL(/\/home\/search$/)
   await expect(page.getByRole('button', { name: '全部任务 不限时间' })).toBeVisible()
+  // 空态要把「任务 ID」列为可搜索对象，用户才知道能按 ID 找任务。
+  await expect(page.getByText('输入关键词，搜索任务标题、描述、事件正文和任务 ID')).toBeVisible()
   const results = page.getByTestId('task-search-results')
 
   await page.getByPlaceholder('搜索任务和事件').fill('中文')
