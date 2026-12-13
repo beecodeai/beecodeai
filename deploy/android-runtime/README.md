@@ -246,7 +246,7 @@ APK 内置 Termux 官方 bootstrap（版本由 `packages.lock.json` 里那条官
   启动自愈还要在 `usr/bin` 里同目录临时文件 + rename）。所以显式把包装进核心其它目录（例如 `--target $PREFIX/bin/x`）
   仍会成功，但升级时随整棵替换丢掉——这属于显式自选，不要宣称"核心前缀整体防写"。
 - **启动自愈**：`runtime/integrity.json` 登记「启动必需集」（bun/meilisearch + 必需库含 soname 链接 +
-  server/daemon 资产）。服务启动时按校验戳（stat 不变就跳过哈希）校验，文件/链接坏了从同一个 `runtime.tar.zst`
+  server/daemon 资产、`server/drizzle` 迁移 + PGlite 的 `db/` 资产）。服务启动时按校验戳（stat 不变就跳过哈希）校验，文件/链接坏了从同一个 `runtime.tar.zst`
   里按路径取件恢复（只在损坏时扫一遍归档，正常启动不打开它）；恢复失败显式报错、不带着坏文件启动。
   其余运行时包不逐次校验，坏了走 APK 升级或人工修复。
 - **PATH**：用户前缀 `bin` 在核心 `bin` 之前——核心里有 `pkg` 脚本但没有 `apt`，顺序反了会先命中核心脚本再失败；
@@ -530,8 +530,8 @@ node deploy/build-app-server.mjs --deployment prod --without-artifacts --assets-
 
 ## 升级契约
 
-运行时的 PostgreSQL 大版本是升级契约的一部分：手机上已有的 pgdata 由旧大版本初始化，
-新大版本的 postgres 打不开它，只会报「数据库未能在 60 秒内就绪」，而用户唯一的自救手段是卸载
+运行时的数据库（PGlite）内置的 PostgreSQL 大版本是升级契约的一部分：手机上已有的 home/pglite
+由旧大版本初始化，新大版本打不开它，本机服务会启动失败（数据库起不来），而用户唯一的自救手段是卸载
 （手机上的任务、评论、附件随之丢失）。
 
 所以换 PG 大版本（例如 18 → 19）不能只换二进制，必须同时提供数据迁移：用旧运行时的

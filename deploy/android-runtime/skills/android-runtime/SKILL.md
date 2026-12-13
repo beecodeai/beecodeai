@@ -47,7 +47,7 @@ pkg install python git clang
 - `apt`/`dpkg` 适合装包和偶尔运行，不要用它们跑高频脚本或大量子进程的构建。
 - 项目依赖用虚拟环境：`python3 -m venv --without-pip .venv`，再 `python3 -m pip --python .venv install …`（随包 Python 没有 ensurepip 的离线 wheel，裸 `python3 -m venv` 建出来的 venv 里没有 pip）。
 - 命令和脚本里统一用 `$HOME`，不要写死 `/data/data/com.termux/...`；日志里 `$HOME` 和 `/data/data/com.termux/files/home` 同时出现是正常的，那是同一个目录。
-- 核心程序（`git`、`node`、`adb`）坏了让用户升级或重装 App；bun/postgres/meilisearch 及依赖会在启动时自愈，不用修。
+- 核心程序（`git`、`node`、`adb`）坏了让用户升级或重装 App；bun/meilisearch 及依赖会在启动时自愈，不用修。
 - 镜像已固定国内源，npm/pip 也走国内镜像；不要挂代理，不可达就换源，不要静默重试。
 - 不支持 `sudo`。
 
