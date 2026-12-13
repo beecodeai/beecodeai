@@ -5,8 +5,12 @@ import android.content.Context;
 /**
  * 运行时收口：按依赖顺序停掉组件，服务销毁时统一清场。
  *
- * <p>停止顺序是合同的一部分：接入器 → Server → Search → Database → 浏览器；每一步只动自己的
+ * <p>停止顺序是合同的一部分：接入器 → Server → Search → Database；每一步只动自己的
  * 组件，谁没在跑就跳过。抽出来是为了让控制器只表达「想要什么」，不再重复停组件。
+ *
+ * <p>设备控制（浏览器 + adb）不在这里收口：它与 Server 是否在跑无关，接入器模式下每次收敛都会
+ * 走到这里，跟着停会把刚绑上的浏览器服务取消创建。运行真停了由 DeviceRuntime.stopDeviceControl()
+ * 这一个入口收口。
  */
 final class RuntimeTeardown {
     private final DatabaseRuntime database;
@@ -47,7 +51,6 @@ final class RuntimeTeardown {
             database.stop();
             stopped = true;
         }
-        if (device != null) device.stopBrowser();
         RuntimeExec.killChildren();
         if (stopped || !RuntimeState.SERVER_IDLE.equals(RuntimeState.serverState())) {
             RuntimeState.markServerStopped();

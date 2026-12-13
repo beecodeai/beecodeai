@@ -36,7 +36,8 @@ final class DeviceRuntime {
     private PowerManager.WakeLock wakeLock;
     private WifiManager.WifiLock wifiLock;
     private ScreenController screenController;
-    private BrowserCoordinator browserCoordinator;
+    /** 只在这里构造一次：绑定事实写进这个实例，画面状态也从它读，不能有第二个副本。 */
+    private final BrowserCoordinator browserCoordinator;
     private LocalControlServer localControlServer;
     private volatile boolean pairInFlight;
 
@@ -44,23 +45,26 @@ final class DeviceRuntime {
         this.context = context;
         this.onStateChanged = onStateChanged;
         this.script = script;
+        // 协调者只持有绑定事实，构造时就要在：接入器模式的绑定早于 ensureInfrastructure()，
+        // 晚建会让 onConnected 落在空引用上，页面从此停在「未运行」。
+        this.browserCoordinator = new BrowserCoordinator(context);
         this.browserProcess = new ManagedProcess(context, "browser", new ManagedProcess.Listener() {
             @Override
             public void onConnected(ManagedProcess source, IBinder binder) {
                 Log.i(TAG, "browser service connected");
-                if (browserCoordinator != null) browserCoordinator.setBound(true, false);
+                browserCoordinator.setBound(true, false);
             }
 
             @Override
             public void onDisconnected(ManagedProcess source) {
                 Log.w(TAG, "browser service disconnected");
-                if (browserCoordinator != null) browserCoordinator.setBound(false, false);
+                browserCoordinator.setBound(false, false);
             }
 
             @Override
             public void onLost(ManagedProcess source) {
                 source.unbind();
-                if (browserCoordinator != null) browserCoordinator.setBound(false, true);
+                browserCoordinator.setBound(false, true);
             }
         });
     }
@@ -91,7 +95,6 @@ final class DeviceRuntime {
         File dataRoot = RuntimeExec.dataRoot(context);
         ScreenController.init(context, new File(runtimeRoot, "usr/bin/adb"), runtimeRoot, dataRoot);
         screenController = ScreenController.get();
-        browserCoordinator = new BrowserCoordinator(context);
         screenController.setBrowserCoordinator(browserCoordinator);
         localControlServer = new LocalControlServer(context, screenController, browserCoordinator, script);
         localControlServer.start();
@@ -107,9 +110,16 @@ final class DeviceRuntime {
         if (browserProcess.isBound() || browserProcess.isAlive()) return;
         Intent intent = new Intent(context, AgentBrowserService.class);
         browserProcess.bind(intent);
-        if (browserCoordinator != null) {
-            browserCoordinator.setBound(browserProcess.isBound(), !browserProcess.isBound());
-        }
+        browserCoordinator.setBound(browserProcess.isBound(), !browserProcess.isBound());
+    }
+
+    /**
+     * 设备控制收口：浏览器 + adb。运行时真的停了才调用（用户停止、启动失败、服务丢失、服务销毁），
+     * 备份导出这种「暂停后恢复」不在此列。
+     */
+    void stopDeviceControl() {
+        stopBrowser();
+        onRuntimeStopped();
     }
 
     /** 解绑并停掉 :browser，连同它拉起的 WebView 一起收口。 */
@@ -120,7 +130,7 @@ final class DeviceRuntime {
         } catch (Throwable error) {
             Log.w(TAG, "stop browser service failed", error);
         }
-        if (browserCoordinator != null) browserCoordinator.setBound(false, false);
+        browserCoordinator.setBound(false, false);
     }
 
     JSONObject viewerStatus() throws Exception {
@@ -250,14 +260,15 @@ final class DeviceRuntime {
     }
 
     void shutdown() {
-        stopBrowser();
         if (script != null) script.shutdown();
         if (localControlServer != null) localControlServer.stop();
         if (screenController != null) {
             Thread cleanup = new Thread(screenController::shutdown, "screen-shutdown");
             cleanup.start();
         }
-        onRuntimeStopped();
+        // 屏幕清理要读 adb-target 定位设备，所以浏览器与 adb 的收口放在它后面；
+        // 与运行时停止共用同一个实现，不留两套写法。
+        stopDeviceControl();
         if (wakeLock != null && wakeLock.isHeld()) wakeLock.release();
         if (wifiLock != null && wifiLock.isHeld()) wifiLock.release();
     }

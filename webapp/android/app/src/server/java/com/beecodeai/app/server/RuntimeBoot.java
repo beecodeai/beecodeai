@@ -304,7 +304,7 @@ final class RuntimeBoot {
         if (server.isAlive() || server.isBound()) server.stop();
         if (search.isAlive()) search.stop();
         if (database.isAlive()) database.stop();
-        if (device != null) device.stopBrowser();
+        if (device != null) device.stopDeviceControl();
         if (daemon != null && (daemon.isAlive() || daemon.isBound())) daemon.stopForReconcile();
         RuntimeExec.killChildren();
     }

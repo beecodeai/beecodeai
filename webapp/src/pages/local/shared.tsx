@@ -109,9 +109,13 @@ export function adbDescription(
   state: LocalAdbState,
   host: 'server' | 'daemon' = 'server',
   paired = false,
+  runtimeStarting = false,
 ): string {
   switch (state) {
     case 'not_ready':
+      if (host === 'daemon' && runtimeStarting) {
+        return '接入器正在启动，运行环境就绪后才能用设备控制。'
+      }
       return host === 'daemon'
         ? '先启动接入器，运行环境就绪后才能用设备控制。'
         : '先启动本机服务，运行环境就绪后才能用设备控制。'
@@ -177,7 +181,10 @@ export interface ViewerInfo {
  * 设备控制没连上时，虚拟屏幕要先解决上一行的问题。
  * 四种未连接状态各说各的下一步，不能都写成「开启设备控制」。
  */
-export function needsDeviceControl(device: LocalAdbState): string {
+export function needsDeviceControl(
+  device: LocalAdbState,
+  host: 'server' | 'daemon' = 'server',
+): string {
   switch (device) {
     case 'off':
     case 'disabled':
@@ -185,7 +192,8 @@ export function needsDeviceControl(device: LocalAdbState): string {
     case 'waiting_pair':
       return '先在上一行完成配对。'
     case 'not_ready':
-      return '先按上一行的提示启动本机服务。'
+      // 两个模式的入口不同：接入器模式没有「本机服务」，指错名字用户找不到。
+      return host === 'daemon' ? '先按上一行的提示启动接入器。' : '先按上一行的提示启动本机服务。'
     case 'searching':
       return '先等设备控制连上。'
     case 'needs_pair':
@@ -198,9 +206,13 @@ export function needsDeviceControl(device: LocalAdbState): string {
 }
 
 /** 虚拟屏幕入口与查看器空态：设备控制没连上时先说上一行要做什么。 */
-export function screenInfo(state: LocalScreenState, device: LocalAdbState): ViewerInfo {
+export function screenInfo(
+  state: LocalScreenState,
+  device: LocalAdbState,
+  host: 'server' | 'daemon' = 'server',
+): ViewerInfo {
   if (device !== 'connected') {
-    const text = needsDeviceControl(device)
+    const text = needsDeviceControl(device, host)
     return { label: '需要设备控制', tone: 'idle', description: text, hint: text }
   }
   switch (state) {
@@ -261,7 +273,7 @@ export function browserInfo(state: LocalBrowserState): ViewerInfo {
       }
     default:
       return {
-        label: '未打开',
+        label: '未运行',
         tone: 'idle',
         description: '智能体可以在这里打开网页，不占你的屏幕。',
         hint: '智能体打开网页后，这里会显示画面。',

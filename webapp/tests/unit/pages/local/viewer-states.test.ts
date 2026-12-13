@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { browserInfo, needsDeviceControl, screenInfo } from '@/pages/local/shared'
+import { adbDescription, browserInfo, needsDeviceControl, screenInfo } from '@/pages/local/shared'
 
 describe('虚拟屏幕入口', () => {
   it('设备控制已连接时按屏的状态显示', () => {
@@ -31,6 +31,8 @@ describe('虚拟屏幕入口', () => {
     expect(needsDeviceControl('needs_pair')).toBe('先在上一行重新配对。')
     expect(needsDeviceControl('waiting_pair')).toBe('先在上一行完成配对。')
     expect(needsDeviceControl('not_ready')).toBe('先按上一行的提示启动本机服务。')
+    // 接入器模式没有「本机服务」：同一状态要说对话入口，否则用户找不到这个动作。
+    expect(needsDeviceControl('not_ready', 'daemon')).toBe('先按上一行的提示启动接入器。')
 
     for (const device of [
       'off',
@@ -53,7 +55,7 @@ describe('虚拟屏幕入口', () => {
 describe('浏览器入口', () => {
   it('五种状态各有标签、状态点和说明', () => {
     expect(browserInfo('idle')).toEqual({
-      label: '未打开',
+      label: '未运行',
       tone: 'idle',
       description: '智能体可以在这里打开网页，不占你的屏幕。',
       hint: '智能体打开网页后，这里会显示画面。',
@@ -82,5 +84,22 @@ describe('浏览器入口', () => {
       description: '需要 Android 9 及以上。',
       hint: '这台手机的系统版本不支持浏览器控制。',
     })
+  })
+})
+
+describe('设备控制的 not_ready 说明', () => {
+  it('接入器正在启动时不再让用户「先启动接入器」', () => {
+    expect(adbDescription('not_ready', 'daemon', false, true)).toBe(
+      '接入器正在启动，运行环境就绪后才能用设备控制。',
+    )
+  })
+
+  it('接入器已停时仍指向启动动作，本机服务模式文案不变', () => {
+    expect(adbDescription('not_ready', 'daemon', false, false)).toBe(
+      '先启动接入器，运行环境就绪后才能用设备控制。',
+    )
+    expect(adbDescription('not_ready', 'server', false, true)).toBe(
+      '先启动本机服务，运行环境就绪后才能用设备控制。',
+    )
   })
 })

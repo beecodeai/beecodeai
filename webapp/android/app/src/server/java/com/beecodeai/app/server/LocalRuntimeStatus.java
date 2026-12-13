@@ -80,7 +80,8 @@ final class LocalRuntimeStatus {
         AdbController adb = AdbController.get(context);
         boolean runtimeRunning = RuntimeState.SERVER_RUNNING.equals(RuntimeState.serverState())
                 || RuntimeState.DAEMON_RUNNING.equals(RuntimeState.daemonState());
-        if (!runtimeRunning) adb.onRuntimeStopped();
+        // 读快照不写状态：运行时的状态收口归启动/停止路径（DeviceRuntime.stopDeviceControl），
+        // 否则「冷启动先读一次」就会把 adb 写成 not_ready 并停掉看护。
         JSONObject adbStatus = new JSONObject();
         adbStatus.put("available", adb.available());
         adbStatus.put("state", runtimeRunning ? AdbController.state : AdbController.STATE_NOT_READY);
