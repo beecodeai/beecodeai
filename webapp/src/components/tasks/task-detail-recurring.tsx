@@ -4,7 +4,7 @@
  * 待办任务可改重复规则 / 时区 / 默认智能体；进行中与已关闭只读展示。
  */
 import { ChevronRight } from 'lucide-react'
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { toast } from 'sonner'
 import {
   type RecurringFormState,
@@ -36,7 +36,9 @@ interface TaskDetailRecurringProps {
 }
 
 export function TaskDetailRecurring({ task, agents, isPending }: TaskDetailRecurringProps) {
-  const [recurringState] = useState<RecurringFormState>(() => recurringStateFromData(task))
+  // 摘要始终来自任务本身（保存后 store 合并服务端响应，或别处改动事件同步），
+  // 不在本地另存一份快照；保存即刷新，不用等重新进入页面。
+  const recurringState = useMemo(() => recurringStateFromData(task), [task])
   // 任务时区：已有规则按任务的时区解释/显示；还没有规则的任务首次设置时用设备时区
   // （与保存口径一致，弹层的时区标注才不会说错）。
   const taskTimeZone =
@@ -54,7 +56,6 @@ export function TaskDetailRecurring({ task, agents, isPending }: TaskDetailRecur
   // 弹层给一句通用提示；确认即按新设置替换。
   const legacyRule =
     task.isRecurring && task.recurrenceRule !== null && !isDraftRepresentable(task.recurrenceRule)
-  const [recurringTouched, setRecurringTouched] = useState(false)
   const [repeatOpen, setRepeatOpen] = useState(false)
   const [timezoneOpen, setTimezoneOpen] = useState(false)
   const [changingTimezone, setChangingTimezone] = useState(false)
@@ -73,7 +74,7 @@ export function TaskDetailRecurring({ task, agents, isPending }: TaskDetailRecur
     : recurringState.triggerMode === 'manual'
       ? '手动触发'
       : `${
-          legacyRule && !recurringTouched
+          legacyRule
             ? describeRrule(task.recurrenceRule, task.dtstart, 'short', taskTimeZone)
             : draftToSummary(recurringState.draft, 'short', taskTimeZone)
         }`
@@ -113,7 +114,6 @@ export function TaskDetailRecurring({ task, agents, isPending }: TaskDetailRecur
           recurringAgentIds,
         })
       }
-      setRecurringTouched(false)
       toast.success('已保存')
     } catch (error) {
       toast.error(errorText(error))
