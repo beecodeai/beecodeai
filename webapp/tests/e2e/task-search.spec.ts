@@ -93,4 +93,34 @@ test('searches explicitly, loads more, changes scope and returns from Task detai
   await page.getByRole('button', { name: '搜索任务' }).click()
   await expect(page.getByRole('button', { name: '全部任务 不限时间' })).toBeVisible()
   await expect(page.getByPlaceholder('搜索任务和事件')).toHaveValue('')
+
+  // 手机宽度下「任务 ID」不能被拆开成两行（390 曾出现「任务 」+「ID」独占一行）。
+  await page.setViewportSize({ width: 390, height: 844 })
+  const splitInsideTaskId = await page
+    .getByText('输入关键词，搜索任务标题、描述、事件正文和任务 ID')
+    .evaluate((node) => {
+      const text = node.textContent ?? ''
+      const start = text.indexOf('任务 ID')
+      if (start < 0) return true
+      const lineTopAt = (offset: number): number | null => {
+        const walker = document.createTreeWalker(node, NodeFilter.SHOW_TEXT)
+        let remaining = offset
+        for (let current = walker.nextNode(); current; current = walker.nextNode()) {
+          const length = current.textContent?.length ?? 0
+          if (remaining >= length) {
+            remaining -= length
+            continue
+          }
+          const range = document.createRange()
+          range.setStart(current, remaining)
+          range.setEnd(current, Math.min(length, remaining + 1))
+          return Math.round(range.getBoundingClientRect().top)
+        }
+        return null
+      }
+      const first = lineTopAt(start)
+      const last = lineTopAt(start + '任务 ID'.length - 1)
+      return first === null || last === null || first !== last
+    })
+  expect(splitInsideTaskId).toBe(false)
 })

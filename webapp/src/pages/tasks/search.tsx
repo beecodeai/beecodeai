@@ -171,7 +171,11 @@ export function TaskSearch() {
         ) : (
           <div className="flex flex-col items-center gap-2 px-8 py-20 text-center text-muted-foreground">
             <Search size={38} className="opacity-30" />
-            <p className="text-sm">输入关键词，搜索任务标题、描述、事件正文和任务 ID</p>
+            {/* 尾部整体不换行：手机宽度下「任务 ID」不能被拆成两行。文案字符不变。 */}
+            <p className="text-sm">
+              {'输入关键词，搜索任务标题、描述、事件正文'}
+              <span className="whitespace-nowrap">和任务 ID</span>
+            </p>
           </div>
         )}
       </div>
