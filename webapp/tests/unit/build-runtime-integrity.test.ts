@@ -44,6 +44,8 @@ function makeRuntime() {
   mkdirSync(join(runtime, 'usr/lib'), { recursive: true })
   mkdirSync(join(runtime, 'server/dist'), { recursive: true })
   mkdirSync(join(runtime, 'daemon'), { recursive: true })
+  mkdirSync(join(runtime, 'db'), { recursive: true })
+  mkdirSync(join(runtime, 'server/drizzle/meta'), { recursive: true })
   for (const path of [
     'usr/bin/bun',
     'usr/lib/libmeilisearch.so',
@@ -59,6 +61,12 @@ function makeRuntime() {
     'server/dist/index.js',
     'daemon/index.js',
     'daemon/.hidden.js',
+    'db/pglite-server.js',
+    'db/pglite.wasm',
+    'db/pglite.data',
+    'db/initdb.wasm',
+    'db/seed.tar.zst',
+    'server/drizzle/meta/_journal.json',
   ]) {
     writeFileSync(join(runtime, path), path)
   }
@@ -81,6 +89,26 @@ describe('writeRuntimeIntegrity', () => {
     expect(paths).toContain('daemon/index.js')
     // 隐藏文件不是启动资产：不进策略表，体积小、也不会因为 npm 打包差异抖动。
     expect(paths).not.toContain('daemon/.hidden.js')
+  })
+
+  it('collects the PGlite db assets and server migrations, so a corrupt runtime is repaired at startup', () => {
+    const runtime = makeRuntime()
+    const payload = writeRuntimeIntegrity({ runtimeRoot: runtime, lockPath })
+    const paths = payload.files.map((entry: { path: string }) => entry.path)
+    // db/ 全是 PGlite 的启动资产（构建守卫 REQUIRED_RUNTIME_FILES 也是这 5 个）：
+    // pglite-server.js 是 :database 入口，pglite.wasm/pglite.data 是 PGlite 运行时资源，
+    // seed.tar.zst 是首启种子；initdb.wasm 设备上不跑 initdb，按同一份资产集一起校验。
+    // server/drizzle 是服务端启动时必读的迁移目录：读不到 meta/_journal.json 直接抛错，服务端起不来。
+    for (const path of [
+      'db/pglite-server.js',
+      'db/pglite.wasm',
+      'db/pglite.data',
+      'db/initdb.wasm',
+      'db/seed.tar.zst',
+      'server/drizzle/meta/_journal.json',
+    ]) {
+      expect(paths).toContain(path)
+    }
   })
 
   it('records size and sha256, and drops the old exec column', () => {

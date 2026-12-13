@@ -38,7 +38,7 @@ function defaultLockPath() {
  * 文件带 size/sha256，链接带 target；可执行位不用登记，tar 条目里已经有。
  *
  * 维护这一份的人要知道：加一个"缺了首启就起不来"的文件时，把它加进 integrityFiles()；
- * server/dist 与 daemon 的 JS 资产自动全收。
+ * 首启必需的整目录（server/dist、daemon、server/drizzle、db）自动全收。
  */
 
 /** libicu 版本从清单里 libicu 那条的版本段取；调用时读，导入本脚本不应产生文件系统依赖。 */
@@ -99,11 +99,14 @@ function walkFiles(dir, rel = '') {
   return output
 }
 
+/** 整目录进「启动必需集」的路径前缀：缺一个首启就起不来，不逐个登记。 */
+const REQUIRED_DIRECTORIES = ['server/dist/', 'daemon/', 'server/drizzle/', 'db/']
+
 /** 写入 <runtimeRoot>/integrity.json，返回写入的内容。 */
 export function writeRuntimeIntegrity({ runtimeRoot, lockPath = defaultLockPath() }) {
   const filePaths = new Set(integrityFiles(lockPath))
   for (const path of walkFiles(runtimeRoot)) {
-    if (path.startsWith('server/dist/') || path.startsWith('daemon/')) filePaths.add(path)
+    if (REQUIRED_DIRECTORIES.some((prefix) => path.startsWith(prefix))) filePaths.add(path)
   }
 
   const files = [...filePaths].map((path) => {

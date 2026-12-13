@@ -27,8 +27,8 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * 启动自愈：只校验/恢复「启动必需集」——bun、postgres、meilisearch、它们依赖的库（含 soname 链接）
- * 以及 server/daemon 的 JS 资产。integrity.json 只是"要检查哪些文件"的策略表，不再是成员表：
+ * 启动自愈：只校验/恢复「启动必需集」——bun、meilisearch、PGlite（db/ 资产）、它们依赖的库（含 soname 链接）
+ * 以及 server/daemon 的 JS 资产、server/drizzle 迁移。integrity.json 只是"要检查哪些文件"的策略表，不再是成员表：
  * 安装成员和条目元数据都由 runtime.tar.zst 自带，恢复时从同一个归档里按路径取件。
  *
  * 其余运行时包不在每次启动时校验：坏了走 APK 升级（全量重装运行时）或人工修复。

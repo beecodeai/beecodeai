@@ -83,7 +83,7 @@ final class RuntimeProvisioner {
             // 安装结束（成功 / 取消 / 异常）看门狗就下岗，后面是数据库与服务阶段。
             lastProgressAt = 0;
         }
-        // 启动自愈：只校验/恢复启动必需集（bun/postgres/meilisearch+库+server/daemon 资产）。
+        // 启动自愈：只校验/恢复启动必需集（bun/meilisearch/PGlite+库+server/daemon 资产+server/drizzle 迁移）。
         // 失败必须显式报错：不能带着坏文件继续起服务。
         try {
             RuntimeIntegrity.ensureIntact(context, root, line -> RuntimeLog.write(log, line));
