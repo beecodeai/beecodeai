@@ -262,7 +262,8 @@ export class MeilisearchClient {
     return this.runTask(`/indexes/${encodeURIComponent(indexUid)}/settings`, {
       method: 'PATCH',
       body: JSON.stringify({
-        searchableAttributes: ['title', 'content'],
+        // taskId 放最前：输入数字任务 ID 时，ID 命中的任务排在标题/正文命中的前面。
+        searchableAttributes: ['taskId', 'title', 'content'],
         filterableAttributes: ['teamId', 'repoId', 'createdAt'],
         // 同分时按内容创建时间倒序（见 search() 的 sort）。
         sortableAttributes: ['createdAt'],
