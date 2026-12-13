@@ -4,7 +4,7 @@ import { isLocalUrl, resolveInstallOrigin } from './request-origin.js'
  * 解析部署配置里的可选访问地址（`BEECODEAI_SERVER_PUBLIC_URLS`）：
  * 逗号或空白分隔；只留 http(s)；归一为 origin；排除只对本机有效的地址；按出现顺序去重；无效项跳过。
  *
- * 归一为 origin 与 `resolveInstallOrigin` 的输出同形（安装命令与配置码都按 origin 拼）。
+ * 配置地址归一为 origin；默认项直接用 `resolveInstallOrigin` 的结果（部署配置原值，只去掉末尾斜杠）。
  */
 export function parsePublicUrls(raw: string | undefined): string[] {
   if (!raw) return []
