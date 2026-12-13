@@ -31,7 +31,7 @@ flowchart TD
   A[读上一实例 state.json + report.json] --> B[准备 provider / PG 凭证]
   B --> C[新建隔离 HOME]
   C --> D[探最新版本（不安装）]
-  D --> E{版本相同<br/>上次通过且已审阅<br/>无待核实/未关任务?}
+  D --> E{安装版本相同<br/>上次通过且已审阅<br/>无待核实/未关任务?}
   E -- 是 --> F[skipped]
   E -- 否 --> G[装进隔离 HOME + 读 --version]
   G --> H[单测]
@@ -98,7 +98,8 @@ set -a && . <PG env 文件路径> && set +a
 固定版本）。脚本通过 `engine-compat-support.mjs` 调 `resolveLatestEngineVersion`，与安装器共用
 同一份判定。
 
-**版本没变就不安装**——每天付一次安装成本没有意义。这一步顺带回答「用户今天会装到哪个版本」。
+**版本没变就不安装**——每天付一次安装成本没有意义。这里只回答 registry 的最新版；用户实际
+会装到哪个版本由 4.5 的 `--version` 决定，增量基准用后者，不用探测值。
 
 ### 4.5 安装并读真实版本
 
@@ -113,13 +114,15 @@ set -a && . <PG env 文件路径> && set +a
 
 跳过条件（**全部**满足）：
 
-1. 版本与上次相同；
+1. 上次**实际安装版本**（`installedVersion`）与本轮 registry 探测版本相同；
 2. 上次测试通过（`status: passed`，不是 `unavailable` / `pending`）；
 3. 更新日志已审阅到该版本（`reviewedTo`）；
 4. 没有未完成的核实项（`pendingVerifications`）；
 5. 上次开的修复任务已关闭（`fixTaskIds`）。
 
-不跳过：上一实例有失败项、有「未覆盖」的核实项、修复任务未关、状态缺失、`--force`。
+不跳过：上一实例有失败项、有「未覆盖」的核实项、修复任务未关、状态缺失、`--force`、
+**安装版本与探测版本不一致**（脚本类安装器可能装到比 registry 更新的版本，如 qwen），
+以及旧 state 没有 `installedVersion`（全量重测一次，不能拿 registry 值当基准）。
 
 **daemon 代码变了不重测**：代码回归由 CI 的单测与 L2 兜底；怀疑适配层有问题时手动 `--force`。
 
@@ -138,14 +141,19 @@ set -a && . <PG env 文件路径> && set +a
 「本轮环境不可用」，不再各付一次产品构建。环境是共享的，重复失败不会变成引擎结论；下一轮会重新试。
 
 **版本一致性**：L2 报告里的 `target.runtimeVersion`（verifier 从 daemon runtime-info 取）必须等于
-探测到的最新版。不一致说明这轮测的不是最新版，**不许算通过**，报告写 `versionMismatch`。
+**本轮实际安装版本**（`installedVersion`；没有安装时退回探测值）。不一致说明这轮测的不是本轮装的版本，
+**不许算通过**，报告写 `versionMismatch`。
+
+脚本读的是同目录的 `report.json`：CLI 只打印 `Report: <report.md>`，脚本把扩展名换成 `.json` 后解析；
+读不到 JSON 就按「没有报告」处理，不看 markdown、不猜字段。
 
 **失败分类**：
 
 - L2 用例失败（`status: failed`）→ 引擎不兼容。
 - L2 `status: unavailable / invalid`、退出码 3、setup 阶段失败 → **环境不可用**，不是引擎问题，
   不要据此开修复任务；报告里写清原因。
-- 探版本模式（`--skip-tests`）是 `probed`，**不是通过**。
+- 探版本模式（`--skip-tests`）是 `probed`，**不是通过**：退出码 `1`，报告结论写「本轮仅探测，未验证」，
+  并且不写 `state.json`（不能覆盖上一轮的真实结论）。
 
 ### 4.8 逐版本更新日志审阅
 
@@ -185,16 +193,19 @@ set -a && . <PG env 文件路径> && set +a
 
 ### 4.10 报告与状态
 
-产出三份文件，作为**当前任务评论的附件**发出：
+产出报告与状态，作为**当前任务评论的附件**发出（只有 `probed` 的轮次没有 state.json）：
 
 | 文件 | 内容 |
 |---|---|
 | `report.json` | 运行元信息（北京时间、隔离 HOME、daemon SHA）+ 每引擎一条：`latestVersion / installedVersion / action / status / unitTests / l2 / probe / versionMismatch / risks / pendingVerifications / fixTaskIds` |
 | `report.md` | 评论摘要（版本、三层结果、需要修复、环境不可用、未覆盖项、已开修复任务） |
-| `state.json` | 下一轮输入（每引擎版本、结论、时间、平台、已审阅版本、未完成核实项与轮次、已开修复任务 ID） |
+| `state.json` | 下一轮输入（每引擎 `version` = registry 探测值、`installedVersion` = 实际安装版本（增量基准）、结论、上次真实测试时间与平台、已审阅版本、未完成核实项与轮次、已开修复任务 ID、风险表） |
 
 引擎结论只有这几种：`passed / failed / pending / unavailable / probed / skipped`。
 `failed` 才开修复任务；`unavailable` 先修环境。
+
+跳过轮次不是「本轮验证通过」：`skipped` 沿用上次结论，报告写「本轮全部跳过」；但跳过时
+`--reviewed` / `--notes` 仍要写回 state，有 `pendingVerifications` 时状态必须是 `pending`。
 
 报告和日志**不得包含** provider key、Base URL、Model 值。
 
@@ -211,7 +222,7 @@ set -a && . <PG env 文件路径> && set +a
 
 ## 5. 判据与红线
 
-- 不得把「未覆盖」写成通过；`probed`、`skipped`、`unavailable` 都不是通过。
+- 不得把「未覆盖」写成通过；`probed`、`skipped`、`unavailable` 都不是「本轮已验证」。
 - **不得写入产品前缀**（`~/.local`、`~/.dsh` 等）；检测只在隔离 HOME 里装、跑、删。
 - 不得在会话运行期间升级共享前缀里的引擎（产品侧同样适用，见第 8 节事故档案）。
 - 不得改动用户机器上已安装的引擎做实验。
@@ -241,7 +252,7 @@ bun deploy/engine-compat/run.mjs --env-file=<abs> --skip-tests
 bun deploy/engine-compat/run.mjs --env-file=<abs> --keep-home --engines=deepseekharness
 ```
 
-退出码：`0` 全通过（含 skipped/probed）/ `1` 有失败、环境不可用或未完成核实 / `2` 用法或环境错误。
+退出码：`0` 全通过（含 skipped）/ `1` 有失败、环境不可用、仅探测（probed）或未完成核实 / `2` 用法或环境错误。
 
 ## 7. 常见故障
 

@@ -126,12 +126,42 @@ export function installCliArgs(kind, platform, engine, version) {
     : ['install', platform, engine]
 }
 
+/**
+ * 从 L2 CLI 的 `Report: <markdown>` 推导同目录的 `report.json`。
+ *
+ * `Report:` 是给人看的 markdown 路径；机器要读的是同一份报告的结构化形式。
+ * 不猜字段、不解析 markdown：只换扩展名，读不到就按「没有报告」处理。
+ */
+export function l2JsonReportPath(stdout) {
+  const markdown = /^Report: (.+)$/m.exec(stdout)?.[1]?.trim()
+  if (!markdown) return undefined
+  return markdown.endsWith('.md') ? `${markdown.slice(0, -3)}.json` : markdown
+}
+
+/**
+ * L2 实际测试版本与本轮安装版本的一致性。
+ *
+ * 返回 undefined 表示没有可比的数据（setup 失败等），不能据此判失败。
+ */
+export function versionMismatchReason(testedVersion, expectedVersion) {
+  if (testedVersion === undefined || expectedVersion === undefined) return undefined
+  return testedVersion === expectedVersion
+    ? undefined
+    : `L2 实际测试版本 ${testedVersion}，本轮安装版本 ${expectedVersion}`
+}
+
 /** 返回 'ok'（可跳过）或不能跳过时的原因。 */
 export function skipReason(state, engine, latest, options) {
   if (options.force) return undefined
   const previous = state.engines?.[engine]
   if (!previous || !latest) return undefined
-  if (previous.version !== latest) return undefined
+  // 增量基准必须是「用户实际会装到的版本」，不是 registry 探测值。
+  // qwen 的安装器会装到比 registry 更新的版本；如果拿探测值当基准，
+  // 下一轮 registry 没变就会跳过，安装器即使能装到新版本也检测不到。
+  if (previous.installedVersion == null) return '缺少上次安装版本'
+  if (previous.installedVersion !== latest) {
+    return `上次安装 ${previous.installedVersion}，本次探测 ${latest}`
+  }
   if (previous.status !== 'passed') return '上次未通过'
   // --reviewed 是本次审阅的结论，与上一实例的水位取并集；否则「审阅完才能跳过」
   // 会永远晚一轮生效。
@@ -162,7 +192,6 @@ export function shanghaiDate(date = new Date()) {
  * - passed / skipped / probed。
  */
 export function engineStatus(record) {
-  if (record.action === 'skipped') return 'skipped'
   if (record.action === 'probed') return 'probed'
   if (record.unitTests?.status === 'failed') return 'failed'
   if (record.probe?.status === 'failed') return 'failed'
@@ -171,11 +200,13 @@ export function engineStatus(record) {
   if (record.l2?.status === 'unavailable' || record.l2?.status === 'invalid') return 'unavailable'
   if (record.error) return 'failed'
   if ((record.pendingVerifications ?? []).length > 0) return 'pending'
+  if (record.action === 'skipped') return 'skipped'
   return 'passed'
 }
 
 export function isPassing(status) {
-  return status === 'passed' || status === 'skipped' || status === 'probed'
+  // probed 只是探了版本，没有验证；把它算通过会让 --skip-tests 变成假绿。
+  return status === 'passed' || status === 'skipped'
 }
 
 /**
@@ -231,15 +262,21 @@ export function renderMarkdown(report) {
       record.status === 'unavailable'
         ? record.l2?.failure?.split('\n').filter(Boolean).at(-1)
         : undefined
-    const note =
-      record.status === 'skipped'
-        ? `跳过（${record.skipReason}）`
-        : (record.error ??
-          record.versionMismatch ??
-          record.skipReason ??
-          record.versionDrift ??
-          l2Reason ??
-          '')
+    const note = (() => {
+      if (record.status === 'skipped') return `跳过（${record.skipReason}）`
+      // 跳过复测但人工核实没做完：不能只写「已审阅通过」。
+      if (record.status === 'pending' && record.action === 'skipped') {
+        return '跳过复测，但仍有未完成核实项'
+      }
+      return (
+        record.error ??
+        record.versionMismatch ??
+        record.skipReason ??
+        record.versionDrift ??
+        l2Reason ??
+        ''
+      )
+    })()
     lines.push(
       `| ${cell(record.engine)} | ${cell(record.latestVersion ?? '未知')} | ${cell(record.status)} | ` +
         `${layer(record.unitTests)} | ${layer(record.l2)} | ${layer(record.probe)} | ${cell(note)} |`,
@@ -248,6 +285,7 @@ export function renderMarkdown(report) {
   const failures = report.engines.filter((record) => record.status === 'failed')
   const unavailable = report.engines.filter((record) => record.status === 'unavailable')
   const pending = report.engines.filter((record) => record.status === 'pending')
+  const probed = report.engines.filter((record) => record.status === 'probed')
   lines.push('')
   if (failures.length > 0) {
     lines.push(
@@ -283,8 +321,20 @@ export function renderMarkdown(report) {
         .join('；')}。`,
     )
   }
+  if (probed.length > 0) {
+    lines.push(
+      `仅探测未验证：${probed.map((record) => record.engine).join('、')}。` +
+        'probed 不算通过，不能用这份报告做验收。',
+    )
+  }
   if (failures.length + unavailable.length + pending.length === 0) {
-    lines.push('结论：本轮全部通过（含跳过）。')
+    if (probed.length > 0) {
+      lines.push('结论：本轮仅探测，未验证。')
+    } else if (report.engines.length > 0 && report.engines.every((record) => record.status === 'skipped')) {
+      lines.push('结论：本轮全部跳过（沿用上次结论，未重新验证）。')
+    } else {
+      lines.push('结论：本轮全部通过。')
+    }
   }
   return `${lines.join('\n')}\n`
 }

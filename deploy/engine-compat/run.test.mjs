@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
-import { execFileSync } from 'node:child_process'
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { execFileSync, spawnSync } from 'node:child_process'
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
@@ -8,6 +8,8 @@ import { fileURLToPath } from 'node:url'
 import {
   engineStatus,
   installCliArgs,
+  isPassing,
+  l2JsonReportPath,
   mergeVerification,
   parseArgs,
   renderMarkdown,
@@ -15,6 +17,7 @@ import {
   selectEngines,
   shanghaiDate,
   skipReason,
+  versionMismatchReason,
 } from './lib.mjs'
 import { isolationEnv, resolveInstalledBinary } from './proc.mjs'
 
@@ -111,6 +114,7 @@ test('installCliArgs 只给 npm 类引擎传版本', () => {
 test('skipReason 只在版本相同、上次通过、日志已审阅且无待核实项时跳过', () => {
   const base = {
     version: '1.2.3',
+    installedVersion: '1.2.3',
     status: 'passed',
     reviewedTo: '1.2.3',
     pendingVerifications: [],
@@ -121,7 +125,7 @@ test('skipReason 只在版本相同、上次通过、日志已审阅且无待核
 
   assert.equal(skipReason(state, 'claude', '1.2.3', options), 'ok')
   // 版本变了必须重测
-  assert.equal(skipReason(state, 'claude', '1.2.4', options), undefined)
+  assert.equal(skipReason(state, 'claude', '1.2.4', options), '上次安装 1.2.3，本次探测 1.2.4')
   // 上次没通过
   assert.equal(skipReason({ engines: { claude: { ...base, status: 'failed' } } }, 'claude', '1.2.3', options), '上次未通过')
   // 环境不可用也不算通过
@@ -144,6 +148,21 @@ test('skipReason 只在版本相同、上次通过、日志已审阅且无待核
   assert.equal(skipReason(state, 'claude', '1.2.3', { force: true }), undefined)
   // 没有上一实例状态
   assert.equal(skipReason({ engines: {} }, 'claude', '1.2.3', options), undefined)
+  // 增量基准是「实际安装版本」：registry 没变但安装器装到了更新的版本，不能跳过
+  assert.equal(
+    skipReason(
+      { engines: { qwencode: { ...base, version: '0.29.10', installedVersion: '0.30.0' } } },
+      'qwencode',
+      '0.29.10',
+      options,
+    ),
+    '上次安装 0.30.0，本次探测 0.29.10',
+  )
+  // 旧状态没有安装版本：按全量重测，不能拿 registry 值当基准
+  assert.equal(
+    skipReason({ engines: { claude: { ...base, installedVersion: undefined } } }, 'claude', '1.2.3', options),
+    '缺少上次安装版本',
+  )
 })
 
 test('mergeVerification 不会洗掉未核实项，只有显式给空数组才清空', () => {
@@ -188,6 +207,36 @@ test('engineStatus 区分引擎不兼容与 L2 环境不可用', () => {
   // 只探版本不是通过
   assert.equal(engineStatus({ action: 'probed' }), 'probed')
   assert.equal(engineStatus({ action: 'skipped' }), 'skipped')
+  // 跳过复测但还有人工核实项：状态必须是 pending，不能写成 skipped
+  assert.equal(
+    engineStatus({ action: 'skipped', pendingVerifications: ['Windows 未实测'] }),
+    'pending',
+  )
+  assert.equal(isPassing('probed'), false)
+  assert.equal(isPassing('skipped'), true)
+})
+
+test('l2JsonReportPath 从 Report: 的 markdown 路径读同目录 JSON，并比较实际版本', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'engine-compat-l2-'))
+  try {
+    const markdown = join(dir, 'report.md')
+    const json = join(dir, 'report.json')
+    await writeFile(json, JSON.stringify({ status: 'failed', target: { runtimeVersion: '1.2.3' } }))
+    // CLI 只打印 markdown 路径，解析器必须换成同目录的 report.json
+    const stdout = `some noise\nReport: ${markdown}\n`
+    assert.equal(l2JsonReportPath(stdout), json)
+    const report = JSON.parse(await readFile(l2JsonReportPath(stdout), 'utf8'))
+    assert.equal(report.target.runtimeVersion, '1.2.3')
+    assert.equal(versionMismatchReason('1.2.3', '1.2.3'), undefined)
+    assert.match(
+      versionMismatchReason('1.2.3', '1.2.4'),
+      /L2 实际测试版本 1\.2\.3，本轮安装版本 1\.2\.4/,
+    )
+    // 没有版本数据（setup 失败）不能判失败
+    assert.equal(versionMismatchReason(undefined, '1.2.4'), undefined)
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
 })
 
 test('shanghaiDate 用任务时区：UTC 深夜仍是北京的当天', () => {
@@ -281,4 +330,176 @@ test('renderMarkdown 标出跳过、修复、环境不可用和未完成核实',
   assert.match(markdown, /\| pi \|.*computer\/installConfig invalid/)
   assert.match(markdown, /未完成核实：codex（Windows 未实测）/)
   assert.match(markdown, /升级：codex 已连续 3 轮未覆盖/)
+})
+
+test('renderMarkdown 对 probed 明确写「仅探测」，不能说全部通过', () => {
+  const markdown = renderMarkdown({
+    date: '2026-12-14',
+    timeZone: 'Asia/Shanghai',
+    home: '/tmp/engine-compat-x',
+    platform: 'linux',
+    daemonSha: 'abc123',
+    engines: [
+      { engine: 'claude', latestVersion: '2.1.346', action: 'probed', status: 'probed' },
+    ],
+  })
+  assert.match(markdown, /仅探测未验证：claude/)
+  assert.match(markdown, /probed 不算通过/)
+  assert.match(markdown, /结论：本轮仅探测，未验证/)
+  assert.doesNotMatch(markdown, /全部通过/)
+})
+
+/** 造一个只认 claude 的假 daemon CLI：单测不依赖 registry。 */
+async function writeFakeSupport(dir) {
+  const path = join(dir, 'fake-support.mjs')
+  await writeFile(
+    path,
+    [
+      "const cmd = process.argv[2]",
+      "const out = (value) => console.log(JSON.stringify(value))",
+      "if (cmd === 'engines') out({ engines: [{ id: 'claude', command: 'claude', kind: 'npm' }] })",
+      "else if (cmd === 'versions') out({ versions: { claude: { version: '2.1.346', command: 'claude', kind: 'npm' } } })",
+      "else { console.error(`unexpected ${cmd}`); process.exit(1) }",
+    ].join('\n'),
+  )
+  return path
+}
+
+function runCli(args, fakeSupport) {
+  return spawnSync('bun', [script, '--env-file=/tmp/fake.env', ...args], {
+    encoding: 'utf8',
+    env: { ...process.env, ENGINE_COMPAT_SUPPORT_CLI: fakeSupport },
+  })
+}
+
+test('run.mjs 把 skipped 轮次的 --reviewed / --notes 写回 state（state 输入 → state 输出）', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'engine-compat-state-'))
+  try {
+    const fakeSupport = await writeFakeSupport(dir)
+    const statePath = join(dir, 'state.json')
+    await writeFile(
+      statePath,
+      JSON.stringify({
+        schemaVersion: 2,
+        engines: {
+          claude: {
+            version: '2.1.346',
+            installedVersion: '2.1.346',
+            status: 'passed',
+            reviewedTo: null,
+            testedAt: '2026-12-01T00:00:00.000Z',
+            platform: 'linux',
+            pendingVerifications: [],
+            pendingRounds: 0,
+            fixTaskIds: [],
+          },
+        },
+      }),
+    )
+    const notesPath = join(dir, 'notes.json')
+    await writeFile(
+      notesPath,
+      JSON.stringify({
+        claude: {
+          pendingVerifications: ['Windows 未实测'],
+          fixTaskIds: [45801],
+          risks: ['0.1.18 重复投递'],
+        },
+      }),
+    )
+    const reportDir = join(dir, 'report')
+    const result = runCli(
+      [
+        '--engines=claude',
+        `--state=${statePath}`,
+        `--notes=${notesPath}`,
+        '--reviewed=claude=2.1.346',
+        '--no-install',
+        '--skip-tests',
+        `--report-dir=${reportDir}`,
+      ],
+      fakeSupport,
+    )
+    // pending 不是通过；exit 1 才会让每日任务把它当未完成
+    assert.equal(result.status, 1, result.stderr)
+    const next = JSON.parse(await readFile(join(reportDir, 'state.json'), 'utf8'))
+    assert.equal(next.engines.claude.reviewedTo, '2.1.346')
+    assert.deepEqual(next.engines.claude.pendingVerifications, ['Windows 未实测'])
+    assert.deepEqual(next.engines.claude.fixTaskIds, [45801])
+    assert.deepEqual(next.engines.claude.risks, ['0.1.18 重复投递'])
+    assert.equal(next.engines.claude.status, 'pending')
+    assert.equal(next.engines.claude.installedVersion, '2.1.346')
+    // 跳过复测不代表重新验证，上次测试时间与平台保留
+    assert.equal(next.engines.claude.testedAt, '2026-12-01T00:00:00.000Z')
+    assert.equal(next.engines.claude.platform, 'linux')
+    const report = JSON.parse(await readFile(join(reportDir, 'report.json'), 'utf8'))
+    assert.equal(report.engines[0].status, 'pending')
+    const markdown = await readFile(join(reportDir, 'report.md'), 'utf8')
+    assert.match(markdown, /跳过复测，但仍有未完成核实项/)
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
+})
+
+test('run.mjs 的 --reviewed 在 skipped 轮次推进 reviewedTo', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'engine-compat-reviewed-'))
+  try {
+    const fakeSupport = await writeFakeSupport(dir)
+    const statePath = join(dir, 'state.json')
+    await writeFile(
+      statePath,
+      JSON.stringify({
+        schemaVersion: 2,
+        engines: {
+          claude: {
+            version: '2.1.346',
+            installedVersion: '2.1.346',
+            status: 'passed',
+            reviewedTo: null,
+            pendingVerifications: [],
+            pendingRounds: 0,
+            fixTaskIds: [],
+          },
+        },
+      }),
+    )
+    const reportDir = join(dir, 'report')
+    const result = runCli(
+      [
+        '--engines=claude',
+        `--state=${statePath}`,
+        '--reviewed=claude=2.1.346',
+        '--no-install',
+        '--skip-tests',
+        `--report-dir=${reportDir}`,
+      ],
+      fakeSupport,
+    )
+    assert.equal(result.status, 0, result.stderr)
+    const next = JSON.parse(await readFile(join(reportDir, 'state.json'), 'utf8'))
+    assert.equal(next.engines.claude.reviewedTo, '2.1.346')
+    assert.equal(next.engines.claude.status, 'skipped')
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
+})
+
+test('run.mjs 的 --skip-tests 退出 1，且不写 state、不算通过', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'engine-compat-probed-'))
+  try {
+    const fakeSupport = await writeFakeSupport(dir)
+    const reportDir = join(dir, 'report')
+    const result = runCli(
+      ['--engines=claude', '--no-install', '--skip-tests', `--report-dir=${reportDir}`],
+      fakeSupport,
+    )
+    assert.equal(result.status, 1, result.stderr)
+    const report = JSON.parse(await readFile(join(reportDir, 'report.json'), 'utf8'))
+    assert.equal(report.engines[0].status, 'probed')
+    const markdown = await readFile(join(reportDir, 'report.md'), 'utf8')
+    assert.match(markdown, /结论：本轮仅探测，未验证/)
+    await assert.rejects(readFile(join(reportDir, 'state.json'), 'utf8'))
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
 })

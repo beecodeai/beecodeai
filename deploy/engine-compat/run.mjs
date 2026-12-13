@@ -15,7 +15,7 @@
  * `daemon/scripts/engine-compat-support.mjs` 子进程取值（禁止 import daemon 源码）。
  *
  * 用法：bun deploy/engine-compat/run.mjs --env-file=<abs> [options]
- * 退出码：0 全通过（含 skipped/probed）/ 1 有失败、环境不可用或未完成核实 / 2 用法或环境错误。
+ * 退出码：0 全通过（含 skipped）/ 1 有失败、环境不可用、仅探测或未完成核实 / 2 用法或环境错误。
  */
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -25,6 +25,7 @@ import {
   engineStatus,
   installCliArgs,
   isPassing,
+  l2JsonReportPath,
   mergeVerification,
   parseArgs,
   renderMarkdown,
@@ -33,6 +34,7 @@ import {
   shanghaiDate,
   skipReason,
   UsageError,
+  versionMismatchReason,
 } from './lib.mjs'
 import {
   isolationEnv,
@@ -47,7 +49,9 @@ import {
 const here = dirname(fileURLToPath(import.meta.url))
 const repoRoot = resolve(here, '../..')
 const daemonDir = join(repoRoot, 'daemon')
-const supportCli = join(daemonDir, 'scripts/engine-compat-support.mjs')
+// 测试可以指向假清单/假版本源，避免单测依赖 registry；生产默认走 daemon 的 CLI。
+const supportCli =
+  process.env.ENGINE_COMPAT_SUPPORT_CLI ?? join(daemonDir, 'scripts/engine-compat-support.mjs')
 const l2Cli = join(repoRoot, 'deploy/acceptance/bin/beecodeai-runtime-test.mjs')
 const dshProbe = join(daemonDir, 'scripts/verify-deepseekharness-latest.ts')
 
@@ -173,12 +177,14 @@ async function runL2(engine, options, commands) {
     ].join(' '),
     { cwd: repoRoot, env, timeoutMs: 40 * 60_000 },
   )
-  // 真实报告是文件：CLI 只打印 `Report: <path>`，stdout 末尾没有 JSON。
+  // 真实报告是文件：CLI 只打印 `Report: <markdown>`，stdout 末尾没有 JSON。
+  // 机器要读的是同目录的 report.json，不是 markdown。
   const reportPath = /^Report: (.+)$/m.exec(result.stdout)?.[1]?.trim()
+  const jsonPath = l2JsonReportPath(result.stdout)
   let report
-  if (reportPath) {
+  if (jsonPath) {
     try {
-      report = JSON.parse(await readFile(reportPath, 'utf8'))
+      report = JSON.parse(await readFile(jsonPath, 'utf8'))
     } catch {
       report = undefined
     }
@@ -274,11 +280,7 @@ async function checkEngine(engine, probed, options, commands) {
       ? `安装器实际装到 ${record.installedVersion}，registry 探测 ${record.latestVersion}`
       : undefined
   const expectedVersion = record.installedVersion ?? record.latestVersion
-  const mismatched =
-    record.l2.testedVersion !== undefined && record.l2.testedVersion !== expectedVersion
-  record.versionMismatch = mismatched
-    ? `L2 实际测试版本 ${record.l2.testedVersion}，本轮安装版本 ${expectedVersion}`
-    : undefined
+  record.versionMismatch = versionMismatchReason(record.l2.testedVersion, expectedVersion)
   return { ...record, durationMs: Date.now() - startedAt }
 }
 
@@ -367,17 +369,20 @@ async function main() {
       const previous = state.engines?.[engine]
       if (skip === 'ok') {
         const merged = mergeVerification(previous, notes[engine])
-        return {
+        // 跳过时人工结论仍要生效：--notes 里的 risks 没给就沿用上一实例，
+        // 否则「跳过」会把上一轮的风险表悄悄清空。
+        if (notes[engine]?.risks === undefined) merged.risks = previous?.risks ?? []
+        const skipped = {
           engine,
           command: entry.command,
           kind: entry.kind,
           latestVersion: entry.version,
           action: 'skipped',
-          status: 'skipped',
           skipReason: '版本与上次相同且已审阅通过',
           ...merged,
           durationMs: 0,
         }
+        return { ...skipped, status: engineStatus(skipped) }
       }
       let record
       try {
@@ -413,17 +418,25 @@ async function main() {
       engines: { ...state.engines },
     }
     for (const record of records) {
-      if (record.action === 'skipped' || record.action === 'probed') continue
+      // probed 没有验证，不写状态：--skip-tests 是调试模式，不能覆盖上一轮的真实结论。
+      if (record.action === 'probed') continue
+      const previous = state.engines?.[record.engine]
+      const skipped = record.action === 'skipped'
       nextState.engines[record.engine] = {
-        version: record.latestVersion,
+        // 跳过的轮次没有重新测试，保留上次的状态字段（testedAt / platform 等）。
+        ...(skipped ? previous : {}),
+        // version 是 registry 探测值（给报告看）；installedVersion 才是增量基准。
+        version: skipped ? previous?.version : record.latestVersion,
+        installedVersion: skipped
+          ? previous?.installedVersion
+          : (record.installedVersion ?? null),
         status: record.status,
-        testedAt: now,
-        platform: process.platform,
-        reviewedTo:
-          options.reviewed.get(record.engine) ?? state.engines?.[record.engine]?.reviewedTo ?? null,
+        ...(skipped ? {} : { testedAt: now, platform: process.platform }),
+        reviewedTo: options.reviewed.get(record.engine) ?? previous?.reviewedTo ?? null,
         pendingVerifications: record.pendingVerifications ?? [],
         pendingRounds: record.pendingRounds ?? 0,
         fixTaskIds: record.fixTaskIds ?? [],
+        risks: record.risks ?? [],
       }
     }
 
@@ -450,11 +463,15 @@ async function main() {
       'utf8',
     )
     await writeFile(join(reportDir, 'report.md'), renderMarkdown(report), 'utf8')
-    await writeFile(
-      join(reportDir, 'state.json'),
-      `${JSON.stringify(nextState, null, 2)}\n`,
-      'utf8',
-    )
+    // 只有 probed 的轮次没有验证任何东西：不写状态，避免把上一轮的真实结论
+    // 换成一份「什么都没测」的快照。
+    if (records.some((record) => record.action !== 'probed')) {
+      await writeFile(
+        join(reportDir, 'state.json'),
+        `${JSON.stringify(nextState, null, 2)}\n`,
+        'utf8',
+      )
+    }
 
     console.log(renderMarkdown(report))
     console.log(`[engine-compat] 报告目录: ${reportDir}`)
