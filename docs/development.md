@@ -117,6 +117,7 @@
 `request-review` 前，除各模块聚合门禁（server `bun run check`、daemon `bun run check`、webapp `npm run check`）外，还必须逐条满足以下自查项：
 
 - **PR 门禁（自动）**：PR 打开 / 更新时自动跑 `.gitea/workflows/pr-gate.yml`（目标 60 秒内完成）：四模块格式 / lint / 类型、server + daemon `db:check`、死代码门禁（knip）、开源检查（密钥 / 个人邮箱 / 私有词表）。deploy 单测与 RPC 契约检查在夜间全量门禁跑。红了不得送审；结论以 PR 上的检查状态为准，不看日志尾部。需要重跑：`tea actions workflows dispatch pr-gate.yml --ref <分支>`。
+- **行数关（PR 门禁内）**：新增文件 ≤500 行，已超限文件单次净增 ≤100 行；拆文件优先，不要为压 diff 重排既有文件。本地先跑：`BASE_REF=main node deploy/quality/run-quality-gate.mjs --repo . --report-only-length --base-ref origin/main`。
 - **合并态全量门禁**：PR 落后 main，或 main 已含迁移 / 数据模型 / 密文字段变更时，必须在「本分支 + 最新 main」的合并态跑全量门禁，不能只看 GitHub 的 `mergeable` / 文件无重叠——`mergeable` 只证明文本可合，不证明合并后的 schema 与代码自洽。测试夹具不得硬编码可能被迁移删除或加密的列 / 字段，改用与迁移同步的 helper。合并态门禁结果（跑了哪些模块、是否全绿）写进送审评论。
   - 反例：main 删列 / 加密字段后，测试夹具仍硬编码旧列 / 明文，分支单测全绿、合并后才红。
 - **门禁退出码不得被管道吞掉**：门禁命令不得用管道尾部取退出码，必须以真实退出码为准（合法管道仍可用）；显式核对退出码，或用 `set -o pipefail`。
