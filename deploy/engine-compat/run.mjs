@@ -25,7 +25,6 @@ import {
   engineStatus,
   installCliArgs,
   isPassing,
-  l2JsonReportPath,
   mergeVerification,
   parseArgs,
   renderMarkdown,
@@ -39,6 +38,7 @@ import {
 import {
   isolationEnv,
   lastJson,
+  readL2Report,
   resolveInstalledBinary,
   run,
   runPool,
@@ -143,22 +143,6 @@ async function runUnitTests(engine) {
     summary: match ? match[0] : tail(result.stdout, 8),
     // 只保留尾部的断言失败现场，避免把整份测试输出塞进报告。
     failure: result.code === 0 ? undefined : tail(stripAnsi(`${result.stderr}\n${result.stdout}`), 30),
-  }
-}
-
-/**
- * 读 L2 的结构化报告：stdout 里只有 markdown 路径，JSON 在同目录。
- *
- * 读不到/不是 JSON 时返回 undefined，调用方按「没有报告」用退出码兜底；
- * 不能把 markdown 当 JSON 解析，也不能猜字段。
- */
-export async function readL2Report(stdout) {
-  const jsonPath = l2JsonReportPath(stdout)
-  if (!jsonPath) return undefined
-  try {
-    return JSON.parse(await readFile(jsonPath, 'utf8'))
-  } catch {
-    return undefined
   }
 }
 

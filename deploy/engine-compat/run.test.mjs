@@ -19,8 +19,7 @@ import {
   skipReason,
   versionMismatchReason,
 } from './lib.mjs'
-import { isolationEnv, resolveInstalledBinary } from './proc.mjs'
-import { readL2Report } from './run.mjs'
+import { isolationEnv, readL2Report, resolveInstalledBinary } from './proc.mjs'
 
 // 用 Bun 跑：Node 会把自己的 --env-file 当成入口参数吃掉（Node 26 实测）。
 const script = join(fileURLToPath(new URL('.', import.meta.url)), 'run.mjs')

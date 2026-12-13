@@ -5,8 +5,9 @@
  * 组织好。拆开是为了让 `run.mjs` 保持可读、不超行数硬线。
  */
 import { spawn } from 'node:child_process'
-import { readdir, stat } from 'node:fs/promises'
+import { readdir, readFile, stat } from 'node:fs/promises'
 import { basename, delimiter, join } from 'node:path'
+import { l2JsonReportPath } from './lib.mjs'
 
 /** 跑一条命令；不抛错，把退出码与输出交回调用方判定。 */
 export function run(
@@ -44,6 +45,22 @@ export function tail(text, lines = 20) {
 /** 去掉 ANSI 颜色：报告和任务评论里不需要终端转义序列。 */
 export function stripAnsi(text) {
   return text.replace(/\u001b\[[0-9;]*m/g, '')
+}
+
+/**
+ * 读 L2 的结构化报告：stdout 里只有 markdown 路径，JSON 在同目录。
+ *
+ * 读不到/不是 JSON 时返回 undefined，调用方按「没有报告」用退出码兜底；
+ * 不能把 markdown 当 JSON 解析，也不能猜字段。
+ */
+export async function readL2Report(stdout) {
+  const jsonPath = l2JsonReportPath(stdout)
+  if (!jsonPath) return undefined
+  try {
+    return JSON.parse(await readFile(jsonPath, 'utf8'))
+  } catch {
+    return undefined
+  }
 }
 
 /** 取子进程 CLI 最后一行 JSON：daemon 侧的日志前缀不会污染解析。 */
