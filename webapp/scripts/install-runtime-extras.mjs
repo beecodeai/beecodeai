@@ -1,4 +1,4 @@
-import { existsSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -22,21 +22,25 @@ if (!existsSync(runtimeRoot)) {
   process.exit(1)
 }
 
-// Pi 入口：runtime/pi 里只有 node_modules、没有 bin，daemon 按 $PREFIX/bin/pi 发现引擎并做版本检查。
-// 入口建成真实软链（和 Linux 上 npm i -g 生成的 bin 软链同形），随 tar 一起进包。
-const piLinkTarget = '../../pi/node_modules/@earendil-works/pi-coding-agent/dist/bundle/cli.js'
-const piSource = join(
-  runtimeRoot,
-  'pi/node_modules/@earendil-works/pi-coding-agent/dist/bundle/cli.js',
-)
+// 安卓版的版本探测、RPC 和手工执行 pi 共用这个入口，不改 npm 包的 Node shebang。
+const piCli = 'pi/node_modules/@earendil-works/pi-coding-agent/dist/bundle/cli.js'
+const piSource = join(runtimeRoot, piCli)
 if (!existsSync(piSource)) {
   console.error(`Pi 入口目标不存在：${piSource}`)
   process.exit(1)
 }
 const piPath = join(runtimeRoot, 'usr/bin/pi')
 rmSync(piPath, { force: true })
-symlinkSync(piLinkTarget, piPath)
-console.log(`pi entry -> ${piLinkTarget}`)
+// 从自身位置找内置 Bun，不让任务 cwd 的 Bun 配置、.env 或自动安装改变现有启动行为。
+writeFileSync(
+  piPath,
+  `#!/system/bin/sh
+bin_dir=\${0%/*}
+exec "$bin_dir/bun" run --config=/dev/null --no-env-file --no-install "$bin_dir/../../${piCli}" "$@"
+`,
+  { mode: 0o755 },
+)
+console.log(`pi entry -> bundled Bun + ${piCli}`)
 
 // Termux 的 shell 启动文件写死了 /data/data/com.termux/files/{usr,home}；
 // 装进 App 私有目录后这些路径不存在，登录 shell 会丢 PATH。改成 $PREFIX/$HOME。
