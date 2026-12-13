@@ -13,6 +13,7 @@
 | DSH 0.3.0-rc.1 | PTC 没生效，模型直接看到 23 个原生工具 | 单测 133/133、L2 6/6 全过，只有「工具列表必须只有 `run_code`」的专项断言能抓到 |
 | MiMo 0.1.18 | 同一个工具调用被投递 3 次，界面出现重复工具卡片 | 单测 62/62 全过，L2 的工具题才失败 |
 | Pi 1.10.0 | Windows 上每条 bash 都 exit 127 | 只在 Linux 跑 L2 全过；更新日志里 1.8.0 的 Windows 命令传递变更没被识别 |
+| DSH 0.2.3-alpha.4 起 | 把新引擎装进产品正在用的前缀，旧宿主与新 bootstrap 协议不一致，**运行中的会话工具通道当场失效** | 安装本身不报错；只有「装完立刻用」才会暴露 |
 
 所以检测必须两层：**自动跑我们的测试用例**（单测 / L2 / 专项断言）+ **人工逐版本看更新日志并核实**。
 
@@ -20,28 +21,31 @@
 
 | 角色 | 做什么 | 不做什么 |
 |---|---|---|
-| 每日检测任务 | 探版本 → 装 → 跑三层测试 → 逐版本看日志 → 风险表 → 核实 → 写报告 → 给有问题的引擎开独立修复任务 | 不改代码、不提 PR、不合并 |
+| 每日检测任务 | 探版本 → 隔离安装 → 三层测试 → 逐版本看日志 → 风险表 → 核实 → 写报告 → 给有问题的引擎开独立修复任务 | 不改代码、不提 PR、不合并 |
 | 独立修复任务（每引擎一个） | 复现 → 定位引入版本 → 修版本门/适配补丁 → 回归断言 → PR | 不重复检测别的引擎 |
 
 ## 3. 一句话流程
 
 ```mermaid
 flowchart TD
-  A[读上一实例 state.json] --> B[探最新版本（不安装）]
-  B --> C{版本与上次相同<br/>且已审阅通过?}
-  C -- 是 --> D[skipped]
-  C -- 否 --> E[安装最新版 + 读 --version]
-  E --> F[单测]
-  F --> G[L2 六题]
-  G --> H[专项断言（DSH PTC）]
-  H --> I[逐版本看更新日志 + 风险表]
-  I --> J{有风险?}
-  J -- 是 --> K[对应平台/定向用例核实]
-  J -- 否 --> L[报告 + 更新状态]
-  K --> L
-  L --> M{有引擎失败?}
-  M -- 是 --> N[分引擎开独立修复任务]
-  M -- 否 --> O[结束]
+  A[读上一实例 state.json + report.json] --> B[准备 provider / PG 凭证]
+  B --> C[新建隔离 HOME]
+  C --> D[探最新版本（不安装）]
+  D --> E{版本相同<br/>上次通过且已审阅<br/>无待核实/未关任务?}
+  E -- 是 --> F[skipped]
+  E -- 否 --> G[装进隔离 HOME + 读 --version]
+  G --> H[单测]
+  H --> I[L2 六题（串行）]
+  I --> J[专项断言（DSH PTC）]
+  J --> K[逐版本看更新日志 + 风险表]
+  K --> L{有风险?}
+  L -- 是 --> M[对应平台/定向用例核实]
+  L -- 否 --> N[写 report/state + 发任务评论]
+  M --> N
+  N --> O{有引擎失败?}
+  O -- 是 --> P[分引擎开独立修复任务]
+  O -- 否 --> Q[删除隔离 HOME，结束]
+  P --> Q
 ```
 
 ## 4. 步骤
@@ -63,32 +67,63 @@ beecodeai attachment download --ref 'mention://attachment/<id>.json' --output ./
 
 **读不到、解析失败、没有附件 → 全量重测**，不要猜。
 
-### 4.2 探版本（不安装）
+### 4.2 准备凭证
+
+```bash
+# provider（L2 需要）：返回一个纯 KEY=VALUE 文件路径
+beecodeai credential use --id 1
+
+# PostgreSQL（L2 启动本地服务需要）
+beecodeai credential use --id 10
+set -a && . <PG env 文件路径> && set +a
+```
+
+任务上没有 provider 凭证时**不要硬跑**：直接按第 7 节报告「缺少凭证」，这是环境阻塞，不是引擎不兼容。
+日志、报告、评论里**不得出现** key、Base URL、Model 值。
+
+### 4.3 隔离 HOME（硬要求）
+
+每次运行必须有**自己的 HOME**：
+
+- 缺省由脚本 `mkdtemp` 新建，结束自动删除；需要保留现场时加 `--keep-home` 或显式 `--home=<abs>`。
+- 安装、读版本、L2 全部用这个 HOME；产品前缀 `~/.local` **一个字节都不碰**。
+- 不要把隔离 HOME 指到用户真实 HOME，也不要在共享前缀上装/升/降级引擎做实验。
+
+原因不是洁癖：把新引擎装进正在运行的产品前缀，旧宿主进程还在内存里，新 PTC worker 却从磁盘拉
+新版 bootstrap，协议不一致会让**运行中的会话工具通道立刻失效**（见第 8 节事故档案）。
+
+### 4.4 探版本（不安装）
 
 版本来源只有一个：`daemon/src/runtime/engine-install-catalog.js`（包名、registry、dist-tag、
-固定版本）。脚本通过 `resolveLatestEngineVersion` 共用安装器的同一份判定。
+固定版本）。脚本通过 `engine-compat-support.mjs` 调 `resolveLatestEngineVersion`，与安装器共用
+同一份判定。
 
-**版本没变就不安装**——每天付一次安装成本没有意义。
+**版本没变就不安装**——每天付一次安装成本没有意义。这一步顺带回答「用户今天会装到哪个版本」。
 
-### 4.3 安装并读真实版本
+### 4.5 安装并读真实版本
 
-安装命令同样来自 catalog（`installCommandFor`），落到 `$HOME/.local`。装完必须读
-`<引擎> --version` 的真实输出，不能相信安装参数。
+- 安装命令同样来自 catalog（`installCommandFor`），落到隔离 HOME 下的 `.local`。
+- **npm 类引擎可以钉版本；脚本类引擎（kimi / mimo / qwen 的 curl 安装器）不接受版本参数**，
+  传了会让整轮崩在第一个脚本类引擎上。脚本按 catalog 的 `kind` 区分。
+- 装完必须读 `<引擎> --version` 的真实输出，不能相信安装参数。脚本类安装器会把可执行文件放到
+  自己的目录（如 `~/.kimi-code/bin`、`~/.mimocode/bin`），按隔离 HOME 内查找。
+- 单个引擎安装失败只记该引擎 `failed`，其他引擎继续跑；整轮必须有报告。
 
-### 4.4 增量判定
+### 4.6 增量判定
 
 跳过条件（**全部**满足）：
 
 1. 版本与上次相同；
-2. 上次测试通过；
+2. 上次测试通过（`status: passed`，不是 `unavailable` / `pending`）；
 3. 更新日志已审阅到该版本（`reviewedTo`）；
-4. 没有未完成的核实项。
+4. 没有未完成的核实项（`pendingVerifications`）；
+5. 上次开的修复任务已关闭（`fixTaskIds`）。
 
-不跳过：上一实例有失败项、有「未覆盖」的核实项、状态缺失、`--force`。
+不跳过：上一实例有失败项、有「未覆盖」的核实项、修复任务未关、状态缺失、`--force`。
 
 **daemon 代码变了不重测**：代码回归由 CI 的单测与 L2 兜底；怀疑适配层有问题时手动 `--force`。
 
-### 4.5 三层测试
+### 4.7 三层测试
 
 | 层 | 命令 | 证明什么 |
 |---|---|---|
@@ -96,14 +131,29 @@ beecodeai attachment download --ref 'mention://attachment/<id>.json' --output ./
 | L2 | `beecodeai-runtime-test run --local --runtime=<id> --profile=quick` | 端到端六题：首轮/工具/注入/中断/恢复/关闭 |
 | 专项 | DSH: `bun daemon/scripts/verify-deepseekharness-latest.ts` | 引擎特有的静默失效（如 PTC 工具模式） |
 
-**版本一致性**：L2 报告里的 `target.runtimeVersion` 必须等于探测到的最新版。不一致说明这轮
-测的不是最新版，**不许算通过**，报告里写 `versionMismatch`。
+**L2 必须串行**：`run --local` 每次都会构建产品、跑本地服务；并发会写同一套 `dist`、抢同一组端口。
+安装与 L2 也串行（daemon 发现引擎缺失时会自己往隔离前缀装）。
 
-### 4.6 逐版本更新日志审阅
+**环境短路**：本轮第一次 L2 就因为 setup 失败（`unavailable / invalid`）时，其余引擎直接记
+「本轮环境不可用」，不再各付一次产品构建。环境是共享的，重复失败不会变成引擎结论；下一轮会重新试。
 
-- 范围是「上次检测版本 → 最新版」之间的**每一个版本**，不是只看最新一版。版本列表从
-  registry 的发布时间或官方版本接口取。
-- 来源：各引擎的 GitHub Releases / CHANGELOG / 官方公告。报告里附仓库或公告地址。
+**版本一致性**：L2 报告里的 `target.runtimeVersion`（verifier 从 daemon runtime-info 取）必须等于
+探测到的最新版。不一致说明这轮测的不是最新版，**不许算通过**，报告写 `versionMismatch`。
+
+**失败分类**：
+
+- L2 用例失败（`status: failed`）→ 引擎不兼容。
+- L2 `status: unavailable / invalid`、退出码 3、setup 阶段失败 → **环境不可用**，不是引擎问题，
+  不要据此开修复任务；报告里写清原因。
+- 探版本模式（`--skip-tests`）是 `probed`，**不是通过**。
+
+### 4.8 逐版本更新日志审阅
+
+- 范围是「上次检测版本 → 最新版」之间的**每一个版本**，不是只看最新一版。版本列表从 registry
+  的发布时间或官方版本接口取。
+- 来源：引擎自带的升级指南、GitHub Releases / CHANGELOG、官方公告。报告里附地址。
+  - **DSH 把升级指南打包在安装产物里**：`<隔离 HOME>/.local/lib/node_modules/@deepseek-ai/dsh/docs/upgrade-guide/`。
+    先读 `README.md` 的索引，再读涉及接入面的条目——它比 Release Notes 更准确。
 - 每个新版本一行风险表：
 
   | 版本 | 变更 | 是否触及接入面 | 核实方式 | 结论/证据 |
@@ -112,27 +162,43 @@ beecodeai attachment download --ref 'mention://attachment/<id>.json' --output ./
 - **接入面固定清单**：CLI 参数、RPC/事件格式、会话与恢复文件、扩展 API、配置字段、
   Node/依赖要求、平台差异（Windows/macOS/Android）。
 
-### 4.7 风险核实
+### 4.9 风险核实与人工结论
 
 - **平台关键词强制清单**：变更里命中 `windows / .exe / shell / spawn / child_process /
   路径分隔符 / 编码 / env 传参` 任一项，**必须**上对应平台（Windows / macOS / Android 真机）验证，
   不能只在风险表里打勾。
 - 协议相关：跑 L2 或定向用例。
 - 核实不了的写「未覆盖」，本轮**不算通过**；连续 3 轮未覆盖，报告置顶升级给负责人。
+- 人工结论通过 `--notes=<path>` 落进报告与状态：
 
-### 4.8 报告与状态
+  ```json
+  {
+    "mimocode": {
+      "risks": ["0.1.18 重复投递 tool part（已修）"],
+      "pendingVerifications": ["Windows 未实测"],
+      "fixTaskIds": [45801]
+    }
+  }
+  ```
+
+  `pendingVerifications` / `fixTaskIds` 不给就沿用上一实例（不会自动清空）；显式给 `[]` 才清空。
+
+### 4.10 报告与状态
 
 产出三份文件，作为**当前任务评论的附件**发出：
 
 | 文件 | 内容 |
 |---|---|
-| `report.json` | 每引擎一条：`engine / previousVersion / latestVersion / installedVersion / action / status / unitTests / l2 / probe / risks / pendingVerifications / platform / daemonSha` |
-| `report.md` | 评论摘要（版本、三层结果、风险表、未覆盖项、开了哪些修复任务） |
-| `state.json` | 下一轮输入（每引擎上次测试版本、结果、时间、平台、已审阅到的版本、未完成核实项、已开的修复任务 ID） |
+| `report.json` | 运行元信息（北京时间、隔离 HOME、daemon SHA）+ 每引擎一条：`latestVersion / installedVersion / action / status / unitTests / l2 / probe / versionMismatch / risks / pendingVerifications / fixTaskIds` |
+| `report.md` | 评论摘要（版本、三层结果、需要修复、环境不可用、未覆盖项、已开修复任务） |
+| `state.json` | 下一轮输入（每引擎版本、结论、时间、平台、已审阅版本、未完成核实项与轮次、已开修复任务 ID） |
+
+引擎结论只有这几种：`passed / failed / pending / unavailable / probed / skipped`。
+`failed` 才开修复任务；`unavailable` 先修环境。
 
 报告和日志**不得包含** provider key、Base URL、Model 值。
 
-### 4.9 开独立修复任务
+### 4.11 开独立修复任务
 
 - 一个引擎一个**独立任务**（不挂父任务），任务里列该引擎本轮全部问题。
 - 标题：`<引擎> <版本> 兼容性修复：<一句话>`。
@@ -145,8 +211,10 @@ beecodeai attachment download --ref 'mention://attachment/<id>.json' --output ./
 
 ## 5. 判据与红线
 
-- 不得把「未覆盖」写成通过。
-- 不得改动用户机器上已安装的引擎做实验，不自动升级/降级（检测机除外）。
+- 不得把「未覆盖」写成通过；`probed`、`skipped`、`unavailable` 都不是通过。
+- **不得写入产品前缀**（`~/.local`、`~/.dsh` 等）；检测只在隔离 HOME 里装、跑、删。
+- 不得在会话运行期间升级共享前缀里的引擎（产品侧同样适用，见第 8 节事故档案）。
+- 不得改动用户机器上已安装的引擎做实验。
 - 不得自动合并 PR。
 - 单测全绿不等于兼容：DSH 0.3 和 MiMo 0.1.18 都是 857 项单测全过、问题依然存在。
 - 任何非 0 退出都必须发评论，写清崩在哪个阶段、原始 stderr 摘要——不允许静默失败。
@@ -155,32 +223,34 @@ beecodeai attachment download --ref 'mention://attachment/<id>.json' --output ./
 ## 6. 命令
 
 ```bash
-# 全量检测（首次 / 状态丢失）
+# 全量检测（首次 / 状态丢失）：隔离 HOME 由脚本新建，结束删除
 bun deploy/engine-compat/run.mjs --env-file=<验收 env 绝对路径>
 
 # 增量检测（先用 latest-recurring-instance 找到上一实例并下载 state.json）
 bun deploy/engine-compat/run.mjs --env-file=<abs> --state=./tmp/engine-compat/state.json
 
-# 只测指定引擎 / 强制重测 / 只探版本
+# 人工核实结论（更新日志、未覆盖项、已开修复任务）
+bun deploy/engine-compat/run.mjs --env-file=<abs> --state=... --notes=./tmp/engine-compat/notes.json
+
+# 只测指定引擎 / 强制重测 / 只探版本（probed，不算通过）
 bun deploy/engine-compat/run.mjs --env-file=<abs> --engines=deepseekharness,mimocode
 bun deploy/engine-compat/run.mjs --env-file=<abs> --force
 bun deploy/engine-compat/run.mjs --env-file=<abs> --skip-tests
 
-# 审阅完更新日志后推进水位（下一轮才会跳过）
-bun deploy/engine-compat/run.mjs --env-file=<abs> --state=... --reviewed=claude=2.1.346,pi=1.10.0
+# 调试：保留隔离 HOME 看装了什么
+bun deploy/engine-compat/run.mjs --env-file=<abs> --keep-home --engines=deepseekharness
 ```
 
-L2 需要的 PostgreSQL 环境从凭证取：`set -a && . <PG env 文件> && set +a`。
-
-退出码：`0` 全通过（含 skipped）/ `1` 有失败或未完成核实 / `2` 用法或环境错误。
+退出码：`0` 全通过（含 skipped/probed）/ `1` 有失败、环境不可用或未完成核实 / `2` 用法或环境错误。
 
 ## 7. 常见故障
 
 | 现象 | 处理 |
 |---|---|
+| 缺 provider 凭证 | 按 4.2 取 env；任务上没有就发评论说明阻塞，不硬跑 |
 | 安装失败 | 保留 `--report-dir` 里的 stderr 尾部；确认 registry 可达（Goose 走腾讯云 npm） |
-| `--version` 读不到 | 检查 `$HOME/.local/bin/<command>` 是否存在；脚本引擎装到 `~/.local` |
-| L2 环境起不来 | 先看 `report.json` 的 `l2.failure`；环境类失败与引擎无关，不要当不兼容 |
+| `--version` 读不到 | 到隔离 HOME 里找可执行文件（脚本类安装器不在 `.local/bin`）；不要回退到产品前缀 |
+| L2 环境起不来 | 看 `l2.setupStatus` / `l2.failure`；环境类失败与引擎无关，不要当不兼容 |
 | provider 超时 | 同版本重跑一次；两次结果不一致标 `flaky`，与上次通过的报告对照 |
 | 状态附件缺失 | 全量重测，不猜 |
 | 脚本自身崩溃 | 退出码 2，必须在任务里发评论说明阶段与 stderr 摘要 |
@@ -190,6 +260,10 @@ L2 需要的 PostgreSQL 环境从凭证取：`set -a && . <PG env 文件> && set
 - **DSH 0.3.0-rc.1**：0.3 把工具执行器插件行从 `tool-executor-*` 改名为 `tool-registry-*`。
   launch patch 按 id 匹配 base profile，旧 id 被**静默忽略**——PTC 没挂上，模型直接看到 23 个
   原生工具。单测与 L2 全过，只有专项断言能抓到。修复：版本门（`>= 0.2.3-alpha.3` 用新 id）。
+- **DSH PTC bootstrap 协议 5 → 6**（v0.2.3-alpha.4）：把 0.3.0-rc.1 装进产品前缀后，仍在运行的
+  旧宿主（0.2.2）期望协议 5，新 worker 从磁盘拉起声明协议 6 的 bootstrap，宿主拒绝，报
+  `bootstrap protocol mismatch; upgrade launch.bootstrapPath with the host`，工具通道持续不可用。
+  **教训**：升级共享前缀必须发生在没有会话运行时；检测一律用隔离 HOME。
 - **MiMo 0.1.18**：`message.part.updated` 是 upsert 语义，同一个 completed 的 tool part 被
   连投 3 次，转换层落库 3 组同 id 消息，L2 的「每个 tool_use 恰好一条成功 tool_result」失败，
   界面是重复工具卡片。修复：按 part 身份去重（raw 仍全量保留）。

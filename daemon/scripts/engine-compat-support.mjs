@@ -33,6 +33,8 @@ if (command === 'engines') {
   const engines = ENGINE_IDS.map((id) => ({
     id,
     command: MANAGED_RUNTIME_MANIFEST[id].command,
+    // 安装形态决定能不能钉版本：脚本类安装器（curl | bash）不接受版本参数。
+    kind: ENGINE_INSTALL_CATALOG[id]?.kind,
     installable: Object.hasOwn(ENGINE_INSTALL_CATALOG, id),
   }))
   process.stdout.write(`${JSON.stringify({ engines })}\n`)
@@ -52,8 +54,7 @@ if (command === 'engines') {
 } else if (command === 'install') {
   const [platform, id, version] = args
   if (!platform || !id) throw new Error('install 需要 <platform> <id> [version]')
-  const install = version === undefined ? undefined : version
-  process.stdout.write(`${JSON.stringify({ command: installCommandFor(platform, id, install) })}\n`)
+  process.stdout.write(`${JSON.stringify({ command: installCommandFor(platform, id, version) })}\n`)
 } else {
   throw new Error('用法: engines | versions <id...> | install <platform> <id> [version]')
 }
