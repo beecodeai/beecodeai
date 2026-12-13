@@ -455,7 +455,7 @@ run_drill() {
 			break
 		fi
 		try=$((try + 1))
-		(( try < 1 )) || die "整仓下载失败（已重试 1 次），日志：$DRILL_DIR/drill.log"
+		(( try <= 1 )) || die "整仓下载失败（已重试 1 次），日志：$DRILL_DIR/drill.log"
 		delay=30
 		log "下载失败（第 $try 次），$delay 秒后重试"
 		sleep "$delay"
