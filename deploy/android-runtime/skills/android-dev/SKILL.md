@@ -41,7 +41,7 @@ pkg install -y openjdk-21 aapt2 d8 apksigner kotlin
 
 ## 二、原生应用：手工链出 APK
 
-见 `scripts/build-native-apk.sh <工程目录>`，它做五步：
+见 `scripts/build-native-apk.sh <工程目录>`，它做六步：
 
 ```
 aapt2 compile --dir res -o build/res.zip
@@ -49,6 +49,7 @@ aapt2 link -o build/base.apk -I android.jar --manifest AndroidManifest.xml build
 javac -source 8 -target 8 -bootclasspath android.jar -d build/classes src/**.java gen/**.java   # Kotlin 用 kotlinc
 d8 --lib android.jar --min-api 24 --output build/dex build/classes/**.class
 (cd build && zip -q -u hello-unsigned.apk classes.dex)
+keytool -genkeypair -keystore build/debug.jks -storepass android -keypass android ...   # 首次生成调试签名
 apksigner sign --ks debug.jks ... --out hello.apk hello-unsigned.apk
 ```
 
@@ -79,8 +80,9 @@ node node_modules/.bin/cap sync android   # 约 1.5 秒，同步 web 产物与�
 安装按 `~/.agents/skills/android-device-control/references/install.md` 判断和操作：先确认当前屏，再按 MIUI/其它系统选择 `adb install` 或设备侧安装器，读屏点按，最后核对包名/版本。不要用固定坐标盲点确认框。
 
 ```sh
-# 装完启动
-sh ~/.agents/skills/android-device-control/scripts/adb-device.sh shell monkey -p <包名> -c android.intent.category.LAUNCHER 1
+# 装完启动（不要用 monkey：它没有选择 display 的参数，会把 App 开到用户正在用的屏幕上）
+sh ~/.agents/skills/android-device-control/scripts/adb-device.sh shell cmd package resolve-activity --brief <包名>
+sh ~/.agents/skills/android-device-control/scripts/adb-device.sh shell am start -n <包名>/<Activity>
 vision screenshot --physical  # 存到 ./tmp/screen.png，交付时作为证据（看物理屏）
 ```
 
