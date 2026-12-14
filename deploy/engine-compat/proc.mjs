@@ -5,7 +5,7 @@
  * 组织好。拆开是为了让 `run.mjs` 保持可读、不超行数硬线。
  */
 import { spawn } from 'node:child_process'
-import { readdir, readFile, stat } from 'node:fs/promises'
+import { readdir, readFile, stat, writeFile } from 'node:fs/promises'
 import { basename, delimiter, join } from 'node:path'
 import { l2JsonReportPath } from './lib.mjs'
 
@@ -84,7 +84,27 @@ export function isolationEnv(home, base = process.env) {
     // Windows 的安装器读 USERPROFILE 而不是 HOME；不一起改就会写穿产品前缀。
     ...(base.USERPROFILE === undefined ? {} : { USERPROFILE: home }),
     PATH: [bin, ...path].join(delimiter),
+    // 隔离 HOME 里的全局安装不归 mise 管，也不需要它的 shim：npm 是 mise 包装脚本时，
+    // install 后会自动 reshim；隔离 HOME 让真实用户配置变成「非全局且未受信」，reshim
+    // exit 1 会把装好的包装成安装失败。MISE_SKIP_RESHIM 是包装脚本自带的开关。
+    MISE_SKIP_RESHIM: '1',
   }
+}
+
+/**
+ * 隔离 HOME 的登录 shell rc。
+ *
+ * daemon 采集登录环境时会把 PATH 重置成系统目录（buildLoginSeed），再靠登录 shell 的
+ * rc 取回用户 PATH。隔离 HOME 是空的，脚本类安装器放到 `~/.kimi-code/bin`、
+ * `~/.mimocode/bin` 的引擎在 L2 里就会「未发现命令」。把本轮实际装到的 bin 目录写进
+ * 登录 rc，登录环境才和真实用户一样看得到它们；bash 读 `.profile`，zsh 读 `.zprofile`。
+ */
+export async function writeLoginProfile(home, binDirs) {
+  const line = `export PATH="${[...binDirs].join(':')}:$PATH"\n`
+  await Promise.all([
+    writeFile(join(home, '.profile'), line, 'utf8'),
+    writeFile(join(home, '.zprofile'), line, 'utf8'),
+  ])
 }
 
 /** 在隔离 HOME 里找装好的可执行文件：npm 类在 .local/bin，脚本类安装器在各自目录。 */

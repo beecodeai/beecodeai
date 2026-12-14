@@ -150,6 +150,23 @@ export function versionMismatchReason(testedVersion, expectedVersion) {
     : `L2 实际测试版本 ${testedVersion}，本轮安装版本 ${expectedVersion}`
 }
 
+/**
+ * L2 报告结论：setup 阶段失败是环境问题，不是引擎不兼容。
+ *
+ * verifier 在 setup 失败时把 report.status 直接写成 setup.status，并把 cases 置空；
+ * ComputerOffline 这类错误没有 acceptanceStatus 标记，落到默认值 failed。只看
+ * report.status 会把「环境起不来」记成引擎失败并开修复任务。
+ */
+export function l2Status(report, exitCode) {
+  const setupStatus = report?.setup?.status
+  if (setupStatus !== undefined && setupStatus !== 'passed') {
+    return setupStatus === 'invalid' ? 'invalid' : 'unavailable'
+  }
+  if (report?.status !== undefined) return report.status
+  if (exitCode === 0) return 'passed'
+  return exitCode === 3 ? 'unavailable' : 'failed'
+}
+
 /** 返回 'ok'（可跳过）或不能跳过时的原因。 */
 export function skipReason(state, engine, latest, options) {
   if (options.force) return undefined
@@ -162,7 +179,9 @@ export function skipReason(state, engine, latest, options) {
   if (previous.installedVersion !== latest) {
     return `上次安装 ${previous.installedVersion}，本次探测 ${latest}`
   }
-  if (previous.status !== 'passed') return '上次未通过'
+  // skipped 只可能由一轮满足全部跳过条件的判定产生（上次真实测试通过、已审阅、
+  // 无待核实项、无未关闭修复任务）；把它当未通过会让版本没变也隔天全量重测。
+  if (previous.status !== 'passed' && previous.status !== 'skipped') return '上次未通过'
   // --reviewed 是本次审阅的结论，与上一实例的水位取并集；否则「审阅完才能跳过」
   // 会永远晚一轮生效。
   const reviewedTo = options.reviewed?.get(engine) ?? previous.reviewedTo
