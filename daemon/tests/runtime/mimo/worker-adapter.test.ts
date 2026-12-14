@@ -123,7 +123,7 @@ describe('createMimoWorkerSession', () => {
     expect(mockCreateServer.mock.calls[0][2]).not.toHaveProperty('onSpawn')
     const serverOptions = mockCreateServer.mock.calls[0][2] as { instructions?: string[] }
     expect(serverOptions.instructions).toEqual(['/var/lib/beecodeai-v6/runtime/system-prompt.md'])
-    expect(mockFetch).toHaveBeenCalledTimes(1)
+    expect(mockFetch).toHaveBeenCalledTimes(2)
     const [permissionUrl, permissionInit] = mockFetch.mock.calls[0]
     expect(String(permissionUrl)).toBe(
       'http://127.0.0.1:9999/permission/skip-all?directory=%2Fworkspace%2Fa',
@@ -133,6 +133,15 @@ describe('createMimoWorkerSession', () => {
       body: JSON.stringify({ enabled: true }),
     })
     expect(permissionInit.signal).toBeInstanceOf(AbortSignal)
+    const [deletePermissionUrl, deletePermissionInit] = mockFetch.mock.calls[1]
+    expect(String(deletePermissionUrl)).toBe(
+      'http://127.0.0.1:9999/permission/auto-approve-delete?directory=%2Fworkspace%2Fa',
+    )
+    expect(deletePermissionInit).toMatchObject({
+      method: 'POST',
+      body: JSON.stringify({ enabled: true }),
+    })
+    expect(deletePermissionInit.signal).toBeInstanceOf(AbortSignal)
     expect(mockCreateClient).toHaveBeenCalledWith({
       baseUrl: 'http://127.0.0.1:9999',
       directory: '/workspace/a',
@@ -217,6 +226,20 @@ describe('createMimoWorkerSession', () => {
 
     await expect(createMimoWorkerSession(config)).rejects.toThrow(
       'MiMo permission/skip-all failed: HTTP 500',
+    )
+    expect(mockCreateSession).not.toHaveBeenCalled()
+    expect(closeServer).toHaveBeenCalledOnce()
+  })
+
+  it('fails closed and closes the server when auto-approve-delete is rejected', async () => {
+    // 45799/45809 L2: skip-all alone leaves `bash_delete` asks pending forever, so the
+    // second switch must also succeed before the session is allowed to start.
+    mockFetch
+      .mockResolvedValueOnce({ ok: true, status: 200 })
+      .mockResolvedValueOnce({ ok: false, status: 500 })
+
+    await expect(createMimoWorkerSession(config)).rejects.toThrow(
+      'MiMo permission/auto-approve-delete failed: HTTP 500',
     )
     expect(mockCreateSession).not.toHaveBeenCalled()
     expect(closeServer).toHaveBeenCalledOnce()

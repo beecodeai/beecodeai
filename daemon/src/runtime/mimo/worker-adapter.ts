@@ -133,12 +133,15 @@ function isMimoSessionNotFound(error: unknown): boolean {
 }
 
 /**
- * MiMo server 的运行时权限开关：自动允许非显式 deny 的 permission ask。
+ * MiMo server 的运行时权限开关：无人值守时自动允许 permission ask。
  *
  * mimo 不读 opencode 的 `permission` config 键（`opencode-server.ts` 只给 opencode 写该键），
- * 无条件 ask 会让 `external_directory` 之类的请求在无人值守下永久挂起。mimo server
- * 提供 `POST /permission/skip-all {enabled}`（server OpenAPI `permission.skipAll`），
- * 失败或超时都抛错让 Worker startup fail-closed，不静默降级。
+ * 无条件 ask 会让请求在无人值守下永久挂起。mimo server 提供两个独立开关：
+ * - `skip-all` 自动允许普通 ask（如 `external_directory`）；
+ * - `bash_delete` 是 forced-ask，`skip-all` 明确不覆盖；再开 `auto-approve-delete` 放行删除，
+ *   否则带 `rm` 的命令会停在 `permission.asked` 直到会话超时。
+ *
+ * 任一开关失败或超时都抛错让 Worker startup fail-closed，不静默降级。
  */
 export const MIMO_PERMISSION_TIMEOUT_MS = 5000
 
@@ -146,7 +149,16 @@ export async function enableUnattendedMimoPermissions(
   baseUrl: string,
   workdir: string,
 ): Promise<void> {
-  const url = new URL('/permission/skip-all', baseUrl)
+  await setMimoPermissionSwitch(baseUrl, workdir, 'skip-all')
+  await setMimoPermissionSwitch(baseUrl, workdir, 'auto-approve-delete')
+}
+
+async function setMimoPermissionSwitch(
+  baseUrl: string,
+  workdir: string,
+  name: string,
+): Promise<void> {
+  const url = new URL(`/permission/${name}`, baseUrl)
   url.searchParams.set('directory', workdir)
   const response = await fetch(url, {
     method: 'POST',
@@ -155,6 +167,6 @@ export async function enableUnattendedMimoPermissions(
     signal: AbortSignal.timeout(MIMO_PERMISSION_TIMEOUT_MS),
   })
   if (!response.ok) {
-    throw new Error(`MiMo permission/skip-all failed: HTTP ${response.status}`)
+    throw new Error(`MiMo permission/${name} failed: HTTP ${response.status}`)
   }
 }
