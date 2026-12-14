@@ -9,6 +9,7 @@ import {
   engineStatus,
   installCliArgs,
   isPassing,
+  l2Status,
   l2JsonReportPath,
   mergeVerification,
   parseArgs,
@@ -19,7 +20,12 @@ import {
   skipReason,
   versionMismatchReason,
 } from './lib.mjs'
-import { isolationEnv, readL2Report, resolveInstalledBinary } from './proc.mjs'
+import {
+  isolationEnv,
+  readL2Report,
+  resolveInstalledBinary,
+  writeLoginProfile,
+} from './proc.mjs'
 
 // 用 Bun 跑：Node 会把自己的 --env-file 当成入口参数吃掉（Node 26 实测）。
 const script = join(fileURLToPath(new URL('.', import.meta.url)), 'run.mjs')
@@ -130,6 +136,18 @@ test('skipReason 只在版本相同、上次通过、日志已审阅且无待核
   assert.equal(skipReason({ engines: { claude: { ...base, status: 'failed' } } }, 'claude', '1.2.3', options), '上次未通过')
   // 环境不可用也不算通过
   assert.equal(skipReason({ engines: { claude: { ...base, status: 'unavailable' } } }, 'claude', '1.2.3', options), '上次未通过')
+  // skipped 只会在上次真实测试通过后出现：不能把它当未通过，否则隔天全量重测
+  assert.equal(skipReason({ engines: { claude: { ...base, status: 'skipped' } } }, 'claude', '1.2.3', options), 'ok')
+  // 即使 state 异常地同时是 skipped + 有待核实项，后面的核实项检查也要拦住
+  assert.equal(
+    skipReason(
+      { engines: { claude: { ...base, status: 'skipped', pendingVerifications: ['windows'] } } },
+      'claude',
+      '1.2.3',
+      options,
+    ),
+    '有未完成的核实项',
+  )
   // 日志没审阅到这个版本
   assert.equal(skipReason({ engines: { claude: { ...base, reviewedTo: '1.2.2' } } }, 'claude', '1.2.3', options), '更新日志未审阅到该版本')
   // 有未完成核实
@@ -219,6 +237,26 @@ test('engineStatus 区分引擎不兼容与 L2 环境不可用', () => {
   assert.equal(isPassing('skipped'), true)
 })
 
+test('l2Status 把 setup 阶段失败归为环境不可用', () => {
+  // 首轮真实报告的形态：ComputerOffline 没有 acceptanceStatus，report.status 落到 failed
+  const setupFailed = {
+    status: 'failed',
+    setup: { status: 'failed', error: 'ComputerOffline: Daemon is unreachable' },
+    summary: { total: 0 },
+    cases: [],
+  }
+  assert.equal(l2Status(setupFailed, 1), 'unavailable')
+  assert.equal(l2Status({ ...setupFailed, setup: { status: 'unavailable' } }, 1), 'unavailable')
+  assert.equal(l2Status({ ...setupFailed, setup: { status: 'invalid' } }, 1), 'invalid')
+  // setup 过了、用例失败：这才是引擎不兼容
+  assert.equal(l2Status({ status: 'failed', setup: { status: 'passed' } }, 1), 'failed')
+  assert.equal(l2Status({ status: 'passed', setup: { status: 'passed' } }, 0), 'passed')
+  // 没有报告：按退出码兜底，保持原行为
+  assert.equal(l2Status(undefined, 0), 'passed')
+  assert.equal(l2Status(undefined, 3), 'unavailable')
+  assert.equal(l2Status(undefined, 1), 'failed')
+})
+
 test('l2JsonReportPath 从 Report: 的 markdown 路径读同目录 JSON，并比较实际版本', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'engine-compat-l2-'))
   try {
@@ -254,6 +292,37 @@ test('isolationEnv 把 HOME 和 PATH 指到隔离目录', () => {
   const env = isolationEnv('/tmp/engine-compat-x', { HOME: '/home/ubuntu', PATH: '/usr/bin:/bin' })
   assert.equal(env.HOME, '/tmp/engine-compat-x')
   assert.equal(env.PATH, '/tmp/engine-compat-x/.local/bin:/usr/bin:/bin')
+  // mise 包装的 npm 在隔离 HOME 里 reshim 会 exit 1（真实用户配置未受信）；
+  // 隔离安装不归 mise 管，直接关掉 reshim。
+  assert.equal(env.MISE_SKIP_RESHIM, '1')
+})
+
+test('writeLoginProfile 让登录 shell 看到脚本类引擎的 bin 目录', async () => {
+  const home = await mkdtemp(join(tmpdir(), 'engine-compat-profile-'))
+  try {
+    const bin = join(home, '.mimocode', 'bin')
+    await mkdir(bin, { recursive: true })
+    await writeFile(join(bin, 'mimo'), '#!/bin/sh\nexit 0\n', { mode: 0o755 })
+    await writeLoginProfile(home, [join(home, '.local', 'bin'), bin])
+    const profile = await readFile(join(home, '.profile'), 'utf8')
+    assert.match(profile, /\.mimocode\/bin/)
+    assert.match(await readFile(join(home, '.zprofile'), 'utf8'), /\.mimocode\/bin/)
+    // daemon 的 buildLoginSeed 只给系统目录；登录 shell 必须从 rc 找回引擎目录
+    const result = spawnSync('bash', ['-lic', 'command -v mimo'], {
+      encoding: 'utf8',
+      env: {
+        HOME: home,
+        PATH: '/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin',
+        USER: 'engine-compat',
+        LOGNAME: 'engine-compat',
+        SHELL: '/bin/bash',
+      },
+    })
+    assert.equal(result.status, 0, result.stderr)
+    assert.match(result.stdout, /\.mimocode\/bin\/mimo/)
+  } finally {
+    await rm(home, { recursive: true, force: true })
+  }
 })
 
 test('resolveInstalledBinary 找得到 npm 前缀和脚本安装器的目录', async () => {
@@ -492,6 +561,55 @@ test('run.mjs 的 --reviewed 在 skipped 轮次推进 reviewedTo', async () => {
     assert.equal(next.engines.claude.status, 'skipped')
     // 不给 --notes 时，上一实例的风险表不能被清空
     assert.deepEqual(next.engines.claude.risks, ['旧风险：Windows 路径'])
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
+})
+
+test('run.mjs 的 skipped state 能继续跳过，不会隔一轮全量', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'engine-compat-skip-loop-'))
+  try {
+    const fakeSupport = await writeFakeSupport(dir)
+    const statePath = join(dir, 'state.json')
+    await writeFile(
+      statePath,
+      JSON.stringify({
+        schemaVersion: 2,
+        engines: {
+          claude: {
+            version: '2.1.346',
+            installedVersion: '2.1.346',
+            status: 'skipped',
+            reviewedTo: '2.1.346',
+            pendingVerifications: [],
+            pendingRounds: 0,
+            fixTaskIds: [],
+          },
+        },
+      }),
+    )
+    const firstDir = join(dir, 'first')
+    const first = runCli(
+      ['--engines=claude', `--state=${statePath}`, '--no-install', `--report-dir=${firstDir}`],
+      fakeSupport,
+    )
+    assert.equal(first.status, 0, first.stderr)
+    // 跳过轮次沿用 skipped；这份 state 必须还能让下一轮继续跳过
+    const firstState = JSON.parse(await readFile(join(firstDir, 'state.json'), 'utf8'))
+    assert.equal(firstState.engines.claude.status, 'skipped')
+    const secondDir = join(dir, 'second')
+    const second = runCli(
+      [
+        '--engines=claude',
+        `--state=${join(firstDir, 'state.json')}`,
+        '--no-install',
+        `--report-dir=${secondDir}`,
+      ],
+      fakeSupport,
+    )
+    assert.equal(second.status, 0, second.stderr)
+    const report = JSON.parse(await readFile(join(secondDir, 'report.json'), 'utf8'))
+    assert.equal(report.engines[0].action, 'skipped')
   } finally {
     await rm(dir, { recursive: true, force: true })
   }

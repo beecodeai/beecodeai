@@ -25,6 +25,7 @@ import {
   engineStatus,
   installCliArgs,
   isPassing,
+  l2Status,
   mergeVerification,
   parseArgs,
   renderMarkdown,
@@ -44,6 +45,7 @@ import {
   runPool,
   stripAnsi,
   tail,
+  writeLoginProfile,
 } from './proc.mjs'
 
 const here = dirname(fileURLToPath(import.meta.url))
@@ -163,6 +165,9 @@ async function runL2(engine, options, commands) {
     const binary = await resolveInstalledBinary(options.home, command)
     if (binary) binDirs.add(dirname(binary))
   }
+  // 登录环境采集会重置 PATH，靠隔离 HOME 的登录 rc 找回这些目录（脚本类安装器
+  // 的可执行文件不在 .local/bin）。
+  await writeLoginProfile(options.home, binDirs)
   const env = isolationEnv(options.home)
   env.PATH = [...binDirs, ...(env.PATH ?? '').split(':')].join(':')
   const result = await run(
@@ -181,9 +186,8 @@ async function runL2(engine, options, commands) {
   // 机器要读的是同目录的 report.json，不是 markdown。
   const reportPath = /^Report: (.+)$/m.exec(result.stdout)?.[1]?.trim()
   const report = await readL2Report(result.stdout)
-  // 退出码 3 = 环境不可用/输入无效（setup 阶段就失败），不是引擎不兼容。
-  const status =
-    report?.status ?? (result.code === 0 ? 'passed' : result.code === 3 ? 'unavailable' : 'failed')
+  // setup 阶段失败仍是环境不可用，不是引擎不兼容；没有报告时按退出码兜底。
+  const status = l2Status(report, result.code)
   return {
     status,
     exitCode: result.code,
