@@ -58,12 +58,16 @@ flowchart TD
 beecodeai task latest-recurring-instance --id <本任务ID>
 ```
 
-拿到最新实例后读它的事件，下载最近一条评论里的 `state.json` / `report.json` 附件：
+拿到最新实例后，从事件末尾往前读，找到**最近一条呈报或验收评论**（`briefing: true`，或
+`workflowAction` 为 `proposal` / `acceptance`），下载它带的 `state.json` / `report.json` 附件：
 
 ```bash
 beecodeai task events --id <上一实例ID> --max-tokens 4000
 beecodeai attachment download --ref 'mention://attachment/<id>.json' --output ./tmp/state.json
 ```
+
+报告之后还可能有自审、确认、跟进等普通评论；**不要只看最后一条评论**，也不要限定评论怎么发。
+`--max-tokens` 没覆盖到目标评论时，按 `--from-id` / `--to-id` 继续往前拉。
 
 **读不到、解析失败、没有附件 → 全量重测**，不要猜。
 
