@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import { encodeDaemonInstallConfig } from '../../../server/src/daemon-install-config.ts'
 import {
   enrollComputerForAcceptance,
   parseDaemonInstallConfig,
@@ -10,19 +11,34 @@ const install = {
   computerId: 42,
   enrollmentCode: 'AB7KM3Q9X2P4',
 }
-const daemonInstallConfig = `beecodeai_${Buffer.from(JSON.stringify(install)).toString('base64url')}`
-const installConfig = {
-  computerId: install.computerId,
-  expiresAt: 1_800_000_000_000,
-  buildId: null,
-  installOptions: [{ serverUrl: install.serverUrl, daemonInstallConfig, installCommand: null }],
+
+/**
+ * 与 Server `computer/installConfig` 的响应同形：配置码由 Server 的编码器真实产出。
+ * 手搓平铺结构会让契约漂移在单测里隐形（2026-12-14 夜间门禁就是这么红的）。
+ */
+function installConfigResponse(overrides = {}) {
+  const encoded = encodeDaemonInstallConfig({ ...install, ...overrides })
+  return {
+    computerId: encoded.computerId,
+    expiresAt: 1_800_000_000_000,
+    buildId: null,
+    installOptions: [
+      {
+        serverUrl: encoded.serverUrl,
+        daemonInstallConfig: encoded.daemonInstallConfig,
+        installCommand: null,
+      },
+    ],
+  }
 }
 
 test('parses the canonical daemon install config', () => {
-  assert.deepEqual(parseDaemonInstallConfig(daemonInstallConfig), install)
+  const { installOptions } = installConfigResponse()
+  assert.deepEqual(parseDaemonInstallConfig(installOptions[0].daemonInstallConfig), install)
 })
 
 test('enrolls through the product endpoint without exposing credentials in errors', async () => {
+  const installConfig = installConfigResponse()
   let request
   const result = await enrollComputerForAcceptance({
     installConfig,
@@ -108,5 +124,23 @@ test('enrolls through the product endpoint without exposing credentials in error
       assert.equal(error.code, undefined)
       return true
     },
+  )
+})
+
+// 回归：Server 的响应只有 installOptions[]，顶层平铺字段不存在。
+// 读顶层会拿到 undefined，必须在这里失败，而不是等到 L2 环境起不来。
+test('rejects a flat installConfig response instead of reading top-level fields', async () => {
+  const { installOptions } = installConfigResponse()
+  await assert.rejects(
+    enrollComputerForAcceptance({
+      installConfig: {
+        computerId: install.computerId,
+        expiresAt: 1_800_000_000_000,
+        buildId: null,
+        daemonInstallConfig: installOptions[0].daemonInstallConfig,
+      },
+      fetchImpl: async () => Response.json({ computerToken: `42.${'x'.repeat(43)}` }),
+    }),
+    /invalid daemonInstallConfig/,
   )
 })
