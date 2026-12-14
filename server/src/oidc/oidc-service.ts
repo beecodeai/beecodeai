@@ -8,7 +8,9 @@ import { getActiveHumanSession } from '../human-session.js'
 import type { SecretBox } from '../secret-box.js'
 import { groupClaims, OIDC_GROUP_CLAIM, preferredUsername } from './oidc-claims.js'
 import {
+  giteaEntryWithReturn,
   isAllowedRedirect,
+  isSafeGiteaReturnPath,
   type OidcRuntimeConfig,
   oidcRedirectUris,
   readOidcRuntimeConfig,
@@ -72,8 +74,12 @@ export class OidcService {
     this.#publicUrl = options.publicUrl
   }
 
-  createTicket(authSessionId: number, redirect: string): string {
-    return this.#tickets.create(authSessionId, redirect)
+  createTicket(authSessionId: number, redirect: string, returnToPath?: string): string {
+    return this.#tickets.create(
+      authSessionId,
+      redirect,
+      returnToPath === undefined ? {} : { returnToPath },
+    )
   }
 
   /** 配置变更后作废缓存的 provider；下一次 /oauth 请求重建。 */
@@ -149,6 +155,13 @@ export class OidcService {
       if (!config) return writeHtml(res, 503, MESSAGE_NOT_CONFIGURED)
       if (!isAllowedRedirect(config, ticket.redirect))
         return writeHtml(res, 400, MESSAGE_INVALID_TICKET)
+      const { entry } = oidcRedirectUris(config)
+      let location = ticket.redirect
+      if (ticket.returnToPath !== undefined) {
+        if (ticket.redirect !== entry || !isSafeGiteaReturnPath(ticket.returnToPath))
+          return writeHtml(res, 400, MESSAGE_INVALID_TICKET)
+        location = giteaEntryWithReturn(entry, ticket.returnToPath)
+      }
       const active = await getActiveHumanSession(this.#orm, ticket.authSessionId)
       if (!active) return writeHtml(res, 400, MESSAGE_INVALID_TICKET)
       const secure = this.#publicUrl.startsWith('https://')
@@ -159,7 +172,7 @@ export class OidcService {
           expiredCookie(PROVIDER_SESSION_COOKIE),
           expiredCookie(`${PROVIDER_SESSION_COOKIE}.sig`),
         ],
-        location: ticket.redirect,
+        location,
         'cache-control': 'no-store',
       })
       res.end()

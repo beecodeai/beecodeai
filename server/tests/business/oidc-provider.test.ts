@@ -465,6 +465,48 @@ describe('full authorization code flow', () => {
     expect(reuse.body.error).toBe('invalid_grant')
   })
 
+  it('hands off to the requested Gitea page after login', async () => {
+    const returnTo = `${GITEA_URL}/beecodeai/beecodeai-67/pulls/609?tab=files#issuecomment-1`
+    const ticketResponse = await fetch(`${base}/api/oidc/ssoTicket`, {
+      method: 'POST',
+      headers: { ...humanHeaders(humanToken), 'content-type': 'application/json' },
+      body: JSON.stringify({ returnTo }),
+    })
+    expect(ticketResponse.status).toBe(200)
+    const ticketBody = (await ticketResponse.json()) as { url: string }
+    expect(ticketBody.url).toContain(`${base}/oauth/sso?ticket=`)
+
+    const handoff = await fetch(ticketBody.url, { redirect: 'manual' })
+    expect(handoff.status).toBe(302)
+    const expected = new URL(GITEA_ENTRY)
+    expected.searchParams.set(
+      'redirect_to',
+      '/beecodeai/beecodeai-67/pulls/609?tab=files#issuecomment-1',
+    )
+    expect(handoff.headers.get('location')).toBe(expected.toString())
+    expect(
+      handoff.headers.getSetCookie().some((cookie) => cookie.startsWith(`${IDP_SESSION_COOKIE}=`)),
+    ).toBe(true)
+  })
+
+  it('rejects a returnTo outside the built-in Gitea origin', async () => {
+    for (const returnTo of [
+      'http://evil.test/beecodeai/repo/pulls/1',
+      'http://gitea.test:8080/beecodeai/repo/pulls/1',
+      'http://gitea.test//evil.test/repo',
+      GITEA_ENTRY,
+    ]) {
+      const response = await fetch(`${base}/api/oidc/ssoTicket`, {
+        method: 'POST',
+        headers: { ...humanHeaders(humanToken), 'content-type': 'application/json' },
+        body: JSON.stringify({ returnTo }),
+      })
+      expect(response.status, returnTo).toBe(400)
+      const body = (await response.json()) as { code: string }
+      expect(body.code, returnTo).toBe('InvalidParams')
+    }
+  })
+
   it('does not put ordinary users in the Gitea admin group', async () => {
     const regularToken = await seedHumanSession(target.database, 'regular', { isSuperAdmin: false })
     const jar: CookieJar = new Map()

@@ -18,7 +18,7 @@ import {
   pullRequestProjectionKey,
 } from '@/services/pull-request-projection'
 import { useTaskStore } from '@/services/task-store'
-import { openLink } from '@/utils/open-link'
+import { openPullRequestLink } from '@/utils/open-gitea-sso'
 import {
   ActionPanel,
   buildPullRequestAgentPrompt,
@@ -476,7 +476,7 @@ export function PullRequestDetailSheet({
       headerTop={
         <button
           type="button"
-          onClick={() => link && void openLink(link.href)}
+          onClick={() => link && void openPullRequestLink(link)}
           aria-label={link ? `${formatLinkIdentity(link)} 访问网页` : undefined}
           className="flex w-full min-w-0 items-center gap-1.5 text-left text-sm text-primary hover:underline md:min-h-10"
         >

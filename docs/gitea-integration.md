@@ -106,6 +106,8 @@ ENABLE_BASIC_AUTHENTICATION = false
 
 回调地址固定为 `{GITEA_URL}/user/oauth2/{源名}/callback`，Server 据此计算 OIDC `redirect_uri` 白名单；App 内 WebView 的登录入口 `{GITEA_URL}/user/oauth2/{源名}` 也已在交接白名单内。App 通过 `oidc/ssoTicket` 拿一次性交接 URL，URL 的 origin 固定为 issuer（`PUBLIC_URL`）。
 
+PR sheet 页头的「变更 #N · 仓库」等入口会带 `returnTo`（必须是内置 Gitea 同源页面）再取 ticket；Server 只把 path + query + hash 存进一次性 ticket，`/oauth/sso` 交接后 302 到 `{GITEA_URL}/user/oauth2/{源名}?redirect_to=<路径>`，登录完成回到原页面。`redirect` 白名单仍只包含登录入口与回调；外部 Gitea / 未配置 SSO 时客户端直接打开链接。SSO 交接 URL 的打开方式与「我的 → 内置 Gitea」一致（App 内 WebView / 浏览器新标签页）。
+
 说明：
 
 - 自动建号写 `login_name = sub`（= BeeCodeAI `users.id`），`username = preferred_username`；`sub` 不可变，是身份锚点。
