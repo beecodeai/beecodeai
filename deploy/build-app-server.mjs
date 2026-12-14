@@ -13,8 +13,9 @@ import { parseDeploymentArg } from "./deployment-code.mjs";
 /**
  * 手机服务端版（主机版）APK 的独立构建入口。
  *
- * 它要额外的本地运行时资产（Termux 包、Pi 归档、Meilisearch 产物，约 160MB，
- * 放在中国移动云盘、默认同步到本机全局缓存，见 deploy/android-runtime/README.md），所以默认不跟着 build-all 跑。
+ * 它要额外的本地运行时资产（Termux 包、Pi 归档、Meilisearch 产物，
+ * 放在中国移动云盘、默认同步到本机全局缓存，见 deploy/android-runtime/README.md），
+ * 体积与文件数以 deploy/android-runtime/packages.lock.json 为准，所以默认不跟着 build-all 跑。
  *
  * 必须显式二选一，不能默默产出一个「装不了桌面端」的包：
  *   --artifacts <dir>     从已有制品目录重建 APK（目录会先暂存到 build/ 之外，见下）
