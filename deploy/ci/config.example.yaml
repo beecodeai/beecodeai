@@ -4,8 +4,9 @@ log:
 runner:
   # 注册结果（含 runner 凭据），只允许 runner 用户读写
   file: /var/lib/beecodeai-ci-runner/.runner
-  # 同一时间只跑一个作业
-  capacity: 1
+  # 同时跑两个作业：PR 门禁不再排在夜间全量后面。
+  # 每个作业有独立 workdir；PG 用每作业临时库；CPU/内存仍共享（配额见 service）。
+  capacity: 2
   timeout: 90m
   labels:
     - "ci:host"
