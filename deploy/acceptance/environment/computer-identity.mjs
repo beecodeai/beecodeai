@@ -90,10 +90,12 @@ export function parseDaemonInstallConfig(value) {
 }
 
 export async function enrollComputerForAcceptance({ installConfig, fetchImpl = fetch }) {
-  const install = parseDaemonInstallConfig(installConfig.daemonInstallConfig)
+  // 安装配置码按地址一份；第一项是默认项（Server 的 resolveInstallAddresses 保证）。
+  const option = installConfig.installOptions?.[0]
+  const install = parseDaemonInstallConfig(option?.daemonInstallConfig)
   if (
     install.computerId !== installConfig.computerId ||
-    install.serverUrl !== installConfig.serverUrl
+    install.serverUrl !== option.serverUrl
   ) {
     throw new Error('computer/installConfig response identity does not match its encoded config')
   }

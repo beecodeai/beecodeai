@@ -131,7 +131,7 @@ async function main() {
     const created = await rpc('computer/create', { name: 'vm-desktop-install ' + Date.now() })
     const computerId = created.computerId
     const installConfig = await rpc('computer/installConfig', { id: computerId })
-    const configCode = installConfig.daemonInstallConfig
+    const configCode = installConfig.installOptions[0].daemonInstallConfig
 
     mkdirSync(join(artifactsRoot, pkg.buildId), { recursive: true })
     copyFileSync(join(args.packageDir, 'beecodeai-linux-x64'), join(artifactsRoot, pkg.buildId, 'beecodeai-linux-x64'))
