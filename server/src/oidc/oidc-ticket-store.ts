@@ -5,7 +5,14 @@ export const SSO_TICKET_TTL_MS = 60_000
 export interface SsoTicket {
   authSessionId: number
   redirect: string
+  /** 登录完成后的 Gitea 站内路径；只有 /oauth/sso 交接时使用。 */
+  returnToPath?: string
   expiresAt: number
+}
+
+export interface SsoTicketOptions {
+  returnToPath?: string
+  now?: number
 }
 
 /**
@@ -16,10 +23,17 @@ export interface SsoTicket {
 export class SsoTicketStore {
   readonly #tickets = new Map<string, SsoTicket>()
 
-  create(authSessionId: number, redirect: string, now: number = Date.now()): string {
+  create(authSessionId: number, redirect: string, options: SsoTicketOptions = {}): string {
+    const now = options.now ?? Date.now()
     this.#removeExpired(now)
     const token = randomBytes(32).toString('base64url')
-    this.#tickets.set(token, { authSessionId, redirect, expiresAt: now + SSO_TICKET_TTL_MS })
+    const ticket: SsoTicket = {
+      authSessionId,
+      redirect,
+      expiresAt: now + SSO_TICKET_TTL_MS,
+      ...(options.returnToPath === undefined ? {} : { returnToPath: options.returnToPath }),
+    }
+    this.#tickets.set(token, ticket)
     return token
   }
 

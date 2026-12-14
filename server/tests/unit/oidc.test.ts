@@ -4,7 +4,13 @@ import {
   OIDC_SUPERADMIN_GROUP,
   preferredUsername,
 } from '../../src/oidc/oidc-claims.js'
-import { isAllowedRedirect, type OidcRuntimeConfig } from '../../src/oidc/oidc-config.js'
+import {
+  giteaEntryWithReturn,
+  giteaReturnPath,
+  isAllowedRedirect,
+  isSafeGiteaReturnPath,
+  type OidcRuntimeConfig,
+} from '../../src/oidc/oidc-config.js'
 import {
   deriveOidcKey,
   IDP_SESSION_TTL_MS,
@@ -110,7 +116,7 @@ describe('IdP session cookie', () => {
 describe('SSO ticket store', () => {
   it('is one-time', () => {
     const store = new SsoTicketStore()
-    const token = store.create(1, 'http://gitea.test/user/oauth2/beecodeai', 1_000)
+    const token = store.create(1, 'http://gitea.test/user/oauth2/beecodeai', { now: 1_000 })
     expect(store.consume(token, 1_001)).toEqual({
       authSessionId: 1,
       redirect: 'http://gitea.test/user/oauth2/beecodeai',
@@ -119,9 +125,23 @@ describe('SSO ticket store', () => {
     expect(store.consume(token, 1_001)).toBeNull()
   })
 
+  it('carries the optional Gitea return path', () => {
+    const store = new SsoTicketStore()
+    const token = store.create(1, 'http://gitea.test/user/oauth2/beecodeai', {
+      now: 1_000,
+      returnToPath: '/beecodeai/repo/pulls/1?tab=files',
+    })
+    expect(store.consume(token, 1_001)).toEqual({
+      authSessionId: 1,
+      redirect: 'http://gitea.test/user/oauth2/beecodeai',
+      returnToPath: '/beecodeai/repo/pulls/1?tab=files',
+      expiresAt: 1_000 + SSO_TICKET_TTL_MS,
+    })
+  })
+
   it('rejects an expired ticket', () => {
     const store = new SsoTicketStore()
-    const token = store.create(1, 'http://gitea.test/cb', 1_000)
+    const token = store.create(1, 'http://gitea.test/cb', { now: 1_000 })
     expect(store.consume(token, 1_000 + SSO_TICKET_TTL_MS + 1)).toBeNull()
   })
 })
@@ -140,5 +160,53 @@ describe('redirect whitelist', () => {
     expect(isAllowedRedirect(config, 'http://gitea.test/user/oauth2/beecodeai/callback')).toBe(true)
     expect(isAllowedRedirect(config, 'http://evil.test/callback')).toBe(false)
     expect(isAllowedRedirect(config, 'http://gitea.test/user/oauth2/beecodeai?x=1')).toBe(false)
+  })
+})
+
+describe('Gitea returnTo path', () => {
+  const config: OidcRuntimeConfig = {
+    issuer: 'http://center.test',
+    giteaUrl: 'http://gitea.test',
+    sourceName: 'beecodeai',
+    clientId: 'id',
+    clientSecret: 'secret',
+  }
+
+  it('keeps the same-origin path, query and hash', () => {
+    expect(
+      giteaReturnPath(config, 'http://gitea.test/beecodeai/repo/pulls/1?tab=files#issuecomment-1'),
+    ).toBe('/beecodeai/repo/pulls/1?tab=files#issuecomment-1')
+    expect(giteaReturnPath(config, 'http://gitea.test/')).toBe('/')
+  })
+
+  it('rejects cross-origin, other ports, credentials and non-http URLs', () => {
+    expect(giteaReturnPath(config, 'http://evil.test/repo')).toBeNull()
+    expect(giteaReturnPath(config, 'http://gitea.test:8080/repo')).toBeNull()
+    expect(giteaReturnPath(config, 'https://gitea.test/repo')).toBeNull()
+    expect(giteaReturnPath(config, 'http://user:pass@gitea.test/repo')).toBeNull()
+    expect(giteaReturnPath(config, 'javascript:alert(1)')).toBeNull()
+    expect(giteaReturnPath(config, 'not-a-url')).toBeNull()
+  })
+
+  it('rejects the OAuth entry and callback to avoid a login loop', () => {
+    expect(giteaReturnPath(config, 'http://gitea.test/user/oauth2')).toBeNull()
+    expect(giteaReturnPath(config, 'http://gitea.test/user/oauth2/beecodeai')).toBeNull()
+    expect(giteaReturnPath(config, 'http://gitea.test/user/oauth2/beecodeai/callback')).toBeNull()
+  })
+
+  it('only accepts absolute Gitea-site paths at handoff time', () => {
+    expect(isSafeGiteaReturnPath('/beecodeai/repo/pulls/1?tab=files#c')).toBe(true)
+    expect(isSafeGiteaReturnPath('/')).toBe(true)
+    expect(isSafeGiteaReturnPath('//evil.test/repo')).toBe(false)
+    expect(isSafeGiteaReturnPath('/\\evil.test/repo')).toBe(false)
+    expect(isSafeGiteaReturnPath('relative')).toBe(false)
+    expect(isSafeGiteaReturnPath('/user/oauth2')).toBe(false)
+    expect(isSafeGiteaReturnPath('/user/oauth2/beecodeai')).toBe(false)
+  })
+
+  it('builds the Gitea entry with an encoded redirect_to', () => {
+    expect(giteaEntryWithReturn('http://gitea.test/user/oauth2/beecodeai', '/a?b=1#c')).toBe(
+      'http://gitea.test/user/oauth2/beecodeai?redirect_to=%2Fa%3Fb%3D1%23c',
+    )
   })
 })

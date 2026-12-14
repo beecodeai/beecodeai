@@ -44,9 +44,12 @@ export class GiteaModule {
     return this.#http.post('gitea/ensureOrg')
   }
 
-  /** 取一次性 SSO 交接 URL；App 不接触 GITEA_URL / 登录源名。 */
-  ssoTicket(): Promise<GiteaSsoTicket> {
-    return this.#http.post('oidc/ssoTicket')
+  /**
+   * 取一次性 SSO 交接 URL；App 不接触 GITEA_URL / 登录源名。
+   * returnTo 是登录完成后回到的内置 Gitea 页面。
+   */
+  ssoTicket(returnTo?: string): Promise<GiteaSsoTicket> {
+    return this.#http.post('oidc/ssoTicket', returnTo === undefined ? {} : { returnTo })
   }
 
   /** App 关闭 Gitea WebView 后的兜底：把自己加入已映射团队。 */

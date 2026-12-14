@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { openGiteaSso } from '@/utils/open-gitea-sso'
+import { SdkError } from '@/lib/sdk/errors'
+import { openGiteaLink, openGiteaSso, openPullRequestLink } from '@/utils/open-gitea-sso'
 
 const {
   ssoTicketMock,
@@ -75,5 +76,77 @@ describe('openGiteaSso', () => {
     expect(openLinkMock).toHaveBeenCalledWith('https://gitea.example.test')
     expect(addListenerMock).not.toHaveBeenCalled()
     expect(syncSelfMock).not.toHaveBeenCalled()
+  })
+})
+
+describe('openGiteaLink', () => {
+  const target = 'https://gitea.example.test/beecodeai/repo/pulls/1?tab=files'
+  const ticketUrl = 'https://center.test/oauth/sso?ticket=abc'
+
+  it('Capacitor：用 returnTo 取 ticket，在 App 内 WebView 打开；关闭后 syncSelf', async () => {
+    ssoTicketMock.mockResolvedValue({ url: ticketUrl })
+    await openGiteaLink(target)
+
+    expect(ssoTicketMock).toHaveBeenCalledWith(target)
+    expect(openInWebViewMock).toHaveBeenCalledWith(expect.objectContaining({ url: ticketUrl }))
+    closed?.()
+    expect(syncSelfMock).toHaveBeenCalledOnce()
+  })
+
+  it('Web：打开交接 URL', async () => {
+    isCapacitorMock.mockReturnValue(false)
+    ssoTicketMock.mockResolvedValue({ url: ticketUrl })
+
+    await openGiteaLink(target)
+
+    expect(openLinkMock).toHaveBeenCalledWith(ticketUrl)
+    expect(addListenerMock).not.toHaveBeenCalled()
+  })
+
+  it('SSO 未配置：直接打开目标', async () => {
+    ssoTicketMock.mockRejectedValue(new SdkError('not configured', 503, 'OidcNotConfigured'))
+
+    await openGiteaLink(target)
+
+    expect(openLinkMock).toHaveBeenCalledWith(target)
+    expect(openInWebViewMock).not.toHaveBeenCalled()
+  })
+
+  it('外部 Gitea（InvalidParams）：直接打开目标', async () => {
+    ssoTicketMock.mockRejectedValue(new SdkError('not built-in', 400, 'InvalidParams'))
+
+    await openGiteaLink(target)
+
+    expect(openLinkMock).toHaveBeenCalledWith(target)
+    expect(openInWebViewMock).not.toHaveBeenCalled()
+  })
+
+  it('非预期异常：提示且不打开', async () => {
+    ssoTicketMock.mockRejectedValue(new Error('boom'))
+
+    await openGiteaLink(target)
+
+    expect(openLinkMock).not.toHaveBeenCalled()
+    expect(openInWebViewMock).not.toHaveBeenCalled()
+  })
+})
+
+describe('openPullRequestLink', () => {
+  it('Gitea 平台走 SSO', async () => {
+    const target = 'https://gitea.example.test/beecodeai/repo/pulls/1'
+    ssoTicketMock.mockResolvedValue({ url: 'https://center.test/oauth/sso?ticket=x' })
+
+    await openPullRequestLink({ href: target, platform: 'gitea' })
+
+    expect(ssoTicketMock).toHaveBeenCalledWith(target)
+  })
+
+  it('其它平台直接打开', async () => {
+    const target = 'https://github.com/acme/repo/pull/1'
+
+    await openPullRequestLink({ href: target, platform: 'github' })
+
+    expect(openLinkMock).toHaveBeenCalledWith(target)
+    expect(ssoTicketMock).not.toHaveBeenCalled()
   })
 })

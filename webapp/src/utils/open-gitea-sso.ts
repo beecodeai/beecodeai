@@ -9,6 +9,7 @@
  */
 import type { PluginListenerHandle } from '@capacitor/core'
 import { toast } from 'sonner'
+import type { PullRequestLink } from '@/lib/schemas/task-events'
 import { errorText, isSdkError } from '@/lib/sdk'
 import { getClient } from '@/services/agent-client'
 import { getWebViewOptions, openLink } from '@/utils/open-link'
@@ -44,6 +45,12 @@ async function openGiteaWebView(url: string, onClosed: () => void): Promise<void
   }
 }
 
+/** 打开 SSO 交接 URL：Capacitor 用 App 内 WebView，桌面 / 浏览器用 openLink。 */
+async function openSsoUrl(url: string, onClosed: () => void): Promise<void> {
+  if (isCapacitor()) await openGiteaWebView(url, onClosed)
+  else await openLink(url)
+}
+
 export async function openGiteaSso(): Promise<OpenGiteaSsoResult> {
   const client = getClient()
   if (!client) {
@@ -52,15 +59,11 @@ export async function openGiteaSso(): Promise<OpenGiteaSsoResult> {
   }
   try {
     const { url } = await client.gitea.ssoTicket()
-    if (isCapacitor()) {
-      await openGiteaWebView(url, () => {
-        void client.gitea.syncSelf().catch((error) => {
-          console.warn('[gitea] syncSelf failed', error)
-        })
+    await openSsoUrl(url, () => {
+      void client.gitea.syncSelf().catch((error) => {
+        console.warn('[gitea] syncSelf failed', error)
       })
-    } else {
-      await openLink(url)
-    }
+    })
     return 'opened'
   } catch (error) {
     if (isSdkError(error) && error.code === 'OidcNotConfigured') return 'not-configured'
@@ -71,4 +74,44 @@ export async function openGiteaSso(): Promise<OpenGiteaSsoResult> {
     }
     return 'failed'
   }
+}
+
+/**
+ * 从 PR 等界面打开内置 Gitea 页面：取一次性 ticket 后走 SSO，登录完成回到 target。
+ *
+ * 外部 Gitea / SSO 未配置时直接打开（保持现状）；其它异常提示，不打开注定 404 的页面。
+ * 打开方式与 openGiteaSso 一致（App 内 WebView / Web 新标签页），不另造占位标签页。
+ */
+export async function openGiteaLink(target: string): Promise<void> {
+  const client = getClient()
+  if (!client) {
+    await openLink(target)
+    return
+  }
+  try {
+    const { url } = await client.gitea.ssoTicket(target)
+    await openSsoUrl(url, () => {
+      void client.gitea.syncSelf().catch((error) => {
+        console.warn('[gitea] syncSelf failed', error)
+      })
+    })
+  } catch (error) {
+    if (
+      isSdkError(error) &&
+      (error.code === 'OidcNotConfigured' || error.code === 'InvalidParams')
+    ) {
+      await openLink(target)
+      return
+    }
+    console.error('[gitea] open link failed', error)
+    toast.error('无法打开 Gitea，请稍后重试')
+  }
+}
+
+/** PR sheet 页头等入口：内置 Gitea 走 SSO，其它平台仍直接打开。 */
+export function openPullRequestLink(
+  link: Pick<PullRequestLink, 'href' | 'platform'>,
+): Promise<void> {
+  if (link.platform === 'gitea') return openGiteaLink(link.href)
+  return openLink(link.href)
 }
