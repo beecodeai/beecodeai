@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { execFileSync, spawnSync } from 'node:child_process'
+import { existsSync } from 'node:fs'
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -10,6 +11,7 @@ import {
   installCliArgs,
   isPassing,
   l2Status,
+  l2RecordFromSuite,
   l2JsonReportPath,
   mergeVerification,
   parseArgs,
@@ -29,6 +31,7 @@ import {
 
 // 用 Bun 跑：Node 会把自己的 --env-file 当成入口参数吃掉（Node 26 实测）。
 const script = join(fileURLToPath(new URL('.', import.meta.url)), 'run.mjs')
+const daemonDir = join(fileURLToPath(new URL('.', import.meta.url)), '..', '..', 'daemon')
 const ENGINES = [
   { id: 'claude', command: 'claude', kind: 'npm' },
   { id: 'mimocode', command: 'mimo', kind: 'script' },
@@ -451,6 +454,13 @@ function runCli(args, fakeSupport) {
   })
 }
 
+function runCliWithEnv(args, fakeSupport, extraEnv, envFile = '/tmp/fake.env') {
+  return spawnSync('bun', [script, `--env-file=${envFile}`, ...args], {
+    encoding: 'utf8',
+    env: { ...process.env, ENGINE_COMPAT_SUPPORT_CLI: fakeSupport, ...extraEnv },
+  })
+}
+
 test('run.mjs 把 skipped 轮次的 --reviewed / --notes 写回 state（state 输入 → state 输出）', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'engine-compat-state-'))
   try {
@@ -671,3 +681,180 @@ test('run.mjs 的 --skip-tests 退出 1，且不写 state、不算通过', async
     await rm(dir, { recursive: true, force: true })
   }
 })
+
+test('l2RecordFromSuite 把 suite 条目翻译成单引擎 l2 记录', () => {
+  assert.deepEqual(
+    l2RecordFromSuite(
+      {
+        runtimeType: 'claude',
+        status: 'passed',
+        setup: { status: 'passed' },
+        durationMs: 38_000,
+        testedVersion: '2.1.346',
+        reportMarkdownPath: '/reports/claude/report.md',
+        reportJsonPath: '/reports/claude/report.json',
+        aborted: false,
+      },
+      { exitCode: 0, failure: 'irrelevant' },
+    ),
+    {
+      status: 'passed',
+      exitCode: 0,
+      durationMs: 38_000,
+      reportPath: '/reports/claude/report.md',
+      setupStatus: 'passed',
+      testedVersion: '2.1.346',
+      failure: undefined,
+    },
+  )
+  // setup 阶段失败仍是环境不可用，不是引擎不兼容。
+  assert.deepEqual(
+    l2RecordFromSuite(
+      {
+        runtimeType: 'codex',
+        status: 'unavailable',
+        setup: { status: 'unavailable', error: 'Daemon is unreachable' },
+        durationMs: 0,
+        aborted: false,
+      },
+      { exitCode: 3 },
+    ),
+    {
+      status: 'unavailable',
+      exitCode: 3,
+      durationMs: 0,
+      reportPath: undefined,
+      setupStatus: 'unavailable',
+      testedVersion: undefined,
+      failure: 'Daemon is unreachable',
+    },
+  )
+  // 用例失败带出失败原因。
+  assert.equal(
+    l2RecordFromSuite(
+      {
+        runtimeType: 'claude',
+        status: 'failed',
+        setup: { status: 'passed' },
+        error: 'kickoff failed',
+        aborted: false,
+      },
+      { exitCode: 1 },
+    ).failure,
+    'kickoff failed',
+  )
+  // suite 里没有这个引擎：按退出码兜底，绝不记成通过。
+  assert.equal(l2RecordFromSuite(undefined, { exitCode: 0, failure: 'no suite' }).status, 'passed')
+  assert.equal(l2RecordFromSuite(undefined, { exitCode: 1, failure: 'boom' }).status, 'failed')
+  assert.deepEqual(l2RecordFromSuite(undefined, { exitCode: 3, failure: 'boom' }), {
+    status: 'unavailable',
+    exitCode: 3,
+    failure: 'boom',
+  })
+})
+
+/** 造一个假的批量 L2 CLI：只打印 Report: 并写出 suite。 */
+async function writeFakeL2(dir, suite) {
+  const suiteDir = join(dir, 'l2-suite')
+  await mkdir(suiteDir, { recursive: true })
+  const markdown = join(suiteDir, 'suite.md')
+  await writeFile(markdown, '# fake batch suite\n')
+  await writeFile(join(suiteDir, 'suite.json'), JSON.stringify(suite))
+  const calls = join(dir, 'l2-calls.txt')
+  const path = join(dir, 'fake-l2.mjs')
+  await writeFile(
+    path,
+    [
+      "import { appendFileSync } from 'node:fs'",
+      `appendFileSync(${JSON.stringify(calls)}, process.argv.slice(2).join(' ') + '\\n')`,
+      `console.log(${JSON.stringify(`Report: ${markdown}`)})`,
+      'process.exit(0)',
+    ].join('\n'),
+  )
+  return { path, calls }
+}
+
+const daemonDependenciesInstalled = existsSync(join(daemonDir, 'node_modules', 'vitest'))
+
+test(
+  'run.mjs 用一次批量 L2 跑完所有引擎，并把 suite 结论映射回每个引擎',
+  { skip: daemonDependenciesInstalled ? false : 'daemon 依赖未安装，跳过（需要 vitest 跑单测层）' },
+  async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'engine-compat-batch-'))
+    try {
+      const fakeSupport = join(dir, 'fake-support.mjs')
+      await writeFile(
+        fakeSupport,
+        [
+          "const cmd = process.argv[2]",
+          "const out = (value) => console.log(JSON.stringify(value))",
+          "if (cmd === 'engines') out({ engines: [{ id: 'batchone', command: 'batchone', kind: 'npm' }, { id: 'batchtwo', command: 'batchtwo', kind: 'npm' }] })",
+          "else if (cmd === 'versions') out({ versions: { batchone: { version: '1.0.0', command: 'batchone', kind: 'npm' }, batchtwo: { version: '1.0.0', command: 'batchtwo', kind: 'npm' } } })",
+          "else { console.error(`unexpected ${cmd}`); process.exit(1) }",
+        ].join('\n'),
+      )
+      const { path: fakeL2, calls } = await writeFakeL2(dir, {
+        schemaVersion: 1,
+        batchId: 'batch-test',
+        verifierRevision: 'a'.repeat(40),
+        profile: 'quick',
+        status: 'unavailable',
+        environmentFailed: false,
+        startedAt: '2026-12-14T00:00:00.000Z',
+        endedAt: '2026-12-14T00:00:10.000Z',
+        durationMs: 10_000,
+        runtimes: [
+          {
+            runtimeType: 'batchone',
+            status: 'passed',
+            setup: { status: 'passed' },
+            durationMs: 4000,
+            reportJsonPath: join(dir, 'batchone', 'report.json'),
+            reportMarkdownPath: join(dir, 'batchone', 'report.md'),
+            testedVersion: '1.0.0',
+            aborted: false,
+          },
+          {
+            runtimeType: 'batchtwo',
+            status: 'unavailable',
+            setup: { status: 'unavailable', error: 'Daemon is unreachable' },
+            durationMs: 0,
+            aborted: true,
+          },
+        ],
+      })
+      const reportDir = join(dir, 'report')
+      // node 会校验 argv 里 --env-file 指向的文件存在（即使它在脚本参数位置）。
+      const envFile = join(dir, 'provider.env')
+      await writeFile(envFile, 'ACCEPTANCE_OPENAI_API_KEY=fake\n')
+      const result = runCliWithEnv(
+        ['--no-install', `--report-dir=${reportDir}`],
+        fakeSupport,
+        { ENGINE_COMPAT_L2_CLI: fakeL2 },
+        envFile,
+      )
+      // 单测层没有 tests/runtime/batchone 目录，必然失败；这里只断言 L2 的批量映射。
+      const report = JSON.parse(await readFile(join(reportDir, 'report.json'), 'utf8'))
+      const one = report.engines.find((record) => record.engine === 'batchone')
+      const two = report.engines.find((record) => record.engine === 'batchtwo')
+      assert.equal(one.l2.status, 'passed', result.stderr)
+      assert.equal(one.l2.reportPath, join(dir, 'batchone', 'report.md'))
+      assert.equal(one.l2.testedVersion, '1.0.0')
+      assert.equal(one.l2.durationMs, 4000)
+      assert.equal(two.l2.status, 'unavailable')
+      assert.equal(two.l2.failure, 'Daemon is unreachable')
+      // 批量 CLI 只被调用一次，且带上了全部引擎。
+      const l2Calls = (await readFile(calls, 'utf8')).trim().split('\n')
+      assert.deepEqual(l2Calls, [
+        `run --local --runtimes=batchone,batchtwo --profile=quick --env-file=${envFile} --acceptance-env-file=${envFile}`,
+      ])
+      // 环境不可用不能进 state 当通过。
+      const state = JSON.parse(await readFile(join(reportDir, 'state.json'), 'utf8'))
+      // 单测层（不存在的 runtime 目录）必然失败，结论取最坏层，但绝不能被记成通过。
+      assert.notEqual(state.engines.batchone.status, 'passed')
+      assert.notEqual(state.engines.batchtwo.status, 'passed')
+    } finally {
+      await rm(dir, { recursive: true, force: true })
+    }
+  },
+)

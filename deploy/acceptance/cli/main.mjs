@@ -1,5 +1,6 @@
 import { parseCliArguments } from './arguments.mjs'
 import { commandHandlers } from './commands.mjs'
+import { suiteExitCode } from '../verifier/suite-report.mjs'
 
 function message(error) {
   return error instanceof Error ? error.message : String(error)
@@ -26,9 +27,9 @@ export async function executeCli(
     const result = await handler(parsed.options)
     if (result?.paths) writeOutput(`Report: ${result.paths.markdown}`)
     if (result?.status === 'ready') writeOutput('Runtime standard test doctor: ready')
-    if (result?.report?.status === 'failed') return 1
-    if (result?.report?.status === 'unavailable' || result?.report?.status === 'invalid') return 3
-    return 0
+    // 单引擎报告是 report，批量是 suite；两者状态口径一致（passed/failed/unavailable/invalid）。
+    const status = result?.report?.status ?? result?.suite?.status
+    return status === undefined ? 0 : suiteExitCode(status)
   } catch (error) {
     writeError(message(error))
     return 3

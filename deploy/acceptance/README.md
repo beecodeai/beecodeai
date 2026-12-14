@@ -67,12 +67,29 @@ node deploy/acceptance/bin/beecodeai-runtime-test.mjs run --local \
   --runtime=claude \
   --profile=quick \
   --env-file=/secure/provider.env
+
+# 批量：一次构建 + 一次环境 + 顺序跑完整批（日常兼容性检测走这条）
+node deploy/acceptance/bin/beecodeai-runtime-test.mjs run --local \
+  --runtimes=claude,codex,codebuddy \
+  --profile=quick \
+  --env-file=/secure/provider.env
 ```
 
 `run --local` 构建并启动真实 Server、Daemon、Webapp production entry，为本轮创建独立数据库、
 Daemon data root、attachment root、fixture Repo 和三个 loopback 端口。Daemon 沿用当前用户的
 HOME，使 Runtime 原生状态和宿主平台 CLI 登录态与正式运行环境一致。结束后回收本轮拥有的资源，
-报告保留在 `tmp/runtime-test/reports/<run-id>/`。
+报告保留在 `tmp/runtime-test/reports/<run-id>/runs/<batch-id>/`。
+
+`--runtime` 与 `--runtimes` 二选一，互斥；`--runtimes` 按给定顺序串行执行，重复项和空项直接报
+用法错误。批量只有一套环境：Server / Daemon / Webapp / 数据库 / fixture 仓库共享，每个引擎仍然
+建自己的 Provider / Agent / 团队 / 代码库和用例上下文，所以一个引擎的用例失败不会污染下一个。
+批量的结论写在 `<batch-id>/suite.json` 与 `suite.md`：每个引擎一条 `runtimeType / status /
+setup / durationMs / reportJsonPath / error / aborted`，每个引擎自己的 `report.json`、`report.md`
+和 `cases/` 在 `<batch-id>/<runtime>/`。CLI 打印 `Report: <suite.md>`。
+
+退出码：全部通过 0；有引擎用例失败 1；有 `unavailable` / `invalid`（环境不可用或用法错误）3，
+优先级 `invalid` > `unavailable` > `failed`。环境在 Daemon 反向隧道 `online` 之后才算就绪，
+避免 verifier setup 在隧道建立前读到 `ComputerOffline`；真实离线仍按 30 秒 deadline 报错。
 
 源码模式在启动环境前解析 revision：工作区相对 HEAD 有任何非忽略改动（含未跟踪文件；`.gitignore`
 的构建产物除外）时，报告里的 `Verifier revision` 记为 `<sha>-dirty`，该报告不能作为该 commit 的

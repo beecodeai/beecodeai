@@ -35,7 +35,7 @@ flowchart TD
   E -- 是 --> F[skipped]
   E -- 否 --> G[装进隔离 HOME + 读 --version]
   G --> H[单测]
-  H --> I[L2 六题（串行）]
+  H --> I[一次批量 L2：一套环境顺序跑完整批]
   I --> J[专项断言（DSH PTC）]
   J --> K[逐版本看更新日志 + 风险表]
   K --> L{有风险?}
@@ -135,21 +135,32 @@ set -a && . <PG env 文件路径> && set +a
 | 层 | 命令 | 证明什么 |
 |---|---|---|
 | 单测 | `bunx --bun vitest run tests/runtime/<dir>`（cwd=`daemon`） | 适配层内部逻辑没退化 |
-| L2 | `beecodeai-runtime-test run --local --runtime=<id> --profile=quick` | 端到端六题：首轮/工具/注入/中断/恢复/关闭 |
+| L2 | `beecodeai-runtime-test run --local --runtimes=<id,id,...> --profile=quick` | 端到端六题：首轮/工具/注入/中断/恢复/关闭 |
 | 专项 | DSH: `bun daemon/scripts/verify-deepseekharness-latest.ts` | 引擎特有的静默失效（如 PTC 工具模式） |
 
-**L2 必须串行**：`run --local` 每次都会构建产品、跑本地服务；并发会写同一套 `dist`、抢同一组端口。
-安装与 L2 也串行（daemon 发现引擎缺失时会自己往隔离前缀装）。
+**L2 是整批一次调用**：安装与单测先逐引擎做完（安装串行，单测按 `--concurrency`），然后把本轮要测的
+引擎一次性交给批量命令——**一次构建三端产物、一次启动真实环境、按顺序跑完整批**。安装与 L2 不重叠
+（daemon 发现引擎缺失时会自己往隔离前缀装）。不要把这批引擎拆成多次 `run --local` 并发或连跑：
+每次调用都会重新构建、各起一套环境、抢同一组端口，只会更慢。
 
-**环境短路**：本轮第一次 L2 就因为 setup 失败（`unavailable / invalid`）时，其余引擎直接记
-「本轮环境不可用」，不再各付一次产品构建。环境是共享的，重复失败不会变成引擎结论；下一轮会重新试。
+批量命令对每个引擎仍然建自己的 Provider / Agent / 团队 / 代码库和用例上下文，共享的只有环境本身；
+结论写在 `runs/<batch-id>/suite.json`，每个引擎自己的 `report.json` / `report.md` 在
+`runs/<batch-id>/<runtime>/`。
+
+**环境短路在批量命令里**：某个引擎 setup 失败（`unavailable / invalid`）时，批量命令中止，剩余引擎
+在 suite 里记 `aborted` + `unavailable` 并写明原因；环境进程意外退出时 suite 标 `environmentFailed`。
+脚本不再逐引擎各付一次产品构建，环境是共享的，重复失败不会变成引擎结论；下一轮会重新试。
+
+**环境就绪**：批量命令在 Daemon 反向隧道 `online` 之后才交卷，不会让 setup 在隧道建立前读到
+`runtimeInfo` 的 503 `ComputerOffline`。
 
 **版本一致性**：L2 报告里的 `target.runtimeVersion`（verifier 从 daemon runtime-info 取）必须等于
 **本轮实际安装版本**（`installedVersion`；没有安装时退回探测值）。不一致说明这轮测的不是本轮装的版本，
 **不许算通过**，报告写 `versionMismatch`。
 
-脚本读的是同目录的 `report.json`：CLI 只打印 `Report: <report.md>`，脚本把扩展名换成 `.json` 后解析；
-读不到 JSON 就按「没有报告」处理，不看 markdown、不猜字段。
+脚本读的是同目录的 `suite.json`：CLI 只打印 `Report: <suite.md>`，脚本把扩展名换成 `.json` 后解析，
+再按 `runtimeType` 把每个条目映射回单引擎 `l2` 记录；读不到 JSON 就按「没有报告」处理，
+不看 markdown、不猜字段。
 
 **失败分类**：
 

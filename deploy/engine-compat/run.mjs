@@ -25,7 +25,8 @@ import {
   engineStatus,
   installCliArgs,
   isPassing,
-  l2Status,
+  l2JsonReportPath,
+  l2RecordFromSuite,
   mergeVerification,
   parseArgs,
   renderMarkdown,
@@ -54,7 +55,9 @@ const daemonDir = join(repoRoot, 'daemon')
 // 测试可以指向假清单/假版本源，避免单测依赖 registry；生产默认走 daemon 的 CLI。
 const supportCli =
   process.env.ENGINE_COMPAT_SUPPORT_CLI ?? join(daemonDir, 'scripts/engine-compat-support.mjs')
-const l2Cli = join(repoRoot, 'deploy/acceptance/bin/beecodeai-runtime-test.mjs')
+// 测试可以指向假的批量 CLI，避免单测真的构建产品、起环境。
+const l2Cli =
+  process.env.ENGINE_COMPAT_L2_CLI ?? join(repoRoot, 'deploy/acceptance/bin/beecodeai-runtime-test.mjs')
 const dshProbe = join(daemonDir, 'scripts/verify-deepseekharness-latest.ts')
 
 /** 当前阶段：脚本崩溃时必须能说清崩在哪一步，而不是只丢一个栈。 */
@@ -159,7 +162,7 @@ function withHeavyLock(work) {
   return next
 }
 
-async function runL2(engine, options, commands) {
+async function runL2Batch(engines, options, commands) {
   const binDirs = new Set([join(options.home, '.local', 'bin')])
   for (const command of commands) {
     const binary = await resolveInstalledBinary(options.home, command)
@@ -170,37 +173,28 @@ async function runL2(engine, options, commands) {
   await writeLoginProfile(options.home, binDirs)
   const env = isolationEnv(options.home)
   env.PATH = [...binDirs, ...(env.PATH ?? '').split(':')].join(':')
+  console.log(`[engine-compat] 批量 L2：${engines.length} 个引擎（${engines.join(',')}）`)
   const result = await run(
     [
       'node',
       JSON.stringify(l2Cli),
       'run --local',
-      `--runtime=${engine}`,
+      `--runtimes=${engines.join(',')}`,
       '--profile=quick',
       `--env-file=${options.envFile}`,
       `--acceptance-env-file=${options.envFile}`,
     ].join(' '),
-    { cwd: repoRoot, env, timeoutMs: 40 * 60_000 },
+    { cwd: repoRoot, env, timeoutMs: 40 * 60_000 + (engines.length - 1) * 10 * 60_000 },
   )
-  // 真实报告是文件：CLI 只打印 `Report: <markdown>`，stdout 末尾没有 JSON。
-  // 机器要读的是同目录的 report.json，不是 markdown。
-  const reportPath = /^Report: (.+)$/m.exec(result.stdout)?.[1]?.trim()
-  const report = await readL2Report(result.stdout)
-  // setup 阶段失败仍是环境不可用，不是引擎不兼容；没有报告时按退出码兜底。
-  const status = l2Status(report, result.code)
+  // 真实报告是文件：CLI 只打印 `Report: <suite.md>`，suite.json 在同一目录。
+  // 机器读 suite；读不到时按环境不可用兜底，不猜字段。
+  const suite = await readL2Report(result.stdout)
   return {
-    status,
+    suite,
+    // 失败原因在 stderr 末尾；stdout 放前面，避免数据库日志把真正的错误盖住。
+    failure: `${tail(stripAnsi(result.stdout), 8)}\n${tail(stripAnsi(result.stderr), 20)}`,
     exitCode: result.code,
-    reportPath,
-    setupStatus: report?.setup?.status,
-    // daemon 实际解析到的版本（verifier 从 computer/runtime-info 取）。
-    testedVersion: report?.target?.runtimeVersion,
-    failure:
-      status === 'passed'
-        ? undefined
-        : (report?.setup?.error ??
-          // 失败原因在 stderr 末尾；stdout 放前面，避免数据库日志把真正的错误盖住。
-          `${tail(stripAnsi(result.stdout), 8)}\n${tail(stripAnsi(result.stderr), 20)}`),
+    suitePath: l2JsonReportPath(result.stdout),
   }
 }
 
@@ -222,7 +216,8 @@ async function runProbe(engine) {
   }
 }
 
-async function checkEngine(engine, probed, options, commands) {
+/** 安装 + 单测：L2 之前的所有「逐引擎」工作。 */
+async function installAndTest(engine, probed, options) {
   const startedAt = Date.now()
   const record = {
     engine,
@@ -231,41 +226,23 @@ async function checkEngine(engine, probed, options, commands) {
     latestVersion: probed.version,
     action: 'tested',
   }
-  if (probed.error) {
-    record.error = `版本探测失败: ${probed.error}`
-    return { ...record, durationMs: Date.now() - startedAt }
-  }
+  const done = (value) => ({ ...value, durationMs: Date.now() - startedAt })
+  if (probed.error) return done({ ...record, error: `版本探测失败: ${probed.error}` })
   if (options.install) {
     const error = await withHeavyLock(() => installAndReadVersion(record, options))
-    if (error) {
-      record.error = error
-      return { ...record, durationMs: Date.now() - startedAt }
-    }
+    if (error) return done({ ...record, error })
   }
   if (options.skipTests) {
     record.action = 'probed'
-    return { ...record, durationMs: Date.now() - startedAt }
+    return done(record)
   }
-
   record.unitTests = await runUnitTests(engine)
-  record.l2 = await withHeavyLock(async () => {
-    // 本轮环境已确认不可用（setup 阶段失败）时不再让后面每个引擎各付一次产品构建：
-    // 环境是共享的，重复失败不会变成引擎结论。
-    if (options.l2EnvironmentFailure) {
-      return {
-        status: 'unavailable',
-        failure: `本轮 L2 环境已确认不可用，未单独重跑：${options.l2EnvironmentFailure}`,
-        skippedByEnvironmentBreaker: true,
-      }
-    }
-    const l2 = await runL2(engine, options, commands)
-    if (l2.status === 'unavailable' || l2.status === 'invalid') {
-      options.l2EnvironmentFailure = l2.failure ?? l2.status
-    }
-    return l2
-  })
-  record.probe = await runProbe(engine)
+  return done(record)
+}
 
+/** 专项探针与版本一致性：必须在 L2 之后（要用 L2 报告里的实际版本）。 */
+async function finalizeRecord(record, options) {
+  record.probe = await runProbe(record.engine)
   // 版本一致性：L2 报告里的 runtimeVersion 是 daemon 实际用的版本；必须等于本轮装到的
   // 版本。脚本类安装器可能装到比 registry 探测更新的版本（qwen 实测 0.29.10 vs 0.30.0），
   // 所以基准用 installedVersion，另记一条 versionDrift 供人工判断。
@@ -276,8 +253,8 @@ async function checkEngine(engine, probed, options, commands) {
       ? `安装器实际装到 ${record.installedVersion}，registry 探测 ${record.latestVersion}`
       : undefined
   const expectedVersion = record.installedVersion ?? record.latestVersion
-  record.versionMismatch = versionMismatchReason(record.l2.testedVersion, expectedVersion)
-  return { ...record, durationMs: Date.now() - startedAt }
+  record.versionMismatch = versionMismatchReason(record.l2?.testedVersion, expectedVersion)
+  return record
 }
 
 async function loadState(statePath) {
@@ -379,7 +356,7 @@ async function main() {
       }
       let record
       try {
-        record = await checkEngine(engine, entry, options, commands)
+        record = await installAndTest(engine, entry, options)
       } catch (error) {
         // 单个引擎的未预期异常不能带崩整轮：记该引擎失败，其余继续。
         record = {
@@ -393,13 +370,43 @@ async function main() {
       }
       if (skip) record.skipReason = `未跳过：${skip}`
       const merged = mergeVerification(previous, notes[engine])
-      const withVerification = { ...record, ...merged }
       return {
-        ...withVerification,
-        status: engineStatus(withVerification),
+        ...record,
+        ...merged,
         previousVersion: previous?.installedVersion ?? previous?.version,
       }
     })
+
+    // 一次构建 + 一次环境 + 顺序跑完整批：安装/单测先逐引擎完成，L2 只在最后整批跑一次。
+    setStage('批量 L2')
+    const l2Targets = records.filter(
+      (record) => record.action === 'tested' && record.error === undefined && !options.skipTests,
+    )
+    if (l2Targets.length > 0) {
+      const batch = await runL2Batch(
+        l2Targets.map((record) => record.engine),
+        options,
+        commands,
+      )
+      if (!batch.suite) {
+        console.error(
+          `[engine-compat] 读不到批量 suite（exit ${batch.exitCode}），按环境不可用处理`,
+        )
+      }
+      const entries = new Map(
+        (batch.suite?.runtimes ?? []).map((entry) => [entry.runtimeType, entry]),
+      )
+      for (const record of l2Targets) {
+        record.l2 = l2RecordFromSuite(entries.get(record.engine), batch)
+      }
+    }
+
+    setStage('专项探针')
+    await runPool(l2Targets, options.concurrency, async (record) => {
+      await finalizeRecord(record, options)
+      return record
+    })
+    for (const record of records) record.status = engineStatus(record)
 
     // 状态：只有真正通过（含人工核实完成）的引擎才推进；失败/环境不可用/未核实
     // 都保留原样，保证下一轮不会因为「版本相同」被错误跳过。

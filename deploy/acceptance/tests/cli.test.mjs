@@ -38,10 +38,29 @@ test('parses the four canonical command forms', () => {
     {
       command: 'run-local',
       options: {
-        runtimeType: 'codex',
+        runtimeTypes: ['codex'],
         profile: 'full',
         envFile: '/workspace/provider.env',
         environmentArgs: [],
+      },
+    },
+  )
+  assert.deepEqual(
+    parseCliArguments([
+      'run',
+      '--local',
+      '--runtimes=claude,codex,codebuddy',
+      '--profile=quick',
+      '--env-file=/workspace/provider.env',
+      '--seed',
+    ]),
+    {
+      command: 'run-local',
+      options: {
+        runtimeTypes: ['claude', 'codex', 'codebuddy'],
+        profile: 'quick',
+        envFile: '/workspace/provider.env',
+        environmentArgs: ['--seed'],
       },
     },
   )
@@ -100,5 +119,49 @@ test('rejects obsolete and incomplete command forms', () => {
         '--env-file=/workspace/provider.env',
       ]),
     /Unsupported runtime/,
+  )
+  assert.throws(
+    () =>
+      parseCliArguments([
+        'run',
+        '--local',
+        '--runtime=claude',
+        '--runtimes=claude,codex',
+        '--profile=quick',
+        '--env-file=/workspace/provider.env',
+      ]),
+    /mutually exclusive/,
+  )
+  assert.throws(
+    () =>
+      parseCliArguments([
+        'run',
+        '--local',
+        '--runtimes=claude,,codex',
+        '--profile=quick',
+        '--env-file=/workspace/provider.env',
+      ]),
+    /empty entries/,
+  )
+  assert.throws(
+    () =>
+      parseCliArguments([
+        'run',
+        '--local',
+        '--runtimes=claude,codex,claude',
+        '--profile=quick',
+        '--env-file=/workspace/provider.env',
+      ]),
+    /duplicates/,
+  )
+  assert.throws(
+    () =>
+      parseCliArguments([
+        'run',
+        '--local',
+        '--profile=quick',
+        '--env-file=/workspace/provider.env',
+      ]),
+    /--runtime is required/,
   )
 })

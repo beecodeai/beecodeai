@@ -70,3 +70,31 @@ test('maps unavailable and invalid reports to infrastructure exit code 3', async
     )
   }
 })
+
+test('maps a batch suite status to the same exit codes as a single report', async () => {
+  const outputs = []
+  for (const [status, expected] of [
+    ['passed', 0],
+    ['failed', 1],
+    ['unavailable', 3],
+    ['invalid', 3],
+  ]) {
+    assert.equal(
+      await executeCli(
+        ['run', '--local', '--runtime=claude', '--profile=quick', '--env-file=/workspace/provider.env'],
+        {
+          handlers: {
+            'run-local': async () => ({
+              suite: { status },
+              paths: { json: '/reports/suite.json', markdown: '/reports/suite.md' },
+            }),
+          },
+          writeOutput: (line) => outputs.push(line),
+          writeError: () => assert.fail('unexpected error output'),
+        },
+      ),
+      expected,
+    )
+  }
+  assert.deepEqual(outputs, Array(4).fill('Report: /reports/suite.md'))
+})
