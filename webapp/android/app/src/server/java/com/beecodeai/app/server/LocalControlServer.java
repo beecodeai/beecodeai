@@ -253,15 +253,10 @@ public final class LocalControlServer {
                 return;
             }
             if (path.startsWith("/api/screen/frame")) {
-                if (!screen.isOpen()) {
-                    StreamServer.respondJson(socket, "409 Conflict",
-                            "{\"code\":\"ScreenNotOpen\",\"message\":\"虚拟屏幕没有打开，先运行 screen acquire\"}");
-                    return;
-                }
                 byte[] png = screen.frame(StreamServer.param(query, "holder"));
                 if (png == null) {
-                    StreamServer.respondJson(socket, "503 Service Unavailable",
-                            "{\"code\":\"ScreenStartFailed\",\"message\":\"取不到画面\"}");
+                    StreamServer.respondJson(socket, "409 Conflict",
+                            "{\"code\":\"ScreenNotOpen\",\"message\":\"虚拟屏幕没有打开，先运行 screen acquire\"}");
                 } else {
                     StreamServer.respondBytes(socket, "200 OK", "image/png", png);
                 }
@@ -270,7 +265,9 @@ public final class LocalControlServer {
             StreamServer.respondJson(socket, "404 Not Found",
                     "{\"code\":\"InvalidParams\",\"message\":\"unknown screen path\"}");
         } catch (ScreenController.ScreenException error) {
-            StreamServer.respondJson(socket, "400 Bad Request",
+            String status = "400 Bad Request";
+            if ("ScreenNoFrame".equals(error.code)) status = "503 Service Unavailable";
+            StreamServer.respondJson(socket, status,
                     "{\"code\":\"" + error.code + "\",\"message\":\"" + escape(error.getMessage()) + "\"}");
         }
     }

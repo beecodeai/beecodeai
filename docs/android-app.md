@@ -195,9 +195,10 @@ App 不自动发评论。
 
 ## 虚拟屏幕
 
-在独立 shell 进程里建一块 PUBLIC|TRUSTED 虚拟屏（displayId 不是主屏），承载钉钉、WPS、商城这类第三方 App；主屏不受影响。命令是 `screen acquire / release / close / display-id`，和浏览器共用同一个本机控制端口和发现文件 `~/.beecodeai/local-control.json`。
+在独立 shell 进程里建一块 PUBLIC|TRUSTED 虚拟屏（displayId 不是主屏），承载钉钉、WPS、商城这类第三方 App。虚拟屏只显示自身内容，不镜像主屏。打开主屏正在使用的应用时，系统可能把已有窗口移到虚拟屏。命令是 `screen acquire / release / close / display-id`，和浏览器共用同一个本机控制端口和发现文件 `~/.beecodeai/local-control.json`。
 
 - `acquire`：没屏就建、占住；支持 `--timeout` 和 `--force`。
+- 新屏还没有收到画面时，`GET /api/screen/frame` 返回 503 `ScreenNoFrame`，`vision screenshot` 退出码为 3。若还没打开应用，先在虚拟屏上打开应用再截图。
 - `release`：只释放占用，屏留给下一个 Agent。
 - `close`：销毁屏。
 - 元素树按 displayId 取；`vision` 默认跟随当前任务持有的虚拟屏，没有虚拟屏时读物理屏，被别的任务占用时报占用，`--physical` 直接读物理屏。

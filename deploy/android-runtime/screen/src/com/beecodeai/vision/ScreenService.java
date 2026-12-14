@@ -40,7 +40,7 @@ public final class ScreenService {
      *
      * 必须带 OWN_CONTENT_ONLY：只是去掉 AUTO_MIRROR 不够——Android 14 起这块标志位已经不起作用，
      * 没有自己内容的虚拟屏仍然会镜像默认屏，查看器里看到的是用户自己的手机（开在物理屏上还会镜像套镜像）。
-     * 带上 OWN_CONTENT_ONLY 后，没有 App 落在这块屏上时是黑屏，不会冒充用户的屏幕。
+     * 带上 OWN_CONTENT_ONLY 后，没有 App 落在这块屏上时可能收不到首帧，不会冒充用户的屏幕。
      */
     private static final int DISPLAY_FLAGS = 0x50B;
     private static final int FPS = 30;
@@ -159,7 +159,7 @@ public final class ScreenService {
             byte[] png = capturePng();
             if (png == null) {
                 StreamServer.respondJson(socket, "503 Service Unavailable",
-                        "{\"code\":\"ScreenStartFailed\",\"message\":\"no frame\"}");
+                        "{\"code\":\"ScreenNoFrame\",\"message\":\"尚未收到虚拟屏画面。如果还没打开应用，请先在虚拟屏上打开应用再截图\"}");
             } else {
                 StreamServer.respondBytes(socket, "200 OK", "image/png", png);
             }

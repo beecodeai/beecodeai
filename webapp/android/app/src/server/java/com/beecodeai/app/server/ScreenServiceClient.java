@@ -214,10 +214,7 @@ final class ScreenServiceClient {
             InputStream in = status >= 400 ? connection.getErrorStream() : connection.getInputStream();
             String text = readAll(in);
             if (status >= 400) {
-                String code = json(text, "code");
-                String message = json(text, "message");
-                throw new ScreenController.ScreenException(code != null ? code : "ScreenStartFailed",
-                        message != null ? message : "控制面返回 " + status);
+                throw responseError(text, "控制面返回 " + status);
             }
             return text;
         } catch (ScreenController.ScreenException error) {
@@ -225,6 +222,13 @@ final class ScreenServiceClient {
         } catch (Throwable error) {
             throw new ScreenController.ScreenException("ScreenStartFailed", "连不上虚拟屏幕服务：" + error);
         }
+    }
+
+    private static ScreenController.ScreenException responseError(String text, String fallback) {
+        String code = json(text, "code");
+        String message = json(text, "message");
+        return new ScreenController.ScreenException(code != null ? code : "ScreenStartFailed",
+                message != null ? message : fallback);
     }
 
     byte[] getBytes(int port, String path) throws ScreenController.ScreenException {
@@ -235,7 +239,7 @@ final class ScreenServiceClient {
             connection.setReadTimeout(5000);
             int status = connection.getResponseCode();
             try (InputStream in = status >= 400 ? connection.getErrorStream() : connection.getInputStream()) {
-                if (status >= 400) throw new ScreenController.ScreenException("ScreenStartFailed", "取帧失败：" + status);
+                if (status >= 400) throw responseError(readAll(in), "取帧失败：" + status);
                 return readAllBytes(in);
             }
         } catch (ScreenController.ScreenException error) {
