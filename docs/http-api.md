@@ -94,7 +94,7 @@ Server 不再向 Daemon 拨号。Daemon 主动出站连接 Server 的 `ws(s)://<
 - **并发上限在应用层**：Bun 的 `node:http2` 忽略 `peerMaxConcurrentStreams` 等 option，故由 Server 按 computerId 限流——RPC 短流在途 256、排队 512（队列满即 `DaemonBusy`，排队超时 `DaemonTimeout`）；`session/messagesStream` 等长连订阅单独计数（保护上限 1024），不占用 RPC 槽，避免数据面饿死控制面。
 - **心跳与重连**：仅用 WS 协议级 ping/pong（每 10s 一轮，连续 2 次无 pong 关闭，约 20–30s 判死）；Daemon 断线按退避重连；Server 重启后隧道重建，`computer/status` 恢复 online。
 - **预算约定**：设备端单个 RPC 默认 30s（`BEECODEAI_SERVER_DAEMON_TIMEOUT_MS`），只覆盖到响应头；流式响应（`workfile/read`、`skill/read`、`session/messagesStream`）在响应头之后不设总时限，由调用方取消收口。正常耗时超过 30s 的非流式接口必须在该路由显式声明预算（当前 3 个：`usage/generate` 60s、`codebuddy/authStart` 20s、注册就绪 probe 10s）。Daemon→Server 控制面调用 20s/次，失败重试 1 次、间隔 100ms。
-- **已知长尾**：宿主机内存/IO 抖动时单个 handler 可能远超 30s（实测 `runtime/resource` 100.6s、`session/stop` 37.1s）；Server 按预算返回 DaemonTimeout，Daemon 仍会完成，不为长尾单独放宽预算。
+- **已知长尾**：宿主机内存/IO 抖动时单个 handler 可能远超 30s；Server 按预算返回 DaemonTimeout，Daemon 仍会完成，不为长尾单独放宽预算。
 
 ## 7. 兼容性
 

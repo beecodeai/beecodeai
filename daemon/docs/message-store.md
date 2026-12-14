@@ -11,7 +11,7 @@ lease records Linux boot id, PID, process start time, and an owner token, so a
 crashed process can be distinguished from PID reuse. A stale lease is removed
 only after that identity check; a concurrent handoff attempt fails closed.
 
-`SessionMessageReader` opens SQLite with `readonly: true` and `fileMustExist`.
+`SessionMessageReader` opens SQLite with `readonly: true` and `strict: true`.
 It never creates directories, tables, migrations, or PRAGMA state. Projectors,
 HTTP history pagination and SSE replay use readers only. A writer closes its
 SQLite connection before releasing its lease, which is the handoff barrier for
@@ -29,12 +29,12 @@ handoff.
 - `raw` is the complete fact-event record. Runtime facts are retained even
   when their `content_type` is unknown or they produce zero normalized rows.
 - `raw/control_fact` is a strictly validated daemon fact. This run uses only
-  `turn-ended` and `session-terminal`.
+  `TurnEnded` and `SessionTerminated`.
 - `normalized` is the public projection (`sdk_message`, `user_prompt`, or
-  `session_terminated`). Its `ref_seq` points to its source raw fact.
+  `SessionTerminated`). Its `ref_seq` points to its source raw fact.
 
-Terminal facts are two rows: `raw/control_fact(session-terminal)` followed by
-`normalized/session_terminated`. The raw fact may contain an Error cause and
+Terminal facts are two rows: `raw/control_fact(SessionTerminated)` followed by
+`normalized/SessionTerminated`. The raw fact may contain an Error cause and
 stack; the normalized wire row intentionally contains only public terminal
 fields.
 
@@ -42,10 +42,9 @@ fields.
 
 Every append transaction returns `committedThrough`, its inclusive final seq.
 The in-memory `MessageProjector` reads every row in
-`(observedThrough, committedThrough]`, verifies contiguity and advances its
-watermark only after each row's effect succeeds. Repeated or lower watermarks
-are no-ops; a watermark beyond `maxSeq`, a gap, an invalid control fact, or an
-unknown normalized schema fails explicitly.
+`(observedThrough, committedThrough]` and advances its watermark after each
+row's effect succeeds. Repeated or lower watermarks are no-ops; an invalid
+control fact or an unknown normalized schema fails explicitly.
 
 The projector does not own Registry maps. It emits injected effects for raw
 activity, normalized broadcast, turn completion, and terminal cleanup. Local

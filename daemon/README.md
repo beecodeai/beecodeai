@@ -75,19 +75,7 @@ fresh install 运行 checkpoint-only migration：数据库只允许存在 `__dri
 
 ## Production 安装
 
-正式安装只消费发布目录里的对应平台裸制品（`beecodeai-<platform>-<arch>` 与 `beecodeai-desktop-<platform>-<arch>`），目标机不需要 Node.js、Bun、源码或 `node_modules`。推荐用 Server 生成的一行命令（webapp 安装面板，或 `curl -fsSL '<serverUrl>/install.sh' -o /tmp/beecodeai.sh && bash /tmp/beecodeai.sh --config '<配置码>'`）；手工安装时把两个制品命名为 `beecodeai` 与 `beecodeai-desktop` 后运行：
-
-```bash
-./beecodeai daemon install --deployment <代号> --config 'beecodeai_<Server 生成的配置码>'
-```
-
-配置码由 Server `computer/installConfig` 返回，Linux、macOS、Windows GUI 和 Windows 静默安装使用同一个值。Linux 安装 systemd 服务；macOS 通过 root-owned system LaunchDaemon 以安装用户身份运行；Windows 每个部署使用该代号构建的独占 Setup（Velopack `packId=BeeCodeAI-Desktop-<代号>`，安装到 `%LOCALAPPDATA%\BeeCodeAI-Desktop-<代号>`；daemon 固定在 `%LOCALAPPDATA%\BeeCodeAI-<代号>`，Scheduled Task `BeeCodeAI Daemon <代号>` 执行 `current\beecodeai-desktop.exe supervise-daemon`），安装完成后在主界面粘贴配置码，也可用 `beecodeai-setup-windows-x64.exe --silent` 完成安装，再执行 `daemon install --deployment <代号> --no-start --config <配置码> --desktop-executable <current\beecodeai-desktop.exe>` 写配置，最后执行 `daemon start` 启动并等待 health 与 register 收敛。Windows 登录后由当前用户 Scheduled Task 启动桌面端，Daemon、Worker 和 Runtime 子进程由 Job Object 统一回收。
-
-已有有效配置时，Linux/macOS 重跑 `./beecodeai daemon install --deployment <代号>`（非 root 时会自行 sudo/su 提权，安装用户取自 SUDO_USER），Windows 无配置参数重跑 Setup，即可在不 enrollment、不改写配置的情况下升级完整程序。macOS 全新无配置安装把二进制与 `/Library/LaunchDaemons/com.beecodeai.daemon.<代号>.plist` 落盘，但 `launchctl disable system/<label>`，避免重启后无配置 crash loop；之后再次运行 `./beecodeai daemon install --deployment <代号> --config <配置码>` 完成配置、enable + 启动。现有配置内容无效时，不带 `--config` 的安装明确失败。不支持手工覆盖单个 Daemon 二进制进行升级。
-
-Windows 桌面端窗口壳、平台适配与 Velopack 安装器是此 Daemon 的独立子工程，源码位于 [`desktop/`](./desktop/)。它不构成仓库的第四个产品，也不与 Daemon 主工程的 Bun 工具链合并。
-
-每个部署安装一个 systemd 服务（`beecodeai-daemon-<部署代号>`）或 macOS LaunchDaemon（`/Library/LaunchDaemons/com.beecodeai.daemon.<部署代号>.plist`），由 system domain 开机加载，即使安装用户未图形登录也以该用户身份运行。`stop` 只停止当前启动周期，重启系统后恢复自启；长期停用使用 `beecodeai daemon uninstall`，卸载系统定义与部署目录内的二进制但保留配置、DB 与 tasks。依赖已解锁登录钥匙串、GUI session、登录后 ssh-agent 或挂载卷的 Runtime 能力仍按真实探测报告，Daemon 在线不代表这些能力可用。Windows 每个部署由当前用户 Scheduled Task `BeeCodeAI Daemon <部署代号>` 常驻运行。完整构建、路径、Windows 命令和安装后验收见 [`../docs/release-build.md`](../docs/release-build.md)。
+正式安装只消费发布目录里的对应平台裸制品（`beecodeai-<platform>-<arch>` 与 `beecodeai-desktop-<platform>-<arch>`），目标机不需要 Node.js、Bun、源码或 `node_modules`。服务定义、平台差异、升级与回滚见 [Daemon 部署手册](../docs/deploy-daemon.md)；构建与制品见 [release-build.md](../docs/release-build.md)。Windows 桌面端源码在 [`desktop/`](./desktop/)。
 
 ## 开发与验证
 

@@ -32,7 +32,7 @@ Server 镜像架构由 `--server-arch` 决定，缺省 `all`（= `amd64,arm64`�
     node deploy/build-all.mjs                            # 正式发布：默认双架构
     node deploy/build-all.mjs --server-arch amd64        # 部署构建：只出 amd64，省掉 arm64 的装配与镜像导出
 
-Server 镜像是**装配式**：`build-all` 先在宿主构建 `webapp/dist`（Windows 桌面 / APK / 镜像共用一次）与 `build/server-dist`，镜像只 `COPY`，容器内不再编译。所以两个架构耗时接近（16 核实测 arm64 58s、amd64 60s；改动前 arm64 要 453s，因为它会在 QEMU 下重跑 web 构建与 bun 打包）。`--server-arch amd64` 省的是 arm64 的装配与一次镜像导出。正式发布/离线包必须包含 arm64，只构单一架构时 `deploy/release.mjs` 会因缺归档明确失败。
+Server 镜像是**装配式**：`build-all` 先在宿主构建 `webapp/dist`（Windows 桌面 / APK / 镜像共用一次）与 `build/server-dist`，镜像只 `COPY`，容器内不再编译。两个架构的耗时因此接近（容器内不再重跑 web 构建与 bun 打包）。`--server-arch amd64` 省的是 arm64 的装配与一次镜像导出。正式发布/离线包必须包含 arm64，只构单一架构时 `deploy/release.mjs` 会因缺归档明确失败。
 
 薄入口（与全量构建复用同一实现）：
 
@@ -51,21 +51,21 @@ Daemon target：`linux-x64`、`linux-arm64`、`windows-x64`、`macos-x64`、`mac
 
 ## 构建缓存
 
-Rust 编译与 Android 解包缓存放宿主机目录，跨任务工作区复用。它们不在 Docker 构建缓存里：本构建机 `daemon.json` 的 `defaultKeepStorage` 为 10GB，Docker 构建缓存会被同机其它构建挤掉，表现就是构建时间忽然从 3 分钟变成 7 分钟。
+Rust 编译与 Android 解包缓存放宿主机目录，跨任务工作区复用。它们不在 Docker 构建缓存里：Docker 构建缓存有容量上限，会被同机其它构建挤掉，命中不了就会明显变慢。
 
 | 缓存 | 位置 | 由谁写 |
 | --- | --- | --- |
 | Windows 桌面（cargo registry / MSVC CRT / target） | `~/.cache/beecodeai/desktop-windows/` | `build-windows.mjs`（`build-desktop`、`build-all` 调用） |
 | Linux、macOS 宿主二进制 target | `~/.cache/beecodeai/desktop-hosts/target/` | `build-daemon`、`build-all` |
 | 手机服务端版解包（Termux prefix、sysroot） | `~/.cache/beecodeai/android-runtime-build/` | `--with-app-server` |
-| 手机服务端版运行归档的基线帧（第三方资产已压好的那一帧） | `~/.cache/beecodeai/android-runtime-build/runtime-archive/` | `build-app-server`；未命中时压一次，约 245 s |
+| 手机服务端版运行归档的基线帧（第三方资产已压好的那一帧） | `~/.cache/beecodeai/android-runtime-build/runtime-archive/` | `build-app-server`；未命中时压一次 |
 
 - 日志会打印每项缓存是「命中」还是「首次」；Windows 工具链镜像只在本地没有时 `docker pull`。
 - 清理：没有构建在运行时删目录即可，没有别处引用——`rm -rf ~/.cache/beecodeai/desktop-windows ~/.cache/beecodeai/desktop-hosts ~/.cache/beecodeai/android-runtime-build`。首次构建重新下载与编译，会明显更慢。
 - 共享 target 时 cargo 只按源文件 mtime 判断新旧，所以构建前会把桌面端 Rust 源码的 mtime 刷到当前时间（`deploy/cargo-cache.mjs`）：新工作区里源码的 mtime 可能比缓存里的产物旧，不刷新会被误判成「没改过」，复用别的构建的产物。
 - Rust 共享编译目录用 `python3` 标准库调用系统文件锁，锁只覆盖刷新源码时间、编译和复制制品；构建进程结束会自动释放。
 - Android 解包缓存先写临时目录、收尾完成后再原子改名发布：发布后的目录不再被任何构建修改或删除；两个工作区同时冷启动同一份缓存时先到先得，另一个复用。sysroot 缓存键包含仓库内的 `/etc` 模板内容，只改模板也会重建。
-- 运行归档的基线帧也是同一套原子发布，键是基线 tar 的内容 sha256：升运行时资产（或改 patchelf/sysroot 模板）后第一次构建会重压一次（约 245 s，与不缓存时相同），之后每次打包不再重压这 622 MiB。
+- 运行归档的基线帧也是同一套原子发布，键是基线 tar 的内容 sha256：升运行时资产（或改 patchelf/sysroot 模板）后第一次构建会重压一次（与不缓存时相同），之后每次打包直接复用。
 
 ## Android 签名
 
@@ -100,8 +100,8 @@ Rust 编译与 Android 解包缓存放宿主机目录，跨任务工作区复用
 
 ## 手机服务端版 APK
 
-手机服务端版（主机版）需要一份约 229 MiB 的离线运行时资产（152 个 Termux aarch64 包、Pi 运行时归档、Meilisearch 二进制与 build-info、PP-OCRv6 模型），
-所以默认不跟着 `build-all` 跑。它有两种构建方式：
+手机服务端版（主机版）需要一份离线运行时资产（Termux aarch64 包、Pi 运行时归档、Meilisearch 二进制与 build-info、PP-OCRv6 模型），
+文件数与体积以 `deploy/android-runtime/packages.lock.json` 为准，所以默认不跟着 `build-all` 跑。它有两种构建方式：
 
     # 同批构建（推荐，发布用）：一次 buildId 同时产出 14 条元数据的制品目录与主机版 APK
     node deploy/build-all.mjs --with-app-server --assets-dir ~/.cache/beecodeai/android-runtime
@@ -121,9 +121,7 @@ Rust 编译与 Android 解包缓存放宿主机目录，跨任务工作区复用
 每个文件的大小与 sha256 固定在 `deploy/android-runtime/packages.lock.json`（一个条目一个文件），构建时逐个校验。
 准备步骤、没有 cloud139 时的替代路径、升级流程见 [deploy/android-runtime/README.md](../deploy/android-runtime/README.md)。
 
-这套资产以前是手工拼的快照：主干新增迁移不会进清单（空库首启崩在 `passwordHash`）、
-adb 及其依赖从未放进去、清单可执行位靠手改。现在由 `deploy/android-runtime/build.mjs` 每次从
-当次主干产物重新拼装，并在构建末尾校验迁移覆盖、可执行位与符号链接，任一不满足直接失败。
+这套资产由 `deploy/android-runtime/build.mjs` 每次从当次主干产物重新拼装，并在构建末尾校验迁移覆盖、可执行位与符号链接，任一不满足直接失败。
 
 ## 构建目录
 
@@ -223,4 +221,3 @@ release 校验：`metadata.json` schema/数量/文件名/SHA-256/大小；feed `
 - `/app/server-artifacts/<buildId>/` 14 个文件；`/dl/<buildId>/metadata.json` 200。
 - `/dl/<buildId>/beecodeai-linux-x64`、`/dl/<buildId>/beecodeai-desktop-linux-x64` 200；`/dl/<buildId>/install.sh` 404。
 - 重跑 `install-quick.sh`（本机只有一个部署时可省略 `--deployment`；有多个部署时必须写明）保留 `config/` 与命名数据卷，重新生成 `compose.yaml`；`--only-server` 会等 `/api/server/health` 就绪后再打印结果。
-

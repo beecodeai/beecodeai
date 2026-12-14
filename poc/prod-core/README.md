@@ -1,4 +1,4 @@
-# ProdCore：双进程生产化原型（任务 45619）
+# ProdCore：双进程生产化原型
 
 在 ART 受管进程里跑 BeeCodeAI Server 与 PGlite 的生产化原型：`:server` 一个前台服务、
 `:db` 一个被 bind 的数据库进程，两个进程各跑一个 libbun VM，DB 通过 127.0.0.1 HTTP 桥访问。
@@ -13,7 +13,6 @@
 | `js/seed.mjs` | 构建期在桌面生成已迁移种子（消掉真机 initdb 峰值）；x86 生成、arm64 打开 |
 | `js/accept.mjs` | 真机验收客户端：五链路、20 并发、重启读回 |
 | `apk/` | 双进程主机：`:server` 前台服务 + 看护、`:db` 服务、JNI 状态机、原生资源解包 |
-| `docs/` | 实测数据、验收记录 |
 
 ## 构建
 
@@ -40,7 +39,7 @@ flowchart TD
   S --> V[libbun VM: server-main.js<br/>pg -> pg-http.js]
   V -->|health ready| H[0.0.0.0:9630]
   D -.进程死亡.-> S
-  S -->|指数退避 1s..30s<br/>连续 5 次失败停止| D
+  S -->|指数退避 1s..30s<br/>连续失败停止| D
   D -->|onUnbind（:server 死了）<br/>startForegroundService| S
 ```
 
@@ -56,7 +55,7 @@ flowchart TD
   避免 POC 里 `pthread_create` 返回 0 被误判成功。
 - `:db` 被杀：`onServiceDisconnected` → 退避重启；新端口/token 写回 `db.json`，`pg-http` 在
   传输错误时重读并重试一次。
-- `:server` 自身异常退出：`START_STICKY` 重启；连续 5 次失败停止并在 `status.json` 写明原因。
+- `:server` 自身异常退出：`START_STICKY` 重启；连续失败停止并在 `status.json` 写明原因。
 - 数据目录 `files/app/pgdata`，首次启动从 `files/app/seed/pgdata` 复制；运行时数据不随版本覆盖。
 
 ## 备份 / 还原
@@ -76,4 +75,4 @@ flowchart TD
 - 整包（`:server` + `:db`）同时被杀时，MIUI 不会系统重启任何一方；本轮只做了应用内单进程看护。
   BootReceiver 受同一自启策略限制，未实现/未验证。
 - 搜索不在本原型范围；daemon 仍在 Termux。
-- fsync：PGlite 的 NODEFS 没有 fsync，持久性边界是 page cache（详见任务 45619 提案）。
+- fsync：PGlite 的 NODEFS 没有 fsync，持久性边界是 page cache。

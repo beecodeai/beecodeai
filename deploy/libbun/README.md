@@ -34,7 +34,7 @@ launcher `bun`、ART 宿主 `libbunhost.so`，以及三件的 `MANIFEST.json`。
 
 - 代码库只存构建脚本、补丁、embed crate、toolchain lock、校验器；**不存上百 MB 的 .so**。
 - 云盘按 `/<内部云盘>/libbun/<bun 版本>/<buildId>/` 存同一组三件 `libbun.so.zst` /
-  `bun` / `libbunhost.so` + 各自 `.sha256` + `MANIFEST.json`（buildId 覆盖补丁集、
+  `bun` / `libbunhost.so` + `MANIFEST.json`（buildId 覆盖补丁集、
   embed crate 源码、toolchain 口径与 canary 开关）；**版本目录不覆盖**。
 - 当前产物：Bun 1.4.5，buildId `1a85377dfcd0`，runtime `libbun.so` 112,827,128 B
   （zstd 37,795,639 B，sha256 `d8bc34b1…`）、launcher `bun` 337,992 B、`libbunhost.so` 379,512 B。

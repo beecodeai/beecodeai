@@ -217,11 +217,11 @@ daemon 侧起 `tea`（以及任何外部程序）**必须经 `linux-run` 入口*
 
 APK 内置 Termux 官方 bootstrap（版本由 `packages.lock.json` 里那条官方 ZIP 的文件名表达，33 MB 压缩、
 约 91 MB 解包）。App 第一次启动服务时解包一次到 `data/termux/rootfs`，之后的包都装进
-`data/termux/rootfs/data/data/com.termux/files/usr`；核心运行时 `data/runtime/usr` 随 APK 整棵替换，用户包不要装进去。
+`data/termux/rootfs/data/data/com.termux/files/usr`；核心运行时 `<App>/runtime/usr` 随 APK 整棵替换，用户包不要装进去。
 
 - **装包**：`pkg install <包>` / `apt install <包>`，不需要审批；`apt/dpkg` 在 proot 里跑，
   包脚本、dpkg 数据库都按 Termux 根（`/data/data/com.termux/files/usr`）工作。
-- **动态包原生执行**：预载库（`usr/lib/libtermux-exec-direct-ld-preload.so`）把编译期写死的
+- **shebang 与预载库**：预载库（`usr/lib/libtermux-exec-direct-ld-preload.so`）把编译期写死的
   `/data/data/com.termux/files/usr` 按「当前进程可执行文件所在的前缀」映射到真实路径；库路径由
   exec 入口按目标前缀切换（核心程序用自己的 `$ORIGIN` RUNPATH，用户程序用用户 `lib`，不混在一个变量里）。
   脚本 shebang 用脚本自己所在前缀的解释器，两条路径都保留可选参数（`-u`、`-S ...`）：
@@ -315,7 +315,7 @@ Android 没有 `/etc/resolv.conf`，静态 Go 会回退到 `127.0.0.1:53` 直接
 
 
 判定结果缓存在 `$PREFIX/var/bee-exec-cache`，键是 `dev/ino/size/mtime_ns/ctime_ns` + 判定版本
-（取 shim 自身的大小与 mtime，APK 升级自动失效）；只缓存「是不是外来程序、要哪种映射」。
+（取 shim 与 sysroot loader 的大小与 mtime，APK 升级自动失效）；只缓存「是不是外来程序、要哪种映射」。
 
 ### DNS 契约（按跑法区分）
 
@@ -465,8 +465,7 @@ bee-build: termux-exec 2.5.0@2cd0ba6 termux-core 0.4.0@efbbd0d ndk 27.1.12297006
 产物随 PR 走「本地 → 合并 → 上传云盘」：**合并之前不要上传**，否则云盘上会出现未验收的产物。
 上传新标签后旧标签默认保留（回滚素材）；只有换实现时才按「云盘资产的提交时机」的口径清理。
 
-补丁在 `native/termux-exec-bee.patch`（只在 `ExecIntercept.c` 的单一入口加一行调用）；
-termux-exec 是 Apache-2.0，修改说明与源码一起提供。
+补丁在 `native/termux-exec-bee.patch`；termux-exec 是 Apache-2.0，修改说明与源码一起提供。
 
 验证登录 PATH 时，证据必须来自 daemon 发起的登录 shell（`buildLoginSeed` → `$PREFIX/bin/bash -lic`），
 不能在脚本里设置或覆盖 PATH；分别执行：约定目录里的程序只敲命令名、同名内置命令仍解析到 `$PREFIX/bin`。

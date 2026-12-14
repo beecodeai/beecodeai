@@ -18,9 +18,9 @@
 
 ## 主机版：多个构建并存
 
-同一台手机可以同时装多个主机版（prod、qa、任务构建等），每个构建跑自己的 Server、PostgreSQL、Meilisearch 和 adb server。端口是设备级资源，靠下面三段 + 内部池分开。
+同一台手机可以同时装多个主机版（prod、qa、任务构建等），每个构建跑自己的 Server、PGlite 数据库（PG wire）、Meilisearch 和 adb server。端口是设备级资源，靠下面三段 + 内部池分开。
 
-- prod 独占：Server 9630–9729、PostgreSQL 5432–5531、Meilisearch 7700–7799、adb 5037–5136；其他构建不得使用。
+- prod 独占：Server 9630–9729、PGlite 数据库（PG wire）5432–5531、Meilisearch 7700–7799、adb 5037–5136；其他构建不得使用（端口段常量名沿用 `POSTGRES`，实际是 PGlite）。
 - qa：Server 9730–9829；其它 deployment：Server 9830–10829（部署代号哈希到 1000 个槽位，9830+slot）。
 - 非 prod 内部端口统一在 prod 之上：PG 5532–5631、Meili 7800–7899、adb 5137–5236；每次启动从 5532 / 7800 / 5137 往后找空闲，不落盘。
 - 只有 Server 会持久化：首次启动在区间内选一个空闲端口；选定值与首选不同时写 `files/data/ports.json`（内容只有 deployment + server，原子替换）。之后优先沿用选定值，**即使首选空闲也不搬回**；选定端口被别人占时删掉文件，从首选重新选。
@@ -185,7 +185,7 @@ App 不自动发评论。
 - 数据：cookie、localStorage、登录态持久化；实例关闭后重建是 `about:blank`。
 - 视口：默认 = 手机屏幕物理分辨率（物理 = `Display.getMode()` 的 physical 宽高，CSS = 物理÷2、DPI 320、截图 = 物理尺寸）；`--width/--height` 可指定，不带尺寸时有实例就复用、没有则按屏幕建。上限 = 这台手机 AVC 编码器真正能编的尺寸：启动时用与 `startEncoder` 相同的 codec/MediaFormat 试编一次（configure → start → 释放），编不了就 `InvalidParams`。不用 `VideoCapabilities` 的声明范围——它比实际能力保守（HUAWEI 声明高 ≤ 2160，实测 2240/3376 都能编）。视口是实例属性，换尺寸要重建实例。UA 保持移动端，与视口自洽（站点给移动版单列）。
 - holder 只在 `acquire` 里用于协作（别人占着报占用、`--force` 接管）；`start`/`close` 不检查 holder，换尺寸直接重建。
-- 查看器：尺寸切换（服务端关流）后自动重连显示新画面，不阻塞命令；静止页面没有新帧不算断流，连续 5 次「刚拿到就结束」才停在「画面没有连上 / 重试」。能编 ≠ 能播：手机 WebView 的 H.264 解码另有边界，且因机型而异（HUAWEI ≤ 2400×2160、Redmi ≤ 2400×2400；2400×3376 / 4096×4096 两台都打不开），超出时查看器走现有「画面没有连上」状态，截图不受影响。
+- 查看器：尺寸切换（服务端关流）后自动重连显示新画面，不阻塞命令；静止页面没有新帧不算断流，连续 5 次「刚拿到就结束」才停在「画面没有连上 / 重试」。能编 ≠ 能播：手机 WebView 的 H.264 解码另有边界，且因机型而异；能不能播按目标机型实测，超出时查看器走现有「画面没有连上」状态，截图不受影响。
 - 边界：只有 Android 9+ 支持（进程隔离 API）；只有一个页面，不支持 `Target.createTarget`、下载、PDF、`file://`；page 级 `/devtools/page/<id>` 不可用（WebView 拒绝带 token 的 page 路径，`Target.*` 在那里返回 `Not allowed`），统一用浏览器级 ws 地址。
 - 与 App UI 的调试边界：隐藏浏览器的调试开关只在本进程内生效，App UI 的 WebView 不会出现在它的 CDP 页面列表里，也连不上。UI 自己是否可调试由既有构建配置 `webContentsDebuggingEnabled: APP_ENV !== 'prod'` 决定——prod 包关闭（本次未在 prod 签名包上复验），其它代号默认开启，与本功能无关。
 - App UI 的 WebView 调试：用 Playwright `_android`（见 `webapp/scripts/playwright-android/README.md`）或 `chrome://inspect`；上面的 `browser` CDP 不覆盖 App UI。

@@ -49,7 +49,7 @@ Daemon listener 缺省只绑 `127.0.0.1`（IPv4 loopback），不监听非 loopb
 ./beecodeai daemon install --deployment v6-test1 --port 9701 --config 'beecodeai_...'
 ```
 
-- 部署代号 `^[a-z0-9][a-z0-9-]{0,30}$`，安装时必填；保留 `dev`、`acceptance`。源码不再内置任何默认代号。
+- 部署代号 `^[a-z0-9][a-z0-9-]{0,30}$`，安装时必填；只保留 `dev`。源码不再内置任何默认代号。
 - 缺省不写 `Environment=BEECODEAI_PORT`；显式 `--port` 才写入服务定义并固定监听端口（撞口则启动失败，不静默换口）。
 - 运维按部署操作：`systemctl status beecodeai-daemon-<代号>`、`journalctl -u beecodeai-daemon-<代号>`；调用 `~/.beecodeai-<代号>/bin/beecodeai daemon ...` 会按二进制路径**自动识别本部署**，`status` 缺省读本部署 `daemon.runtime.json` 取实际端口，无需设置任何环境变量。为核对端口属于当前进程，`status` 会请求本机 `/api/daemon/status` 并比对发布文件中的 `instanceId`；发布文件缺失或过期时明确显示「运行端口未发布/已过期」，不会去猜端口。macOS 用 `launchctl` 与系统 plist 对应的 label `com.beecodeai.daemon.<代号>`。
 - 显式逃生门：`beecodeai daemon status --port <端口>` 可绕过发布文件直接探测指定端口。

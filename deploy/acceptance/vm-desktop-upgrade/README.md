@@ -7,7 +7,7 @@
 ## 前置
 
 - KVM + libvirt（qemu:///system）+ passwordless sudo；cloud-localds、/usr/bin/qemu-img、virt-install。
-- SSH key：`/.ssh/id_ed25519（公钥注入 VM）。
+- SSH key：`~/.ssh/id_ed25519.pub`（公钥注入 VM）。
 - PostgreSQL 18 凭据已导出：PG_DATABASE_URL、PG_APP_DATABASE_URL。
 - 一个构建目录：包含 daemon（beecodeai-linux-x64）、桌面端（beecodeai-desktop-linux-x64）与 metadata.json。
   可选第二个更新的构建目录，用于升级与中断恢复。
@@ -37,7 +37,7 @@
 
 ## 产物（evidence 目录）
 
-A-install.txt、B-sync.txt、C-interfaces.txt、C4-unit-vs-inspect.txt、D-reinstall.txt、E-upgrade-interrupt.txt、F-uninstall.txt、summary.json。
+A-install.txt、B-sync.txt、C-interfaces.txt、C4-unit-vs-inspect.txt、D-reinstall.txt、D2-reconfigure.txt、E-upgrade-interrupt.txt、F-uninstall.txt、summary.json。
 
 ## 安全与清理
 

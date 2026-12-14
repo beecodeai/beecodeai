@@ -10,10 +10,8 @@
 
 | 组件 | 定位 | 技术 |
 |------|------|------|
-| **daemon** | 设备端接入器 | claude-agent-sdk + typescript |
-| **app** | 手机客户端 | React + Capacitor + Websocket |
-
-现阶段只实现最核心部分，解决日常开发中与 AI Agent 远程协作的需求。
+| **daemon** | 设备端接入器 | TypeScript + 多引擎适配（Claude Code / Codex / OpenCode / Qwen 等） |
+| **app** | 手机客户端 | React + Capacitor + WebSocket |
 
 
 ## 架构
@@ -66,14 +64,14 @@ dist/build-info.json
 dist/release/
 ```
 
-手机服务端版（内置 Server 的 APK）是**独立入口**，不进 `build-all`：
+手机服务端版（内置 Server 的 APK）默认不跟跑 `build-all`；发布时用 `--with-app-server --assets-dir <目录>` 同批产出（同一 buildId），见 [release-build.md](../docs/release-build.md)。单独做开发包：
 
 ```bash
-# 独立开发包（不含桌面安装入口）；带桌面安装入口的发布包见 docs/release-build.md
+# 独立开发包（不含桌面安装入口）
 node deploy/build-app-server.mjs --deployment prod --without-artifacts
 ```
 
-它需要一份离线运行时资产（Termux 包、Pi 归档、Meilisearch 产物，约 162.5 MiB），默认读本机全局缓存
+它需要一份离线运行时资产（Termux 包、Pi 归档、Meilisearch 产物；体积与文件数以 `packages.lock.json` 为准），默认读本机全局缓存
 `~/.cache/beecodeai/android-runtime`，准备步骤见 [deploy/android-runtime/README.md](../deploy/android-runtime/README.md)。
 产物在 `build/app-server/`。
 
@@ -121,7 +119,7 @@ adb shell am start -n com.beecodeai.app.<代号>/com.beecodeai.app.MainActivity
 adb uninstall com.beecodeai.app.<代号>
 ```
 
-验收时用任务号或 `acceptance` 构建，避免覆盖设备上正在用的正式包（同一个 applicationId）。
+验收时用任务号或 `acceptance` 构建，避免覆盖设备上正在用的正式包：不同代号包名不同，只有同名代号的新旧构建会互相覆盖。
 
 ## iOS 打包与运行
 

@@ -43,34 +43,17 @@
 
 PostgreSQL 与 Meilisearch 由外面维护（同一台机上的独立容器、独立主机，或者云托管）时用这个模式：安装器只起 server 容器，不创建也不接管这两个服务。
 
-连接信息写在 `config/server.env`（0600），变量名就是 server 自己的键名，安装器原样透传给容器：
+连接信息写在 `config/server.env`（0600），变量名就是 server 自己的键名，安装器原样透传给容器。完整键表与含义见 [server/README.md](../server/README.md)「Configuration」；至少要给这三个：
 
     BEECODEAI_SERVER_DATABASE_URL=postgresql://beecodeai:<口令>@pg18dev:5432/beecodeai_qa
     BEECODEAI_SERVER_MEILISEARCH_URL=http://meilisearchdev:7700
     BEECODEAI_SERVER_MEILISEARCH_API_KEY=<密钥>
-    BEECODEAI_SERVER_MEILISEARCH_INDEX=tasks_qa
-    BEECODEAI_SERVER_MEILISEARCH_MEMORY_MB=8192
-    BEECODEAI_SERVER_GITEA_URL=http://<你的 Gitea 地址>:3000
-    BEECODEAI_SERVER_GITEA_SERVICE_TOKEN=<令牌>
-    BEECODEAI_SERVER_GITEA_SSO_SOURCE_NAME=beecodeai
-    BEECODEAI_SERVER_OIDC_CLIENT_ID=beecodeai
-    BEECODEAI_SERVER_OIDC_CLIENT_SECRET=<密钥>
 
-| 键 | 必填 | 说明 |
-| --- | --- | --- |
-| `BEECODEAI_SERVER_DATABASE_URL` | 是 | 外部 PostgreSQL；必须 17 或 18（server 启动时校验） |
-| `BEECODEAI_SERVER_MEILISEARCH_URL` | 是 | 外部 Meilisearch 地址 |
-| `BEECODEAI_SERVER_MEILISEARCH_API_KEY` | 是 | 访问密钥 |
-| `BEECODEAI_SERVER_MEILISEARCH_INDEX` | 否 | 默认 `tasks`；多套部署共用一个 Meili 时必须分开写 |
-| `BEECODEAI_SERVER_MEILISEARCH_MEMORY_MB` | 否 | 只决定重建批次：≥4096 用 64 MiB / 4096 篇，否则 16 MiB / 1000 篇。按 Meili 容器的内存上限填，数值单位是 MiB（键名不改，避免已有部署失效） |
-| `BEECODEAI_SERVER_GITEA_*`、`BEECODEAI_SERVER_OIDC_*` | 否 | 接入外部 Gitea 用，见 §4 |
-| `BEECODEAI_SERVER_PUBLIC_URLS` | 否 | 可选访问地址，逗号分隔；安装面板可切换。一键安装写在 `config/deploy.env` 的 `PUBLIC_URLS`，`--only-server` 直接写这个键 |
-
-数据库和搜索若在自定义 Docker 网络上（不在默认 bridge），在 `config/deploy.env` 里加 `EXTERNAL_NETWORK=shared`。
+部署特有的键：`EXTERNAL_NETWORK`（数据库/搜索在自定义 Docker 网络上、不在默认 bridge 时写 `shared`）、`PUBLIC_URLS`（可选访问地址，逗号分隔，安装面板可切换；一键安装写在 `config/deploy.env`）。
 
 **模式由本次命令决定**：不带参数是内置数据库，带 `--only-server` 是外部数据库。外部数据库部署升级时必须照样带 `--only-server`，否则会切回内置数据库（数据源改变、原数据不迁移，安装器只提示不阻断）。切换时 `docker compose up --remove-orphans`（podman 下是 `podman compose`）会移除本安装器上次创建的两个容器（命名卷保留），切回默认装法复用原卷。
 
-装完安装器会 POST `/api/server/health`（最长 120 秒）确认就绪：`ready` 为 true 且搜索不是 `unavailable` 才打印结果；连不上会打 server 日志并退出码 1。
+装完安装器会 POST `/api/server/health` 确认就绪：先等服务端 ready（最多 300 秒），`--only-server` 再等外部数据库/搜索（最多 120 秒）；`ready` 为 true 且搜索不是 `unavailable` 才打印结果，连不上会打 server 日志并退出码 1。
 
 ## 3. 运维
 

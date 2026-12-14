@@ -66,7 +66,7 @@ docs/logo/
 | 位置 | 内容 |
 |---|---|
 | `webapp/src/components/brand-mark.tsx` | `viewBox = 0 0 800 643` + 5 段路径，`fill=currentColor` |
-| `webapp/src/index.css` | 新增 `--brand: #5292e5` 与 `--color-brand`（Tailwind `text-brand`） |
+| `webapp/src/index.css` | 新增 `--brand-rgb: 82 146 229` 与 `--brand`（Tailwind `text-brand`） |
 | `webapp/src/components/loading-screen.tsx` | 加载页 mark 用 `text-brand` |
 | `webapp/public/favicon.svg` | 同 `source/favicon-white.svg` |
 | `webapp/android/app/src/main/res/mipmap-*/` | `ic_launcher{,_round,_foreground}.png` 同名替换 |

@@ -58,7 +58,7 @@
 2. 「回顾您的选择」确认页点一次「安装」。
 3. 装完重启，有线 SSH 登录 `ubuntu`，跑 `./provision.sh --config provision.yaml`。
 
-安装期由 `user-data` 的 `early-commands` 自动完成三件事：
+安装期由 `user-data` 自动完成：`early-commands` 三件（选盘、hostname、分区尺寸），离线装 SSH 由 `late-commands` 完成：
 
 - **动态选盘**：探测唯一一块非 USB 整盘并写入 storage 配置；0 块或多块直接报错停止（不会误擦别的盘）。
 - **动态 hostname**：读 DMI 序列号（异常退到非 lo 网卡 MAC）取哈希，命名为 `beecodeai-xxxx`，首次启动即生效。

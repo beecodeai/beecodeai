@@ -85,9 +85,9 @@ UIA harness 适合整窗/安装/多步流程；CDP 适合页面内部状态的�
 - T5「导出 PDF」/「访问网页」入口在预览的「更多操作」popover 里，不在工具栏。
 - t5-link 走 openLink → open_webview（内嵌窗口）；系统浏览器走 openLinkInBrowser → open_external。
 - t5-external-embedded 判据：期望 URL 从被点的 `t5-link` 元素 value 读（UIA Value=href）；窗口按 app pid + title=host 匹配；Document 文本命中品牌/登录文本（非错误页）。Server root 的错误 JSON（MethodNotFound）判 fail。
-- **Windows 打印预览**：`打印导出` 窗口里是 Chromium 打印预览，控件不经 UIA 暴露；release 包里 `harness_save_dir()` 被 cfg 编掉，且产品在 `print_ready` 后约 3s 自动关窗（预览 ~1.7s 才出来，用户只剩约 2.4s）——这是产品缺陷，由 44193 修关窗；因此 PDF 落盘门禁走 P1a harness（`BEECODEAI_DESKTOP_HARNESS_SAVE_DIR` 门控的 WebView2 `PrintToPdf`），真实入口只作对话框截图证据。
+- **Windows 打印预览**：`打印导出` 窗口里是 Chromium 打印预览，控件不经 UIA 暴露；release 包里 `harness_save_dir()` 被 cfg 编掉，3 秒自动关窗只在非 Windows，Windows 不自动关、由用户点预览的关闭按钮；因此 PDF 落盘门禁走 P1a harness（`BEECODEAI_DESKTOP_HARNESS_SAVE_DIR` 门控的 WebView2 `PrintToPdf`），真实入口只作对话框截图证据。
 - 系统浏览器真实入口：「我的→智能体→验收 CodeBuddy→模型字段→内置模型 tab→登录/切换 CodeBuddy→国内站」。
-  - 判据是 **Edge 地址栏(active tab) URL**，不是顶层窗口差集：Edge 已在运行时 open_external 复用窗口、只开新标签，不产生新顶层窗口（44193 漏检）。
+  - 判据是 **Edge 地址栏(active tab) URL**，不是顶层窗口差集：Edge 已在运行时 open_external 复用窗口、只开新标签，不产生新顶层窗口。
   - 国内站 authUrl host=www.codebuddy.cn、path=/login/（2026-10-18 win11-test 实测：Edge 155.0.4283.45 地址栏 + Edge History）。state 每次是新 UUID →「点击前后 URL 不同」是可靠因果信号；detail 记录完整 URL。
   - Edge 地址栏：UIA Edit，name「地址和搜索栏」（本机 auto_id view_1017）；页面 Document 不在 UIA 树，无 Document fallback。新增 msedge 进程多为 --type=renderer，只作佐证（creation time ≥ 点击时间）。
   - 验收环境前置：win11-test 默认浏览器 ProgId = MSEdgeHTM。

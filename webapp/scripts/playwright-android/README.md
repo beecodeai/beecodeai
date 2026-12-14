@@ -21,7 +21,7 @@ set -a; source scripts/playwright-android/.env; set +a
 
 ### 2. 运行测试
 
-真机 11 屏验收使用 `st9-real-device-ui.mjs`（设备、ready marker、输出目录通过参数传入）。
+真机 10 屏验收使用 `st9-real-device-ui.mjs`（设备、ready marker、输出目录通过参数传入）。
 
 ## 环境变量
 
@@ -108,7 +108,7 @@ const link = page.locator('a:has-text("example")').first()
 
 ## 最终 SHA 验收清单
 
-运行 `st9-real-device-ui.mjs` 前必须安装由待验收 SHA clean checkout 构建的 APK（用任务号或 `acceptance` 做代号，避免覆盖设备上正在用的正式包），并按 §环境变量设置 `ST9_*` 五项、用 `--app-package` 传入包名。脚本覆盖 01–11 屏：Server 健康、电脑在线/资源、任务评论/流程、附件预览/下载、团队详情、Provider 自检、Agent 自检；Network 与诊断日志中的业务 HTTP/WS host 必须等于 `ST9_SERVER_URL`。
+运行 `st9-real-device-ui.mjs` 前必须安装由待验收 SHA clean checkout 构建的 APK（用任务号或 `acceptance` 做代号，避免覆盖设备上正在用的正式包），并按 §环境变量设置 `ST9_*` 五项、用 `--app-package` 传入包名。脚本覆盖 10 屏（01–05、07–11）：Server 健康、电脑在线/资源、任务评论/流程、附件预览/下载、团队详情、Provider 自检、Agent 自检；Network 与诊断日志中的业务 HTTP/WS host 必须等于 `ST9_SERVER_URL`。
 
 ## RPC 合同回归
 
