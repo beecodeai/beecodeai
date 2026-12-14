@@ -115,7 +115,7 @@ describe.sequential('owner provisioning and claim', () => {
       .select()
       .from(teams)
       .where(eq(teams.name, BUILT_IN_OWNER_TEAM_NAME))
-    expect(team).toMatchObject({ name: BUILT_IN_OWNER_TEAM_NAME, ownerUserId: owner!.id })
+    expect(team).toMatchObject({ name: '艺爪编程', ownerUserId: owner!.id })
 
     const [repo] = await target.database.orm
       .select()

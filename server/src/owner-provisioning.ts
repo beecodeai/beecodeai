@@ -7,7 +7,7 @@ import { computers, repos, teams, users } from './db/schema.js'
 export const BUILT_IN_OWNER_ACCOUNT = 'admin'
 export const BUILT_IN_OWNER_DISPLAY_NAME = '管理员'
 export const BUILT_IN_OWNER_COMPUTER_NAME = '管理员电脑'
-export const BUILT_IN_OWNER_TEAM_NAME = '我的团队'
+export const BUILT_IN_OWNER_TEAM_NAME = '艺爪编程'
 export const BUILT_IN_OWNER_REPO_NAME = '临时目录'
 export const BUILT_IN_OWNER_REPO_DESCRIPTION = '没有代码，先在这里开始'
 
