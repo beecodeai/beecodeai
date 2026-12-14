@@ -33,7 +33,7 @@ sudo systemctl daemon-reload && sudo systemctl enable --now beecodeai-ci-runner
 
 ## PR 门禁
 
-`.gitea/workflows/pr-gate.yml`：PR 打开 / 更新时自动触发（也可手动 `tea actions workflows dispatch pr-gate.yml --ref <分支>`），目标 60 秒内完成（硬超时 3 分钟）；覆盖四模块格式 / lint / 类型、server + daemon `db:check`、死代码门禁（knip，约 2–3 秒）、开源检查（密钥 / 个人邮箱 / 私有词表），以及提交信息里的测试标记。deploy 单测与 RPC 契约检查不在 PR 门禁，只在夜间全量门禁跑。
+`.gitea/workflows/pr-gate.yml`：PR 打开 / 更新时自动触发（也可手动 `tea actions workflows dispatch pr-gate.yml --ref <分支>`），目标 60 秒内完成（硬超时 3 分钟）；覆盖 daemon / server / webapp 三个产品模块的格式 / lint / 类型、server + daemon `db:check`、死代码门禁（knip，约 2–3 秒）、行数门禁、开源检查（密钥 / 个人邮箱 / 私有词表），以及提交信息里的测试标记。deploy 单测与 RPC 契约检查不在 PR 门禁，只在夜间全量门禁跑。
 
 开源检查看的是"本 PR 引入的全部内容"：`git rev-list --objects origin/<base>..HEAD` 里的所有 blob，包括中间提交写进去、后面又删掉的版本。所以"提交了敏感信息、下一个提交删掉"也会被拦住。
 

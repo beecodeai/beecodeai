@@ -167,7 +167,7 @@ token 续期内置在 CLI 里，**不需要 cron，也不做额外预检**：连
 
 1. 从云端整仓下载（失败只整轮重试 1 次作兜底；断连的请求级重试由 CLI 负责，重跑安全、sync 按大小比差异）；
 2. restic snapshots 能列出快照，restore latest 成功——**能恢复就说明仓完整可读**；
-3. 抽查两个 dump：server-db.dump、gitea-db.dump 都存在且非空（不在宿主机跑 pg_restore：宿主机版本比容器里的 PostgreSQL 旧，读不了新格式，会误报）。
+3. 抽查 dump：`server-db.dump` 必查；PostgreSQL 模式再查 `gitea-db.dump`（SQLite 模式不生成），都存在且非空（不在宿主机跑 pg_restore：宿主机版本比容器里的 PostgreSQL 旧，读不了新格式，会误报）。
 
 不跑 check --read-data，也不再比文件数/期望值：那些既证明不了内容对，还会因为 sync -n 偶发失败而误报。
 
@@ -208,5 +208,5 @@ restic 快照里存的是绝对路径，先整仓恢复到临时目录：
 
 - RPO 最多丢一天；RTO 取决于仓体积与下载带宽（4–5 GB 仓 + 4 GB 附件，按 30 分钟估，实测为准）。
 - Gitea 每次备份停机约 5–30 秒（02:00 执行）。脚本用 `trap` 保证失败也把容器拉起来；上一次被强杀留下的停机状态，下次运行会先启动。
-- 云端只增不减：`prune` 删掉的本地包文件在云端仍在，空间随时间增长（每晚约 28 MB，一年约 14 GB，50 GB 约 4 年）。
+- 云端只增不减：`prune` 删掉的本地包文件在云端仍在，空间随时间增长。
 - `latest.json`（备份）与 `latest-drill.json`（演练）的 `finishedAt`、`result` 是给外部检查用的；每天的检查读前者，演练结果读后者，不要改格式。云端镜像（`sync`）失败时 `result` 直接是 `failure`；状态文件上传失败只记 journal，不改 `result`。

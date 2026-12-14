@@ -46,4 +46,4 @@ Session、Runtime Session、task、agent、workdir 和 Message Store 不变，�
 
 ## 4. 进入正式支持声明
 
-definition 接缝、该 Runtime 的 L1 fixture 和目标平台 L2 报告全部通过后，才可在正式 Runtime 标准测试（`deploy/acceptance` 的 `beecodeai-runtime-test` 六题考卷，quick/full profile）中声明支持。L1 fixture、L2 考卷与 Runtime 标准测试证据不能互相替代，也不能拼接不同 daemon 制品或考卷版本的结果。
+definition 接缝、该 Runtime 的 L1 fixture 和目标平台 L2 报告全部通过后，才可在正式 Runtime 标准测试（`deploy/acceptance` 的 `beecodeai-runtime-test` 考卷，quick 4 题 / full 8 或 9 题）中声明支持。L1 fixture、L2 考卷与 Runtime 标准测试证据不能互相替代，也不能拼接不同 daemon 制品或考卷版本的结果。

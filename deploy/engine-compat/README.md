@@ -119,7 +119,7 @@ set -a && . <PG env 文件路径> && set +a
 跳过条件（**全部**满足）：
 
 1. 上次**实际安装版本**（`installedVersion`）与本轮 registry 探测版本相同；
-2. 上次测试通过（`status: passed`，不是 `unavailable` / `pending`）；
+2. 上次测试通过（`status: passed` 或 `skipped`，不是 `unavailable` / `pending`）；
 3. 更新日志已审阅到该版本（`reviewedTo`）；
 4. 没有未完成的核实项（`pendingVerifications`）；
 5. 上次开的修复任务已关闭（`fixTaskIds`）。
@@ -135,7 +135,7 @@ set -a && . <PG env 文件路径> && set +a
 | 层 | 命令 | 证明什么 |
 |---|---|---|
 | 单测 | `bunx --bun vitest run tests/runtime/<dir>`（cwd=`daemon`） | 适配层内部逻辑没退化 |
-| L2 | `beecodeai-runtime-test run --local --runtimes=<id,id,...> --profile=quick` | 端到端六题：首轮/工具/注入/中断/恢复/关闭 |
+| L2 | `beecodeai-runtime-test run --local --runtimes=<id,id,...> --profile=quick` | 端到端跑真实环境；quick 4 题、full 8/9 题 |
 | 专项 | DSH: `bun daemon/scripts/verify-deepseekharness-latest.ts` | 引擎特有的静默失效（如 PTC 工具模式） |
 
 **L2 是整批一次调用**：安装与单测先逐引擎做完（安装串行，单测按 `--concurrency`），然后把本轮要测的

@@ -51,7 +51,7 @@
 ## 用法
 
 ```bash
-# 正常 Worker 生命周期统一走产品化 L2（旧的 script 版 worker 验证主体已在任务 43414 按 Boss 要求删除）
+# 正常 Worker 生命周期统一走产品化 L2（旧的 script 版 worker 验证主体已按 Boss 要求删除）
 beecodeai daemon verify-runtime --runtime opencode --provider-config /secure/provider.json
 beecodeai daemon verify-runtime --runtime codex --provider-config /secure/provider.json
 

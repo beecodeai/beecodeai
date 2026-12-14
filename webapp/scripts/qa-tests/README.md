@@ -6,8 +6,10 @@ Playwright `_android` 负责 WebView 内容交互，uiautomator2 负责原生层
 
 ## 安装
 
+需要 Python 3 与 `uiautomator2`：
+
 ```bash
-bash scripts/setup-uiautomator2.sh
+pip install uiautomator2
 ```
 
 ## 运行

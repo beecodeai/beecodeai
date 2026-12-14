@@ -1,6 +1,6 @@
 ---
 name: android-runtime
-description: 安卓手机服务端版运行外部 Linux 程序时的边界说明。glibc 动态程序、Rust GNU 程序、Go 静态 Linux、以及文件里带 /etc/resolv.conf 的静态 Linux 程序，直接按名字或 ./ 运行即可；线索不足的静态 Linux 放进 $HOME/.local/linux/bin 后同样直接运行，或用 linux-run；musl 动态程序本次不支持；Android 程序保持原样；外部制品（GitHub Release 等）下载慢时也按本技能的下载做法处理。
+description: 安卓手机服务端版运行外部 Linux 程序时的边界说明。glibc 动态程序、Rust GNU 程序、Go 静态 Linux、以及文件里带 /etc/resolv.conf 的静态 Linux 程序，直接按名字或 ./ 运行即可；线索不足的静态 Linux 放进 $HOME/.local/linux/bin 后同样直接运行，或用 linux-run；musl 动态程序可运行（只带 loader + libc，C++ 的 musl 程序缺 libstdc++/libgcc_s）；Android 程序保持原样；外部制品（GitHub Release 等）下载慢时也按本技能的下载做法处理。
 ---
 
 # 安卓运行时：运行外部 Linux 程序
@@ -73,7 +73,7 @@ grep '<文件名>' SHA256SUMS | sha256sum -c -
 
 ## 不支持
 
-- musl 动态链接程序；不要用 `linux-run` 去补未知制品的依赖。
+- C++ 的 musl 动态程序（缺 `libstdc++`/`libgcc_s`）；musl 动态程序本身可以跑。不要用 `linux-run` 去补未知制品的依赖。
 - x86 / x86_64 程序。
 - 常驻服务：命令结束即返回，后台子进程不会保留。
 - 只带 libc、libstdc++、openssl 等常用库，缺库只报 `error while loading shared libraries`，不会自动安装。

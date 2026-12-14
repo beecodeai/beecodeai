@@ -7,14 +7,7 @@
 
 ### 背景
 
-beecodeai 是一个 monorepo，包含两个独立包：
-
-| 包 | 定位 | 通信方式 |
-|----|------|----------|
-| `daemon` | 电脑端接入器 | HTTP + WebSocket API |
-| `webapp` | 手机 APP (APK) | 只连接 Server；不直连 daemon（Server 经反向隧道访问 daemon） |
-
-两个包各自维护了自己的类型定义（`daemon/src/schemas/` 和 `webapp/src/lib/schemas/`），存在表面重复。讨论是否建立 `packages/shared/` 统一管理共享类型。
+daemon 与 webapp 各自维护自己的类型定义，存在表面重复。讨论是否建立 `packages/shared/` 统一管理共享类型。
 
 ### 决策
 
@@ -24,11 +17,7 @@ beecodeai 是一个 monorepo，包含两个独立包：
 
 1. **网络边界即契约边界**。前后端通过 HTTP/WebSocket 通信，API 接口本身就是契约。各自独立实现接口理解是正确的解耦模式。
 
-2. **向后兼容是硬约束**。手机 APP 通过 APK 分发，用户不会随 daemon 更新而立即更新 APP。daemon API 变更必须保持向后兼容，共享类型不能消除这个约束。
-
-3. **实际重复量很小**。表面上有 16 个同名文件，但其中 12 个是双方各自从 `@anthropic-ai/claude-agent-sdk` 的正常重导出（不是真正的代码重复）。真正需要对齐的 REST 接口类型只有约 300 行，手工维护成本远低于建立共享包的基础设施成本。
-
-4. **避免跨边界耦合**。共享包会让 daemon 和 webapp 通过类型定义产生编译时耦合，改变一个字段需要同时修改三个位置（daemon + webapp + shared），破坏独立演进能力。
+2. **避免跨边界耦合**。共享包会让 daemon 和 webapp 通过类型定义产生编译时耦合，改变一个字段需要同时修改三个位置（daemon + webapp + shared），破坏独立演进能力。
 
 ### 共享内容的判断标准
 
@@ -63,7 +52,7 @@ beecodeai 是一个 monorepo，包含两个独立包：
 - **传输层与业务解耦**：Daemon 仍是 Hono HTTP app，Server 仍是 HTTP client 语义；传输失败映射到既有 `DaemonClientError`。业务协议零改动。
 - **监听绑定（D3=A）**：Daemon listener 只绑 loopback，去掉入站端口暴露；本地 CLI/worker 仍走 `127.0.0.1`。Windows 程序级入站防火墙链随之删除，旧机器遗留规则惰性、由运维拆线时删除。
   - **在案偏差**：已批准的 D3=A 原文写「listener 绑 127.0.0.1（含 ::1）」，PR3 实际只绑 IPv4 loopback（`Bun.serve({hostname:'127.0.0.1'})` 不监听 `::1`，`localhost` 在本机也只解析到 IPv4；实测 `curl [::1]` 连不上、`ss` 只有 `127.0.0.1:<port>`）。当前所有本地消费者都硬编码 `http://127.0.0.1:<port>`，没有 `::1` 消费者；IPv4 loopback 已满足「不对外暴露 + 本地可用」。因此本改造按实现事实只写 IPv4 loopback，不为此加第二个 listener；如确需 IPv6 loopback 监听，另开功能任务。
-- **同步升级**：所有端一次性同版本升级，无版本偏斜、无双模兼容；回滚 = 整栈同版本。
+- **升级顺序**：Server 先升，接入器 / 客户端滚动升级；同一契约只做增量兼容（旧端可忽略新增内容）。
 
 ### 理由
 
@@ -97,7 +86,7 @@ beecodeai 是一个 monorepo，包含两个独立包：
 
 1. **重复任务的描述就是常设提案**。首次触发在当前实例上执行；已触发且空闲时关闭旧实例、创建并触发继任实例。正在跑时定时只推进 `nextRunAt` 跳过，人工触发报 `RunAlreadyActive`，不杀正在跑的 turn。
 2. **旧实例关闭后变成普通任务**：`isRecurring=false`、`nextRunAt=null`；`recurrenceRule`/`dtstart`/`recurringAgentIds` 保留作历史，不参与调度。永久关闭和归档库关闭同样归一，不产生继任。
-3. **触发统一进入实施阶段**：不再只把默认 `discussing` 改成 `developing`。历史 43603 的 guard 是为了不覆盖显式 reviewing/acceptance；现在产品规则改为“触发即执行”，触发统一 `developing`。
+3. **触发统一进入实施阶段**：不再只把默认 `discussing` 改成 `developing`。既有 guard 是为了不覆盖显式 reviewing/acceptance；现在产品规则改为“触发即执行”，触发统一 `developing`。
 4. **新实例第一次触发带跟进提示**：`task_triggered.content` 写
    `提示：先检查[上一任务实例](mention://task/<旧ID>)的遗留事项，纳入当前任务一并处理；需要负责人决定的，在本任务重新呈报；`
    只在新实例第一次触发且存在上一实例时写；当前实例待办触发不写。该 content 由 Webapp 现有事件展示逻辑展示，不做特殊处理。
@@ -108,7 +97,7 @@ beecodeai 是一个 monorepo，包含两个独立包：
 
 - 一个系列始终只有一个 open 任务，关闭实例进 closed 归档，不堆活动列表。
 - 跟进提示让新实例先处理旧实例遗留，减少“关掉就忘”的遗漏。
-- 合并成员事件后，触发只产生一条 `task_triggered`，会话规划只跑一次；事件数从 6 降到 5。
+- 合并成员事件后，触发只产生一条 `task_triggered`，会话规划只跑一次。
 - 不批量迁移历史数据，重开时收敛，避免一次不可逆的批量改数据。
 
 ### 已知取舍
@@ -120,7 +109,6 @@ beecodeai 是一个 monorepo，包含两个独立包：
 
 ### 参考
 
-- 任务 45009「关于重复任务的重开机制问题」；任务 43603「重复任务触发后应当进入实施阶段」。
 - 代码：`server/src/recurring-task.ts`、`server/src/task-events.ts`、`daemon/src/services/event-formatter.ts`、`webapp/src/components/tasks/system-event-card.tsx`。
 
 ## ADR-004: 数据库锁的判据、全局加锁顺序与进程内锁边界
@@ -130,7 +118,7 @@ beecodeai 是一个 monorepo，包含两个独立包：
 
 ### 背景
 
-治理前 Server 里有 48 处 `SELECT ... FOR UPDATE`、6 处 advisory lock，另有 25 处进程内串行/单飞（本次治理后实测 37 处行锁、5 处 advisory）。四种目的混在同一种写法里：防并发写冲突、保证唯一/幂等、串行化外部副作用、单例资源。结果是没人能判断哪把锁能删、哪把删了会丢数据。
+治理前 Server 里混用行锁、advisory lock 与进程内串行/单飞。四种目的混在同一种写法里：防并发写冲突、保证唯一/幂等、串行化外部副作用、单例资源。结果是没人能判断哪把锁能删、哪把删了会丢数据。
 
 同时有 3 条反向加锁顺序会真的死锁（并发时用户看到 409「数据对象发生冲突」）：换库 ↔ 移除成员、只换团队 ↔ 删库、任务 ↔ 会话。死锁的根因是**加锁顺序**，不是锁多。
 
@@ -177,9 +165,7 @@ beecodeai 是一个 monorepo，包含两个独立包：
 
 ### 参考
 
-- 任务 45720「锁治理：盘点并清理不必要的锁，按最终一致性重设计」。
 - 代码：`server/src/gitea-push-mirror-lock.ts`、`server/src/task-events.ts`（`lockTaskRows`）、`server/src/task-repo-change.ts`、`server/src/repo-routes.ts`、`server/src/daemon-context-routes.ts`。
-- 相关：任务 45721「advisory 锁的问题」、任务 45715「主机版首跑创建 Agent 报错」。
 
 ## ADR-005: Gitea 外部收敛不排队，按对象快照复核 + outbox 重试
 
@@ -204,11 +190,10 @@ beecodeai 是一个 monorepo，包含两个独立包：
 ### 后果
 
 - 不同库、同团队不同库、甚至同一对象的并发操作都不互相等待；代价是并发时重复的外部调用（对象量级只有几百个库，可接受）。
-- 外部写必须容忍「已达成」状态，并有幂等/错误映射兜底；Gitea 1.27.3 的实测见任务 45729 事件 317545。
+- 外部写必须容忍「已达成」状态，并有幂等/错误映射兜底。
 - 团队仓库做双向对账：撤销「能对应到本部署某个库、但该库已不属于本团队」的挂载；对应不到本地库的手工挂载不动。
 - 已知残余：远端仓库已建、本地映射未写入之间崩溃且库被并发删除，会留无映射孤儿仓库，需要手工删；同一 URL 并发双击添加镜像仍有极小双条窗口。
 
 ### 参考
 
-- 任务 45729「代码同步（Gitea）：统一按 Outbox 收敛的方案研究」；任务 45720「锁治理」。
 - 代码：`server/src/gitea-converge-runner.ts`、`server/src/gitea-sync.ts`、`server/src/gitea-team-sync.ts`、`server/src/gitea-sync-worker.ts`、`server/src/gitea-sync-outbox.ts`。

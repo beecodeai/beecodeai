@@ -46,7 +46,7 @@ rustc --version; cargo --version
 | `aarch64-unknown-linux-gnu` | 第四节装的 C 工具链 | 动态 glibc：手机上按兼容层跑 |
 | `aarch64-linux-android` | NDK | Android App / 库 |
 
-`musl` **动态**不支持（运行时只带 glibc 加载器）。
+`musl` **动态**可以跑（运行时带 musl loader + libc）；C++ 的 musl 程序缺 `libstdc++`/`libgcc_s`。
 
 ## 四、要编 gnu 目标 / 带 build script 的依赖：按需装 C 工具链
 

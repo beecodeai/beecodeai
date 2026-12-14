@@ -1,6 +1,6 @@
 ---
 name: android-script
-description: 在 Android 14+ 的 App 内运行 BeanShell 脚本，直接使用 context 和公开 Android API；需要组合、循环、等待、BLE 回调、无障碍 AIDL 原语、剪贴板、安装 APK、运行时权限，或固定 CLI 表达不了时使用。Android 10-13 不支持。
+description: 在 Android 14+ 的 App 内运行 BeanShell 脚本，直接使用 context 和公开 Android API；需要组合、循环、等待、BLE 回调、无障碍 AIDL 原语、剪贴板、安装 APK、运行时权限，或固定 CLI 表达不了时使用。Android 9-13 不支持，需 14+。
 ---
 
 # 智能体能力（beanshell，Android 14+）
@@ -44,7 +44,7 @@ beanshell run <codefile> [--timeout 3m] [--json]
 6 连不上控制面或鉴权失败
 ~~~
 
-Android 10-13 会退出 4，提示需要 Android 14 及以上；不要在低版本上反复试。
+Android 9-13 会退出 4，提示需要 Android 14 及以上；不要在低版本上反复试。
 
 ## 脚本环境
 

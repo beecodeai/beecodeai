@@ -1,6 +1,6 @@
 # Session 生命周期事实与运行时信号（TurnStarted / InputConsumed / TurnEnded / SessionTerminated）
 
-本文件是 daemon 会话「turn 开始 / 输入消费 / turn 结束 / 会话终态」的权威说明（任务 43414、43439）。
+本文件是 daemon 会话「turn 开始 / 输入消费 / turn 结束 / 会话终态」的权威说明。
 权威实现见 `src/session/control-facts.ts`、`src/session/message-projector.ts`、
 `src/runtime/worker/worker-session.ts`、`src/runtime/shared/turn-started.ts`。
 
@@ -112,16 +112,10 @@ daemon **不再**在提交 prompt 时乐观置 running（旧的 `registry.markTu
 
 ## 客户端事件与 fail-closed
 
-- `TurnStarted` / `TurnEnded` 投影成同名 client 事件；Webapp **显式忽略**它们（不渲染）
+- `TurnStarted` / `TurnEnded` 投影成同名 client 事件；`TurnStarted` 不渲染，`TurnEnded` 渲染为时间线标记
 - `InputConsumed` 不投影、不广播（`src/session/message-event.ts` 返回 `null`，且不产生 warning）
-- 终态只有一个 client 事件 `SessionTerminated`（由 normalized 行派生，payload `{reason, closeCause?, error?}`）
+- 终态只有一个 client 事件 `SessionTerminated`（由 normalized 行派生，payload `{reason, closeCause?, notice?, error?}`）
 - `SessionTerminated` 事实**不**再投影成第二个终态事件
 - 未知 control fact：**不投影**、丢弃 + 有界 warning（`src/session/message-event.ts`），
   不允许出现「除 X 之外的一切 fact 都当终态」这类兜底
-
-## 历史数据
-
-改名后的字符串只用于写入；读取端用一个集中的 legacy 别名表
-（`LEGACY_LIFECYCLE_NAMES`，`src/session/control-facts.ts`）归一化旧 store 的行：
-`turn-ended` → `TurnEnded`、`session-terminal` → `SessionTerminated`、`session_terminated` → `SessionTerminated`。
-读取端对未知类型仍然 fail-closed（`MessageProjector.projectRow` / `normalized-message-event.ts` / `SessionManager.messages`）。
+- 读取端对未知 control fact 类型同样 fail-closed（`MessageProjector.projectRow` / `normalized-message-event.ts` / `SessionManager.messages`）。

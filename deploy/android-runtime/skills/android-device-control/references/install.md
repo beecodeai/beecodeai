@@ -50,7 +50,7 @@ sh ~/.agents/skills/android-device-control/scripts/adb-device.sh
 
    ```sh
    adb-device.sh shell am start -a android.intent.action.VIEW \
-     -d file:///sdcard/Download/<唯一名>.apk \
+     -d file:///sdcard/Download/adb-install-<唯一名>.apk \
      -t application/vnd.android.package-archive
    ```
 
@@ -132,7 +132,7 @@ Android 14+ 用 `beanshell` 拉起系统安装器；安装确认由用户在手�
   对比前后：包新增，或同名包的 versionCode 变化，算安装成功。
 - 也可以用 `pm path <包名>` 或 `dumpsys package <包名> | grep -E 'versionName|lastUpdateTime'` 核对。
 - 没有变化就报告「未检测到安装结果」，附截图和最后一份元素树；不要报成功。
-- 成功后删掉临时 APK：`adb-device.sh shell rm -f /sdcard/Download/<唯一名>.apk`。失败保留，方便排查。没有设备控制时删掉 App 缓存里的 `install.apk`。
+- 成功后删掉临时 APK：`adb-device.sh shell rm -f /sdcard/Download/adb-install-<唯一名>.apk`。失败保留，方便排查。没有设备控制时删掉 App 缓存里的 `install.apk`。
 
 ## 边界
 

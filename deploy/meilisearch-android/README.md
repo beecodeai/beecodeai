@@ -5,7 +5,7 @@
 跑在该进程内。
 
 为什么是共享库而不是原生二进制：二进制是 App 拉起的子进程，Android 12+ 的幽灵进程清理会把它
-SIGKILL 掉，杀掉后没人拉起（根因见任务 45590）。`:search` 是声明进程，由 AMS 管理，不计入幽灵
+SIGKILL 掉，杀掉后没人拉起。`:search` 是声明进程，由 AMS 管理，不计入幽灵
 进程；引擎崩溃也只死这一个进程，不波及 Server/DB。
 
 `embed/` 是 JNI 包装 crate（`cdylib`）：启动 tokio + actix，调用上游公开的
@@ -14,7 +14,7 @@ SIGKILL 掉，杀掉后没人拉起（根因见任务 45590）。`:search` 是�
 ## 为什么自建
 
 官方 `linux-aarch64` 包 334.6 MiB，其中约 269 MiB 是日文 UniDic / 韩文 ko-dic 分词词典——
-默认 feature `all-tokenizations` 把它们打进 `.rodata`。我们的内容只有中文，裁掉后约 46 MiB。
+默认 feature `all-tokenizations` 把它们打进 `.rodata`。我们的内容只有中文，裁掉日韩词典后体积大幅下降。
 
 **不改上游源码**：只用官方支持的 `--no-default-features --features chinese` 和标准 cargo 参数。
 构建侧只有两处处理：NDK 没有 libgcc 时的链接垫片（`android-link.sh`），以及把 `embed/`
@@ -48,8 +48,8 @@ deploy/meilisearch-android/build/<version>/
   build-info.json     # signature + 体积、gzip 估算、sha256、构建时间
 ```
 
-打包时用 `install.mjs` 把产物装进 runtime assets 的 `usr/lib/libmeilisearch.so`（manifest 记
-`executable=0`，它不是可执行文件）；本脚本不直接写 assets。产物目录随云盘同步，打包侧直接复用，
+打包时用 `install.mjs` 把产物复制到 runtime assets 的 `usr/lib/libmeilisearch.so`（非可执行）；
+本脚本不直接写 assets。产物目录随云盘同步，打包侧直接复用，
 不需要每次打包重编。
 
 **sha256 只标识单次构建的产物，不能跨构建比对**：同参数全量重建的字节可能不同（实测差约
@@ -82,7 +82,7 @@ API level、features。比较时只比 `signature`，不把体积、sha256、构
 ## 构建通过 ≠ 能跑
 
 构建机是 x86_64，编完**不能**在本机加载 aarch64 共享库，所以脚本的校验只能是静态的；
-真机验证见任务 45621 的验收（装包后 `ps` 看到 `:search`、`/health` 200、搜索可用）。
+真机验证：装包后 `ps` 看到 `:search`、`/health` 200、搜索可用。
 
 反例（真实踩过）：Meilisearch **v1.53.1** 在 Android 上编译、链接、strip 全部通过，一上
 真机就段错误：
@@ -107,7 +107,7 @@ libc 的 malloc。
 只有出现安全修复、或确实需要新能力时才升级，而且升级必须在真机上验证过再合：
 
 1. 改 `version.txt` 为新 tag，跑一次构建（上游换了 `rust-toolchain.toml` 时脚本会自动装 target）。
-2. 确认体积仍在 60MB 内、`build-info.json` 的 `signature` 如预期（版本 / NDK / rust channel）。
+2. 确认体积仍在 70MB 内、`build-info.json` 的 `signature` 如预期（版本 / NDK / rust channel）。
 3. 把体积和 gzip 估算同步给打包侧；sha256 随构建次变化，不作为升级信号。
 
 ## 失败怎么排
@@ -117,5 +117,5 @@ libc 的 malloc。
 | `需要 NDK 27.x` | 构建机只有别的大版本 | 装 NDK 27，或确认新版本在手机上验证过再改 `NDK_MAJOR` |
 | `unable to find library -lgcc` | NDK 或上游链接参数变了 | 检查 `android-link.sh` 与 NDK 版本；垫片目录里要有空 `libgcc.a` |
 | `rustup: no such target` | 上游换了 toolchain | 脚本会自动 `rustup target add`；失败时看网络或 rustup 安装 |
-| 体积超 60MB | 上游把词典加回默认构建 | 确认 `--no-default-features` 是否仍然生效；必要时看上游 feature 变更 |
+| 体积超 70MB | 上游把词典加回默认构建 | 确认 `--no-default-features` 是否仍然生效；必要时看上游 feature 变更 |
 | 校验 `依赖了 bionic 之外的库` | 引入了额外动态库 | 看 linker 参数，是否误链了 glibc 或 libgcc_s |
