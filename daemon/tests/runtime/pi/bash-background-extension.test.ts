@@ -217,6 +217,92 @@ describe('pi bash background extension shell configuration', () => {
   }, 30_000)
 })
 
+describe('pi bash background extension command transport', () => {
+  it('passes the command in the environment when the shell asks for it', async () => {
+    // pi 1.8+ 在 Windows 的 bash.exe 上返回 commandTransport: 'env'，命令走
+    // SHELL_COMMAND_ENV_VAR（不是 argv）；Linux 上 getShellConfig 不会返回 env，
+    // 这里用最小 SDK 桩把该分支固定下来。
+    const extensionPath = materializePiBashBackgroundExtension()!
+    const stubDir = join(tempRoot, 'node_modules', '@earendil-works', 'pi-coding-agent')
+    mkdirSync(stubDir, { recursive: true })
+    writeFileSync(
+      join(stubDir, 'package.json'),
+      JSON.stringify({
+        name: '@earendil-works/pi-coding-agent',
+        type: 'module',
+        main: 'index.mjs',
+      }),
+    )
+    const shellPath = join(tempRoot, 'env-shell.sh')
+    writeFileSync(
+      shellPath,
+      ['#!/bin/sh', 'printf \'env:%s\\nargv:%s\\n\' "$PI_BASH_COMMAND" "$*"', ''].join('\n'),
+    )
+    chmodSync(shellPath, 0o755)
+    process.env.TEST_ENV_SHELL = shellPath
+    writeFileSync(
+      join(stubDir, 'index.mjs'),
+      [
+        "export const SHELL_COMMAND_ENV_VAR = 'PI_BASH_COMMAND'",
+        'export function getShellConfig() {',
+        "  return { shell: process.env.TEST_ENV_SHELL, args: ['-c'], commandTransport: 'env' }",
+        '}',
+        'export function createBashToolDefinition(cwd, options) {',
+        '  return {',
+        "    name: 'bash',",
+        "    description: '',",
+        "    parameters: { properties: { timeout: { description: '' } } },",
+        '    async execute(id, args) {',
+        "      let out = ''",
+        '      const result = await options.operations.exec(args.command, cwd, {',
+        '        onData: (data) => { out += data.toString() },',
+        '        env: process.env,',
+        '      })',
+        "      return { content: [{ type: 'text', text: out.trim() }], structuredContent: { exit_code: result.exitCode } }",
+        '    },',
+        '  }',
+        '}',
+        '',
+      ].join('\n'),
+    )
+
+    type BashDefinition = {
+      execute: (
+        id: string,
+        args: { command: string },
+      ) => Promise<{ content: { type: string; text: string }[] }>
+    }
+    const handlers = new Map<string, () => void>()
+    let definition: BashDefinition | undefined
+    const pi = {
+      getSettings: () => ({}),
+      getActiveTools: () => ['bash'],
+      on: (event: string, handler: () => void) => {
+        handlers.set(event, handler)
+      },
+      registerTool: (value: BashDefinition) => {
+        definition = value
+      },
+      sendMessage: () => undefined,
+    }
+    try {
+      const factory = (await import(pathToFileURL(extensionPath).href)).default
+      factory(pi)
+      handlers.get('session_start')?.()
+      expect(definition).toBeDefined()
+
+      const result = await definition!.execute('call-env', { command: 'echo from-env' })
+      const text = result.content[0].text
+      expect(text).toContain('env:echo from-env')
+      // 命令不再进入 argv：spawn 的参数只有 getShellConfig 给的 ['-c']。
+      expect(text).toContain('argv:-c')
+      expect(text).not.toContain('argv:-c echo from-env')
+    } finally {
+      delete process.env.TEST_ENV_SHELL
+    }
+  }, 30_000)
+})
+
 describe('pi bash background extension promoted results', () => {
   type ToolTextBlock = { type: string; text: string }
   type ToolResult = {
@@ -494,6 +580,8 @@ describe('pi bash background extension promoted results', () => {
         createCodemodeExtension: (options: { models?: boolean }) => (pi: {
           getSettings: () => Record<string, unknown>
           getAllTools: () => unknown[]
+          getPendingNamespaces: () => unknown[]
+          on: (event: string, handler: () => void) => void
           appendEntry: (type: string, data: unknown) => void
           registerTool: (tool: {
             execute: (
@@ -522,6 +610,8 @@ describe('pi bash background extension promoted results', () => {
       sdk.createCodemodeExtension({ models: false })({
         getSettings: () => ({}),
         getAllTools: () => [definition],
+        getPendingNamespaces: () => [],
+        on: () => undefined,
         appendEntry: () => undefined,
         registerTool: (tool) => {
           codemode = tool as unknown as { execute: (...args: never[]) => Promise<ToolResult> }

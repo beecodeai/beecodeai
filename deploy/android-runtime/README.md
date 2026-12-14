@@ -20,7 +20,7 @@ App 首装流式解包，启动自愈需要修文件时从同一个归档里按�
 | `usr/` | Termux aarch64 包解包 + `patchelf` 重写 RUNPATH |
 | `usr/lib/bee-sysroot/` | Debian 13 arm64 的最小 glibc 运行库（合并 `/usr` 布局：`usr/lib` 下的 loader/常用 .so、`etc` 模板、两处 CA），供兼容层绑定 |
 | `usr/bin/linux-run`、`usr/lib/libtermux-exec-direct-ld-preload.so` | 兼容层产物（在资产目录 `prebuilt/<标签>/`，随清单校验；源码与重建脚本在 `native/`） |
-| `pi/` | Pi 运行时归档（`@earendil-works/pi-coding-agent` 1.5.2，离线；拼装时去掉 source map、类型声明、docs 截图与 CHANGELOG，保留 docs 的 md 与许可证） |
+| `pi/` | Pi 运行时归档（`@earendil-works/pi-coding-agent` 1.10.0，离线；拼装时去掉 source map、类型声明、docs 截图与 CHANGELOG，保留 docs 的 md 与许可证） |
 | `usr/bin/pi` | 安卓内置 Pi 入口：用同目录的 `bun` 执行 `pi/` 中的 npm CLI；版本探测与 RPC 共用入口 |
 | `usr/bin/ccusage` | 用量统计工具 ccusage 20.1.2（静态二进制，来自 `@ccusage/ccusage-linux-arm64`） |
 | `usr/share/zoneinfo/` | IANA 时区数据（Debian `tzdata`，`all` 架构）；Android 没有区域文件，ccusage 的 `--timezone` 靠 `TZDIR` 指向这里 |

@@ -155,13 +155,21 @@ export default function (pi) {
           writeFileSync(exitPath, '')
           writeFileSync(join(dir, 'command.sh'), command)
           const stdinMode = shell.commandTransport === 'stdin'
-          const child = spawn(shell.shell, stdinMode ? shell.args : [...shell.args, command], {
-            cwd,
-            env,
-            detached: true,
-            windowsHide: true,
-            stdio: [stdinMode ? 'pipe' : 'ignore', 'pipe', 'pipe'],
-          })
+          // pi 1.8+ 在 Windows 的 bash.exe 上改用环境变量传命令（绕开 Cygwin 8KB 命令行
+          // 上限）：命令不再拼进 argv，交给 pi 导出的变量名（旧版没有该导出，用常量兜底）。
+          const envMode = shell.commandTransport === 'env'
+          const commandEnvName = piSdk.SHELL_COMMAND_ENV_VAR || 'PI_BASH_COMMAND'
+          const child = spawn(
+            shell.shell,
+            stdinMode || envMode ? shell.args : [...shell.args, command],
+            {
+              cwd,
+              env: envMode ? { ...env, [commandEnvName]: command } : env,
+              detached: true,
+              windowsHide: true,
+              stdio: [stdinMode ? 'pipe' : 'ignore', 'pipe', 'pipe'],
+            },
+          )
           if (stdinMode) child.stdin?.end(command)
           writeFileSync(logPath + '.pid', String(child.pid))
           const log = createWriteStream(logPath)

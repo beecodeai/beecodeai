@@ -16,7 +16,8 @@ export function supportsPiCodemode(version: string | undefined | null): boolean 
 
 /**
  * bash 后台扩展的最低 pi 版本：公开的 operations 执行钩子、getShellConfig 与
- * sendMessage(followUp) 在 1.5.1 上实测通过（Linux / macOS / Android / Windows）；
+ * sendMessage(followUp) 在 1.5.1 / 1.10.0 上实测通过（Linux / macOS / Android / Windows，
+ * 1.8+ 的 Windows 环境变量命令传递在 1.10.0 上实测）；
  * 低于它不传 --extension，保持内置 bash（等于今天的行为）。
  */
 export const PI_BASH_BACKGROUND_MIN_VERSION = '1.5.1'
