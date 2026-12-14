@@ -743,14 +743,17 @@ test('l2RecordFromSuite 把 suite 条目翻译成单引擎 l2 记录', () => {
     ).failure,
     'kickoff failed',
   )
-  // suite 里没有这个引擎：按退出码兜底，绝不记成通过。
-  assert.equal(l2RecordFromSuite(undefined, { exitCode: 0, failure: 'no suite' }).status, 'passed')
-  assert.equal(l2RecordFromSuite(undefined, { exitCode: 1, failure: 'boom' }).status, 'failed')
-  assert.deepEqual(l2RecordFromSuite(undefined, { exitCode: 3, failure: 'boom' }), {
+  // suite 里没有这个引擎：没有结论，一律 unavailable——退出码 0 也不能记通过。
+  assert.deepEqual(l2RecordFromSuite(undefined, { exitCode: 0, failure: 'no suite entry' }), {
     status: 'unavailable',
-    exitCode: 3,
-    failure: 'boom',
+    exitCode: 0,
+    failure: 'no suite entry',
   })
+  assert.equal(l2RecordFromSuite(undefined, { exitCode: 1, failure: 'boom' }).status, 'unavailable')
+  assert.equal(
+    l2RecordFromSuite(undefined, { exitCode: 3 }).failure,
+    '批量 L2 没有给出这个引擎的 suite 条目',
+  )
 })
 
 /** 造一个假的批量 L2 CLI：只打印 Report: 并写出 suite。 */
@@ -858,3 +861,4 @@ test(
     }
   },
 )
+
