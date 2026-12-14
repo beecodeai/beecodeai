@@ -230,6 +230,19 @@ export function aggregateStatus(statuses) {
   )
 }
 
+/**
+ * 报告里的 target：带上 daemon 实际解析到的引擎版本。
+ *
+ * 每日兼容性检测要据此判断「测的到底是不是最新版」，而不是去猜目标里没有的字段。
+ * 版本取不到（Runtime 未注册等 setup 失败）时不写该字段。
+ */
+export function reportTarget(target, runtime) {
+  return {
+    ...target,
+    ...(runtime?.version === undefined ? {} : { runtimeVersion: runtime.version }),
+  }
+}
+
 function summarize(results) {
   const summary = {
     passed: 0,
@@ -255,12 +268,13 @@ export async function runRuntimeSuite(options) {
       error: safeError(error),
     }
   }
+  const targetWithVersion = reportTarget(options.target, target?.runtime)
   if (!target) {
     const report = {
       schemaVersion: 2,
       suiteVersion: '2',
       verifierRevision: options.verifierRevision,
-      target: options.target,
+      target: targetWithVersion,
       status: setup.status,
       setup,
       summary: summarize([]),
@@ -312,7 +326,7 @@ export async function runRuntimeSuite(options) {
     schemaVersion: 2,
     suiteVersion: '2',
     verifierRevision: options.verifierRevision,
-    target: options.target,
+    target: targetWithVersion,
     status: aggregateStatus(results.map((result) => result.status)),
     setup,
     summary: summarize(results),

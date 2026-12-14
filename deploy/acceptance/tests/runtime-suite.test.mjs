@@ -349,3 +349,15 @@ test('does not install a Runtime whose adapter is not registered', async () => {
     await rm(reportRoot, { recursive: true, force: true })
   }
 })
+
+test('报告 target 带上 daemon 实际解析到的引擎版本', () => {
+  const target = { mode: 'local-source', targetId: 'run-1000' }
+  assert.deepEqual(runtimeSuite.reportTarget(target, { version: '0.3.0-rc.1' }), {
+    mode: 'local-source',
+    targetId: 'run-1000',
+    runtimeVersion: '0.3.0-rc.1',
+  })
+  // 版本取不到时不写该字段：不能编一个版本出来
+  assert.deepEqual(runtimeSuite.reportTarget(target, undefined), target)
+  assert.deepEqual(runtimeSuite.reportTarget(target, {}), target)
+})

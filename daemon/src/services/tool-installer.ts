@@ -8,14 +8,15 @@ import {
   resolveDeepSeekHarnessProduct,
   resolveDesktopDeepSeekHarness,
 } from '../runtime/deepseekharness/version'
-import { installCommandFor, latestSourceFor } from '../runtime/engine-install-catalog'
+import { installCommandFor } from '../runtime/engine-install-catalog'
 import { canInstallEngineSeparately } from '../runtime/engine-install-support'
+import { resolveLatestEngineVersion } from '../runtime/engine-latest-version'
 import { resolveExternalProduct } from '../runtime/external-product'
 import { MANAGED_RUNTIME_MANIFEST } from '../runtime/managed-runtime-manifest'
 import { getRuntimeManager } from '../runtime/manager'
 import { withAndroidNodePlatformShim } from '../runtime/node-platform-shim'
 import { isPiNodeVersionSupported } from '../runtime/pi/compatibility'
-import { compareSemver, extractSemver, isNewerVersion } from '../runtime/version-utils'
+import { compareSemver, isNewerVersion } from '../runtime/version-utils'
 import {
   clearLoginEnvironmentCache,
   getLoginEnvironment,
@@ -83,22 +84,6 @@ export class DesktopRuntimeInstallError extends Error {
     this.name = 'DesktopRuntimeInstallError'
   }
 }
-
-interface NpmVersionSource {
-  package: string
-  registry: string
-  /**
-   * npm dist-tag used when reading the latest version. The install command for
-   * the same runtime must use this tag explicitly; defaults to `latest`.
-   */
-  tag?: string
-  /** 固定版本；设置时不再联网查询 npm latest，直接作为唯一目标版本。 */
-  pinnedVersion?: string
-}
-
-type LatestSource =
-  | ({ kind: 'npm' } & NpmVersionSource)
-  | { kind: 'text'; url: string; extract: 'semver' | 'mimo-base' }
 
 export type ToolInstallPhase = 'queued' | 'preparing' | 'installing' | 'verifying'
 
@@ -472,34 +457,8 @@ export class ToolInstaller {
     if (toolId === 'deepseekharness' && this.dependencies.platform === 'win32') {
       return resolveDesktopDeepSeekHarness(this.desktopOptions())?.version
     }
-    const source = latestSourceFor(toolId) as LatestSource | undefined
-    if (!source) return undefined
-    if (source.kind === 'npm') {
-      if (source.pinnedVersion) return source.pinnedVersion
-      return this.fetchNpmVersion(source)
-    }
-    const text = await this.dependencies.fetchText(source.url)
-    if (source.extract === 'semver') return extractSemver(text)
-    const base = text.match(/MIMO_FDS_BASE:-([^}"'\s]+)/)?.[1]
-    if (!base) return undefined
-    return extractSemver(
-      await this.dependencies.fetchText(`${base.replace(/\/$/, '')}/releases/latest`),
-    )
-  }
-
-  /**
-   * 读 npm 的 dist-tag 版本：直接请求 registry，不再起 PowerShell + npm
-   * （Windows 上一条 `npm view` 要 2 秒以上）。失败按"没有最新版"处理，
-   * 不影响版本显示与安装入口。
-   */
-  private async fetchNpmVersion(source: NpmVersionSource): Promise<string | undefined> {
-    const url = `${source.registry}/${source.package}/${source.tag ?? 'latest'}`
-    try {
-      const body = (await this.dependencies.fetchJson(url, 5_000)) as { version?: unknown }
-      return typeof body.version === 'string' ? extractSemver(body.version) : undefined
-    } catch {
-      return undefined
-    }
+    // 版本来源（包名/registry/dist-tag/固定版本）只有一份：兼容性检测脚本也走这里。
+    return resolveLatestEngineVersion(toolId, this.dependencies)
   }
 
   private async performInstall(
