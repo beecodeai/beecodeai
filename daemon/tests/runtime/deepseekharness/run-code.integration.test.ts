@@ -46,6 +46,18 @@ interface MockProvider {
   close: () => Promise<void>
 }
 
+/**
+ * dsh 0.2 的 run_code 按函数体执行，代码里的顶层 `return` 是结果；
+ * 0.3 起改为程序体，顶层 return 会报 "Return statement is not allowed here"，
+ * 改为最后一个表达式求值。
+ */
+function runCodeFixture(): string {
+  const match = /(?:^|\s)v?(\d+)\.(\d+)\./u.exec(product?.version ?? '')
+  const major = Number(match?.[1] ?? 0)
+  const minor = Number(match?.[2] ?? 0)
+  return major === 0 && minor < 3 ? 'return 40 + 2' : '40 + 2'
+}
+
 /** OpenAI-compatible SSE provider: first request asks for run_code, then replies with text. */
 async function startRunCodeProvider(): Promise<MockProvider> {
   const state = { requests: 0 }
@@ -112,7 +124,7 @@ async function startRunCodeProvider(): Promise<MockProvider> {
                           name: 'run_code',
                           arguments: JSON.stringify({
                             description: 'regression probe',
-                            code: 'return 40 + 2',
+                            code: runCodeFixture(),
                           }),
                         },
                       },
