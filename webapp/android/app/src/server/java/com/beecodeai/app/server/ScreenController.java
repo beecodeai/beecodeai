@@ -255,7 +255,7 @@ public final class ScreenController {
         int port;
         String token;
         synchronized (lock) {
-            if (displayId <= 0) return null;
+            if (!isOpen()) return null;
             port = servicePort;
             token = serviceToken;
         }
