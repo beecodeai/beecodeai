@@ -129,8 +129,12 @@ export async function postRpc(baseUrl, method, params, token) {
   return body
 }
 
-async function waitUntil(label, operation, timeoutMs = readinessTimeoutMs) {
-  const deadline = Date.now() + timeoutMs
+async function waitUntil(
+  label,
+  operation,
+  { timeoutMs = readinessTimeoutMs, now = Date.now, wait = sleep } = {},
+) {
+  const deadline = now() + timeoutMs
   let lastError = new Error(`${label} is not ready`)
   do {
     try {
@@ -138,8 +142,8 @@ async function waitUntil(label, operation, timeoutMs = readinessTimeoutMs) {
     } catch (error) {
       lastError = error instanceof Error ? error : new Error(String(error))
     }
-    await sleep(100)
-  } while (Date.now() < deadline)
+    await wait(100)
+  } while (now() < deadline)
   throw new Error(`${label} readiness deadline exceeded: ${lastError.message}`)
 }
 
@@ -160,14 +164,32 @@ export function waitForDaemon(network) {
   })
 }
 
-export function waitForComputer(network, computerId, token) {
-  return waitUntil('Daemon register/online', async () => {
-    const status = await postRpc(network.daemonServerUrl, 'computer/status', { id: computerId }, token)
-    if (status?.ok !== true || status.computerId !== computerId) {
-      throw new Error('computer/status response does not match the created Computer')
-    }
-    return status
-  })
+/**
+ * Daemon 反向隧道就绪才算环境就绪。
+ *
+ * daemon 先监听、后注册隧道：`computer/status` 在隧道建立前就会回 200，但 `online=false`，
+ * 此时 verifier 读 `runtimeInfo` 会拿到 503 `ComputerOffline`。`online` 是 Server 经隧道
+ * verify 判定的现成事实（`server/src/transient-routes.ts` 的 computerStatus），等它比让
+ * 调用方猜「503 是不是暂时的」准确：真实离线仍会在 deadline 报错。
+ */
+export function waitForComputer(
+  network,
+  computerId,
+  token,
+  { now = Date.now, wait = sleep, request = postRpc } = {},
+) {
+  return waitUntil(
+    'Daemon register/online',
+    async () => {
+      const status = await request(network.daemonServerUrl, 'computer/status', { id: computerId }, token)
+      if (status?.ok !== true || status.computerId !== computerId) {
+        throw new Error('computer/status response does not match the created Computer')
+      }
+      if (status.online !== true) throw new Error('Daemon tunnel is not online yet')
+      return status
+    },
+    { now, wait },
+  )
 }
 
 export function waitForWebapp(network) {
