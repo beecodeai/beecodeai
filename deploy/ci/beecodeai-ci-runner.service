@@ -20,9 +20,11 @@ Environment=PATH=/home/ubuntu/.local/bin:/home/ubuntu/.local/share/mise/shims:/u
 ExecStart=/usr/local/bin/gitea-runner daemon --config /etc/beecodeai-ci-runner/config.yaml
 Restart=always
 RestartSec=5
-CPUQuota=800%
-MemoryMax=14G
-MemorySwapMax=2G
+# capacity 2 时两个作业共享这份配额：12 核给 CI，留 4 核给 PG/docker/宿主机；
+# 32G 内存按「夜间峰值约 12.3G + 一个 PR 门禁」留余量。
+CPUQuota=1200%
+MemoryMax=32G
+MemorySwapMax=4G
 Nice=10
 TimeoutStopSec=120
 
