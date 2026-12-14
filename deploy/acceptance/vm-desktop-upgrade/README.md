@@ -1,4 +1,4 @@
-# VM acceptance: 桌面端改名后的干净安装与升级（task 44668）
+# VM acceptance: 桌面端改名后的干净安装与升级
 
 手工执行的 systemd VM 验收，**不进 CI**。用真实 libvirt VM + 真实 systemd，验证：
 干净安装写出新命名契约、desktop/sync 正常、重装幂等、卸载只清新命名；给第二个包时再验证

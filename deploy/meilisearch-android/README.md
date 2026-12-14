@@ -5,7 +5,7 @@
 跑在该进程内。
 
 为什么是共享库而不是原生二进制：二进制是 App 拉起的子进程，Android 12+ 的幽灵进程清理会把它
-SIGKILL 掉，杀掉后没人拉起（根因见任务 45590）。`:search` 是声明进程，由 AMS 管理，不计入幽灵
+SIGKILL 掉，杀掉后没人拉起。`:search` 是声明进程，由 AMS 管理，不计入幽灵
 进程；引擎崩溃也只死这一个进程，不波及 Server/DB。
 
 `embed/` 是 JNI 包装 crate（`cdylib`）：启动 tokio + actix，调用上游公开的
@@ -82,7 +82,7 @@ API level、features。比较时只比 `signature`，不把体积、sha256、构
 ## 构建通过 ≠ 能跑
 
 构建机是 x86_64，编完**不能**在本机加载 aarch64 共享库，所以脚本的校验只能是静态的；
-真机验证见任务 45621 的验收（装包后 `ps` 看到 `:search`、`/health` 200、搜索可用）。
+真机验证：装包后 `ps` 看到 `:search`、`/health` 200、搜索可用。
 
 反例（真实踩过）：Meilisearch **v1.53.1** 在 Android 上编译、链接、strip 全部通过，一上
 真机就段错误：

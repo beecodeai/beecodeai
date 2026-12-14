@@ -79,15 +79,15 @@ bootstrap 文件名按 Termux 官方 release tag 派生（`bootstrap-aarch64-<�
 目录里保持运行时名——两个上游提交直接写在目录名上，配对的两件产物也各带一行同样的出处（见「兼容层维护」）。
 清单里恒为这 2 条、只指向一个标签；重建就替换这 2 条，旧标签留在云盘但不在清单里。
 
-Gitea CLI `tea` 不内置（45252）：与桌面端一致，在「配置 Gitea 身份」时由 daemon 从
+Gitea CLI `tea` 不内置：与桌面端一致，在「配置 Gitea 身份」时由 daemon 从
 `dl.gitea.com` 下载官方 `linux-arm64` 制品到 `~/.local/bin/tea`。官方是关闭 CGO 的静态 Go
 程序、不是 PIE，由兼容层交给 proot + 最小运行库执行。首次配置需要网络；完全离线时按桌面端的
 做法手工安装。
 
-daemon 侧起 `tea`（以及任何外部程序）**必须经 `linux-run` 入口**（45778）：45630 之后 daemon
+daemon 侧起 `tea`（以及任何外部程序）**必须经 `linux-run` 入口**：daemon
 跑在 App 进程里（libbun 内嵌），进程自身不加载预载库，它发起的 exec 是裸系统调用、不会按程序
 类型分发——静态 Go 能跑起来但读不到 `/etc/resolv.conf`，`tea login add` 会退到本机 53 端口。
-45252 当年「daemon `execFile` 校验、登录和 `tea repos list` 都能跑通」是接入器还是独立子进程
+「daemon `execFile` 校验、登录和 `tea repos list` 都能跑通」是接入器还是独立子进程
 （带预载库）时的结论，不能当永久前提。
 
 > 文件名必须与清单里的 `path` 最后一段一致（例如 `termux-licenses_2.2_all.deb`，
@@ -95,7 +95,7 @@ daemon 侧起 `tea`（以及任何外部程序）**必须经 `linux-run` 入口*
 > 下划线（`openssl_1:3.6.5_aarch64.deb` → `openssl_1_3.6.5_aarch64.deb`）；`update-lock`
 > 会自动改名。版本号不还原成冒号形式：没有使用方，包名只需要第一个 `_` 之前那段。
 
-## 手机上的能力边界（44613）
+## 手机上的能力边界
 
 - 内置 Termux bootstrap：用户和 AI 可以自己用 `pkg`/`apt` 装任意 Termux 包，装包不审批；
   动态包原生执行，`apt/dpkg` 与静态程序走 proot（约 90 ms/进程）。见下面「用户 Termux 环境」。
@@ -108,7 +108,7 @@ daemon 侧起 `tea`（以及任何外部程序）**必须经 `linux-run` 入口*
 - npm registry 走 `registry.npmmirror.com`、pip index 走 `mirrors.aliyun.com`；
   引擎安装走 npmmirror，Goose 例外走腾讯云 npm（npmmirror 的平台二进制包落后）；
   postinstall 从 CDN 拉二进制的包（playwright、sharp 等）不受镜像影响。
-- 首跑只提供 Pi；引擎页可另装 Claude Code / Codex / CodeBuddy（44754）：npm 装到 `~/.local`，安装期由运行时里的
+- 首跑只提供 Pi；引擎页可另装 Claude Code / Codex / CodeBuddy：npm 装到 `~/.local`，安装期由运行时里的
   `usr/lib/bee-node-linux-shim.cjs` 把 Node 伪装成 linux/arm64/glibc，装完入口就是引擎自己的真实
   ELF，运行期不再需要任何中间层。Pi 仍不提供单独安装（它预装在 `$PREFIX/bin`）。
 - CodeBuddy 走同一条安装路径，带 shim 会顺带装进 `@lydell/node-pty-linux-arm64`（98 KB，bionic 加载不了，
@@ -378,7 +378,7 @@ spawn 动态子进程——Codex 自带的 `rg` 是 glibc 动态的，只按静�
 
 已知限制：musl 只补 loader + libc，**C++ 的 musl 程序缺 `libstdc++`/`libgcc_s`**（Alpine 版约 2.9 MB，本期不补）；x86 不能运行；严格 Private DNS 下
 兼容层只能用系统暴露给应用的普通 DNS，系统加密与按域名分流对它不生效（详见内置技能）。
-`#!/bin/bash` 现在四种场景都能跑（45589）：guest 与宿主的 `/bin` 都是 Android 的 `/bin -> /system/bin`，
+`#!/bin/bash` 现在四种场景都能跑：guest 与宿主的 `/bin` 都是 Android 的 `/bin -> /system/bin`，
 里面没有 bash，所以靠两件事补上——
 
 1. **proot 内**：外部程序跑法把视图前缀的 bash（优先用户前缀；缺失回退核心）、用户前缀跑法把用户前缀的 bash 绑到 guest `/bin/bash`，Termux 根跑法绑 rootfs 的 bash（见上面的绑定表）；

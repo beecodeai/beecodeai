@@ -1,6 +1,6 @@
 # Session 生命周期事实与运行时信号（TurnStarted / InputConsumed / TurnEnded / SessionTerminated）
 
-本文件是 daemon 会话「turn 开始 / 输入消费 / turn 结束 / 会话终态」的权威说明（任务 43414、43439）。
+本文件是 daemon 会话「turn 开始 / 输入消费 / turn 结束 / 会话终态」的权威说明。
 权威实现见 `src/session/control-facts.ts`、`src/session/message-projector.ts`、
 `src/runtime/worker/worker-session.ts`、`src/runtime/shared/turn-started.ts`。
 
