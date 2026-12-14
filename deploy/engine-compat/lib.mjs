@@ -167,6 +167,34 @@ export function l2Status(report, exitCode) {
   return exitCode === 3 ? 'unavailable' : 'failed'
 }
 
+/**
+ * 把批量 L2 suite 里的单引擎条目翻译成脚本的 l2 记录。
+ *
+ * 批量命令自己负责「setup 失败短路剩余引擎」，脚本只做翻译。suite 里缺该引擎条目
+ * （命令崩溃、用法错误、超时）时按环境不可用兜底，并保留原始输出作为失败原因：
+ * 没有结论不能记成通过。
+ */
+export function l2RecordFromSuite(entry, { exitCode, failure } = {}) {
+  if (!entry) {
+    return {
+      status: l2Status(undefined, exitCode),
+      exitCode,
+      failure,
+    }
+  }
+  const status = l2Status(entry)
+  return {
+    status,
+    exitCode,
+    ...(entry.durationMs === undefined ? {} : { durationMs: entry.durationMs }),
+    reportPath: entry.reportMarkdownPath ?? entry.reportJsonPath,
+    setupStatus: entry.setup?.status,
+    // daemon 实际解析到的版本（verifier 从 computer/runtime-info 取）。
+    testedVersion: entry.testedVersion,
+    failure: status === 'passed' ? undefined : (entry.setup?.error ?? entry.error ?? failure),
+  }
+}
+
 /** 返回 'ok'（可跳过）或不能跳过时的原因。 */
 export function skipReason(state, engine, latest, options) {
   if (options.force) return undefined
