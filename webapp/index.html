@@ -23,11 +23,12 @@
        * （flex gap 84 / 14.1、:where 88 / 14、可选链 80 / 13.1）。
        * 改构建下限时，这条查询要同步改。
        *
-       * 为什么不用 JS：判断和执行都在 CSS 里，app 的包解析失败（旧内核的典型症状）
+       * 为什么不用 JS 判断：判断和执行都在 CSS 里，app 的包解析失败（旧内核的典型症状）
        * 不影响提示页；也不依赖 UA、不需要构建期注入。
        */
       #unsupported-browser {
         display: flex;
+        box-sizing: border-box;
         position: fixed;
         /* 不写 top/right/bottom/left 四个方向：构建时会被压成 inset:0，
            而 inset 是 Chrome 87+，这个页面恰恰要跑在更老的内核上。 */
@@ -38,8 +39,6 @@
         z-index: 2147483647;
         overflow-y: auto;
         background: #fff;
-        align-items: center;
-        justify-content: center;
         text-align: center;
         padding: 24px;
         padding-top: calc(24px + env(safe-area-inset-top, 0px));
@@ -59,13 +58,21 @@
       #unsupported-browser * { box-sizing: border-box; }
       #unsupported-browser h1,
       #unsupported-browser p { margin: 0; padding: 0; }
-      #unsupported-browser .notice-inner { width: 100%; max-width: 320px; }
+      #unsupported-browser .notice-inner { width: 100%; max-width: 320px; margin: auto; }
       #unsupported-browser .notice-title { font-size: 24px; line-height: 32px; font-weight: 600; }
       #unsupported-browser .notice-lead { margin-top: 16px; font-size: 16px; line-height: 26px; color: #666; }
       #unsupported-browser .notice-steps { margin-top: 28px; }
       #unsupported-browser .notice-step { font-size: 15px; line-height: 24px; color: #333; }
       #unsupported-browser .notice-step + .notice-step { margin-top: 12px; }
       #unsupported-browser .notice-step-label { color: #8a8a8a; }
+      #unsupported-browser .notice-browser {
+        margin-top: 24px;
+        font-size: 14px;
+        line-height: 22px;
+        color: #666;
+        word-wrap: break-word;
+      }
+      #unsupported-browser .notice-browser span { font-family: monospace; font-size: 14px; }
       @media (min-width: 480px) {
         #unsupported-browser .notice-inner { max-width: 420px; }
       }
@@ -81,8 +88,17 @@
           <p class="notice-step"><span class="notice-step-label">安卓：</span>升级手机系统或 Chrome</p>
           <p class="notice-step"><span class="notice-step-label">iPhone / iPad：</span>在「设置」里升级系统</p>
         </div>
+        <p class="notice-browser" hidden>浏览器信息：<span id="notice-ua"></span></p>
       </div>
     </div>
+    <!-- 旧内核可能无法解析应用脚本，独立补充诊断信息，不参与版本判断。 -->
+    <script>
+      if (navigator.userAgent) {
+        const noticeUA = document.getElementById('notice-ua')
+        noticeUA.textContent = navigator.userAgent
+        noticeUA.parentNode.hidden = false
+      }
+    </script>
     <script type="module" src="/src/main.tsx"></script>
 
   </body>
