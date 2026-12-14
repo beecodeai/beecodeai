@@ -176,10 +176,12 @@ export function l2Status(report, exitCode) {
  */
 export function l2RecordFromSuite(entry, { exitCode, failure } = {}) {
   if (!entry) {
+    // 没有条目就没有结论：批量命令即使退出 0（suite.json 缺失、损坏或被清掉），
+    // 也不能把「读不到报告」记成通过，否则每日报告会假绿。
     return {
-      status: l2Status(undefined, exitCode),
+      status: 'unavailable',
       exitCode,
-      failure,
+      failure: failure ?? '批量 L2 没有给出这个引擎的 suite 条目',
     }
   }
   const status = l2Status(entry)

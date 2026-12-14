@@ -25,7 +25,6 @@ import {
   engineStatus,
   installCliArgs,
   isPassing,
-  l2JsonReportPath,
   l2RecordFromSuite,
   mergeVerification,
   parseArgs,
@@ -194,7 +193,6 @@ async function runL2Batch(engines, options, commands) {
     // 失败原因在 stderr 末尾；stdout 放前面，避免数据库日志把真正的错误盖住。
     failure: `${tail(stripAnsi(result.stdout), 8)}\n${tail(stripAnsi(result.stderr), 20)}`,
     exitCode: result.code,
-    suitePath: l2JsonReportPath(result.stdout),
   }
 }
 
