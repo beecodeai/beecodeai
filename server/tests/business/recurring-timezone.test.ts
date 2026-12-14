@@ -142,8 +142,10 @@ describe('任务时区合同', () => {
   })
 
   it('待办任务单独改 timezone：墙钟重锚，规则不变', async () => {
-    // 2026-12-13T19:00Z = 2026-12-14 03:00 Asia/Shanghai（周一）。
-    const dtstart = Date.UTC(2026, 11, 13, 19, 0)
+    // 2099-01-04T19:00Z = 2099-01-05 03:00 Asia/Shanghai（周一）。
+    // 用远期固定日期：nextRunAt 在 dtstart 已过后会顺延一周，写死「今天」会让
+    // 用例只在当天某个时刻之前通过（2026-12-14 白天就是这样红的）。
+    const dtstart = Date.UTC(2099, 0, 4, 19, 0)
     const created = await createRecurring({ dtstart })
     const id = Number(created.body.id)
     const updated = await rpc('task/update', { id, timezone: 'UTC' })
@@ -151,9 +153,9 @@ describe('任务时区合同', () => {
     const fetched = await rpc('task/get', { id })
     expect(fetched.body.timezone).toBe('UTC')
     expect(fetched.body.recurrenceRule).toBe('FREQ=WEEKLY;BYDAY=MO')
-    // 同一墙钟时间 2026-12-14 03:00 锚到 UTC。
-    expect(fetched.body.dtstart).toBe(Date.UTC(2026, 11, 14, 3, 0))
-    expect(fetched.body.nextRunAt).toBe(Date.UTC(2026, 11, 14, 3, 0))
+    // 同一墙钟时间 2099-01-05 03:00 锚到 UTC。
+    expect(fetched.body.dtstart).toBe(Date.UTC(2099, 0, 5, 3, 0))
+    expect(fetched.body.nextRunAt).toBe(Date.UTC(2099, 0, 5, 3, 0))
   })
 
   it('普通待办任务单独改 timezone 只写时区', async () => {
