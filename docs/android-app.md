@@ -89,7 +89,7 @@ psql -h 127.0.0.1 -p <port> -U postgres -d postgres \
 - 目标 PostgreSQL 版本 17/18；psql 需支持 `\restrict`（16.16 / 18.7 实测可用，APK 自带 18.7）。
 - 不要把 `\restrict` / `\unrestrict` 按行过滤：`--inserts` 的文本保留真实换行，数据行可能以它们开头，按行过滤会删数据。
 
-代码位置：`webapp/android/app/src/server/java/com/beecodeai/app/server/BackupJob.java`（状态机与导出顺序）、`BackupArchive.java`（清单/tar/加密）、`BackupOutput.java`（下载目录与相册目标）、`BackupDump.java`（pg_dump）、`BackupSizing.java`（容量估算）、`BackupFiles.java`（下载目录里的落盘与改名规则）、`BackupHost.java`（导出与运行时的接缝）、`LocalRuntimePlugin.java`（`exportBackup` / `getBackupStatus` / `cancelBackup`）、`webapp/src/pages/local/data-backup.tsx`（界面）。
+代码位置：`webapp/android/app/src/server/java/com/beecodeai/app/server/BackupJob.java`（状态机与导出顺序）、`BackupArchive.java`（清单/tar/加密；接入器主库名跟随 APK 部署代号 `beecodeai-<代号>.db`，导出与容量估算共用同一清单）、`BackupOutput.java`（下载目录与相册目标）、`BackupDump.java`（pg_dump）、`BackupSizing.java`（容量估算）、`BackupFiles.java`（下载目录里的落盘与改名规则）、`BackupHost.java`（导出与运行时的接缝）、`LocalRuntimePlugin.java`（`exportBackup` / `getBackupStatus` / `cancelBackup`）、`webapp/src/pages/local/data-backup.tsx`（界面）。
 
 导出状态只在 `:supervisor` 进程内存里，不落盘：进程被杀这次导出就结束（备份不能续跑），下次打开 App 重新导出。进程启动时清掉上次留下的残骸——导出独占的 `data/tmp/backup/`、没写完的输出（Android 10+ 是用户看不到的 pending 条目；8/9 是 `下载/BeecodeAI/backup-*.part`）——清理在 `onCreate` 同步跑完再开放命令通道，不会删到正在写的文件。
 

@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-const originalDbPath = process.env.BEECODEAI_DB_PATH
+const originalDir = process.env.BEECODEAI_DIR
 const originalEnv = process.env.BEECODEAI_ENV
 let dir: string
 
@@ -26,22 +26,22 @@ const BASELINE_HASH = createHash('sha256').update(`${V1_DDL};${INDEX_DDL}`).dige
 beforeEach(async () => {
   dir = await mkdtemp(join(tmpdir(), 'daemon-migration-'))
   process.env.BEECODEAI_ENV = 'test'
-  process.env.BEECODEAI_DB_PATH = join(dir, 'daemon.db')
+  process.env.BEECODEAI_DIR = dir
   vi.resetModules()
 })
 
 afterEach(async () => {
   const database = await import('../../src/db/database.js')
   database.closeDatabase()
-  if (originalDbPath === undefined) delete process.env.BEECODEAI_DB_PATH
-  else process.env.BEECODEAI_DB_PATH = originalDbPath
+  if (originalDir === undefined) delete process.env.BEECODEAI_DIR
+  else process.env.BEECODEAI_DIR = originalDir
   if (originalEnv === undefined) delete process.env.BEECODEAI_ENV
   else process.env.BEECODEAI_ENV = originalEnv
   await rm(dir, { recursive: true, force: true })
 })
 
 function columns(): string[] {
-  const sqlite = new Database(process.env.BEECODEAI_DB_PATH as string)
+  const sqlite = new Database(join(dir, 'beecodeai-test.db'))
   try {
     return (
       sqlite.prepare('PRAGMA table_info(sessionCheckpoints)').all() as Array<{ name: string }>
@@ -52,7 +52,7 @@ function columns(): string[] {
 }
 
 function appliedHashes(): string[] {
-  const sqlite = new Database(process.env.BEECODEAI_DB_PATH as string)
+  const sqlite = new Database(join(dir, 'beecodeai-test.db'))
   try {
     return (
       sqlite.prepare('SELECT hash FROM __drizzle_migrations ORDER BY id').all() as Array<{
@@ -81,7 +81,7 @@ describe('daemon database migrations', () => {
   })
 
   it('upgrades an existing v1 database without losing rows', async () => {
-    const sqlite = new Database(process.env.BEECODEAI_DB_PATH as string)
+    const sqlite = new Database(join(dir, 'beecodeai-test.db'))
     sqlite.exec(`
       CREATE TABLE __drizzle_migrations (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -114,7 +114,7 @@ describe('daemon database migrations', () => {
   })
 
   it('adopts a database that has the table but no migration rows, twice', async () => {
-    const sqlite = new Database(process.env.BEECODEAI_DB_PATH as string)
+    const sqlite = new Database(join(dir, 'beecodeai-test.db'))
     sqlite.exec(`
       ${V1_DDL};
       ${INDEX_DDL};
@@ -137,7 +137,7 @@ describe('daemon database migrations', () => {
   })
 
   it('refuses a database written by a newer build', async () => {
-    const sqlite = new Database(process.env.BEECODEAI_DB_PATH as string)
+    const sqlite = new Database(join(dir, 'beecodeai-test.db'))
     sqlite.exec(`
       CREATE TABLE __drizzle_migrations (
         id INTEGER PRIMARY KEY AUTOINCREMENT,

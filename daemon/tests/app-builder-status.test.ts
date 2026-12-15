@@ -6,7 +6,7 @@ const originalEnv = { ...process.env }
 describe('GET /api/daemon/status', () => {
   beforeEach(() => {
     process.env.BEECODEAI_ENV = 'dev'
-    process.env.BEECODEAI_DB_PATH = 'data/codebuddy-e2e-status-test.db'
+    process.env.BEECODEAI_DIR = 'data'
   })
 
   afterEach(() => {

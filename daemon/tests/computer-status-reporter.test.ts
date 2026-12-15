@@ -161,3 +161,59 @@ describe('ComputerStatusReporter', () => {
     resolveSend({ status: 'acknowledged', reportSeq: 1 })
   })
 })
+
+describe('ComputerStatusReporter runtime state self-heal', () => {
+  it('ensures runtime state on the 30s heartbeat, not on status changes', async () => {
+    vi.useFakeTimers()
+    const ensureRuntimeState = vi.fn()
+    const send = vi.fn().mockResolvedValue({ status: 'acknowledged', reportSeq: 1 })
+    const reporter = new ComputerStatusReporter({
+      snapshot: () => [],
+      send,
+      sleep: async () => undefined,
+      ensureRuntimeState,
+      heartbeatMs: 30_000,
+    })
+
+    reporter.start()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(send).toHaveBeenCalledTimes(1)
+    // 启动上报不触发自愈：自愈只属于心跳，避免每次状态变化都读运行期文件。
+    expect(ensureRuntimeState).not.toHaveBeenCalled()
+
+    reporter.changed()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(ensureRuntimeState).not.toHaveBeenCalled()
+
+    await vi.advanceTimersByTimeAsync(30_000)
+    expect(ensureRuntimeState).toHaveBeenCalledTimes(1)
+    reporter.stop()
+  })
+
+  it('keeps reporting when runtime state ensure throws', async () => {
+    vi.useFakeTimers()
+    const ensureRuntimeState = vi.fn(() => {
+      throw new Error('disk read-only')
+    })
+    const send = vi.fn(async (report: { reportSeq: number }) => ({
+      status: 'acknowledged' as const,
+      reportSeq: report.reportSeq,
+    }))
+    const reporter = new ComputerStatusReporter({
+      snapshot: () => [],
+      send,
+      sleep: async () => undefined,
+      ensureRuntimeState,
+      heartbeatMs: 30_000,
+    })
+
+    reporter.start()
+    await vi.advanceTimersByTimeAsync(0)
+    await vi.advanceTimersByTimeAsync(30_000)
+    await vi.advanceTimersByTimeAsync(30_000)
+
+    expect(ensureRuntimeState).toHaveBeenCalledTimes(2)
+    expect(send).toHaveBeenCalledTimes(3)
+    reporter.stop()
+  })
+})

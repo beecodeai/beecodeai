@@ -78,7 +78,15 @@ RUNTIME_WORKER_VERIFY_CGROUP_ROOT=/sys/fs/cgroup/system.slice/beecodeai-daemon-v
 
 ## 环境变量
 
-- `BEECODEAI_DB_PATH`：覆盖 DB 路径（默认跟随 `BEECODEAI_ENV`，未设则 dev→`data/`）
+- `BEECODEAI_ENV`：运行时部署代号（默认 `dev`，数据根在仓库 `data/`）。
+- `BEECODEAI_DIR`：显式数据根覆盖，只用于开发与验收；生产由安装器按部署代号派生。
+
+主库路径不再有独立覆盖项，统一由「数据根 + 环境后缀」派生（`src/db/data-paths.ts`）：
+dev → `data/beecodeai-dev.db`；部署代号 → `~/.beecodeai-<代号>/beecodeai-<代号>.db`。
+
+生成迁移用 `bun run db:generate`（内部 `bun --bun drizzle-kit`）；`db:migrate`/`db:push`
+此前在 Node 与 Bun 下都因缺少 SQLite 驱动失败，已删除——启动迁移由 daemon 自己在
+`src/db/database.ts` 应用。
 
 ## 安全
 

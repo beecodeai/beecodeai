@@ -110,6 +110,9 @@ final class DaemonRuntime {
         Map<String, String> env = RuntimeEnvironment.build(root, dataRoot);
         RuntimeEnvironment.applyAgentExecShim(env, root, dataRoot);
         env.put("BEECODEAI_DIR", daemonDir.getAbsolutePath());
+        // 部署代号编译进 APK：接入器的数据目录/库名/环境身份必须与包一致，不能落回默认 dev。
+        // BuildConfig.DEPLOYMENT 由 build.gradle 从 -PbeecodeaiDeployment 写入。
+        env.put("BEECODEAI_ENV", com.beecodeai.app.BuildConfig.DEPLOYMENT);
         // ART 里 process.execPath 是 app_process64；daemon 要 spawn 引擎 CLI 时必须回到 launcher，
         // 这个绝对路径只有监护人进程确知。
         env.put("BEECODEAI_SELF_EXEC", bun.getAbsolutePath());

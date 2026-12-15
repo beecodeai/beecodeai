@@ -91,7 +91,9 @@ export function createRouter(options: RouterSetupOptions = {}): Router {
   })
   router.register(Methods.skill.list, handleSkillList)
   router.register(Methods.skill.read, handleSkillRead)
-  if (getEnv() === 'acceptance' && options.acceptanceOperations) {
+  // 故障注入只给桌面验收目标：Android 接入器的 ENV 现在来自 APK 的 deployment，
+  // 若 APK 代号是 acceptance，不能让宿主凭空多出终止 Worker / 退出接入器的能力。
+  if (getEnv() === 'acceptance' && process.platform !== 'android' && options.acceptanceOperations) {
     const acceptance = createAcceptanceHandlers(options.acceptanceOperations)
     router.register(Methods.acceptance.terminateWorker, acceptance.terminateWorker)
     router.register(Methods.acceptance.terminateSelf, acceptance.terminateSelf)

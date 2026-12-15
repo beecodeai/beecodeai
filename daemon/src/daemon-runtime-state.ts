@@ -83,3 +83,41 @@ export function clearDaemonRuntimeState(path: string, instanceId: string): void 
     // best-effort：停机清理失败不影响停机结果。
   }
 }
+
+/** 进程是否存活：`kill(pid, 0)` 成功即视为存活（无权限也说明进程存在）。 */
+export function defaultProcessAlive(pid: number): boolean {
+  try {
+    process.kill(pid, 0)
+    return true
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code !== 'ESRCH'
+  }
+}
+
+/**
+ * 是否应该重写运行期发布文件（自愈判据）。纯函数，便于单测。
+ *
+ * 归属 = instanceId + 存活 pid：
+ * - 文件缺失/损坏 → 重写；
+ * - 同实例但 port/pid/buildId 任一不同（同实例端口错误）→ 重写；
+ * - 不同实例且对方 pid 仍存活 → 让出，不抢另一个活实例的文件；
+ * - 不同实例但对方 pid 已退出 → 视为残留，重写。
+ */
+export function shouldPublishDaemonRuntimeState(input: {
+  current: DaemonRuntimeState | null
+  own: DaemonRuntimeState
+  isProcessAlive?: (pid: number) => boolean
+}): boolean {
+  const { current, own } = input
+  if (current === null) return true
+  if (current.instanceId === own.instanceId) {
+    return (
+      current.port !== own.port ||
+      current.pid !== own.pid ||
+      current.buildId !== own.buildId ||
+      current.startedAt !== own.startedAt
+    )
+  }
+  const isProcessAlive = input.isProcessAlive ?? defaultProcessAlive
+  return current.pid <= 0 || !isProcessAlive(current.pid)
+}
