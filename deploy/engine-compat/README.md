@@ -177,6 +177,8 @@ set -a && . <PG env 文件路径> && set +a
 - 来源：引擎自带的升级指南、GitHub Releases / CHANGELOG、官方公告。报告里附地址。
   - **DSH 把升级指南打包在安装产物里**：`<隔离 HOME>/.local/lib/node_modules/@deepseek-ai/dsh/docs/upgrade-guide/`。
     先读 `README.md` 的索引，再读涉及接入面的条目——它比 Release Notes 更准确。
+    索引里 `v<T>` 一节讲的是「从 vT 升到**下一版**」，vT 是升级前的版本：升级到 0.3.0-rc.2
+    要读 `v0.3.0-rc.1` 那一节，不要读 `v0.3.0-rc.2`（那是 rc.2 升下一版的说明）。
 - 每个新版本一行风险表：
 
   | 版本 | 变更 | 是否触及接入面 | 核实方式 | 结论/证据 |
