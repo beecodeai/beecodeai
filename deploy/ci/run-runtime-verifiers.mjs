@@ -423,6 +423,32 @@ function spawnWithTimeout(command, args, timeoutMs, env) {
   })
 }
 
+/**
+ * 产品解析引擎二进制用的 PATH（`bash -lic` 捕获的登录环境 + 产品 bin 目录前置）。
+ *
+ * 不能在这里自己拼：CI 与 daemon 必须是同一份，否则矩阵验的是「runner 碰巧有没有」而不是
+ * 「daemon 能不能看到」。实现归 daemon（`scripts/print-runtime-path.ts`，bun 跑），这里只调 CLI。
+ */
+export async function resolveRuntimePath({ bunPath, env = process.env } = {}) {
+  const executable =
+    bunPath ?? env.BUN_PATH ?? execFileSync('sh', ['-c', 'command -v bun'], { encoding: 'utf8' }).trim()
+  const cli = join(DAEMON_DIR, 'scripts', 'print-runtime-path.ts')
+  const result = await spawnWithTimeout(executable, [cli, DAEMON_DIR], 30_000, env)
+  // 登录 shell 的噪音走 stderr，而 spawnWithTimeout 合并了两路输出：取最后一条能解析的 JSON。
+  const lines = result.output.split('\n').map((line) => line.trim()).filter(Boolean)
+  for (let index = lines.length - 1; index >= 0; index -= 1) {
+    const line = lines[index]
+    if (!line.startsWith('{')) continue
+    try {
+      const parsed = JSON.parse(line)
+      if (typeof parsed.path === 'string' && parsed.path.length > 0) return parsed.path
+    } catch {
+      // 不是 JSON 行，继续往前找
+    }
+  }
+  throw new Error(`解析登录环境 PATH 失败（${executable} ${cli}，exit ${result.exitCode}）: ${result.output.trim()}`)
+}
+
 async function main() {
   const options = parseArgs(process.argv.slice(2))
   if (options.list) {
@@ -430,17 +456,20 @@ async function main() {
     return
   }
   if (options.doctor) {
-    // 矩阵依赖 runner 用户 PATH 里的 Runtime 二进制；换 runner / 升级后先跑这个看版本。
+    // 矩阵依赖产品同一条登录环境解析出的 Runtime；换 runner / 升级后先跑这个看版本。
+    const runtimePath = await resolveRuntimePath()
+    console.log(`login PATH: ${runtimePath}`)
+    const doctorEnv = { ...process.env, PATH: runtimePath }
     let missing = 0
     for (const [runtime, binary] of Object.entries(RUNTIME_BINARIES)) {
-      const found = await spawnWithTimeout('sh', ['-c', `command -v ${binary}`], 20_000, process.env)
+      const found = await spawnWithTimeout('sh', ['-c', `command -v ${binary}`], 20_000, doctorEnv)
       if (found.exitCode !== 0) {
         missing += 1
         console.error(`MISSING ${runtime}: ${binary}`)
         continue
       }
-      const version = await spawnWithTimeout('sh', ['-c', `${binary} --version 2>/dev/null | head -1`], 20_000, process.env)
-      console.log(`${runtime} (${binary}): ${version.output.trim() || 'unknown version'}`)
+      const version = await spawnWithTimeout('sh', ['-c', `${binary} --version 2>/dev/null | head -1`], 20_000, doctorEnv)
+      console.log(`${runtime} (${binary}): ${found.output.trim()} · ${version.output.trim() || 'unknown version'}`)
     }
     if (missing > 0) process.exitCode = 1
     return
@@ -454,7 +483,10 @@ async function main() {
 
   // systemd 的 ExecStart 只接受绝对路径；bun 在 CI 主机上走 mise shim。
   const bunPath = process.env.BUN_PATH ?? execFileSync('sh', ['-c', 'command -v bun'], { encoding: 'utf8' }).trim()
-  const baseEnv = { ...process.env, BUN_PATH: bunPath }
+  // preflight 与验证器子进程都用产品同一条登录环境 PATH：不能用 workflow 的原始 PATH
+  // （非交互 shell 看不到 ~/.kimi-code/bin、~/.mimocode/bin 这类厂商目录）。
+  const runtimePath = await resolveRuntimePath({ bunPath })
+  const baseEnv = { ...process.env, BUN_PATH: bunPath, PATH: runtimePath }
   const verifiers = selectVerifiers(options.only)
   for (const entry of KNOWN_FAILING) {
     if (options.only && !options.only.includes(entry.id)) continue

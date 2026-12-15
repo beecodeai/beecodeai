@@ -93,12 +93,18 @@ APK 构建入口会跑 NewApi 门禁。qa 是 debug 包、不引入签名密钥�
 
 ## 夜间 Runtime / 模型矩阵的前置
 
-夜间 `full-gate` 的矩阵跑 9 个 Runtime 的真实二进制，runner 的 PATH 里必须能找到（矩阵启动前
-`command -v` + `--version` 校验，缺了该条直接判失败、退出 2）。多数引擎由 npm 全局装到 `~/.local/bin`
-（已在 runner PATH 里）；mimo、kimi 的厂商安装器把二进制放进自己的目录（`~/.mimocode/bin`、
-`~/.kimi-code/bin`）并只改 `.bashrc`——CI 是非交互 shell、不读 `.bashrc`，所以 workflow 装完会把它们
-链接到 `~/.local/bin`。安装命令与产品 `engine-install-catalog` 一致：
-`curl -fsSL https://mimo.xiaomi.com/install | bash`、`curl -fsSL https://code.kimi.com/kimi-code/install.sh | bash`。
+夜间 `full-gate` 的矩阵跑 9 个 Runtime 的真实二进制，**不使用 workflow 的原始 PATH**：矩阵先调
+`bun daemon/scripts/print-runtime-path.ts` 取产品解析引擎用的那份登录环境 PATH（`getLoginEnvironment`：
+`bash -lic` 捕获交互登录环境，再由 `mergeProductPath` 把 `~/.local/bin` 前置），preflight、验证器子进程与
+`--doctor` 都用这一份。所以厂商安装器把二进制放进自己的目录（`~/.kimi-code/bin`、`~/.mimocode/bin`、
+`~/.opencode/bin`…）也能被看到，不需要往 `~/.local/bin` 做链接，也不用为每个新引擎改 CI。
+
+安装步骤按 `deploy/provision/lib/engine-install.generated.sh`（由
+`daemon/src/runtime/engine-install-catalog.js` 生成，`--check` 有测试守着）装缺的引擎；「缺不缺」同样用那份
+登录 PATH 判断——workflow 是非交互 shell，直接 `command -v` 会把已装的厂商目录引擎误判成缺失。
+
+装完/升级后登录环境会重新采集（`createLoginEnvironmentFingerprint` 把 `.bashrc` 的 mtime 算进指纹）。
+现场核对：`node deploy/ci/run-runtime-verifiers.mjs --doctor` 打印登录 PATH 与每个引擎命中的绝对路径。
 
 ## 排障
 
