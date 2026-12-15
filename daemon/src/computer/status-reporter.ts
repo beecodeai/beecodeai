@@ -11,6 +11,11 @@ export interface ComputerStatusReporterOptions {
   snapshot(): ComputerStatusSnapshot['sessions']
   send(report: ComputerStatusSnapshot): Promise<{ status: 'acknowledged'; reportSeq: number }>
   sleep(ms: number): Promise<void>
+  /**
+   * 每个上报周期开始前自愈本机运行期发布文件（`daemon.runtime.json`）。
+   * 失败只记 warning，不阻断上报。
+   */
+  ensureRuntimeState?(): void
   onAcknowledged?(sessions: ComputerStatusSnapshot['sessions']): void | Promise<void>
   onSuperseded?(): void | Promise<void>
   onDeleted?(): void | Promise<void>
@@ -78,6 +83,14 @@ export class ComputerStatusReporter {
   private async run(): Promise<void> {
     while (this.active && this.dirty) {
       this.dirty = false
+      // 复用 30 秒心跳自愈运行期状态文件，不新增定时器；失败不阻断上报。
+      if (this.options.ensureRuntimeState) {
+        try {
+          this.options.ensureRuntimeState()
+        } catch (error) {
+          console.warn('[status-report] runtime state ensure failed:', error)
+        }
+      }
       const report = {
         reportSeq: ++this.reportSeq,
         sessions: this.options.snapshot(),

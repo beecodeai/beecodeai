@@ -120,7 +120,13 @@ import { ComputerControlPlane as ComputerControl } from './computer/control-plan
 import { RuntimeStopCoordinator } from './computer/runtime-stop-coordinator'
 import { ComputerStatusReporter } from './computer/status-reporter'
 import { scheduleAbnormalExit } from './daemon-process'
-import { clearDaemonRuntimeState, writeDaemonRuntimeState } from './daemon-runtime-state'
+import {
+  clearDaemonRuntimeState,
+  type DaemonRuntimeState,
+  readDaemonRuntimeState,
+  shouldPublishDaemonRuntimeState,
+  writeDaemonRuntimeState,
+} from './daemon-runtime-state'
 import { closeDatabase, getDatabase } from './db/database'
 import { getBeecodeaiDir } from './env-config'
 import {
@@ -191,6 +197,8 @@ export class Daemon {
   constructor(config?: Partial<DaemonConfig>) {
     const resolved = { ...DEFAULT_CONFIG, ...config }
     const instanceId = randomUUID()
+    // 本进程发布过的运行期事实：自愈时原样重写，保证 startedAt 稳定。
+    let publishedRuntimeState: DaemonRuntimeState | null = null
     const runtimeHost = new RuntimeHost(resolved.idleTimeoutMs)
     // 观测是旁路：网关惰性启动（首个自配 Provider 会话）；没有任何自配 Provider
     // 会话时零足迹。这里只注册 service，不建库、不监听。
@@ -277,6 +285,16 @@ export class Daemon {
           .sessions.map(({ sessionId, lastStatus }) => ({ sessionId, lastStatus })),
       send: ({ reportSeq, sessions }) => serverClient().heartbeat(instanceId, reportSeq, sessions),
       sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+      // 运行期发布文件被外部删除/覆盖/端口错误时，在下一个上报周期自愈；
+      // 不抢另一个活实例的文件，写失败只记 warning、不阻断上报。
+      ensureRuntimeState: () => {
+        const path = resolved.runtimeStatePath
+        const own = publishedRuntimeState
+        if (!path || !own) return
+        const current = readDaemonRuntimeState(path)
+        if (!shouldPublishDaemonRuntimeState({ current, own })) return
+        writeDaemonRuntimeState(path, own)
+      },
       onAcknowledged: (sessions) => {
         for (const session of sessions) {
           if (session.lastStatus === 'ended' || session.lastStatus === 'failed')
@@ -394,13 +412,14 @@ export class Daemon {
         listenerReady: (port) => {
           resolved.onListenerReady?.(port)
           if (resolved.runtimeStatePath) {
-            writeDaemonRuntimeState(resolved.runtimeStatePath, {
+            publishedRuntimeState = {
               port,
               instanceId,
               pid: process.pid,
               buildId: buildId ?? '',
               startedAt: Date.now(),
-            })
+            }
+            writeDaemonRuntimeState(resolved.runtimeStatePath, publishedRuntimeState)
           }
           computerControl.listenerReady(port)
         },

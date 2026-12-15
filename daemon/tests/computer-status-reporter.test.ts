@@ -161,3 +161,26 @@ describe('ComputerStatusReporter', () => {
     resolveSend({ status: 'acknowledged', reportSeq: 1 })
   })
 })
+
+describe('ComputerStatusReporter runtime state self-heal', () => {
+  it('ensures runtime state before every report and keeps reporting when it throws', async () => {
+    const ensureRuntimeState = vi
+      .fn()
+      .mockImplementationOnce(() => {
+        throw new Error('disk read-only')
+      })
+      .mockImplementation(() => undefined)
+    const send = vi.fn().mockResolvedValue({ status: 'acknowledged', reportSeq: 1 })
+    const reporter = new ComputerStatusReporter({
+      snapshot: () => [],
+      send,
+      sleep: async () => undefined,
+      ensureRuntimeState,
+    })
+
+    reporter.start()
+    await vi.waitFor(() => expect(send).toHaveBeenCalledTimes(1))
+
+    expect(ensureRuntimeState).toHaveBeenCalledTimes(1)
+  })
+})

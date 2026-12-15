@@ -4,18 +4,16 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-const originalDbPath = process.env.BEECODEAI_DB_PATH
+const originalDir = process.env.BEECODEAI_DIR
 const originalEnv = process.env.BEECODEAI_ENV
 let dir: string
-let dbPath: string
 let database: typeof import('../../src/db/database.js')
 let checkpoints: typeof import('../../src/db/session-checkpoints.js')
 
 beforeEach(async () => {
   dir = await mkdtemp(join(tmpdir(), 'session-checkpoints-'))
-  dbPath = join(dir, 'daemon.db')
   process.env.BEECODEAI_ENV = 'test'
-  process.env.BEECODEAI_DB_PATH = dbPath
+  process.env.BEECODEAI_DIR = dir
   vi.resetModules()
   database = await import('../../src/db/database.js')
   checkpoints = await import('../../src/db/session-checkpoints.js')
@@ -23,8 +21,8 @@ beforeEach(async () => {
 
 afterEach(async () => {
   database.closeDatabase()
-  if (originalDbPath === undefined) delete process.env.BEECODEAI_DB_PATH
-  else process.env.BEECODEAI_DB_PATH = originalDbPath
+  if (originalDir === undefined) delete process.env.BEECODEAI_DIR
+  else process.env.BEECODEAI_DIR = originalDir
   if (originalEnv === undefined) delete process.env.BEECODEAI_ENV
   else process.env.BEECODEAI_ENV = originalEnv
   await rm(dir, { recursive: true, force: true })

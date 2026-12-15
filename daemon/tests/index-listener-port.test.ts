@@ -1,3 +1,6 @@
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const mocks = vi.hoisted(() => ({
@@ -38,7 +41,12 @@ async function importEntry(
 }
 
 describe('daemon direct-entry listener port contract', () => {
+  let dataDir: string
+
   beforeEach(() => {
+    // 直接入口会走启动写入守卫：用隔离数据目录，避免开发构建命中部署路径。
+    dataDir = mkdtempSync(join(tmpdir(), 'daemon-index-port-'))
+    vi.stubEnv('BEECODEAI_DIR', dataDir)
     mocks.daemonOptions.mockClear()
     mocks.runDaemonProcess.mockClear()
   })
@@ -46,6 +54,7 @@ describe('daemon direct-entry listener port contract', () => {
   afterEach(() => {
     vi.unstubAllEnvs()
     process.stdout.write = originalStdoutWrite
+    rmSync(dataDir, { recursive: true, force: true })
   })
 
   it('lets PORT select the listener port for every deployment', async () => {

@@ -8,6 +8,7 @@ import {
   daemonRuntimeStatePath,
   parseDaemonRuntimeState,
   readDaemonRuntimeState,
+  shouldPublishDaemonRuntimeState,
   writeDaemonRuntimeState,
 } from '../src/daemon-runtime-state'
 
@@ -141,5 +142,57 @@ describe('probeDaemonStatus', () => {
       fetchImpl: async () => new Response('x', { status: 503 }),
     })
     expect(failed).toBeNull()
+  })
+})
+
+describe('runtime state self-heal', () => {
+  const own = {
+    port: 40123,
+    instanceId: 'inst-current',
+    pid: 100,
+    buildId: '20261215000000-aaaaaaaaaaaa',
+    startedAt: 1,
+  }
+
+  it('文件缺失或损坏时重写', () => {
+    expect(
+      shouldPublishDaemonRuntimeState({ current: null, own, isProcessAlive: () => true }),
+    ).toBe(true)
+  })
+
+  it('同实例但端口错误时重写', () => {
+    expect(
+      shouldPublishDaemonRuntimeState({
+        current: { ...own, port: 1 },
+        own,
+        isProcessAlive: () => true,
+      }),
+    ).toBe(true)
+  })
+
+  it('同实例且事实一致时不写', () => {
+    expect(
+      shouldPublishDaemonRuntimeState({ current: { ...own }, own, isProcessAlive: () => true }),
+    ).toBe(false)
+  })
+
+  it('不同实例且对方仍存活时让出，不抢文件', () => {
+    expect(
+      shouldPublishDaemonRuntimeState({
+        current: { ...own, instanceId: 'inst-other', pid: 200 },
+        own,
+        isProcessAlive: (pid) => pid === 200,
+      }),
+    ).toBe(false)
+  })
+
+  it('不同实例但对方已退出时视为残留，重写', () => {
+    expect(
+      shouldPublishDaemonRuntimeState({
+        current: { ...own, instanceId: 'inst-other', pid: 200 },
+        own,
+        isProcessAlive: () => false,
+      }),
+    ).toBe(true)
   })
 })
