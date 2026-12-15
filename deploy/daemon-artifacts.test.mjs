@@ -8,7 +8,7 @@ import { ARTIFACT_FILE_NAME_PATTERN, packageDaemonArtifacts } from "./daemon-art
 
 const BUILD_ID = "20261029095459-633d43f512f1";
 
-test("清单按下载名和存储对象名分别登记，并能逐件还原", () => {
+test("清单按下载名和存储对象名分别登记，并能逐件还原", async () => {
 	const root = join("tmp", "daemon-artifacts");
 	const rawDir = join(root, "raw");
 	const feedDir = join(root, "feed");
@@ -23,14 +23,14 @@ test("清单按下载名和存储对象名分别登记，并能逐件还原", ()
 	writeFileSync(join(feedDir, "releases.windows.json"), JSON.stringify({ FileName: nupkgName }));
 
 	const outputDir = join(root, "server-artifacts", BUILD_ID);
-	const files = packageDaemonArtifacts({
+	const files = (await packageDaemonArtifacts({
 		buildId: BUILD_ID,
 		gitSha: "633d43f512f1",
 		rawDir,
 		outputDir,
 		targets: ["windows-x64"],
 		windowsDesktop: { setupPath, feedDir },
-	}).files;
+	})).files;
 
 	assert.deepEqual(files.map((entry) => entry.file), [
 		"beecodeai-windows-x64.exe",

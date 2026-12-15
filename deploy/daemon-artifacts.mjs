@@ -1,4 +1,5 @@
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
+import { cpus } from "node:os";
 import { createHash } from "node:crypto";
 import {
 	chmodSync,
@@ -83,9 +84,22 @@ function stored(sourcePath, storedPath) {
  * 未压缩的二进制：高等级 zstd，服务和镜像读的时候解压。
  * 存储名由清单下载名派生，不能用源 basename——四个桌面程序的源文件都叫 beecodeai-desktop。
  */
-function storeZstd(sourcePath, outputDir, storedFileName) {
+function runAsync(command, args) {
+	return new Promise((resolve, reject) => {
+		const child = spawn(command, args, { stdio: "inherit" });
+		child.on("error", reject);
+		child.on("close", (code) =>
+			code === 0 ? resolve() : reject(new Error(command + " exited " + code)),
+		);
+	});
+}
+
+/** 同时跑多少个压缩线程：单路 -22 峰值约 800 MB，按 4 路封顶。 */
+export const COMPRESS_CONCURRENCY = Math.min(cpus().length, 4);
+
+async function storeZstd(sourcePath, outputDir, storedFileName) {
 	const storedPath = join(outputDir, storedFileName);
-	execFileSync("zstd", [...ZSTD_ARGS, "-f", "-o", storedPath, sourcePath], { stdio: "inherit" });
+	await runAsync("zstd", [...ZSTD_ARGS, "-f", "-o", storedPath, sourcePath]);
 	// 构建时对实际产物做还原校验：解压回来必须和打包前逐字节一致。
 	// 输出重定向到文件而不是收集到内存：execFileSync 默认 1 MiB 缓冲，上百 MB 会 ENOBUFS。
 	const restoredPath = storedPath + ".verify";
@@ -109,12 +123,12 @@ function storeZstd(sourcePath, outputDir, storedFileName) {
  * Windows 安装程序对外全程是 ZIP：构建产物、CDN、下载地址同名。
  * ZIP 里的条目名必须是安装脚本预期的 EXE 名，不跟构建机的源 basename 走。
  */
-function storeZip(sourcePath, outputDir, storedFileName, entryName) {
+async function storeZip(sourcePath, outputDir, storedFileName, entryName) {
 	const storedPath = join(outputDir, storedFileName);
 	const staged = join(outputDir, entryName);
 	copyFileSync(sourcePath, staged);
 	try {
-		execFileSync("zip", ["-9", "-q", "-j", storedPath, staged], { stdio: "inherit" });
+		await runAsync("zip", ["-9", "-q", "-j", storedPath, staged]);
 		// ZIP 的清单哈希对应 ZIP 本身；这里再解出 EXE 对照打包前原件。
 		const extractedPath = storedPath + ".verify";
 		const extractedFd = openSync(extractedPath, "w");
@@ -167,7 +181,7 @@ function fileEntry(file, storedArtifact, kind, fields = {}) {
  * 每个制品都登记 file（下载名）和 storedFile（盘上对象名）：接入器与桌面程序存 .zst，
  * Windows 安装程序存 .zip，nupkg 和两个 APK 已经是压缩容器，原样存。
  */
-export function packageDaemonArtifacts({
+export async function packageDaemonArtifacts({
 	buildId,
 	gitSha,
 	rawDir,
@@ -180,13 +194,13 @@ export function packageDaemonArtifacts({
 }) {
 	rmSync(outputDir, { recursive: true, force: true });
 	mkdirSync(outputDir, { recursive: true });
-	const files = [];
-	const byName = new Map();
-	const add = (entry) => {
-		if (byName.has(entry.file))
-			throw new Error("Duplicate artifact file: " + entry.file);
-		byName.set(entry.file, entry);
-		files.push(entry);
+	/**
+	 * 先收集所有制品计划，再按固定并发数一起压。
+	 * 逐文件串行时单个 100 MB 文件的并行度有限，CPU 用不满；多文件并发才能吃满核。
+	 */
+	const plans = [];
+	const plan = (file, kind, fields, sourcePath, storedFileName, mode) => {
+		plans.push({ file, kind, fields, sourcePath, storedFileName, mode });
 	};
 
 	for (const target of targets) {
@@ -195,50 +209,46 @@ export function packageDaemonArtifacts({
 			"beecodeai-" + definition.raw + (definition.platform === "windows" ? ".exe" : "");
 		const rawBinary = join(rawDir, rawName);
 		if (!existsSync(rawBinary)) throw new Error("Missing daemon binary: " + rawBinary);
-
 		const daemonFile = daemonFileName(target);
-		const daemonStored = storeZstd(rawBinary, outputDir, daemonFile + ".zst");
-		add(
-			fileEntry(daemonFile, daemonStored, "daemon", {
-				platform: definition.platform,
-				arch: definition.architecture,
-				format: "raw",
-			}),
+		plan(
+			daemonFile,
+			"daemon",
+			{ platform: definition.platform, arch: definition.architecture, format: "raw" },
+			rawBinary,
+			daemonFile + ".zst",
+			"zst",
 		);
-
 		if (definition.platform === "linux" || definition.platform === "macos") {
 			const desktop = desktopByTarget?.[target];
 			if (!desktop?.binaryPath)
 				throw new Error("Missing desktop binary for " + target);
 			const name = desktopFileName(target);
-			const desktopStored = storeZstd(desktop.binaryPath, outputDir, name + ".zst");
-			add(
-				fileEntry(name, desktopStored, "desktop", {
-					platform: definition.platform,
-					arch: definition.architecture,
-					format: "raw",
-				}),
+			plan(
+				name,
+				"desktop",
+				{ platform: definition.platform, arch: definition.architecture, format: "raw" },
+				desktop.binaryPath,
+				name + ".zst",
+				"zst",
 			);
 		}
 	}
 
 	const windowsTarget = targets.includes("windows-x64");
 	if (windowsTarget && windowsDesktop) {
-		// file 与 storedFile 都是 .zip：下载名和盘上对象同名，sha256/size 也对应 ZIP。
 		const setupName = "beecodeai-setup-windows-x64.zip";
-		const setupStored = storeZip(
-			windowsDesktop.setupPath,
-			outputDir,
-			setupName.replace(/\.exe$/i, ".zip"),
-			setupName.replace(/\.zip$/i, ".exe"),
-		);
-		add(
-			fileEntry(setupName, setupStored, "setup", {
+		plan(
+			setupName,
+			"setup",
+			{
 				platform: "windows",
 				arch: "x64",
 				format: "zip",
 				displayName: "艺爪编程安装程序-" + buildId + ".zip",
-			}),
+			},
+			windowsDesktop.setupPath,
+			setupName,
+			"zip",
 		);
 
 		const feedDir = windowsDesktop.feedDir;
@@ -255,41 +265,73 @@ export function packageDaemonArtifacts({
 		if (!nupkgName.includes(buildId))
 			throw new Error("Windows update package must include buildId: " + nupkgName);
 
-		const feedStored = storeRaw(feedSource, outputDir);
-		add(
-			fileEntry(feedName, feedStored, "feed", {
-				platform: "windows",
-				arch: "x64",
-				format: "json",
-				channel: "windows",
-			}),
+		plan(
+			feedName,
+			"feed",
+			{ platform: "windows", arch: "x64", format: "json", channel: "windows" },
+			feedSource,
+			feedName,
+			"raw",
 		);
-
 		const nupkgSource = join(feedDir, nupkgName);
 		if (!existsSync(nupkgSource))
 			throw new Error("Windows update package is missing: " + nupkgSource);
-		const nupkgStored = storeRaw(nupkgSource, outputDir);
-		add(
-			fileEntry(nupkgName, nupkgStored, "update", {
-				platform: "windows",
-				arch: "x64",
-				format: "nupkg",
-				channel: "windows",
-			}),
+		plan(
+			nupkgName,
+			"update",
+			{ platform: "windows", arch: "x64", format: "nupkg", channel: "windows" },
+			nupkgSource,
+			nupkgName,
+			"raw",
 		);
 	}
 
 	if (appPath) {
-		const appName = "beecodeai-app-android.apk";
-		const appStored = storeRaw(appPath, outputDir);
-		add(
-			fileEntry(appName, appStored, "app", {
+		plan(
+			"beecodeai-app-android.apk",
+			"app",
+			{
 				platform: "android",
 				arch: "universal",
 				format: "apk",
 				displayName: "艺爪编程-正式版-" + buildId + ".apk",
-			}),
+			},
+			appPath,
+			"beecodeai-app-android.apk",
+			"raw",
 		);
+	}
+
+	// 固定并发跑压缩；结果按计划顺序组装，metadata 顺序稳定。
+	const storedByFile = new Map();
+	let cursor = 0;
+	const worker = async () => {
+		while (cursor < plans.length) {
+			const item = plans[cursor++];
+			const storedArtifact =
+				item.mode === "zst"
+					? await storeZstd(item.sourcePath, outputDir, item.storedFileName)
+					: item.mode === "zip"
+						? await storeZip(
+								item.sourcePath,
+								outputDir,
+								item.storedFileName,
+								item.storedFileName.replace(/\.zip$/i, ".exe"),
+							)
+						: storeRaw(item.sourcePath, outputDir);
+			storedByFile.set(item.file, storedArtifact);
+		}
+	};
+	await Promise.all(
+		Array.from({ length: Math.min(COMPRESS_CONCURRENCY, plans.length) }, () => worker()),
+	);
+
+	const files = [];
+	const byName = new Set();
+	for (const item of plans) {
+		if (byName.has(item.file)) throw new Error("Duplicate artifact file: " + item.file);
+		byName.add(item.file);
+		files.push(fileEntry(item.file, storedByFile.get(item.file), item.kind, item.fields));
 	}
 
 	const metadata = {
