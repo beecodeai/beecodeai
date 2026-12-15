@@ -46,9 +46,10 @@
 `worker-gate-concurrency`（24 并发 × 3 进程 cgroup 断言）、goose loopback 的 shell-read/write、
 DSH 三种模型协议（`pi-worker-bootstrap` 已在 `--nightly` 阶段跑，矩阵不再重复）。每条验证器跑在独立的 delegated systemd unit 里，cgroup root
 指向 unit 自身（普通进程里指自建 root 会 EACCES）；本地复跑先
-`set -a; . ~/.beecodeai-ci/acceptance.env; set +a`，再执行该脚本（`--only <id>` 单跑，`--list` 列出 id）。
+`set -a; . ~/.beecodeai-ci/acceptance.env; set +a`，再执行该脚本（`--only <id>` 单跑，`--list` 列出 id，`--doctor` 打印各 Runtime 版本）。每条验证器启动前会
+校验对应 Runtime 二进制存在并打印版本，缺失直接判失败。
 
-已知失败、暂不进矩阵的两条（原因写在脚本 `KNOWN_FAILING`，修好后删掉即回到矩阵）：
+已知失败、暂不进矩阵的三条（原因写在脚本 `KNOWN_FAILING` / 下方，修好后删掉即回到矩阵）：
 
 - `verify:mimocode-worker-sigkill`：running 阶段 SIGKILL 后 10s 内 session cgroup 仍有进程，待定位产品泄漏还是等待过短。
 - `verify:pi-worker-resume`：resume 后第二次提问 404，待确认 resume 是否丢 provider 配置。
