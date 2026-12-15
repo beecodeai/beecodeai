@@ -39,6 +39,18 @@
 | `verify-claude-result.ts` | Claude SDK result 格式实测（normal/interrupt/badkey/badmodel），验证中断 vs API 错误的 subtype/terminal_reason/errors |
 | `verify-deepseekharness-latest.ts` | 装 catalog 的 DSH 默认 spec 到临时 prefix，用 mock provider 断言规则真的到达模型请求（升级兼容性闸）|
 
+### 夜间 Runtime / 模型验证器矩阵
+
+夜间 job 跑 `deploy/ci/run-runtime-verifiers.mjs`：7 个 Runtime 的 `*-worker-sigkill`
+（pi/claude/codex/codebuddy/opencode/qwencode/goose）、`pi-worker-bootstrap`、goose loopback 的
+shell-read/write、DSH 三种模型协议。每条验证器跑在独立的 delegated systemd unit 里，cgroup root
+指向 unit 自身（普通进程里指自建 root 会 EACCES）；本地复跑先
+`set -a; . ~/.beecodeai-ci/acceptance.env; set +a`，再执行该脚本（`--only <id>` 单跑，`--list` 列出 id）。
+
+已知失败、暂不进矩阵的两条（原因写在脚本 `KNOWN_FAILING`，修好后删掉即回到矩阵）：
+
+- `verify:mimocode-worker-sigkill`：running 阶段 SIGKILL 后 10s 内 session cgroup 仍有进程，待定位产品泄漏还是等待过短。
+- `verify:pi-worker-resume`：resume 后第二次提问 404，待确认 resume 是否丢 provider 配置。
 ### 手工诊断脚本（非门禁）
 
 以下脚本不进 `package.json`，需手工运行，用于部署后环境验收或链路诊断：

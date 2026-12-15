@@ -86,6 +86,18 @@ jobs:
           # 本地 npm run check 与 PR 门禁的 3 分钟预算都不受影响。
           node deploy/test-metrics.mjs run --nightly
 
+      # 真实 Runtime / 模型验证器要往 session cgroup 写 cgroup.procs 并做 SIGKILL 清理断言，
+      # 普通进程里指自建 cgroup root 会 EACCES；脚本用 delegated systemd unit 起每条验证器，
+      # 与生产 daemon 的 Delegate + DelegateSubgroup 形态一致。
+      - name: 真实 Runtime / 模型验证器矩阵
+        if: always()
+        run: |
+          test -r "$HOME/.beecodeai-ci/acceptance.env" || { echo "FAIL: 缺少验收凭据 $HOME/.beecodeai-ci/acceptance.env"; exit 1; }
+          set -a
+          . "$HOME/.beecodeai-ci/acceptance.env"
+          set +a
+          node deploy/ci/run-runtime-verifiers.mjs
+
       - name: 死代码门禁（knip）
         if: always()
         run: node deploy/quality/run-quality-gate.mjs --repo . --report-only-death --baseline deploy/quality/baseline.json

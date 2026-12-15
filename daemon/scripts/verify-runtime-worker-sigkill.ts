@@ -154,7 +154,9 @@ const providerEnv = Object.fromEntries(
   Object.entries(process.env).filter(
     ([key, value]) =>
       value !== undefined &&
-      (key.startsWith('OPENAI_') || key.startsWith('ANTHROPIC_') || key.startsWith('DEEPSEEK_')),
+      (key.startsWith('OPENAI_') || key.startsWith('ANTHROPIC_') || key.startsWith('DEEPSEEK_')) &&
+      // Claude 适配器明确拒绝 OpenAI 兼容配置；验收环境同时带两套变量时按 Runtime 取用。
+      !(runtimeType === 'claude' && key.startsWith('OPENAI_')),
   ),
 ) as Record<string, string>
 if (runtimeType === 'opencode' || runtimeType === 'mimocode') {
@@ -180,6 +182,7 @@ const [
   { SessionMessageReader },
   { SessionRegistry },
   { safeSessionId },
+  { sessionStorePath },
 ] = await Promise.all([
   import('../src/resources/resource-guard'),
   import('../src/runtime/worker/runtime-worker-factory'),
@@ -187,6 +190,7 @@ const [
   import('../src/session/message-store/sqlite-store'),
   import('../src/session/registry'),
   import('../src/resources/utils'),
+  import('../src/services/task-paths'),
 ])
 
 /** 每个 sessionId 的 worker port（callback server 收到 /ready 时填入） */
@@ -457,13 +461,8 @@ async function scenarioStartSigkill(): Promise<void> {
   registry.registerPlaceholder(sessionId, { taskId, agentId: 1, runtimeType })
   registry.attachTurnQueue(sessionId)
 
-  const messageStorePath = join(
-    tempRoot,
-    'tasks',
-    String(taskId),
-    'sessions',
-    `${sessionId}.sqlite`,
-  )
+  // 与 worker 同一路径契约（session-stores/<taskId>/<sessionId>.sqlite），不手拼目录。
+  const messageStorePath = sessionStorePath(taskId, sessionId)
 
   try {
     // 不 await factory — 保持 Runtime startup 进行中
