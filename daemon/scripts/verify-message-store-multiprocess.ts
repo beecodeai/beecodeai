@@ -7,6 +7,7 @@
 import { Database } from 'bun:sqlite'
 import { spawn, spawnSync } from 'node:child_process'
 import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createInterface } from 'node:readline'
 import {
@@ -90,7 +91,7 @@ if (role === 'writer') {
   send({ type: 'transaction-open' })
   setInterval(() => undefined, 1_000)
 } else if (!role) {
-  const dir = mkdtempSync(join(process.cwd(), 'tmp/message-store-multiprocess-'))
+  const dir = mkdtempSync(join(tmpdir(), 'message-store-multiprocess-'))
   const path = join(dir, 'messages.sqlite')
   const script = process.argv[1]!
   const start = (childRole: string, childCount = count) =>

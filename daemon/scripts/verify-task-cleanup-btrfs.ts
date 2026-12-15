@@ -129,11 +129,17 @@ async function verifySymlink(): Promise<void> {
   await writeFile(join(external, 'keep.txt'), 'must survive')
   await symlink(external, root, 'dir')
   try {
-    await cleanupTaskStorage(taskId)
-    throw new Error('symlink cleanup unexpectedly succeeded')
-  } catch (error) {
-    assert(error instanceof Error && error.message.includes('symbolic link'), String(error))
+    // cleanup 删除符号链接入口本身、不跟随目标（与 task-cleanup 单测同一契约）。
+    assert(
+      (await cleanupTaskStorage(taskId)).status === 'cleaned',
+      'symlink Task root cleanup was not cleaned',
+    )
+    assert(!existsSync(root), 'symlink Task root remains after cleanup')
     assert(existsSync(join(external, 'keep.txt')), 'symlink cleanup removed external data')
+    assert(
+      (await cleanupTaskStorage(taskId)).status === 'already-cleaned',
+      'symlink retry was not already-cleaned',
+    )
   } finally {
     await rm(root, { force: true })
     await rm(external, { recursive: true, force: true })
