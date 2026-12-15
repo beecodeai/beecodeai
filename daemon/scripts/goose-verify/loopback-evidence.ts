@@ -65,7 +65,10 @@ export function assertLoopbackEvidence(options: LoopbackEvidenceOptions): Loopba
     options.counts.conversation >= (requiresProviderToolResult ? 2 : 1),
     'Expected Goose conversation requests',
   )
-  assert(options.counts.models >= 1, 'Expected at least one models request')
+  // 不断言 models 请求：goose 在 session/new 后以脱离的后台任务预热模型列表，并按 provider 身份
+  // （含 ANTHROPIC_HOST）把结果缓存 24h（goose sessions.db 的 provider_inventory_entries）；命中缓存，
+  // 或预热没在验证器进程结束前跑完，都不会发 GET /v1/models。那是 goose 的缓存行为，不是本产品链路，
+  // 断言它必然偶发红（2026-12-15/16 各红一条）；counts.models 仍随成功输出打印，便于排查。
   if (requiresProviderToolResult) {
     assert(secondConversationVerified, 'Second conversation did not contain a tool_result')
     assert(
