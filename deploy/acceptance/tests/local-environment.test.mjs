@@ -101,6 +101,7 @@ test('runtime configuration and ready marker use one network value set', () => {
         BEECODEAI_SERVER_DATABASE_POOL_MAX: '2',
         BEECODEAI_SERVER_ATTACHMENT_DIR: '/tmp/acceptance/attachments',
         BEECODEAI_SERVER_ARTIFACTS_DIR: '/tmp/acceptance/artifacts',
+        BEECODEAI_SERVER_ARTIFACTS_CACHE_DIR: '/tmp/acceptance/artifacts-cache',
         BEECODEAI_SERVER_BOOTSTRAP_CODE: 'accept01',
       },
       viteEnv: {

@@ -108,14 +108,24 @@ export function assertServerHealth(value) {
 }
 
 export async function postRpc(baseUrl, method, params, token) {
-  const response = await fetch(`${baseUrl}/api/${method}`, {
-    method: 'POST',
-    headers: {
-      'content-type': 'application/json',
-      ...(token ? { authorization: `Bearer ${token}` } : {}),
-    },
-    body: JSON.stringify(params),
-  })
+  let response
+  try {
+    response = await fetch(`${baseUrl}/api/${method}`, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        ...(token ? { authorization: `Bearer ${token}` } : {}),
+      },
+      body: JSON.stringify(params),
+    })
+  } catch (error) {
+    // fetch 的 TypeError 只说 "fetch failed"，拒绝连接/连接被关在 cause 里；不带上就没法判断是服务没起来还是连接抖动。
+    const cause = error instanceof Error ? error.cause : undefined
+    const detail =
+      (cause && typeof cause === 'object' && 'code' in cause && String(cause.code)) ||
+      (cause instanceof Error ? cause.message : String(cause ?? 'unknown cause'))
+    throw new Error(`${method} request failed: ${detail}`)
+  }
   let body
   try {
     body = await response.json()

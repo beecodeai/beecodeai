@@ -17,6 +17,7 @@ ENV NODE_ENV=production \
     BEECODEAI_SERVER_ENV=prod \
     BEECODEAI_SERVER_HOST=0.0.0.0 \
     BEECODEAI_SERVER_PORT=9630 \
+    BEECODEAI_SERVER_ATTACHMENT_DIR=/var/lib/beecodeai-server/attachments \
     BEECODEAI_SERVER_ARTIFACTS_CACHE_DIR=/var/lib/beecodeai-server/artifacts-cache \
     BEECODEAI_BUILD_ID=${BEECODEAI_BUILD_ID}
 LABEL org.opencontainers.image.revision="${BEECODEAI_BUILD_ID}"
