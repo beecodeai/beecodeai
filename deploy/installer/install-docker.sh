@@ -312,8 +312,9 @@ install_docker_apt() {
   apt_install_packages docker.deps_failed "安装 ca-certificates / curl / gnupg" ca-certificates curl gnupg
 
   # 先用临时源完成安装，失败时保留用户已有的 docker.list 和密钥。
-  APT_PARTS=$(mktemp -d "${TMPDIR:-/tmp}/beecodeai-apt.XXXXXX")
-  chmod 755 "$APT_PARTS"
+  # signed-by 由 _apt 读取，不能放在用户私有的 TMPDIR 下，也不能继承受限 umask。
+  APT_PARTS=$(mktemp -d /tmp/beecodeai-apt.XXXXXX) || fail docker.repo_key_failed "创建 Docker 公钥目录失败"
+  chmod 755 "$APT_PARTS" || fail docker.repo_key_failed "设置 Docker 公钥目录权限失败"
   docker_repo=$ustc
   if [ "$system_repo" = "$tencent" ]; then docker_repo=$tencent; fi
   if ! apt_docker_key; then
@@ -325,6 +326,7 @@ install_docker_apt() {
     apt_docker_key || fail docker.repo_key_failed "下载 docker-ce GPG key 失败。请检查网络后重跑"
   fi
   gpg --dearmor --yes -o "$APT_PARTS/docker.gpg" "$APT_PARTS/key" || fail docker.repo_key_failed "Docker 公钥无效"
+  chmod 644 "$APT_PARTS/docker.gpg" || fail docker.repo_key_failed "设置 Docker 公钥权限失败"
 
   pkgs=(docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin)
   action="安装 docker-ce"

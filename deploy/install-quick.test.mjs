@@ -1914,6 +1914,34 @@ test("apt 签名、依赖和本地安装失败保留原错误，不切源", { sk
 	}
 });
 
+test("apt 临时公钥在 umask 077 和私有 TMPDIR 下仍可供 _apt 读取", { skip: process.platform !== "linux" }, async () => {
+	const dir = makeDir();
+	try {
+		const result = await runBash(dir, [
+			"set -euo pipefail",
+			"umask 077",
+			'export TMPDIR="$PWD"',
+			INSTALL_DOCKER,
+			"trap cleanup_temp_sources EXIT",
+			"fail() { exit 9; }",
+			"log() { :; }",
+			"apt_docker_key() { :; }",
+			'gpg() { touch "$APT_PARTS/docker.gpg"; }',
+			"apt_install_packages() {",
+			'  [ -n "$docker_repo" ] || return 0',
+			'  [ "${APT_PARTS%/*}" = /tmp ]',
+			'  stat -c %a "$APT_PARTS" "$APT_PARTS/docker.gpg"',
+			"  exit 0",
+			"}",
+			"install_docker_apt",
+		].join("\n"));
+		assert.equal(result.code, 0, result.stderr);
+		assert.equal(result.stdout.trim(), "755\n644");
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+});
+
 test("apt 窗口按缓存增量计算，已完成包和断点不重复计数", { skip: process.platform !== "linux" }, async () => {
 	const dir = makeDir();
 	try {
