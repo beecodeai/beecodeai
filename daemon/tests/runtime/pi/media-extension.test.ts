@@ -986,6 +986,7 @@ describe('Bailian Qwen Omni', () => {
       format: 'wav',
     })
     expect(result.messages[5].content).toEqual([
+      { type: 'text', text: expect.stringContaining('Do not infer silence from missing audio.') },
       { type: 'text', text: 'Video from read tool result (a):' },
       { type: 'video_url', video_url: { url: 'data:;base64,YQ==' } },
       { type: 'text', text: 'Video from read tool result (c):' },
@@ -996,6 +997,25 @@ describe('Bailian Qwen Omni', () => {
     expect(injected(handlers, { messages: [payload.messages[2]] })!.messages[0].content).toContain(
       'no matching tool call',
     )
+  })
+
+  it('warns once across batches, counting only distinct videos still sent', async () => {
+    const { definition, handlers } = await loadExtension({ qwenOmni: true, inlineMediaBytes: 16 })
+    const small = writeFixture('small.mp4', 8)
+    await definition.execute('a', { path: small })
+    await definition.execute('b', { path: small })
+    await definition.execute('c', { path: writeFixture('large.mp4', 32) })
+    const messages = ['a', 'b', 'c'].flatMap((id) => providerPayload(id).messages)
+    const parts = () =>
+      injected(handlers, { messages })!
+        .messages.filter((m) => m.role === 'user' && Array.isArray(m.content))
+        .map((m) => m.content.map((part: { type: string }) => part.type))
+    expect(parts()).toEqual([
+      ['text', 'text', 'video_url'],
+      ['text', 'video_url'],
+    ])
+    messages.push({ role: 'assistant', content: 'finished' })
+    expect(parts()).toEqual([['text', 'video_url']])
   })
 
   it('restores nested videos and only resends large files until the final reply', async () => {

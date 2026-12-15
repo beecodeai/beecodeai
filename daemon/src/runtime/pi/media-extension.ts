@@ -620,6 +620,8 @@ function attachToPayload(payload) {
   if (!payload || !Array.isArray(payload.messages)) return undefined
   const attached = new Set()
   let batch
+  let firstVideoContent
+  let videoCount = 0
   const messages = []
   const lastReply = lastFinalReplyIndex(payload.messages)
   let changed = false
@@ -629,6 +631,8 @@ function attachToPayload(payload) {
     if (!batch) return
     const content = Array.from(batch.values()).flat()
     if (content.length) {
+      firstVideoContent ??= content
+      videoCount += content.filter(part => part.type === 'video_url').length
       messages.push({ role: 'user', content })
       changed = true
     }
@@ -644,6 +648,9 @@ function attachToPayload(payload) {
     messages.push(attachResult(message, index > lastReply))
   }
   flushVideos()
+  if (videoCount > 1) {
+    firstVideoContent.unshift({ type: 'text', text: 'Multiple videos are included. Bailian may omit all video audio if any video lacks an audio track. If sound matters, explain this limitation and ask the user to send each video in a separate task. Do not infer silence from missing audio.' })
+  }
   return changed ? { ...payload, messages } : undefined
 
   function attachResult(message, allowLargeMedia) {
