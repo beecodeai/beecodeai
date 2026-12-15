@@ -1,31 +1,38 @@
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import test from 'node:test'
-import { encodeDaemonInstallConfig } from '../../../server/src/daemon-install-config.ts'
 import {
   enrollComputerForAcceptance,
   parseDaemonInstallConfig,
 } from '../environment/computer-identity.mjs'
 
-const install = {
-  serverUrl: 'http://127.0.0.1:41001',
-  computerId: 42,
-  enrollmentCode: 'AB7KM3Q9X2P4',
-}
+/**
+ * 跨模块契约只按文件路径读取，不 import Server 源码（顶层模块边界）。
+ * fixture 归 Server（生产者）：server/tests/unit/daemon-install-config.test.ts 锁定
+ * encodeDaemonInstallConfig 的真实产出就是这里的 `encoded`。
+ */
+const contract = JSON.parse(
+  readFileSync(
+    new URL('../../../server/tests/fixtures/daemon-install-config.contract.json', import.meta.url),
+    'utf8',
+  ),
+)
+
+const install = contract.input
 
 /**
- * 与 Server `computer/installConfig` 的响应同形：配置码由 Server 的编码器真实产出。
+ * 与 Server `computer/installConfig` 的响应同形：配置码来自 Server 编码器产出的契约 fixture。
  * 手搓平铺结构会让契约漂移在单测里隐形（2026-12-14 夜间门禁就是这么红的）。
  */
-function installConfigResponse(overrides = {}) {
-  const encoded = encodeDaemonInstallConfig({ ...install, ...overrides })
+function installConfigResponse() {
   return {
-    computerId: encoded.computerId,
+    computerId: contract.encoded.computerId,
     expiresAt: 1_800_000_000_000,
     buildId: null,
     installOptions: [
       {
-        serverUrl: encoded.serverUrl,
-        daemonInstallConfig: encoded.daemonInstallConfig,
+        serverUrl: contract.encoded.serverUrl,
+        daemonInstallConfig: contract.encoded.daemonInstallConfig,
         installCommand: null,
       },
     ],

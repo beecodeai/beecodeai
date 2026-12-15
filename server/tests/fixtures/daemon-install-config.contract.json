@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "description": "Daemon install config code contract. Owned by the Server (the producer): server/tests/unit/daemon-install-config.test.ts locks encodeDaemonInstallConfig(input) against `encoded`. Consumed by deploy/acceptance/tests/computer-enrollment.test.mjs, which reads this file by path (no cross-module import). Do not fork; edit one side only.",
+  "input": {
+    "serverUrl": "http://127.0.0.1:41001",
+    "computerId": 42,
+    "enrollmentCode": "AB7KM3Q9X2P4"
+  },
+  "encoded": {
+    "serverUrl": "http://127.0.0.1:41001",
+    "computerId": 42,
+    "daemonInstallConfig": "beecodeai_eyJzZXJ2ZXJVcmwiOiJodHRwOi8vMTI3LjAuMC4xOjQxMDAxIiwiY29tcHV0ZXJJZCI6NDIsImVucm9sbG1lbnRDb2RlIjoiQUI3S00zUTlYMlA0In0"
+  }
+}
