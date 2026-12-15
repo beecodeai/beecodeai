@@ -125,7 +125,10 @@ describe('TeaPullRequestAdapter', () => {
     const { adapter, calls } = build({
       [DETAIL]: ok(detail()),
       [COMMITS]: ok([{}, {}]),
-      [FILES]: ok([{ status: 'changed', deletions: 3 }, { status: 'deleted', deletions: 0 }]),
+      [FILES]: ok([
+        { status: 'changed', deletions: 3 },
+        { status: 'deleted', deletions: 0 },
+      ]),
       [STATUS]: ok({ state: 'success', total_count: 1 }),
     })
 
