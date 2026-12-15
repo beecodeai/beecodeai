@@ -19,6 +19,7 @@ import { existsSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { resolveRuntimePath } from './runtime-path.mjs'
 
 const REPO_ROOT = join(dirname(fileURLToPath(import.meta.url)), '../..')
 const DAEMON_DIR = join(REPO_ROOT, 'daemon')
@@ -430,17 +431,20 @@ async function main() {
     return
   }
   if (options.doctor) {
-    // 矩阵依赖 runner 用户 PATH 里的 Runtime 二进制；换 runner / 升级后先跑这个看版本。
+    // 矩阵依赖产品同一条登录环境解析出的 Runtime；换 runner / 升级后先跑这个看版本。
+    const runtimePath = await resolveRuntimePath()
+    console.log(`login PATH: ${runtimePath}`)
+    const doctorEnv = { ...process.env, PATH: runtimePath }
     let missing = 0
     for (const [runtime, binary] of Object.entries(RUNTIME_BINARIES)) {
-      const found = await spawnWithTimeout('sh', ['-c', `command -v ${binary}`], 20_000, process.env)
+      const found = await spawnWithTimeout('sh', ['-c', `command -v ${binary}`], 20_000, doctorEnv)
       if (found.exitCode !== 0) {
         missing += 1
         console.error(`MISSING ${runtime}: ${binary}`)
         continue
       }
-      const version = await spawnWithTimeout('sh', ['-c', `${binary} --version 2>/dev/null | head -1`], 20_000, process.env)
-      console.log(`${runtime} (${binary}): ${version.output.trim() || 'unknown version'}`)
+      const version = await spawnWithTimeout('sh', ['-c', `${binary} --version 2>/dev/null | head -1`], 20_000, doctorEnv)
+      console.log(`${runtime} (${binary}): ${found.output.trim()} · ${version.output.trim() || 'unknown version'}`)
     }
     if (missing > 0) process.exitCode = 1
     return
@@ -454,7 +458,10 @@ async function main() {
 
   // systemd 的 ExecStart 只接受绝对路径；bun 在 CI 主机上走 mise shim。
   const bunPath = process.env.BUN_PATH ?? execFileSync('sh', ['-c', 'command -v bun'], { encoding: 'utf8' }).trim()
-  const baseEnv = { ...process.env, BUN_PATH: bunPath }
+  // preflight 与验证器子进程都用产品同一条登录环境 PATH：不能用 workflow 的原始 PATH
+  // （非交互 shell 看不到 ~/.kimi-code/bin、~/.mimocode/bin 这类厂商目录）。
+  const runtimePath = await resolveRuntimePath({ bunPath })
+  const baseEnv = { ...process.env, BUN_PATH: bunPath, PATH: runtimePath }
   const verifiers = selectVerifiers(options.only)
   for (const entry of KNOWN_FAILING) {
     if (options.only && !options.only.includes(entry.id)) continue

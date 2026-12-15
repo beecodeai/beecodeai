@@ -92,15 +92,19 @@ jobs:
       - name: 确保矩阵需要的 Runtime（缺 kimicode/mimocode 时按 catalog 安装）
         if: always()
         run: |
-          # 厂商安装器把二进制装在自己的目录（~/.kimi-code/bin、~/.mimocode/bin）并只改 .bashrc；
-          # CI 是非交互 shell、不读 .bashrc，runner 的 PATH 里只有 ~/.local/bin，所以装完链接一份过去。
-          test -x "$HOME/.kimi-code/bin/kimi" || curl -fsSL https://code.kimi.com/kimi-code/install.sh | bash
-          test -x "$HOME/.mimocode/bin/mimo" || curl -fsSL https://mimo.xiaomi.com/install | bash
-          ln -sf "$HOME/.kimi-code/bin/kimi" "$HOME/.local/bin/kimi"
-          ln -sf "$HOME/.mimocode/bin/mimo" "$HOME/.local/bin/mimo"
-          for binary in kimi mimo; do
-            command -v "$binary" >/dev/null || { echo "FAIL: $binary 不在 PATH（catalog 安装见 deploy/ci/README.md）"; exit 1; }
-            "$binary" --version
+          # 「缺不缺」用产品解析出的登录 PATH 判断：workflow 是非交互 shell，看不到 ~/.kimi-code/bin、
+          # ~/.mimocode/bin 这类厂商目录，直接 command -v 会把已装的引擎判成缺失。
+          # 安装命令取自 catalog 生成物 deploy/provision/lib/engine-install.generated.sh（由
+          # daemon/src/runtime/engine-install-catalog.js 生成，--check 有测试守着），不在这里手写厂商 URL。
+          . deploy/provision/lib/engine-install.generated.sh
+          login_path=$(bun daemon/scripts/print-runtime-path.ts | python3 -c 'import json,sys; print(json.load(sys.stdin)["path"])')
+          for tool in kimicode mimocode; do
+            binary=${ENGINE_COMMAND[$tool]}
+            if PATH="$login_path" command -v "$binary" >/dev/null; then
+              continue
+            fi
+            echo "installing $tool: ${ENGINE_INSTALL_COMMAND[$tool]}"
+            bash -c "${ENGINE_INSTALL_COMMAND[$tool]}"
           done
 
       - name: 真实 Runtime / 模型验证器矩阵
