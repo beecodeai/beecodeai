@@ -15,7 +15,7 @@
  *   展开 SYMLINKS.txt 成真实软链（官方文本只做输入，不进包；过滤规则见 expandSymlinks）
  *   rm -f <stage>/SYMLINKS.txt                        不进包：软链已经是 tar 条目
  *   tar --format=gnu --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner -cf <tar> .
- *   zstd -q -19 -T1 -f <tar> -o <tar.zst>
+ *   zstd -q --ultra -22 --long=26 -T1 -f <tar> -o <tar.zst>
  *
  * 文件名由 Termux release tag 与内容决定：产物名带内容 sha 前 12 位
  * （`bootstrap-aarch64-<版本>-<sha12>.tar.zst`），云盘 bootstrap/ 全体分支共用，
@@ -200,7 +200,7 @@ function main() {
 			cwd: stage,
 		})
 		const archive = join(temp, 'bootstrap.tar.zst')
-		run('zstd', ['-q', '-19', '-T1', '-f', tarPath, '-o', archive])
+		run('zstd', ['-q', '--ultra', '-22', '--long=26', '-T1', '-f', tarPath, '-o', archive])
 		verifyRoundTrip(archive, stage, temp)
 
 		// 产物名由内容 sha 派生：同一官方版本重打包时文件名跟着内容变，不叠自造版本号。
