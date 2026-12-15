@@ -6,6 +6,7 @@ import {
   mapCredentials,
   missingCredentials,
   parseArgs,
+  runMatrix,
   runtimeBinary,
   selectVerifiers,
   summarise,
@@ -142,4 +143,79 @@ test('summarise：失败条目带 id/耗时/退出码，全绿时 ok', () => {
   ])
   assert.equal(failed.ok, false)
   assert.deepEqual(failed.lines, ['runtime verifier matrix: 1/2 passed', '  FAIL b (2.5s, exit 1)'])
+})
+
+test('summarise：重试后通过要报出来，不静默变绿', () => {
+  const result = summarise([
+    { id: 'a', ok: true, exitCode: 0, durationMs: 1000, attempts: 2 },
+    { id: 'b', ok: true, exitCode: 0, durationMs: 1000, attempts: 1 },
+  ])
+  assert.equal(result.ok, true)
+  assert.deepEqual(result.lines, [
+    'runtime verifier matrix: 2/2 passed',
+    '  RETRIED a (passed on attempt 2)',
+  ])
+})
+
+test('runMatrix：声明 retries 的验证器失败后重试一次，第二次仍失败才记 FAIL', async () => {
+  const verifier = {
+    id: 'real-model',
+    script: 'scripts/verify-deepseekharness.ts',
+    env: {},
+    timeoutMs: 1000,
+    retries: 1,
+  }
+  let attempts = 0
+  // 凭据齐了才轮到 run()：缺凭据时矩阵直接记 FAIL、不启动 unit。
+  const baseEnv = { ACCEPTANCE_ANTHROPIC_API_KEY: 'k' }
+  // run() 也用来清 unit 失败状态；只数真正启动验证器的那几次。
+  const isVerifierRun = (args) => args[0] !== 'systemctl'
+  const flaky = await runMatrix([verifier], {
+    baseEnv,
+    log: () => undefined,
+    error: () => undefined,
+    run: async (args) => {
+      if (!isVerifierRun(args)) return { exitCode: 0, output: '' }
+      attempts += 1
+      // 第一次失败、第二次成功：模拟真实 provider 抖动。
+      return attempts === 1
+        ? { exitCode: 1, output: 'provider 502' }
+        : { exitCode: 0, output: 'ok' }
+    },
+  })
+  assert.deepEqual(flaky.map((result) => [result.ok, result.attempts]), [[true, 2]])
+
+  attempts = 0
+  const broken = await runMatrix([verifier], {
+    baseEnv,
+    log: () => undefined,
+    error: () => undefined,
+    run: async (args) => {
+      if (!isVerifierRun(args)) return { exitCode: 0, output: '' }
+      attempts += 1
+      return { exitCode: 1, output: 'still broken' }
+    },
+  })
+  assert.deepEqual(broken.map((result) => [result.ok, result.attempts]), [[false, 2]])
+  assert.equal(attempts, 2)
+})
+
+test('runMatrix：没声明 retries 的验证器失败不重试', async () => {
+  let calls = 0
+  const results = await runMatrix(
+    // 选一条不需要 Runtime 二进制的验证器：runMatrix 会先 command -v 校验二进制。
+    [{ id: 'deterministic', script: 'scripts/verify-worker-gate-concurrency.ts', env: {}, timeoutMs: 1000 }],
+    {
+      baseEnv: { ACCEPTANCE_ANTHROPIC_API_KEY: 'k' },
+      log: () => undefined,
+      error: () => undefined,
+      run: async (args) => {
+        if (args[0] === 'systemctl') return { exitCode: 0, output: '' }
+        calls += 1
+        return { exitCode: 1, output: 'boom' }
+      },
+    },
+  )
+  assert.equal(calls, 1)
+  assert.deepEqual(results.map((result) => [result.ok, result.attempts]), [[false, 1]])
 })

@@ -50,6 +50,12 @@
 - goose 8 个变体（loopback、shell-read/write/failure/timeout/interrupt、edit、resume）；
 - `worker-gate-concurrency`（24 并发 × 3 进程 cgroup 断言）。
 
+DSH 的三条协议验证器在真实 provider 前面挂一层记录代理（`startDeepSeekHarnessMockProvider` 的 `forwardTo`）：
+断言看 Runtime 实际发出去的请求（首轮输入、resume 后的历史、系统规则是否还在），不看模型有没有照指令复述——
+真实模型的措辞波动不该把夜间门禁打红，但「上下文丢了 / 规则没带上」这类产品回归照样会失败。
+依赖真实 provider 的验证器（`*-sigkill`、`pi-resume`、两条网关、三条 DSH 协议）失败时重试一次，第二次仍失败才判红；
+日志用 `RETRIED` 标出「重试后通过」，重试不掩盖持续失败。
+
 `verify:pi-worker-bootstrap` 已在 `--nightly` 阶段跑，矩阵不重复。每条验证器跑在独立的 delegated systemd unit 里，cgroup root
 指向 unit 自身（普通进程里指自建 root 会 EACCES）；本地复跑先
 `set -a; . ~/.beecodeai-ci/acceptance.env; set +a`，再执行该脚本（`--only <id>` 单跑，`--list` 列出 id，`--doctor` 打印各 Runtime 版本）。每条验证器启动前会

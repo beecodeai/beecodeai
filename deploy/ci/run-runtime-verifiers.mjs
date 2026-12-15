@@ -73,12 +73,15 @@ export const VERIFIERS = [
     script: 'scripts/verify-runtime-worker-sigkill.ts',
     env: { RUNTIME_WORKER_VERIFY_RUNTIME: runtime },
     timeoutMs: 240_000,
+    // 真实 provider 的瞬时失败重试一次，仍失败才红；产品行为本身不再依赖模型措辞。
+    retries: 1,
   })),
   {
     id: 'pi-resume',
     script: 'scripts/verify-pi-worker-resume.ts',
     env: {},
     timeoutMs: 180_000,
+    retries: 1,
   },
   {
     id: 'claude-worker-isolation',
@@ -109,12 +112,14 @@ export const VERIFIERS = [
     script: 'scripts/verify-local-model-gateway.ts',
     env: {},
     timeoutMs: 180_000,
+    retries: 1,
   },
   {
     id: 'codex-model-gateway',
     script: 'scripts/verify-codex-model-gateway.ts',
     env: {},
     timeoutMs: 180_000,
+    retries: 1,
   },
   {
     id: 'dsh-latest',
@@ -169,18 +174,21 @@ export const VERIFIERS = [
     script: 'scripts/verify-deepseekharness.ts',
     env: { RUNTIME_WORKER_VERIFY_MODEL_API: 'anthropic.messages' },
     timeoutMs: 240_000,
+    retries: 1,
   },
   {
     id: 'dsh-openai-chat',
     script: 'scripts/verify-deepseekharness.ts',
     env: { RUNTIME_WORKER_VERIFY_MODEL_API: 'openai.chat' },
     timeoutMs: 240_000,
+    retries: 1,
   },
   {
     id: 'dsh-openai-responses',
     script: 'scripts/verify-deepseekharness.ts',
     env: { RUNTIME_WORKER_VERIFY_MODEL_API: 'openai.responses' },
     timeoutMs: 240_000,
+    retries: 1,
   },
 ].filter((verifier) => !KNOWN_FAILING.some((entry) => entry.id === verifier.id))
 
@@ -306,6 +314,11 @@ export function summarise(results) {
   const passed = results.filter((result) => result.ok).length
   const failed = results.filter((result) => !result.ok)
   const lines = [`runtime verifier matrix: ${passed}/${results.length} passed`]
+  for (const result of results) {
+    if (result.ok && (result.attempts ?? 1) > 1) {
+      lines.push(`  RETRIED ${result.id} (passed on attempt ${result.attempts})`)
+    }
+  }
   for (const result of failed) lines.push(`  FAIL ${result.id} (${(result.durationMs / 1000).toFixed(1)}s, exit ${result.exitCode})`)
   return { ok: failed.length === 0, lines }
 }
@@ -346,18 +359,35 @@ export async function runMatrix(verifiers, { run, baseEnv = process.env, log = c
       script: verifier.script,
       env,
     })
-    log(`\n=== ${verifier.id} (limit ${Math.round(verifier.timeoutMs / 1000)}s) ===`)
-    const startedAt = Date.now()
-    const { exitCode, output } = await run(args, verifier.timeoutMs + 30_000, baseEnv)
-    const durationMs = Date.now() - startedAt
-    const ok = exitCode === 0
-    results.push({ id: verifier.id, ok, exitCode, durationMs, output })
-    if (ok) {
-      log(`PASS ${verifier.id} (${(durationMs / 1000).toFixed(1)}s)`)
-    } else {
-      error(`FAIL ${verifier.id} (${(durationMs / 1000).toFixed(1)}s, exit ${exitCode})`)
+    const attempts = (verifier.retries ?? 0) + 1
+    let result = { id: verifier.id, ok: false, exitCode: 1, durationMs: 0, output: '', attempts: 0 }
+    for (let attempt = 1; attempt <= attempts; attempt += 1) {
+      log(
+        `\n=== ${verifier.id} (limit ${Math.round(verifier.timeoutMs / 1000)}s, attempt ${attempt}/${attempts}) ===`,
+      )
+      const startedAt = Date.now()
+      const { exitCode, output } = await run(args, verifier.timeoutMs + 30_000, baseEnv)
+      result = {
+        id: verifier.id,
+        ok: exitCode === 0,
+        exitCode,
+        durationMs: Date.now() - startedAt,
+        output,
+        attempts: attempt,
+      }
+      if (result.ok) {
+        log(`PASS ${verifier.id} (${(result.durationMs / 1000).toFixed(1)}s)`)
+        break
+      }
+      error(`FAIL ${verifier.id} (${(result.durationMs / 1000).toFixed(1)}s, exit ${exitCode})`)
       error(tail(output, 40))
+      if (attempt < attempts) {
+        // 真实 provider 抖动：重试一次仍失败才红，避免把外部波动当成产品回归。
+        log(`RETRY ${verifier.id}: 本次失败按外部波动重试`)
+        await run(['systemctl', 'reset-failed', unitName], 10_000, baseEnv)
+      }
     }
+    results.push(result)
   }
   return results
 }
