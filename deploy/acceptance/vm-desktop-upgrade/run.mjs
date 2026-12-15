@@ -111,6 +111,8 @@ async function main() {
   const vm = { domain: 'desktop-' + runSuffix, dir: '/home/ubuntu/libvirt-images/44668-vm-desktop-install/' + runSuffix }
 
   let environment
+  // 临时下载的原始字节；cleanup 在 try 外，所以容器必须定义在这里。
+  const downloaded = new Map()
   // 清理必须 best-effort：它抛错会盖掉真正的失败原因，还会把 VM 留在运行态。
   const cleanup = async () => {
     if (environment && !args.keepEnv) {
@@ -143,7 +145,6 @@ async function main() {
     const pkgMetadata = JSON.parse(readFileSync(join(args.packageDir, 'metadata.json'), 'utf8'))
     const storedOf = (file) =>
       pkgMetadata.files.find((entry) => entry.file === file)?.storedFile ?? file
-    const downloaded = new Map()
     const ensureDownloaded = async (file) => {
       const cached = downloaded.get(file)
       if (cached) return cached

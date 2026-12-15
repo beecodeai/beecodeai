@@ -2,9 +2,11 @@ import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
 	chmodSync,
+	closeSync,
 	copyFileSync,
 	existsSync,
 	mkdirSync,
+	openSync,
 	readFileSync,
 	rmSync,
 	statSync,
@@ -85,9 +87,20 @@ function storeZstd(sourcePath, outputDir, storedFileName) {
 	const storedPath = join(outputDir, storedFileName);
 	execFileSync("zstd", [...ZSTD_ARGS, "-f", "-o", storedPath, sourcePath], { stdio: "inherit" });
 	// 构建时对实际产物做还原校验：解压回来必须和打包前逐字节一致。
-	const restored = execFileSync("zstd", ["-dc", storedPath]);
-	if (sha256Buffer(restored) !== sha256(sourcePath)) {
-		throw new Error("zstd 还原校验失败: " + storedFileName);
+	// 输出重定向到文件而不是收集到内存：execFileSync 默认 1 MiB 缓冲，上百 MB 会 ENOBUFS。
+	const restoredPath = storedPath + ".verify";
+	const restoredFd = openSync(restoredPath, "w");
+	try {
+		execFileSync("zstd", ["-dc", storedPath], { stdio: ["ignore", restoredFd, "inherit"] });
+	} finally {
+		closeSync(restoredFd);
+	}
+	try {
+		if (sha256(restoredPath) !== sha256(sourcePath)) {
+			throw new Error("zstd 还原校验失败: " + storedFileName);
+		}
+	} finally {
+		rmSync(restoredPath, { force: true });
 	}
 	return stored(sourcePath, storedPath);
 }
@@ -103,9 +116,21 @@ function storeZip(sourcePath, outputDir, storedFileName, entryName) {
 	try {
 		execFileSync("zip", ["-9", "-q", "-j", storedPath, staged], { stdio: "inherit" });
 		// ZIP 的清单哈希对应 ZIP 本身；这里再解出 EXE 对照打包前原件。
-		const extracted = execFileSync("unzip", ["-p", storedPath, entryName]);
-		if (sha256Buffer(extracted) !== sha256(sourcePath)) {
-			throw new Error("ZIP 还原校验失败: " + storedFileName);
+		const extractedPath = storedPath + ".verify";
+		const extractedFd = openSync(extractedPath, "w");
+		try {
+			execFileSync("unzip", ["-p", storedPath, entryName], {
+				stdio: ["ignore", extractedFd, "inherit"],
+			});
+		} finally {
+			closeSync(extractedFd);
+		}
+		try {
+			if (sha256(extractedPath) !== sha256(sourcePath)) {
+				throw new Error("ZIP 还原校验失败: " + storedFileName);
+			}
+		} finally {
+			rmSync(extractedPath, { force: true });
 		}
 	} finally {
 		rmSync(staged, { force: true });
