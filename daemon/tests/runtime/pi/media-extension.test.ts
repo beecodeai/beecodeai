@@ -99,7 +99,12 @@ type Loaded = {
 }
 
 async function loadExtension(
-  options: { maxMediaBytes?: number; inlineMediaBytes?: number; entries?: unknown[] } = {},
+  options: {
+    qwenOmni?: boolean
+    maxMediaBytes?: number
+    inlineMediaBytes?: number
+    entries?: unknown[]
+  } = {},
 ): Promise<Loaded> {
   const source = renderPiMediaExtension(options)
   const extensionPath = join(tempRoot, 'pi-media-' + Math.random().toString(36).slice(2) + '.mjs')
@@ -915,5 +920,110 @@ describe('pi media inline threshold', () => {
     })
 
     expect(injected(handlers, payload)).toBeUndefined()
+  })
+})
+
+describe('Bailian Qwen Omni', () => {
+  const qwen = {
+    version: '1.5.1',
+    modelId: 'qwen3.8-omni-flash',
+    modelApi: 'openai.chat',
+    originalBaseUrl: 'https://workspace.cn-beijing.maas.aliyuncs.com/compatible-mode/v1',
+  }
+
+  it('keeps the tested profile separate from MiMo', () => {
+    const path = preparePiMediaExtension(qwen)!
+    expect(path).not.toBe(materializePiMediaExtension())
+    expect(readFileSync(path, 'utf8')).toBe(renderPiMediaExtension({ qwenOmni: true }))
+    for (const change of [
+      { version: '1.5.0' },
+      { modelApi: 'anthropic.messages' },
+      { modelApi: 'openai.responses' },
+      { modelId: 'qwen3.8-flash' },
+      { originalBaseUrl: 'https://maas.aliyuncs.com.example.org' },
+    ]) {
+      expect(preparePiMediaExtension({ ...qwen, ...change })).toBeUndefined()
+    }
+  })
+
+  it('applies the strict Base64 limit and profile formats', async () => {
+    const { test, definition } = await loadExtension({ qwenOmni: true })
+    for (const ext of ['mkv', 'webm', 'flv', 'm4v', 'mp4', 'mov', 'avi', 'wmv']) {
+      expect(test.inspectMedia(writeFixture('file.' + ext, 16)).details.mediaKind).toBe('video')
+    }
+    for (const ext of ['mp3', 'aac', 'm4a', 'oga', 'wav', 'flac', 'ogg']) {
+      expect(test.inspectMedia(writeFixture('file.' + ext, 16)).details.mediaKind).toBe('audio')
+    }
+    expect(definition.description).toContain('mkv, flv, webm')
+    expect(test.inspectMedia(writeFixture('edge.mp4', 7_499_997)).kind).toBe('media')
+    expect(test.inspectMedia(writeFixture('over.mp4', 7_499_998)).kind).toBe('too-large')
+  })
+
+  it('groups parallel videos in call order after all results without editing history', async () => {
+    const { definition, handlers } = await loadExtension({ qwenOmni: true })
+    for (const id of ['a', 'b', 'c'])
+      await definition.execute(id, { path: writeFixture(id + (id === 'b' ? '.wav' : '.mp4'), id) })
+    const payload = {
+      messages: [
+        { role: 'user', content: 'question' },
+        { role: 'assistant', tool_calls: ['a', 'b', 'c'].map((id) => ({ id })) },
+        ...['c', 'b', 'a'].map((tool_call_id) => ({ role: 'tool', tool_call_id, content: 'ok' })),
+        { role: 'user', content: 'next input' },
+      ],
+    }
+    const original = structuredClone(payload)
+    const result = injected(handlers, payload)!
+    expect(result.messages.map((m) => m.role)).toEqual([
+      'user',
+      'assistant',
+      'tool',
+      'tool',
+      'tool',
+      'user',
+      'user',
+    ])
+    expect(result.messages[3].content.at(-1).input_audio).toEqual({
+      data: 'data:;base64,Yg==',
+      format: 'wav',
+    })
+    expect(result.messages[5].content).toEqual([
+      { type: 'text', text: 'Video from read tool result (a):' },
+      { type: 'video_url', video_url: { url: 'data:;base64,YQ==' } },
+      { type: 'text', text: 'Video from read tool result (c):' },
+      { type: 'video_url', video_url: { url: 'data:;base64,Yw==' } },
+    ])
+    expect(payload).toEqual(original)
+    expect(injected(handlers, payload)).toEqual(result)
+    expect(injected(handlers, { messages: [payload.messages[2]] })!.messages[0].content).toContain(
+      'no matching tool call',
+    )
+  })
+
+  it('restores nested videos and only resends large files until the final reply', async () => {
+    const path = writeFixture('test.webm', 32)
+    const { handlers } = await loadExtension({
+      qwenOmni: true,
+      inlineMediaBytes: 16,
+      entries: [
+        {
+          message: {
+            role: 'toolResult',
+            toolName: 'codemode',
+            toolCallId: 'code',
+            nestedCalls: { calls: [{ name: 'read', status: 'ok', arguments: { path } }] },
+          },
+        },
+      ],
+    })
+    const payload = providerPayload('code', 'script output')
+    const next = injected(handlers, payload)!
+    expect(next.messages[2].content).toBe('script output')
+    expect(next.messages[3].content[1].type).toBe('video_url')
+    payload.messages.push({ role: 'assistant', content: 'finished' })
+    expect(injected(handlers, payload)).toBeUndefined()
+    rmSync(path)
+    const missing = injected(handlers, payload)!
+    expect(missing.messages).toHaveLength(4)
+    expect(missing.messages[2].content[1].text).toContain(path)
   })
 })
