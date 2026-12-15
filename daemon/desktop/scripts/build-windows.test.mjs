@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict'
-import { readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, test } from 'node:test'
 import { inflateSync } from 'node:zlib'
 
 import { readVpkVersion, packVersionFromBuildId } from './velopack-version.mjs'
+import { rewriteWindowsFeed } from './velopack-feed.mjs'
 import { deploymentDisplayName } from './display-name.mjs'
 
 const script = await readFile(new URL('./build-windows.mjs', import.meta.url), 'utf8')
@@ -352,5 +353,33 @@ describe('Windows desktop build (Velopack)', () => {
     assert.match(script, /deployment === 'acceptance'/)
     assert.ok(script.includes('--deployment <code>'))
     assert.ok(!script.includes('binaries/beecodeai-x86_64-pc-windows-msvc.exe'))
+  })
+})
+describe('rewriteWindowsFeed', () => {
+  test('顶层与 Assets[].FileName 同指重命名后的文件', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'velopack-feed-'))
+    const path = join(dir, 'releases.windows.json')
+    await writeFile(
+      path,
+      JSON.stringify({
+        FileName: 'BeeCodeAI-Desktop-prod-1.20261215.74938-windows-full.nupkg',
+        Assets: [
+          { FileName: 'BeeCodeAI-Desktop-prod-1.20261215.74938-windows-full.nupkg' },
+          { FileName: 'unrelated.nupkg' },
+        ],
+      }),
+    )
+    await rewriteWindowsFeed(path, {
+      from: 'BeeCodeAI-Desktop-prod-1.20261215.74938-windows-full.nupkg',
+      to: 'beecodeai-desktop-windows-x64-20261215074938-ed920b76b6b6-full.nupkg',
+    })
+    const doc = JSON.parse(await readFile(path, 'utf8'))
+    assert.equal(
+      doc.FileName,
+      'beecodeai-desktop-windows-x64-20261215074938-ed920b76b6b6-full.nupkg',
+    )
+    assert.equal(doc.Assets[0].FileName, doc.FileName)
+    assert.equal(doc.Assets[1].FileName, 'unrelated.nupkg')
+    await rm(dir, { recursive: true, force: true })
   })
 })
