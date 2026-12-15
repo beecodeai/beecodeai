@@ -41,20 +41,35 @@
 
 ### 夜间 Runtime / 模型验证器矩阵
 
-夜间 job 跑 `deploy/ci/run-runtime-verifiers.mjs`：7 个 Runtime 的 `*-worker-sigkill`
-（pi/claude/codex/codebuddy/opencode/qwencode/goose）、`pi-worker-bootstrap`、
-`worker-gate-concurrency`（24 并发 × 3 进程 cgroup 断言）、goose loopback 的 shell-read/write、
-DSH 三种模型协议（`pi-worker-bootstrap` 已在 `--nightly` 阶段跑，矩阵不再重复）。每条验证器跑在独立的 delegated systemd unit 里，cgroup root
+夜间 job 跑 `deploy/ci/run-runtime-verifiers.mjs`，共 26 条：
+
+- 9 个 Runtime 的 `*-worker-sigkill`（pi/claude/codex/codebuddy/opencode/mimocode/qwencode/goose/kimicode）；
+- `pi-resume`（会话文件在 session-stores 里、任务目录回收后仍能恢复）与 `claude-worker-isolation`（两个并发 Worker 的 provider/settings/MCP/workdir 隔离 + 活跃 close 清理）；
+- 模型网关 2 条（`verify:local-model-gateway`、`verify:codex-model-gateway`，进程内起产品网关接真实 provider，不需要本地网关服务）；
+- DSH 四种协议（`dsh-anthropic` / `dsh-openai-chat` / `dsh-openai-responses` / `dsh-latest`）；
+- goose 8 个变体（loopback、shell-read/write/failure/timeout/interrupt、edit、resume）；
+- `worker-gate-concurrency`（24 并发 × 3 进程 cgroup 断言）。
+
+`verify:pi-worker-bootstrap` 已在 `--nightly` 阶段跑，矩阵不重复。每条验证器跑在独立的 delegated systemd unit 里，cgroup root
 指向 unit 自身（普通进程里指自建 root 会 EACCES）；本地复跑先
 `set -a; . ~/.beecodeai-ci/acceptance.env; set +a`，再执行该脚本（`--only <id>` 单跑，`--list` 列出 id，`--doctor` 打印各 Runtime 版本）。每条验证器启动前会
 校验对应 Runtime 二进制存在并打印版本，缺失直接判失败。
 
-已知失败、暂不进矩阵的四条（原因写在脚本 `KNOWN_FAILING` / 下方，修好后删掉即回到矩阵）：
+已知失败、暂不进矩阵的一条（原因写在脚本 `KNOWN_FAILING`，修好后删掉即回到矩阵）：
 
-- `verify:mimocode-worker-sigkill`：running 阶段 SIGKILL 后 10s 内 session cgroup 仍有进程，待定位产品泄漏还是等待过短。
-- `verify:pi-worker-resume`：resume 后第二次提问 404，待确认 resume 是否丢 provider 配置。
-- `verify:claude-worker-isolation`：等「session A 里出现 sleep 60」30s 超时，待确认是 Claude CLI 工具调用行为变化还是验证器假设过期。
-- `verify:goose-terminal-sigkill`：命令「逃出 Worker 进程组」（pgid 断言 124172 !== 123912），待确认是产品隔离缺陷还是验证器的进程组假设。
+- `verify:goose-terminal-sigkill`：goose 1.63 把 Bash 工具命令放进新的进程组（实测 command pgid 283018 !== Worker pgid 282770），验证器的 PGID 断言失败。Linux 侧 session cgroup 仍能兜住清理；影响面是 macOS 的 PGID scope 是否会漏杀，待产品确认。
+
+### 未进 CI 的手工入口（何时必须跑）
+
+这些入口需要 CI runner 不具备的前置，保留手工执行；改动落在对应面时必须跑，并在任务评论贴原始输出。
+
+| 入口 | 前置 | 什么时候必须跑 |
+|---|---|---|
+| `verify:heavy-environment` | 一台装好并运行 Daemon 的 Linux（VM 或真机）+ `daemon/dist/production/beecodeai-linux-x64` | 改 `beecodeai heavy` 的启动参数、cwd/PATH/env 透传、stop/清理逻辑时 |
+| `verify:goose-terminal-sigkill` | delegated cgroup（矩阵里那条 unit 形态） | 修好进程组逃逸后回到矩阵；在那之前改 goose shell 工具时手工跑 |
+| `test:unit` / `test:integration` | 无（`test:full` 的子集） | 只做分层调试；不作为第二次 CI 执行 |
+| `acceptance:ios`（webapp） | 真实 iOS 设备 + Appium | 改 iOS App / WebView 行为时（见 `docs/development.md`） |
+| `acceptance:local`（webapp） | 本机验收环境 | 需要预置真实 daemon 电脑的 UI 验收时；它是环境启动器，不是测试用例 |
 ### 手工诊断脚本（非门禁）
 
 以下脚本不进 `package.json`，需手工运行，用于部署后环境验收或链路诊断：

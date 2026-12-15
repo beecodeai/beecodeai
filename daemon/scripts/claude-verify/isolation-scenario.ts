@@ -27,7 +27,7 @@ import {
   type ClaudeLoopbackProvider,
   MCP_SERVER_NAME,
   PROBE_SENTINEL,
-  SLEEP_COMMAND,
+  SLEEP_MARKER,
   SLEEP_SENTINEL,
   startClaudeLoopbackProvider,
 } from './loopback-provider'
@@ -188,6 +188,22 @@ export async function runClaudeIsolationScenario(options: { cgroupRoot: string }
     ])
     await Promise.all([waitForSleepProcess(sessionA), waitForSleepProcess(sessionB)])
 
+    // 关会话前确认这一轮真的开始了（TurnStarted 落库）：prompt 被受理但 turn 尚未开始的
+    // 窗口里关闭，产品不欠一个 aborted result，断言会误判。
+    for (const session of sessions) {
+      await waitFor(
+        () =>
+          readStore(modules, session).messages.some(
+            (message) =>
+              message.kind === 'raw' &&
+              message.contentType === 'control_fact' &&
+              (message.content as { type?: unknown } | null)?.type === 'TurnStarted' &&
+              (message.content as { turnId?: unknown } | null)?.turnId === 2,
+          ),
+        15_000,
+        'session ' + session.label + ' sleep turn started',
+      )
+    }
     await Promise.all([
       closeClaudeWorker(registry, sessionA),
       closeClaudeWorker(registry, sessionB),
@@ -443,13 +459,13 @@ async function waitForSleepProcess(session: ClaudeIsolationSession): Promise<voi
       return pids.some((pid) => {
         try {
           const command = readFileSync(`/proc/${pid}/cmdline`, 'utf8').replaceAll('\0', ' ')
-          return command.includes(SLEEP_COMMAND)
+          return command.includes(SLEEP_MARKER)
         } catch {
           return false
         }
       })
     },
     30_000,
-    `session ${session.label} running ${SLEEP_COMMAND}`,
+    `session ${session.label} running the sleep loop`,
   )
 }

@@ -41,14 +41,9 @@ export const SIGKILL_RUNTIMES = [
  */
 export const KNOWN_FAILING = [
   {
-    id: 'mimocode-sigkill',
+    id: 'goose-terminal-sigkill',
     reason:
-      'running-sigkill 超时：SIGKILL Worker 后 10s 内 session cgroup 仍有进程（疑似 mimo server 子进程未随 Worker 清理），待定位是产品泄漏还是验证器等待过短',
-  },
-  {
-    id: 'pi-resume',
-    reason:
-      'resume 后第二次提问返回 404（provider 网关 openresty），首个会话正常；待确认是 resume 丢失 provider 配置还是验证器的复原假设过期',
+      'goose 1.63 把 Bash 工具命令放进新的进程组（实测 command pgid 283018 !== Worker pgid 282770），pgid 断言失败；Linux 靠 session cgroup 兜底，macOS 的 PGID scope 是否会漏杀需产品确认',
   },
 ]
 
@@ -84,6 +79,12 @@ export const VERIFIERS = [
     script: 'scripts/verify-pi-worker-resume.ts',
     env: {},
     timeoutMs: 180_000,
+  },
+  {
+    id: 'claude-worker-isolation',
+    script: 'scripts/verify-claude-worker-isolation.ts',
+    env: {},
+    timeoutMs: 240_000,
   },
   {
     id: 'goose-shell-read',

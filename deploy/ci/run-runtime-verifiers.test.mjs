@@ -32,8 +32,15 @@ test('selectVerifiers：未知 id 直接报错，不静默跳过', () => {
     ['pi-sigkill'],
   )
   assert.throws(() => selectVerifiers(['nope']), /unknown verifier: nope/)
+  // 已修好的验证器回到矩阵，不再算已知失败
+  assert.deepEqual(
+    selectVerifiers(['pi-resume']).map((verifier) => verifier.id),
+    ['pi-resume'],
+  )
+  assert.ok(VERIFIERS.some((verifier) => verifier.id === 'mimocode-sigkill'))
+  assert.ok(VERIFIERS.some((verifier) => verifier.id === 'claude-worker-isolation'))
   // 已知失败项不在矩阵里：显式 --only 时必须报错，不能输出 0/0 passed
-  assert.throws(() => selectVerifiers(['pi-resume']), /KNOWN_FAILING/)
+  assert.throws(() => selectVerifiers(['goose-terminal-sigkill']), /KNOWN_FAILING/)
 })
 
 test('mapCredentials：只映射存在的 ACCEPTANCE_* 值', () => {

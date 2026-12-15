@@ -93,6 +93,8 @@ async function main(): Promise<void> {
   const probeBin = join(root, 'profile-bin')
   const cwdOne = join(root, 'cwd-one')
   const cwdTwo = join(root, 'cwd-two')
+  // root 本身也要建：只 mkdir 三个子目录会 ENOENT（父目录不存在）。
+  await mkdir(root, { recursive: true })
   await Promise.all([mkdir(probeBin, { recursive: true }), mkdir(cwdOne), mkdir(cwdTwo)])
 
   const probe = join(probeBin, 'profile-heavy-probe')
