@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto'
 import {
+  chmodSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -305,6 +306,23 @@ describe('ensureArtifactOriginal', () => {
     expect(existsSync(oldDir)).toBe(false)
     expect(existsSync(unrelated)).toBe(true)
     expect(existsSync(join(cache, 'README'))).toBe(true)
+  })
+
+  it('旧版本目录删不掉时不影响这次下载', async () => {
+    const { original, cache, input } = zstFixture()
+    const stuck = join(cache, '20250101000000-aaaaaaaaaaaa')
+    mkdirSync(stuck, { recursive: true })
+    writeFileSync(join(stuck, 'old.bin'), 'old')
+    // 只读目录里的条目删不掉：清理是尽力而为，不能因此让下载失败。
+    chmodSync(stuck, 0o555)
+
+    try {
+      const path = await ensureArtifactOriginal(input)
+      expect(readFileSync(path)).toEqual(original)
+      expect(existsSync(stuck)).toBe(true)
+    } finally {
+      chmodSync(stuck, 0o755)
+    }
   })
 
   it('未配置缓存目录时报部署错误', async () => {

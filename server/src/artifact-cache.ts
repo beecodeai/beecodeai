@@ -69,6 +69,16 @@ export class ArtifactFetchError extends Error {
   }
 }
 
+/**
+ * 磁盘满的用户提示：ENOSPC/EDQUOT 说明是空间问题，不是网络或包坏了。
+ * 远端写入、建版本目录、解压写入三条路径都要走这里，否则用户只看到「下载失败」。
+ */
+function diskSpaceError(error: unknown): ArtifactFetchError | null {
+  const code = (error as NodeJS.ErrnoException | null)?.code
+  if (code === 'ENOSPC' || code === 'EDQUOT') return new ArtifactFetchError('服务器磁盘空间不足')
+  return null
+}
+
 export interface ArtifactDownloadOptions {
   /** 停滞超时（毫秒），测试用小值；生产用默认值。 */
   stallTimeoutMs?: number
@@ -80,13 +90,22 @@ export interface ArtifactDownloadOptions {
  */
 function prepareCacheBuild(cacheDir: string, buildId: string): void {
   // 目录创建是幂等的，每次调用都做；清理旧版本只做一次。
-  mkdirSync(join(cacheDir, buildId), { recursive: true })
+  try {
+    mkdirSync(join(cacheDir, buildId), { recursive: true })
+  } catch (error) {
+    throw diskSpaceError(error) ?? error
+  }
   const key = `${cacheDir}|${buildId}`
   if (preparedBuilds.has(key)) return
   for (const entry of readdirSync(cacheDir, { withFileTypes: true })) {
     if (!entry.isDirectory() || entry.name === buildId) continue
     if (!isCanonicalBuildId(entry.name)) continue
-    rmSync(join(cacheDir, entry.name), { recursive: true, force: true })
+    // 清旧版本是尽力而为：盘上若有别的属主的旧目录删不掉，不能让这次下载失败。
+    try {
+      rmSync(join(cacheDir, entry.name), { recursive: true, force: true })
+    } catch {
+      // 下次用到新版本时还会再试；这里只影响磁盘占用，不影响本次发送。
+    }
   }
   for (const entry of readdirSync(join(cacheDir, buildId))) {
     if (entry.endsWith('.part')) rmSync(join(cacheDir, buildId, entry), { force: true })
@@ -161,7 +180,7 @@ async function download(
     clearStallTimer()
     out.destroy()
     await rm(part, { force: true })
-    throw error
+    throw diskSpaceError(error) ?? error
   }
 }
 
@@ -216,10 +235,8 @@ async function materializeZstd(input: {
     out.destroy()
     await rm(part, { force: true })
     if (error instanceof ArtifactFetchError) throw error
-    const code = (error as NodeJS.ErrnoException | null)?.code
-    if (code === 'ENOSPC' || code === 'EDQUOT') {
-      throw new ArtifactFetchError('服务器磁盘空间不足')
-    }
+    const space = diskSpaceError(error)
+    if (space !== null) throw space
     // zstd 解压报错（如 Data corruption detected）对用户没有意义，统一成可读的一句话。
     throw new ArtifactFetchError('安装包准备失败：' + basename(target))
   }
