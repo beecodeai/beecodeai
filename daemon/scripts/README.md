@@ -65,13 +65,22 @@ DSH 的三条协议验证器在真实 provider 前面挂一层记录代理（`st
 
 - `verify:goose-terminal-sigkill`：goose 1.63 把 Bash 工具命令放进新的进程组（实测 command pgid 283018 !== Worker pgid 282770），验证器的 PGID 断言失败。Linux 侧 session cgroup 仍能兜住清理；影响面是 macOS 的 PGID scope 是否会漏杀，待产品确认。
 
+### Heavy 执行环境验收（VM 内跑）
+
+`verify:heavy-environment` 验的是**装好并在运行的部署**（工作区里的 `dist/production` 二进制会被 `daemon status` 拒绝），
+所以它跟着 VM 验收一起跑：`deploy/acceptance/vm-desktop-upgrade/run.sh` 在装完 daemon 后执行第 G 步，
+用 `--ssh` 把同一个脚本送进 VM，断言与本地运行完全同一份（cwd/argv/env 透传、session wrapper 剥离、
+exec 拒绝可见、stop 回收整棵进程树、CLI 与 daemon buildId 一致）。证据落在 `G-heavy-environment.txt`。
+
+本地直接复跑需要一台已装好 daemon 并带真实 session context 的机器：
+`bun scripts/verify-heavy-environment.ts [--ssh user@host --binary <部署内 CLI>] --session-context <base64url>`。
+
 ### 未进 CI 的手工入口（何时必须跑）
 
 这些入口需要 CI runner 不具备的前置，保留手工执行；改动落在对应面时必须跑，并在任务评论贴原始输出。
 
 | 入口 | 前置 | 什么时候必须跑 |
 |---|---|---|
-| `verify:heavy-environment` | 一台装好并运行 Daemon 的 Linux（VM 或真机）+ `daemon/dist/production/beecodeai-linux-x64` | 改 `beecodeai heavy` 的启动参数、cwd/PATH/env 透传、stop/清理逻辑时 |
 | `verify:goose-terminal-sigkill` | delegated cgroup（矩阵里那条 unit 形态） | 修好进程组逃逸后回到矩阵；在那之前改 goose shell 工具时手工跑 |
 | `test:unit` / `test:integration` | 无（`test:full` 的子集） | 只做分层调试；不作为第二次 CI 执行 |
 | `acceptance:ios`（webapp） | 真实 iOS 设备 + Appium | 改 iOS App / WebView 行为时（见 `docs/development.md`） |

@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import { buildApp } from '../src/app-builder'
+import { RpcError } from '../src/errors'
 import { createRouter } from '../src/router-setup'
 import { SessionRegistry } from '../src/session/registry'
 
@@ -61,6 +62,25 @@ describe('Daemon heavy HTTP API', () => {
     expect(response.status).toBe(400)
     expect(await response.json()).toMatchObject({ code: 'InvalidParams' })
     expect(start).not.toHaveBeenCalled()
+  })
+
+  it('surfaces a non-executable command as InvalidParams, not Internal error', async () => {
+    // 命令找不到是调用方输入问题：RpcError 的 message 必须透传，不能被归成 500 Internal error。
+    const start = vi.fn(async () => {
+      throw new RpcError('InvalidParams', 'heavy workload exec 目标不可执行: ./missing')
+    })
+    const app = createApp({ start, list: vi.fn(), stop: vi.fn() })
+    const response = await app.request('/api/daemon/heavy/start', {
+      method: 'POST',
+      headers: { authorization, 'content-type': 'application/json' },
+      body: JSON.stringify({ name: 'build', argv: ['./missing'], cwd: '/workspace', env: {} }),
+    })
+
+    expect(response.status).toBe(400)
+    expect(await response.json()).toMatchObject({
+      code: 'InvalidParams',
+      message: 'heavy workload exec 目标不可执行: ./missing',
+    })
   })
 
   it('rejects non-POST without touching the cgroup owner', async () => {

@@ -12,6 +12,7 @@ import {
 } from 'node:fs/promises'
 import { delimiter, join, resolve } from 'node:path'
 import { type HeavyWorkloadStats, readHeavyWorkloadStats } from '../resources/heavy-stats'
+import { RpcError } from '../rpc'
 import { buildHeavyEnvironment } from './heavy-environment'
 
 const POPULATED_TIMEOUT_MS = 30_000
@@ -278,7 +279,8 @@ async function assertExecutable(
       // Continue searching the remaining PATH entries.
     }
   }
-  throw new Error(`heavy workload exec 目标不可执行: ${command}`)
+  // 命令不可执行是调用方输入问题，不是内部故障：给 InvalidParams，别被归成 500 Internal error。
+  throw new RpcError('InvalidParams', `heavy workload exec 目标不可执行: ${command}`)
 }
 
 async function waitForLauncherReady(
