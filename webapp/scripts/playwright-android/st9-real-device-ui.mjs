@@ -639,7 +639,7 @@ async function installWebSocketObserver(page, evidence, diagnostics) {
 }
 
 async function attachWebView(serial, adb, appPackage) {
-  const { _android: android, chromium } = await import('playwright')
+  const { _android: android, chromium } = await import('@playwright/test')
   const devices = await android.devices()
   const device = devices.find((candidate) => candidate.serial() === serial)
   if (!device) throw new Error('Acquired Android device is not visible to Playwright')

@@ -76,6 +76,9 @@ DSH 的三条协议验证器在真实 provider 前面挂一层记录代理（`st
 | `test:unit` / `test:integration` | 无（`test:full` 的子集） | 只做分层调试；不作为第二次 CI 执行 |
 | `acceptance:ios`（webapp） | 真实 iOS 设备 + Appium | 改 iOS App / WebView 行为时（见 `docs/development.md`） |
 | `acceptance:local`（webapp） | 本机验收环境 | 需要预置真实 daemon 电脑的 UI 验收时；它是环境启动器，不是测试用例 |
+
+新增 `verify:*` 入口时，先决定它进夜间（`deploy/test-metrics-nightly.mjs`）还是写进本表；同一批测试不要新增加别名入口。
+
 ### 手工诊断脚本（非门禁）
 
 以下脚本不进 `package.json`，需手工运行，用于部署后环境验收或链路诊断：
@@ -115,7 +118,15 @@ RUNTIME_WORKER_VERIFY_CGROUP_ROOT=/sys/fs/cgroup/system.slice/beecodeai-daemon-v
 
 ## 环境变量
 
-- `BEECODEAI_DB_PATH`：覆盖 DB 路径（默认跟随 `BEECODEAI_ENV`，未设则 dev→`data/`）
+- `BEECODEAI_ENV`：运行时部署代号（默认 `dev`，数据根在仓库 `data/`）。
+- `BEECODEAI_DIR`：显式数据根覆盖，只用于开发与验收；生产由安装器按部署代号派生。
+
+主库路径不再有独立覆盖项，统一由「数据根 + 环境后缀」派生（`src/db/data-paths.ts`）：
+dev → `data/beecodeai-dev.db`；部署代号 → `~/.beecodeai-<代号>/beecodeai-<代号>.db`。
+
+生成迁移用 `bun run db:generate`（内部 `bun --bun drizzle-kit`）；`db:migrate`/`db:push`
+此前在 Node 与 Bun 下都因缺少 SQLite 驱动失败，已删除——启动迁移由 daemon 自己在
+`src/db/database.ts` 应用。
 
 ## 安全
 

@@ -215,7 +215,10 @@ public final class ScreenService {
     private static synchronized String startViewer() throws Exception {
         if (display == null) throw new IllegalStateException("no display");
         if (!viewerOn) {
-            MediaFormat format = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, width, height);
+            // 奇数边可能让 AVC 编码器启动后无法出帧。只对齐视频尺寸，保留原屏的截图和操作坐标。
+            int videoWidth = width - width % 2;
+            int videoHeight = height - height % 2;
+            MediaFormat format = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, videoWidth, videoHeight);
             format.setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface);
             format.setInteger(MediaFormat.KEY_BIT_RATE, BITRATE);
             format.setInteger(MediaFormat.KEY_FRAME_RATE, FPS);
@@ -224,7 +227,7 @@ public final class ScreenService {
             codec.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE);
             codecSurface = codec.createInputSurface();
             codec.start();
-            pipeline = new EncoderPipeline(codec, width, height, stream);
+            pipeline = new EncoderPipeline(codec, videoWidth, videoHeight, stream);
             pipeline.start();
             display.setSurface(codecSurface);
             viewerOn = true;

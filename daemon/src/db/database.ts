@@ -1,9 +1,8 @@
 import { Database } from 'bun:sqlite'
 import { createHash } from 'node:crypto'
 import { existsSync, mkdirSync } from 'node:fs'
-import { dirname, join } from 'node:path'
 import { drizzle } from 'drizzle-orm/bun-sqlite'
-import { getBeecodeaiDir, getEnv, getEnvSuffix, isDevEnv, isProductionPath } from '../env-config'
+import { resolveDataPaths } from './data-paths'
 import * as schema from './schema'
 
 export type DrizzleDb = ReturnType<typeof drizzle<typeof schema>>
@@ -54,21 +53,9 @@ let db: DrizzleDb | null = null
 let lastHealthCheck = 0
 const HEALTH_CHECK_INTERVAL = 30_000
 
+/** 本部署主库路径；解析规则与 drizzle-kit 共用 `data-paths` 的唯一实现。 */
 export function resolveDbPath(): { dataDir: string; dbPath: string } {
-  const envPath = process.env.BEECODEAI_DB_PATH
-  const env = getEnv()
-  if (envPath) {
-    if (isDevEnv() && isProductionPath(envPath)) {
-      console.error(
-        `[database] 拒绝启动: BEECODEAI_ENV=${env} 但 BEECODEAI_DB_PATH 指向生产路径 ${envPath}`,
-      )
-      process.exit(1)
-    }
-    return { dataDir: dirname(envPath), dbPath: envPath }
-  }
-  const dataDir = getBeecodeaiDir()
-  const suffix = getEnvSuffix()
-  return { dataDir, dbPath: join(dataDir, `beecodeai${suffix}.db`) }
+  return resolveDataPaths()
 }
 
 function createConnection(): Database {

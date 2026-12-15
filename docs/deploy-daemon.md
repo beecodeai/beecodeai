@@ -17,7 +17,7 @@ CLI 会按平台选择 systemd、system LaunchDaemon 或 Windows Scheduled Task 
 
 ## Android 主机版
 
-Android 主机版把 Server 与接入器跑在 App 进程里（libbun），没有部署代号，也没有 systemd / launchd / 计划任务，更没有 `~/.beecodeai-<代号>/`：
+Android 主机版把 Server 与接入器跑在 App 进程里（libbun），没有 systemd / launchd / 计划任务，也没有 `~/.beecodeai-<代号>/`。APK 的部署代号由构建参数写入 `BuildConfig.DEPLOYMENT`，宿主启动接入器时透传为 `BEECODEAI_ENV`，因此数据根、主库名和备份清单都跟随 APK 代号（`beecodeai-<代号>.db`）；`BEECODEAI_DIR` 由 App 注入到应用数据根下的 `daemon/` 目录。
 
 - `beecodeai daemon status [--json]` 可用：数据根由 App 通过 `BEECODEAI_DIR` 注入，端口取自 `<数据根>/daemon.runtime.json`，再请求本机 `/api/daemon/status` 核对实例；`--port` 是显式逃生门。
 - `daemon install|uninstall|start|stop|restart|logs` 不适用：接入器由客户端进程托管，命令会直接返回这条说明，不提供系统服务操作。
@@ -220,3 +220,18 @@ Daemon listener **缺省只绑 `127.0.0.1`（IPv4 loopback）**，不监听任�
 V 代号是部署隔离代，不等同于 package.json semver 或 Android versionCode/versionName。源码不再内置任何代号：切代 = 安装时 `./beecodeai daemon install --deployment <新代号> ...`、打包时 `node deploy/build-app.mjs --deployment <新代号>`，源码零改动。旧代服务、数据根、DB 原样保留，可继续运行或回滚；旧代生产端口/env 的安全拒绝清单仍 additive 保留。验证包含全量 daemon/webapp 检查和实际 prod APK 的 package/label。
 
 保留代号只有 `dev`（本地运行时身份，数据根在仓库 `data/`）。`acceptance` 是普通代号：同一台机器上如果手工起了一个只设 `BEECODEAI_ENV=acceptance` 的 daemon，又安装了 `--deployment acceptance` 的服务，两者会共用 `~/.beecodeai-acceptance`；验收环境本身用 `BEECODEAI_DIR` 指定独立数据根，不受影响。
+
+开发调试时启动接入器会走启动写入守卫：开发构建（无编译期 buildId 或非编译产物）不能写部署数据目录。清掉继承的环境变量再启动：
+
+```bash
+env -u BEECODEAI_ENV -u BEECODEAI_DIR bun run dev
+```
+
+Windows PowerShell：
+
+```powershell
+Remove-Item Env:BEECODEAI_ENV,Env:BEECODEAI_DIR -ErrorAction SilentlyContinue
+$env:BEECODEAI_ENV="dev"; $env:BEECODEAI_DIR="$env:TEMP\beecodeai-dev"; bun run dev
+```
+
+运行期发布文件（`daemon.runtime.json`）由接入器在启动时发布一次，之后每个 30 秒状态上报周期自愈：文件被外部删除、被同实例端口错误覆盖、或属于已退出实例时重写；另一个活实例正在使用时让出，不抢文件。

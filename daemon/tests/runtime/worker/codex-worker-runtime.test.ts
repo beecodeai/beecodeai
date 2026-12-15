@@ -139,7 +139,6 @@ describe('createRuntimeWorkerSession Codex environment isolation', () => {
       expect(workerEnv).not.toHaveProperty('BEECODEAI_TASK_ID')
       expect(workerEnv.BEECODEAI_ENV).toBe(getEnv())
       expect(workerEnv.BEECODEAI_DIR).toBe(getBeecodeaiDir())
-      expect(workerEnv).not.toHaveProperty('BEECODEAI_DB_PATH')
       expect(workerEnv).not.toHaveProperty('BEECODEAI_PORT')
       expect(workerEnv).not.toHaveProperty('PORT')
       expect(workerEnv).not.toHaveProperty('HOST')

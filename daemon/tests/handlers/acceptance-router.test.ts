@@ -31,6 +31,34 @@ describe('daemon acceptance router', () => {
     ).rejects.toMatchObject({ code: 'MethodNotFound' })
   })
 
+  it('omits fault-injection routes on Android even when the deployment is acceptance', async () => {
+    // APK 代号可以是 acceptance；宿主透传 ENV 后，Android 接入器不能凭空多出
+    // 终止 Worker / 退出接入器的能力。
+    vi.stubEnv('BEECODEAI_ENV', 'acceptance')
+    const originalPlatform = process.platform
+    Object.defineProperty(process, 'platform', { value: 'android' })
+    try {
+      const router = createRouter({
+        acceptanceOperations: {
+          getIdentity: () => ({ computerId: 41, daemonInstanceId: 'daemon-instance-1' }),
+          terminateWorker: vi.fn(),
+          scheduleAbnormalExit: vi.fn(),
+        },
+      })
+      expect(router.list()).not.toContain(Methods.acceptance.terminateWorker)
+      expect(router.list()).not.toContain(Methods.acceptance.terminateSelf)
+      await expect(
+        router.dispatch(ctx, Methods.acceptance.terminateWorker, {
+          computerId: 41,
+          daemonInstanceId: 'daemon-instance-1',
+          sessionId: 335153,
+        }),
+      ).rejects.toMatchObject({ code: 'MethodNotFound' })
+    } finally {
+      Object.defineProperty(process, 'platform', { value: originalPlatform })
+    }
+  })
+
   it('registers the two narrow fault-injection routes in acceptance', async () => {
     vi.stubEnv('BEECODEAI_ENV', 'acceptance')
     const scheduleAbnormalExit = vi.fn()

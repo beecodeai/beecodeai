@@ -4,7 +4,6 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-const originalDbPath = process.env.BEECODEAI_DB_PATH
 const originalEnv = process.env.BEECODEAI_ENV
 const originalDir = process.env.BEECODEAI_DIR
 let dir: string
@@ -17,7 +16,6 @@ let paths: typeof import('../../src/services/task-paths.js')
 beforeEach(async () => {
   dir = await mkdtemp(join(tmpdir(), 'session-local-data-'))
   process.env.BEECODEAI_ENV = 'test'
-  process.env.BEECODEAI_DB_PATH = join(dir, 'daemon.db')
   process.env.BEECODEAI_DIR = join(dir, 'data')
   vi.resetModules()
   database = await import('../../src/db/database.js')
@@ -30,7 +28,6 @@ beforeEach(async () => {
 afterEach(async () => {
   database.closeDatabase()
   for (const [key, value] of [
-    ['BEECODEAI_DB_PATH', originalDbPath],
     ['BEECODEAI_ENV', originalEnv],
     ['BEECODEAI_DIR', originalDir],
   ] as const) {

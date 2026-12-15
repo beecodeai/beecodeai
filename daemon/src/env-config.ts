@@ -8,7 +8,7 @@
  */
 
 import { homedir } from 'node:os'
-import { join, normalize } from 'node:path'
+import { join, normalize, resolve, sep } from 'node:path'
 import { resolveSelfInvocation } from './services/self-invocation'
 
 // ─── 环境 & 部署配置 ──────────────────────────────────────────────
@@ -16,14 +16,80 @@ import { resolveSelfInvocation } from './services/self-invocation'
 /** getEnv() 的 fallback，永远 dev（安全默认，永不变） */
 const DEFAULT_ENV = 'dev'
 
+/** 部署数据根目录段：`.beecodeai` 或 `.beecodeai-<代号>`。 */
+const DEPLOYMENT_SEGMENT = /^\.beecodeai($|-)/
+/** Agent 工作区段：出现在部署根之后时，该路径属于工作区子目录。 */
+const WORKDIRS_SEGMENT = 'workdirs'
+
 /**
- * 检查路径是否为生产数据路径（~/.beecodeai*），排除 workdir 子路径。
+ * 检查路径是否为部署数据路径（`~/.beecodeai*` 或任意位置的 `.beecodeai*` 根）。
  *
- * 生产数据根目录：~/.beecodeai/、~/.beecodeai-<代号>/ 等。
- * workdir 子路径（如 ~/.beecodeai-v4/workdirs/）是 Agent 工作目录，非生产路径。
+ * 判定按**最终路径**（先 `resolve`，相对路径按进程 cwd 展开）的路径段进行：
+ * - 找最后一个 `.beecodeai` / `.beecodeai-<代号>` 段；
+ * - 该段之后出现 `workdirs` → 是 Agent 工作区子路径，放行；
+ * - 否则视为部署数据路径。
+ *
+ * 为什么不能整串 `includes('/workdirs/')`：HOME 上层本身含 `workdirs` 时
+ * （如任务工作区下的临时 HOME），真正的部署根会被误判成安全目录。
+ *
+ * 注意：`/tmp/foo/.beecodeai-prod` 这类「名字像部署根」的路径也会被拦，
+ * 这是有意的保守边界；开发请用不带该名字的临时目录。
  */
 export function isProductionPath(p: string): boolean {
-  return p.startsWith(join(homedir(), '.beecodeai')) && !p.includes('/workdirs/')
+  const segments = resolve(p).split(sep)
+  let lastDeploymentIndex = -1
+  for (let index = 0; index < segments.length; index += 1) {
+    if (DEPLOYMENT_SEGMENT.test(segments[index])) lastDeploymentIndex = index
+  }
+  if (lastDeploymentIndex < 0) return false
+  return !segments.slice(lastDeploymentIndex + 1).includes(WORKDIRS_SEGMENT)
+}
+
+/**
+ * 开发构建判定：没有编译期 buildId，或不是编译产物（`bun src/...` / 普通 dist）。
+ *
+ * 两个信号都要：只看 buildId 会漏掉「源码运行但环境里带了 buildId」的绕过；
+ * 只看编译产物会把未注入 buildId 的发布包当成开发包。正式构建两者同时成立。
+ */
+export function isDevelopmentBuild(input: {
+  buildId: string | undefined
+  compiled: boolean
+}): boolean {
+  return input.buildId === undefined || input.buildId === '' || !input.compiled
+}
+
+/** 开发构建写入部署数据路径时的统一提示；`dbPath` 由数据根派生，不再单独配置。 */
+export function daemonWriteGuardMessage(target: string): string {
+  return [
+    `[daemon] 拒绝启动: 开发构建不能写入部署数据目录 ${target}`,
+    '生产/验收/安卓正常由安装器、daemon 或宿主设置数据根，不需要手动设 DIR。',
+    '开发请清掉继承的环境变量：',
+    '  env -u BEECODEAI_ENV -u BEECODEAI_DIR bun run dev',
+    '或指向普通临时目录（目录名不要含 .beecodeai-*）：',
+    '  BEECODEAI_ENV=dev BEECODEAI_DIR=<临时目录> bun run dev',
+    '',
+    'Windows PowerShell：',
+    '  Remove-Item Env:BEECODEAI_ENV,Env:BEECODEAI_DIR -ErrorAction SilentlyContinue',
+    '  $env:BEECODEAI_ENV="dev"; $env:BEECODEAI_DIR="$env:TEMP\\beecodeai-dev"; bun run dev',
+  ].join('\n')
+}
+
+/**
+ * 启动写入守卫：在打开数据库、读写配置、发布端口之前调用。
+ *
+ * 只检查最终要写的目录（数据根与由它派生的 DB 路径）；开发构建命中部署路径即拒绝。
+ * 正式构建（编译产物 + buildId）无论路径如何都放行——生产服务本来就写在部署根。
+ */
+export function assertSafeDaemonWriteTargets(input: {
+  dataDir: string
+  dbPath: string
+  buildId: string | undefined
+  compiled: boolean
+}): void {
+  if (!isDevelopmentBuild(input)) return
+  const target = [input.dataDir, input.dbPath].find((candidate) => isProductionPath(candidate))
+  if (target === undefined) return
+  throw new Error(daemonWriteGuardMessage(target))
 }
 
 // ─── 运行时参数 ────────────────────────────────────────────────────

@@ -20,6 +20,21 @@ bun start
 bun run dev
 ```
 
+开发构建（无编译期 buildId 或非编译产物）不能写部署数据目录，启动时会被守卫拒绝。已继承 `BEECODEAI_ENV`/`BEECODEAI_DIR` 时先清掉，或指向普通临时目录：
+
+```bash
+env -u BEECODEAI_ENV -u BEECODEAI_DIR bun run dev
+# 或
+BEECODEAI_ENV=dev BEECODEAI_DIR=/tmp/beecodeai-dev bun run dev
+```
+
+Windows PowerShell：
+
+```powershell
+Remove-Item Env:BEECODEAI_ENV,Env:BEECODEAI_DIR -ErrorAction SilentlyContinue
+$env:BEECODEAI_ENV="dev"; $env:BEECODEAI_DIR="$env:TEMP\beecodeai-dev"; bun run dev
+```
+
 Daemon 监听端口不再固定：启动缺省由 OS 随机分配，实际端口写入本部署数据根的 `daemon.runtime.json`（不含 secret），CLI `daemon status` 缺省据此定位本部署。同一主机可并存多个部署：`daemon install --deployment <代号> [--port <n>]`（`--deployment` 必填）为每个部署派生独立的 systemd 服务/launchd plist、数据根和二进制；缺省不写端口，显式 `--port` 才固定。`daemon status [--port <n>]` 可显式指定端口。`HOST` 可覆盖绑定地址；`BEECODEAI_ENV` 标识当前部署并选择隔离的数据目录，`BEECODEAI_DIR` 仅用于开发与测试中的明确数据目录覆盖。
 
 Computer 身份和 Server 地址只在 Daemon 启动时从数据目录的 `daemon-config.json` 读取；修改后需要重新执行安装或重启 Daemon，不支持运行期热加载。

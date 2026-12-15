@@ -197,7 +197,6 @@ describe('createRuntimeWorkerSession CodeBuddy environment isolation', () => {
       expect(spawnOptions.env).not.toHaveProperty('BEECODEAI_TASK_ID')
       expect(spawnOptions.env.BEECODEAI_ENV).toBe(getEnv())
       expect(spawnOptions.env.BEECODEAI_DIR).toBe(getBeecodeaiDir())
-      expect(spawnOptions.env).not.toHaveProperty('BEECODEAI_DB_PATH')
       expect(spawnOptions.env).not.toHaveProperty('BEECODEAI_PORT')
       expect(spawnOptions.env).not.toHaveProperty('PORT')
       expect(spawnOptions.env).not.toHaveProperty('HOST')

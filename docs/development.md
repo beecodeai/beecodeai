@@ -8,6 +8,7 @@
 
 ### 测试指标
 
+- 测试入口约定：一个测试只保留一种执行方式。新增 `test:` / `verify:` / `acceptance:` 入口时，必须同时决定它进夜间（`deploy/test-metrics-nightly.mjs`）还是写清前置与触发时机（`daemon/scripts/README.md` 的「什么时候必须跑」；webapp 真机入口见 `webapp/scripts/appium-ios/README.md`）。不要为同一批测试新增别名或聚合入口。
 - 全量门禁并采集指标：`node deploy/test-metrics.mjs run`（server 段需要先 source 本地 PostgreSQL 凭据）。默认 daemon → server → webapp → deploy 串行执行，产物在 `tmp/test-metrics/<时间>-<sha>/`：`phases.json`、`tests.jsonl`、`files.jsonl`、`tests.csv`、`report.md`。
 - 夜间多跑一段（浏览器 e2e、e2e 相关「死测试」、并发双环境验收、桌面端 node/rustfmt/Rust 测试、真实模型验收）：加 `--nightly`（`ci-host.yml` 用的就是它）。这段刻意不进各模块的 `check`：本地 `npm run check` 保持快，PR 门禁也不吃这几分钟。
   - 真实模型验收（`webapp acceptance:webapp-e2e`）读 `BEECODEAI_ACCEPTANCE_ENV_FILE`，默认 `~/.beecodeai-ci/acceptance.env`（0600，用 `beecodeai credential use --id 1` 物化的 env 文件直接拷过去即可）。文件不存在时该阶段记 `skipped（缺少 …）`；失败只进报告、不阻断门禁（provider 抖动不代表产品回归）。
@@ -60,7 +61,7 @@
 - 断言端口关闭用 node:net 直连断言 ECONNREFUSED——本机 HTTP 代理会把 loopback 连接拒绝转成 502 响应，fetch().rejects 断言在本机失效。
 - 三模块并发跑会 CPU 争用出超时类 flake；复核以串行为准，单个超时 / hook（如 `afterEach`）失败先隔离重跑（通过记并发 / 资源争用类 flake、不作 blocking），仍失败再按回归，既有坏测试用 main 基线差分判恶化。
 
-- 顶层模块只有 `daemon` / `server` / `webapp` / `deploy` 四个，彼此严格禁止 import（源码、测试、构建脚本都算）；跨模块只走子进程/CLI、HTTP/WS 或进程间文件（env/marker/JSON）。测试数据随属主模块存放，跨模块只按路径读取。断言与口径见 `webapp/tests/e2e/system-boundaries.test.mjs`，随 `webapp npm run test:acceptance:local` 执行。
+- 顶层模块只有 `daemon` / `server` / `webapp` / `deploy` 四个，彼此严格禁止 import（源码、测试、构建脚本都算）；跨模块只走子进程/CLI、HTTP/WS 或进程间文件（env/marker/JSON）。测试数据随属主模块存放，跨模块只按路径读取。断言与口径见 `webapp/tests/e2e/system-boundaries.test.mjs`，随夜间 `webapp:e2e-unit` 与 deploy 阶段执行。
 
 ### 安装器验收（只验当前代码库）
 

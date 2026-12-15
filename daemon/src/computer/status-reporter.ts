@@ -11,6 +11,11 @@ export interface ComputerStatusReporterOptions {
   snapshot(): ComputerStatusSnapshot['sessions']
   send(report: ComputerStatusSnapshot): Promise<{ status: 'acknowledged'; reportSeq: number }>
   sleep(ms: number): Promise<void>
+  /**
+   * 每个上报周期开始前自愈本机运行期发布文件（`daemon.runtime.json`）。
+   * 失败只记 warning，不阻断上报。
+   */
+  ensureRuntimeState?(): void
   onAcknowledged?(sessions: ComputerStatusSnapshot['sessions']): void | Promise<void>
   onSuperseded?(): void | Promise<void>
   onDeleted?(): void | Promise<void>
@@ -35,7 +40,12 @@ export class ComputerStatusReporter {
     if (this.active) return
     this.active = true
     this.trigger()
-    this.heartbeat = setInterval(() => this.trigger(), this.heartbeatMs)
+    // 自愈只挂在 30 秒心跳上：状态变化触发的上报不走 ensure，避免每次会话状态
+    // 变化都读一次运行期文件，也避免被在途上报拖住。
+    this.heartbeat = setInterval(() => {
+      this.ensureRuntimeState()
+      this.trigger()
+    }, this.heartbeatMs)
   }
 
   changed(): void {
@@ -73,6 +83,16 @@ export class ComputerStatusReporter {
       if (this.running === running) this.running = null
     })
     this.running = running
+  }
+
+  /** 心跳自愈运行期发布文件；失败只记 warning，不阻断状态上报。 */
+  private ensureRuntimeState(): void {
+    if (!this.options.ensureRuntimeState) return
+    try {
+      this.options.ensureRuntimeState()
+    } catch (error) {
+      console.warn('[status-report] runtime state ensure failed:', error)
+    }
   }
 
   private async run(): Promise<void> {

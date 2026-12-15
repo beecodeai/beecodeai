@@ -51,18 +51,36 @@ if (!process.stdout.isTTY) {
   installConsoleBridge()
 }
 
+import { buildId } from './build-id'
 import { Daemon } from './daemon'
 import { runDaemonProcess } from './daemon-process'
 import { daemonRuntimeStatePath } from './daemon-runtime-state'
-import { getBeecodeaiDir, resolveListenerPort } from './env-config'
+import { resolveDataPaths } from './db/data-paths'
+import { assertSafeDaemonWriteTargets, resolveListenerPort } from './env-config'
+import { isCompiledBunMain } from './services/self-invocation'
 
 const port = resolveListenerPort()
 const host = process.env.HOST ?? '127.0.0.1'
+
+// 开发构建不能写部署数据目录：必须在打开数据库、读写配置、发布端口之前拦住。
+// 生产服务（编译产物 + buildId）本来就写在部署根，守卫放行。
+const { dataDir, dbPath } = resolveDataPaths()
+try {
+  assertSafeDaemonWriteTargets({
+    dataDir,
+    dbPath,
+    buildId: buildId ?? undefined,
+    compiled: isCompiledBunMain(Bun.main),
+  })
+} catch (error) {
+  console.error(error instanceof Error ? error.message : String(error))
+  process.exit(1)
+}
 
 runDaemonProcess(
   new Daemon({
     port,
     host,
-    runtimeStatePath: daemonRuntimeStatePath(getBeecodeaiDir()),
+    runtimeStatePath: daemonRuntimeStatePath(dataDir),
   }),
 )

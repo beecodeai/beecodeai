@@ -24,7 +24,6 @@ describe('buildSessionEnvironment', () => {
       BEECODEAI_PORT: 'old-port',
       BEECODEAI_ENV: 'v5',
       BEECODEAI_DIR: '/production/data',
-      BEECODEAI_DB_PATH: '/production/db.sqlite',
       BEECODEAI_DAEMON_URL: 'http://127.0.0.1:9689',
       HOST: '0.0.0.0',
       PORT: '9689',

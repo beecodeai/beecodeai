@@ -239,7 +239,7 @@ Playwright E2E 测试中也可通过 `page.evaluate(() => window.__APP_DIAGNOSTI
 | 单元测试 | `npm test` |
 | Fake Server E2E | `npm run test:e2e` |
 | 启动本地三模块验收环境 | `npm run acceptance:local` |
-| 本地验收 Runner 自测 | `npm run test:acceptance:local` |
+| 本地验收 Runner 自测 | `node --test tests/e2e/process-tree.test.mjs tests/e2e/system-boundaries.test.mjs ../deploy/acceptance/tests/local-environment.test.mjs` |
 | 真实三模块浏览器验收 | `npm run acceptance:webapp-e2e` |
 | Lint | `npm run lint` |
 | 构建 Web | `npm run build` |
@@ -271,10 +271,10 @@ npm run acceptance:local
 npm run acceptance:local -- --acceptance-env-file=/secure/acceptance.env
 ```
 
-需要空环境（不播种）时使用 `--no-seed`。交互模式还会输出一条 `Login:` 登录链接，其 hash 参数 `acceptance_account` / `acceptance_password` 仅供验收环境预填账号（打开链接即预填，点一次即可登录）；`--defer-computer` 机器模式不输出该行。Runner 的参数、网络边界、进程清理与顶层模块边界回归通过下面的命令执行（含 deploy 侧环境测试）：
+需要空环境（不播种）时使用 `--no-seed`。交互模式还会输出一条 `Login:` 登录链接，其 hash 参数 `acceptance_account` / `acceptance_password` 仅供验收环境预填账号（打开链接即预填，点一次即可登录）；`--defer-computer` 机器模式不输出该行。Runner 的参数、网络边界、进程清理与顶层模块边界回归通过下面的命令执行（含 deploy 侧环境测试；夜间 `webapp:e2e-unit` 与 deploy 阶段分别跑同一批文件）：
 
 ```bash
-npm run test:acceptance:local
+node --test tests/e2e/process-tree.test.mjs tests/e2e/system-boundaries.test.mjs ../deploy/acceptance/tests/local-environment.test.mjs
 ```
 
 Webapp 只连接一个完整 Server URL。首次打开在 Setup 输入地址，或在测试启动前写入当前环境的 `SERVER_URL` storage key。Server 健康检查固定为 `POST /api/server/health`，Computer 业务固定为 `POST /api/computer/{action}`；不存在 Daemon URL 或失败 fallback。

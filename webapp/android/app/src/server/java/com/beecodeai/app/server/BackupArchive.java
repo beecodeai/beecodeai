@@ -85,8 +85,7 @@ final class BackupArchive {
         command.add(dataRoot.getAbsolutePath());
         if (new File(dataRoot, "attachments").isDirectory()) command.add("attachments");
         File daemon = new File(dataRoot, "daemon");
-        for (String name : new String[]{"beecodeai-dev.db", "beecodeai-dev.db-wal",
-                "beecodeai-dev.db-shm", "daemon-config.json", "session-stores"}) {
+        for (String name : daemonBackupNames()) {
             if (new File(daemon, name).exists()) command.add("daemon/" + name);
         }
         if (new File(dataRoot, "home/.ssh").isDirectory()) command.add("home/.ssh");
@@ -161,13 +160,21 @@ final class BackupArchive {
         long size = dump.length() + BackupSizing.dirSize(stage);
         size += BackupSizing.dirSize(new File(dataRoot, "attachments"));
         File daemon = new File(dataRoot, "daemon");
-        for (String name : new String[]{"beecodeai-dev.db", "beecodeai-dev.db-wal",
-                "beecodeai-dev.db-shm", "daemon-config.json"}) {
-            size += new File(daemon, name).length();
+        for (String name : daemonBackupNames()) {
+            // 文件取长度、目录（session-stores）递归求和：导出与估算共用同一清单，每项只算一次。
+            size += BackupSizing.dirSize(new File(daemon, name));
         }
-        size += BackupSizing.dirSize(new File(daemon, "session-stores"));
         size += BackupSizing.dirSize(new File(dataRoot, "home/.ssh"));
         return size;
+    }
+
+    /**
+     * 接入器备份清单：主库名跟随 APK 的部署代号（daemon 用 BEECODEAI_ENV 派生同一后缀）。
+     * WAL/SHM 只在存在时被打包/计长，不要求停机后一定存在。
+     */
+    static String[] daemonBackupNames() {
+        String db = "beecodeai-" + com.beecodeai.app.BuildConfig.DEPLOYMENT + ".db";
+        return new String[]{db, db + "-wal", db + "-shm", "daemon-config.json", "session-stores"};
     }
 
     static void copy(InputStream input, OutputStream output) {
