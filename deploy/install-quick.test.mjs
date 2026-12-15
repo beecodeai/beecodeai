@@ -339,6 +339,18 @@ case "\${STUB_APT_FAIL:-}" in
     [ "$kind" = update ] && exit 0
     [ "$kind" = install ] && lock /var/lib/dpkg/lock-frontend /var/lib/dpkg/
     ;;
+  bad-signature)
+    echo "E: The following signatures were invalid: BADSIG" >&2
+    exit 100 ;;
+  broken-deps)
+    [ "$kind" = update ] && exit 0
+    echo "E: Unmet dependencies" >&2
+    exit 100 ;;
+  local-install)
+    case " $* " in
+      *" --no-download "*) echo "E: Download is disabled" >&2; exit 100 ;;
+    esac
+    exit 0 ;;
   net-update)
     if [ "$kind" = update ]; then
       echo "E: Failed to fetch http://archive.ubuntu.com/ubuntu/dists/noble/InRelease  Connection timed out" >&2
@@ -541,6 +553,8 @@ function makeEnv(dir) {
 	writeStub(bin, "podman-compose", PODMAN_COMPOSE_STUB);
 	// 测试机不能真的装包：包管理器一律记录后失败。
 	for (const name of ["apt-get", "dnf", "yum"]) writeStub(bin, name, PKG_STUB);
+	// 包管理器已替身，不让宿主或其他容器里的 apt 进程触发等锁。
+	writeStub(bin, "pgrep", "#!/bin/sh\nexit 1\n");
 	writeStub(bin, "curl", CURL_STUB);
 	writeStub(bin, "sudo", SUDO_STUB);
 	writeStub(bin, "systemctl", SYSTEMCTL_STUB);
@@ -677,6 +691,8 @@ async function runInstallDockerApt(dir, aptFail) {
 	mkdirSync(bin, { recursive: true });
 	mkdirSync(tmp, { recursive: true });
 	writeStub(bin, "apt-get", PKG_STUB);
+	writeStub(bin, "apt-config", '#!/bin/sh\necho "archives=$TMPDIR"\n');
+	writeStub(bin, "pgrep", "#!/bin/sh\nexit 1\n");
 	const script = [
 		"set -euo pipefail",
 		'export PATH="' + bin + ':$PATH"',
@@ -1879,15 +1895,63 @@ test("apt 前置包撞锁：按锁冲突收口，不报网络", { skip: process.
 	}
 });
 
-test("apt 非锁失败仍切备用镜像，失败文案指向系统软件源", { skip: process.platform !== "linux" }, async () => {
+test("apt 签名、依赖和本地安装失败保留原错误，不切源", { skip: process.platform !== "linux" }, async () => {
+	for (const [failure, message] of [
+		["bad-signature", /BADSIG/],
+		["broken-deps", /Unmet dependencies/],
+		["local-install", /Download is disabled/],
+	]) {
+		const dir = makeDir();
+		try {
+			const result = await runInstallDockerApt(dir, failure);
+			assert.equal(result.code, 9, result.stderr);
+			assert.match(result.stderr, message);
+			assert.doesNotMatch(result.stderr, /切换到/);
+			assert.equal(countAptCalls(result.calls, "update"), 1);
+		} finally {
+			rmSync(dir, { recursive: true, force: true });
+		}
+	}
+});
+
+test("apt 窗口按缓存增量计算，已完成包和断点不重复计数", { skip: process.platform !== "linux" }, async () => {
+	const dir = makeDir();
+	try {
+		const script = [
+			"set -eo pipefail",
+			"SUDO=",
+			extractFunction("apt_archive_bytes"),
+			extractFunction("apt_window_slow"),
+			"mkdir partial",
+			"truncate -s 5000000 old.deb",
+			"truncate -s 3000000 partial/new.deb",
+			"start=$(apt_archive_bytes .)",
+			"mv partial/new.deb new.deb",
+			"truncate -s 10000000 partial/more.deb",
+			"middle=$(apt_archive_bytes .)",
+			"truncate -s 19999999 partial/more.deb",
+			"end=$(apt_archive_bytes .)",
+			'echo "$start $middle $end"',
+			'if apt_window_slow "$start" "$middle"; then exit 2; fi',
+			'apt_window_slow "$middle" "$end"',
+		].join("\n");
+		const result = await runBash(dir, script);
+		assert.equal(result.code, 0, result.stderr);
+		assert.equal(result.stdout.trim(), "8000000 18000000 27999999");
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+});
+
+test("apt 网络失败仍切备用镜像，失败文案指向系统软件源", { skip: process.platform !== "linux" }, async () => {
 	const dir = makeDir();
 	try {
 		const result = await runInstallDockerApt(dir, "net-update");
 		assert.equal(result.code, 9, result.stderr);
-		assert.match(result.stderr, /改用备用镜像/, result.stderr);
-		assert.match(result.stderr, /FAIL docker\.repo_unreachable 更新阿里云镜像（系统软件源） 失败（网络或镜像不可达）/, result.stderr);
+		assert.match(result.stderr, /切换到中科大镜像[\s\S]*切换到腾讯云镜像/, result.stderr);
+		assert.match(result.stderr, /FAIL docker\.repo_unreachable 更新备用系统软件源 失败（网络或镜像不可达）/, result.stderr);
 		assert.doesNotMatch(result.stderr, /docker-ce 源/, result.stderr);
-		assert.equal(countAptCalls(result.calls, "update"), 2, "第一次失败后应改用备用镜像");
+		assert.equal(countAptCalls(result.calls, "update"), 3, "系统、中科大、腾讯各一次");
 	} finally {
 		rmSync(dir, { recursive: true, force: true });
 	}
@@ -2518,21 +2582,19 @@ test("apt 临时源按架构选择 /ubuntu 或 /ubuntu-ports", async () => {
 			return bin;
 		};
 		const run = async (arch) => {
-			const file = join(dir, "apt-" + arch + ".list");
 			const script = [
 				extractFunction("apt_temp_source"),
-				'apt_temp_source ubuntu noble 0 "" "' + file + '" >/dev/null',
-				'cat "' + file + '"',
+				"system_repo=https://mirrors.ustc.edu.cn id=ubuntu codename=noble apt_temp_source",
 			].join("\n");
 			return runBash(dir, 'export PATH="' + makeBin(arch) + ':$PATH"\n' + script);
 		};
 		const amd64 = await run("amd64");
 		assert.equal(amd64.code, 0, amd64.stderr);
-		assert.match(amd64.stdout, /mirrors\.aliyun\.com\/ubuntu /);
+		assert.match(amd64.stdout, /mirrors\.ustc\.edu\.cn\/ubuntu /);
 		assert.doesNotMatch(amd64.stdout, /ubuntu-ports/);
 		const arm64 = await run("arm64");
 		assert.equal(arm64.code, 0, arm64.stderr);
-		assert.match(arm64.stdout, /mirrors\.aliyun\.com\/ubuntu-ports/);
+		assert.match(arm64.stdout, /mirrors\.ustc\.edu\.cn\/ubuntu-ports/);
 	} finally {
 		rmSync(dir, { recursive: true, force: true });
 	}
@@ -2639,16 +2701,16 @@ test("macOS 的 Docker 提示不引导 Linux usermod", async () => {
 		}
 	});
 
-test("kill_apt_update：只终止本次标记的 apt-get，无关进程保留", async () => {
+test("kill_apt_fetch：只终止本次标记的 apt-get，无关进程保留", async () => {
 	const dir = makeDir();
 	try {
 		const script = [
-			extractFunction("kill_apt_update"),
+			extractFunction("kill_apt_fetch"),
 			"touch /tmp/beecodeai-installer-probe",
 			"bash -c 'exec -a apt-get tail -f /dev/null /tmp/beecodeai-installer-probe' & marked=$!",
 			"bash -c 'exec -a apt-get tail -f /dev/null' & other=$!",
 			"sleep 0.3",
-			"APT_UA_MARKER=beecodeai-installer-probe SUDO= kill_apt_update",
+			"APT_UA_MARKER=beecodeai-installer-probe SUDO= kill_apt_fetch",
 			"sleep 0.2",
 			'kill -0 "$marked" 2>/dev/null && echo MARKED_ALIVE || echo MARKED_GONE',
 			'kill -0 "$other" 2>/dev/null && echo OTHER_ALIVE || echo OTHER_DEAD',
