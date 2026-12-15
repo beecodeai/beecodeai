@@ -79,12 +79,6 @@ export const VERIFIERS = [
     timeoutMs: 240_000,
   })),
   {
-    id: 'pi-bootstrap',
-    script: 'scripts/verify-runtime-worker-bootstrap.ts',
-    env: {},
-    timeoutMs: 120_000,
-  },
-  {
     id: 'pi-resume',
     script: 'scripts/verify-pi-worker-resume.ts',
     env: {},

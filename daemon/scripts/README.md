@@ -44,7 +44,7 @@
 夜间 job 跑 `deploy/ci/run-runtime-verifiers.mjs`：7 个 Runtime 的 `*-worker-sigkill`
 （pi/claude/codex/codebuddy/opencode/qwencode/goose）、`pi-worker-bootstrap`、
 `worker-gate-concurrency`（24 并发 × 3 进程 cgroup 断言）、goose loopback 的 shell-read/write、
-DSH 三种模型协议。每条验证器跑在独立的 delegated systemd unit 里，cgroup root
+DSH 三种模型协议（`pi-worker-bootstrap` 已在 `--nightly` 阶段跑，矩阵不再重复）。每条验证器跑在独立的 delegated systemd unit 里，cgroup root
 指向 unit 自身（普通进程里指自建 root 会 EACCES）；本地复跑先
 `set -a; . ~/.beecodeai-ci/acceptance.env; set +a`，再执行该脚本（`--only <id>` 单跑，`--list` 列出 id）。
 
