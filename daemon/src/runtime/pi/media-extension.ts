@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { mkdirSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { getBeecodeaiDir } from '../../env-config'
-import { isOfficialMimoBaseURL } from '../shared/official-provider'
+import { isBailianWorkspaceBaseURL, isOfficialMimoBaseURL } from '../shared/official-provider'
 import { supportsPiMediaExtension } from './compatibility'
 
 /**
@@ -10,9 +10,8 @@ import { supportsPiMediaExtension } from './compatibility'
  *
  * pi 的消息内容只有 text/image，read 工具也只认图片；该扩展覆盖公开的 read
  * 工具：音视频文件返回一段文本与 details（绝对路径、mime、大小、mtime），
- * 再在 before_provider_request 里按 tool_call_id 找回媒体，把 base64 追加到
- * 该 tool 结果自身的 content 里（OpenAI tool 消息数组 / Anthropic
- * tool_result.content 数组），不新增 user 消息。
+ * 请求前按调用编号重新读取。MiMo 和千问音频随工具结果发送，千问视频在
+ * 同批工具结果后单独发送，避免百炼忽略音轨。只修改出站请求。
  *
  * codemode 脚本内嵌套 read 的媒体挂在 parent tool 结果上：脚本输出保留，媒体
  * 或缺失说明追加在后面。直接 read 的占位文本由扩展生成，失败时替换为说明，
@@ -37,13 +36,17 @@ export const PI_MEDIA_DEFAULT_MAX_BYTES = 35 * 1024 * 1024
  */
 export const PI_MEDIA_INLINE_MAX_BYTES = 3.5 * 1024 * 1024
 
-/** 首版只覆盖官方 MiMo V2.6 系列；新模型先实测再显式加入。 */
+/** 官方 MiMo V2.6 系列的模型和协议。 */
 export const PI_MEDIA_MODEL_PREFIX = 'mimo-v2.6-'
 
 /** 已验证媒体 wire 的协议：OpenAI 兼容与 Anthropic Messages。 */
 export const PI_MEDIA_MODEL_APIS: readonly string[] = ['openai.chat', 'anthropic.messages']
 
+// 百炼要求 Base64 严格小于 10 MB，每 3 字节编码为 4 字符。
+const PI_QWEN_MEDIA_MAX_BYTES = 7_499_997
+
 export interface PiMediaExtensionConstants {
+  qwenOmni?: boolean
   /** 单个媒体文件上限；单测用更小的值覆盖超限路径。 */
   maxMediaBytes?: number
   /** 每轮重发的分档阈值；单测用更小的值覆盖大媒体路径。 */
@@ -57,22 +60,24 @@ export interface PiMediaCapabilityInput {
   modelId: string | undefined | null
 }
 
-/**
- * 是否对本会话启用音视频扩展。
- *
- * 只认已实测的 wire 组合：OpenAI 兼容或 Anthropic Messages 协议、官方 MiMo
- * 端点、MiMo V2.6 模型。其它 provider/模型的媒体格式与稳定性未验证，加载后
- * 注入会被对方拒绝，因此一律不启用（行为与今天一致）。
- *
- * Anthropic 的 audio/video 内容块是 MiMo 网关的扩展，不是 Anthropic 官方能力，
- * 所以协议放宽不改变“只对官方 MiMo 开”的边界。
- */
-export function supportsPiMediaInput(input: PiMediaCapabilityInput): boolean {
-  if (!supportsPiMediaExtension(input.version)) return false
-  if (input.modelApi === undefined || input.modelApi === null) return false
-  if (!PI_MEDIA_MODEL_APIS.includes(input.modelApi)) return false
-  if (!isOfficialMimoBaseURL(input.originalBaseUrl)) return false
-  return input.modelId?.toLowerCase().startsWith(PI_MEDIA_MODEL_PREFIX) === true
+export function isBailianOmniChat(input: Omit<PiMediaCapabilityInput, 'version'>) {
+  return (
+    input.modelApi === 'openai.chat' &&
+    input.modelId?.toLowerCase() === 'qwen3.8-omni-flash' &&
+    isBailianWorkspaceBaseURL(input.originalBaseUrl)
+  )
+}
+
+function mediaProvider(input: PiMediaCapabilityInput) {
+  if (!supportsPiMediaExtension(input.version)) return
+  if (isBailianOmniChat(input)) return 'qwen'
+  if (
+    input.modelApi &&
+    PI_MEDIA_MODEL_APIS.includes(input.modelApi) &&
+    input.modelId?.toLowerCase().startsWith(PI_MEDIA_MODEL_PREFIX) &&
+    isOfficialMimoBaseURL(input.originalBaseUrl)
+  )
+    return 'mimo'
 }
 
 /** 扩展源码。上限写成占位符，由 renderPiMediaExtension 渲染。 */
@@ -81,7 +86,7 @@ export const PI_MEDIA_EXTENSION_SOURCE = `// BeeCodeAI pi media extension.
 // Materialized by the daemon into <dataRoot>/runtime/pi/media and loaded with
 // --extension. It extends pi's public read tool with audio and video input: a
 // media file returns a short text result while the bytes are attached to the
-// provider request as native media parts inside that same tool result.
+// provider request as native media parts.
 //
 // Media bytes are never persisted; the tool result details keep the absolute
 // path and the request hook re-reads the file. The maps are keyed by tool call
@@ -96,8 +101,7 @@ import { fileURLToPath } from 'node:url'
 
 const MAX_MEDIA_BYTES = __MAX_MEDIA_BYTES__
 const INLINE_MEDIA_BYTES = __INLINE_MAX_BYTES__
-const AUDIO_FORMATS = 'mp3, wav, m4a, ogg, flac'
-const VIDEO_FORMATS = 'mp4, mov, avi, wmv'
+const QWEN_OMNI = __QWEN_OMNI__
 
 const MEDIA_TYPES = {
   '.mp3': { kind: 'audio', mime: 'audio/mpeg', format: 'mp3' },
@@ -112,6 +116,21 @@ const MEDIA_TYPES = {
   '.avi': { kind: 'video', mime: 'video/x-msvideo' },
   '.wmv': { kind: 'video', mime: 'video/x-ms-wmv' },
 }
+
+if (QWEN_OMNI) {
+  MEDIA_TYPES['.aac'] = { kind: 'audio', mime: 'audio/aac', format: 'aac' }
+  MEDIA_TYPES['.mkv'] = { kind: 'video', mime: 'video/x-matroska' }
+  MEDIA_TYPES['.flv'] = { kind: 'video', mime: 'video/x-flv' }
+  MEDIA_TYPES['.webm'] = { kind: 'video', mime: 'video/webm' }
+}
+
+function formats(kind) {
+  return Object.keys(MEDIA_TYPES)
+    .filter(ext => MEDIA_TYPES[ext].kind === kind && ext !== '.oga' && ext !== '.m4v')
+    .map(ext => ext.slice(1)).join(', ')
+}
+const AUDIO_FORMATS = formats('audio')
+const VIDEO_FORMATS = formats('video')
 
 const UNSUPPORTED_MEDIA_TYPES = {
   '.webm': 'video',
@@ -134,6 +153,12 @@ const NARROW_NO_BREAK_SPACE = '\\u202F'
 const mediaByCall = new Map()
 /** codemode parent call id -> media details read by nested read calls. */
 const parentMedia = new Map()
+
+// Show the exact byte ceiling when rounded MiB values can look identical.
+function mediaLimitText() {
+  if (QWEN_OMNI) return (MAX_MEDIA_BYTES / 1048576).toFixed(2) + ' MiB (' + MAX_MEDIA_BYTES + ' bytes)'
+  return formatBytes(MAX_MEDIA_BYTES)
+}
 
 function formatBytes(bytes) {
   if (bytes >= 1024 * 1024) return (bytes / (1024 * 1024)).toFixed(1) + ' MiB'
@@ -290,7 +315,7 @@ function inspectMedia(path) {
         'Media file is too large to attach (' +
         formatBytes(stats.size) +
         '; limit ' +
-        formatBytes(MAX_MEDIA_BYTES) +
+        mediaLimitText() +
         '): ' +
         path,
     }
@@ -437,7 +462,7 @@ function failureText(details, state) {
       'Media file is too large to attach (' +
       formatBytes(state.size) +
       '; limit ' +
-      formatBytes(MAX_MEDIA_BYTES) +
+      mediaLimitText() +
       '): ' +
       details.mediaPath +
       '. Convert or trim it, then read it again.'
@@ -467,7 +492,7 @@ function nestedFailureText(details, state) {
       ', but the media file is too large to attach (' +
       formatBytes(state.size) +
       '; limit ' +
-      formatBytes(MAX_MEDIA_BYTES) +
+      mediaLimitText() +
       '); only the script output is available.'
     )
   }
@@ -484,12 +509,12 @@ function openAiPart(details, state) {
   if (details.mediaKind === 'audio') {
     return {
       type: 'input_audio',
-      input_audio: { data: state.data, format: details.mediaFormat || 'wav' },
+      input_audio: { data: QWEN_OMNI ? 'data:;base64,' + state.data : state.data, format: details.mediaFormat || 'wav' },
     }
   }
   return {
     type: 'video_url',
-    video_url: { url: 'data:' + details.mediaMime + ';base64,' + state.data },
+    video_url: { url: 'data:' + (QWEN_OMNI ? '' : details.mediaMime) + ';base64,' + state.data },
   }
 }
 
@@ -561,31 +586,18 @@ function lastFinalReplyIndex(messages) {
  * once the model closed the turn with a final reply, which keeps later
  * requests small.
  */
-function attachGroup(blocks, direct, nested, makePart, attached, allowLargeMedia) {
-  if (direct) {
-    const state = mediaState(direct)
-    if (!state.ok) {
-      return {
-        blocks: [{ type: 'text', text: failureText(direct, state) }],
-        replaced: true,
-        changed: true,
-      }
-    }
-    if (!allowLargeMedia && state.size > INLINE_MEDIA_BYTES) {
-      return { blocks, replaced: false, changed: false }
-    }
-    const key = direct.mediaPath + ':' + state.size + ':' + state.mtimeMs
-    if (attached.has(key)) return { blocks, replaced: false, changed: false }
-    attached.add(key)
-    blocks.push({ type: 'text', text: 'Media read from ' + direct.mediaPath + ':' })
-    blocks.push(makePart(direct, state))
-    return { blocks, replaced: false, changed: true }
-  }
+function attachGroup(blocks, direct, nested, makePart, attached, allowLargeMedia, batch, callId) {
   let changed = false
-  for (const details of nested) {
+  for (const details of direct ? [direct] : nested) {
     const state = mediaState(details)
-    if (!state.ok) {
-      blocks.push({ type: 'text', text: nestedFailureText(details, state) })
+    const video = QWEN_OMNI && details.mediaKind === 'video'
+    const target = video && batch?.get(callId)
+    if (!state.ok || (video && !target)) {
+      const text = state.ok
+        ? 'Video not attached: no matching tool call.'
+        : direct ? failureText(details, state) : nestedFailureText(details, state)
+      if (direct) return { blocks: [{ type: 'text', text }], replaced: true, changed: true }
+      blocks.push({ type: 'text', text })
       changed = true
       continue
     }
@@ -593,6 +605,10 @@ function attachGroup(blocks, direct, nested, makePart, attached, allowLargeMedia
     const key = details.mediaPath + ':' + state.size + ':' + state.mtimeMs
     if (attached.has(key)) continue
     attached.add(key)
+    if (video) {
+      target.push({ type: 'text', text: 'Video from read tool result (' + callId + '):' }, makePart(details, state))
+      continue
+    }
     blocks.push({ type: 'text', text: 'Media read from ' + details.mediaPath + ':' })
     blocks.push(makePart(details, state))
     changed = true
@@ -603,11 +619,41 @@ function attachGroup(blocks, direct, nested, makePart, attached, allowLargeMedia
 function attachToPayload(payload) {
   if (!payload || !Array.isArray(payload.messages)) return undefined
   const attached = new Set()
+  let batch
+  let firstVideoContent
+  let videoCount = 0
+  const messages = []
   const lastReply = lastFinalReplyIndex(payload.messages)
   let changed = false
-  const messages = payload.messages.map((message, index) => {
-    // 收尾回复之前（含工具调用轮）照常带大媒体；收尾回复之后不再带。
-    const allowLargeMedia = index > lastReply
+  // Bailian drops the soundtrack in tool messages. Append a single video
+  // message after all parallel results, preserving the model's call order.
+  function flushVideos() {
+    if (!batch) return
+    const content = Array.from(batch.values()).flat()
+    if (content.length) {
+      firstVideoContent ??= content
+      videoCount += content.filter(part => part.type === 'video_url').length
+      messages.push({ role: 'user', content })
+      changed = true
+    }
+    batch = undefined
+  }
+  for (const [index, message] of payload.messages.entries()) {
+    if (QWEN_OMNI && message?.role !== 'tool') {
+      flushVideos()
+      if (message?.role === 'assistant' && Array.isArray(message.tool_calls)) {
+        batch = new Map(message.tool_calls.map(call => [call.id, []]))
+      }
+    }
+    messages.push(attachResult(message, index > lastReply))
+  }
+  flushVideos()
+  if (videoCount > 1) {
+    firstVideoContent.unshift({ type: 'text', text: 'Multiple videos are included. Bailian may omit all video audio if any video lacks an audio track. If sound matters, explain this limitation and ask the user to send each video in a separate task. Do not infer silence from missing audio.' })
+  }
+  return changed ? { ...payload, messages } : undefined
+
+  function attachResult(message, allowLargeMedia) {
     if (!message || typeof message !== 'object') return message
     // OpenAI-compatible chat: tool results are role "tool" messages.
     if (message.role === 'tool' && typeof message.tool_call_id === 'string') {
@@ -621,6 +667,8 @@ function attachToPayload(payload) {
         openAiPart,
         attached,
         allowLargeMedia,
+        batch,
+        message.tool_call_id,
       )
       if (!group.changed) return message
       changed = true
@@ -655,8 +703,7 @@ function attachToPayload(payload) {
     if (!localChanged) return message
     changed = true
     return Object.assign({}, message, { content })
-  })
-  return changed ? Object.assign({}, payload, { messages }) : undefined
+  }
 }
 
 export default function (pi) {
@@ -693,7 +740,9 @@ export const __test = { normalizeInputPath, resolveReadPath, inspectMedia, detai
 `
 
 export function renderPiMediaExtension(options: PiMediaExtensionConstants = {}): string {
-  const maxMediaBytes = options.maxMediaBytes ?? PI_MEDIA_DEFAULT_MAX_BYTES
+  const maxMediaBytes =
+    options.maxMediaBytes ??
+    (options.qwenOmni ? PI_QWEN_MEDIA_MAX_BYTES : PI_MEDIA_DEFAULT_MAX_BYTES)
   const inlineMediaBytes = options.inlineMediaBytes ?? PI_MEDIA_INLINE_MAX_BYTES
   if (!Number.isSafeInteger(maxMediaBytes) || maxMediaBytes <= 0) {
     throw new Error('maxMediaBytes must be a positive integer')
@@ -701,10 +750,9 @@ export function renderPiMediaExtension(options: PiMediaExtensionConstants = {}):
   if (!Number.isSafeInteger(inlineMediaBytes) || inlineMediaBytes <= 0) {
     throw new Error('inlineMediaBytes must be a positive integer')
   }
-  return PI_MEDIA_EXTENSION_SOURCE.replace('__MAX_MEDIA_BYTES__', String(maxMediaBytes)).replace(
-    '__INLINE_MAX_BYTES__',
-    String(inlineMediaBytes),
-  )
+  return PI_MEDIA_EXTENSION_SOURCE.replace('__QWEN_OMNI__', String(!!options.qwenOmni))
+    .replace('__MAX_MEDIA_BYTES__', String(maxMediaBytes))
+    .replace('__INLINE_MAX_BYTES__', String(inlineMediaBytes))
 }
 
 /** 原子写入扩展文件；失败返回 undefined，会话继续用内置 read。 */
@@ -712,7 +760,7 @@ export function materializePiMediaExtension(
   options: PiMediaExtensionConstants = {},
 ): string | undefined {
   const directory = join(getBeecodeaiDir(), 'runtime', 'pi', 'media')
-  const extensionPath = join(directory, 'pi-media.mjs')
+  const extensionPath = join(directory, options.qwenOmni ? 'pi-media-qwen.mjs' : 'pi-media.mjs')
   const temporary = join(directory, 'pi-media.' + process.pid + '.' + randomUUID() + '.mjs')
   try {
     mkdirSync(directory, { recursive: true, mode: 0o700 })
@@ -739,6 +787,7 @@ export function preparePiMediaExtension(
   input: PiMediaCapabilityInput,
   options: PiMediaExtensionConstants = {},
 ): string | undefined {
-  if (!supportsPiMediaInput(input)) return undefined
-  return materializePiMediaExtension(options)
+  const provider = mediaProvider(input)
+  if (!provider) return undefined
+  return materializePiMediaExtension({ ...options, qwenOmni: provider === 'qwen' })
 }

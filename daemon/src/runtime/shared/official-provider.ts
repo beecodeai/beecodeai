@@ -33,3 +33,7 @@ export function isOfficialMimoBaseURL(baseURL: string | null | undefined): boole
     (host === OFFICIAL_MIMO_APEX_HOST || host.endsWith(OFFICIAL_MIMO_HOST_SUFFIX))
   )
 }
+
+export function isBailianWorkspaceBaseURL(baseURL: string | null | undefined): boolean {
+  return officialHost(baseURL)?.endsWith('.maas.aliyuncs.com') === true
+}
