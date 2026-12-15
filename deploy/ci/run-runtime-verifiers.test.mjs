@@ -6,6 +6,7 @@ import {
   mapCredentials,
   missingCredentials,
   parseArgs,
+  runtimeBinary,
   selectVerifiers,
   summarise,
   unitEnvironment,
@@ -29,8 +30,8 @@ test('selectVerifiers：未知 id 直接报错，不静默跳过', () => {
     ['pi-sigkill'],
   )
   assert.throws(() => selectVerifiers(['nope']), /unknown verifier: nope/)
-  // 已知失败项可选但不进入默认矩阵
-  assert.deepEqual(selectVerifiers(['pi-resume']), [])
+  // 已知失败项不在矩阵里：显式 --only 时必须报错，不能输出 0/0 passed
+  assert.throws(() => selectVerifiers(['pi-resume']), /KNOWN_FAILING/)
 })
 
 test('mapCredentials：只映射存在的 ACCEPTANCE_* 值', () => {
@@ -91,6 +92,14 @@ test('missingCredentials：按 Runtime / 模型协议判断，不把缺密钥当
   assert.deepEqual(missingCredentials({ env: { RUNTIME_WORKER_VERIFY_RUNTIME: 'pi' } }, {}), [
     'ACCEPTANCE_ANTHROPIC_API_KEY/ACCEPTANCE_OPENAI_API_KEY',
   ])
+})
+
+test('runtimeBinary：sigkill 按 Runtime 取命令，goose loopback 走 goose，dsh/bootstrap 不需要', () => {
+  assert.equal(runtimeBinary({ env: { RUNTIME_WORKER_VERIFY_RUNTIME: 'mimocode' }, script: '' }), 'mimo')
+  assert.equal(runtimeBinary({ env: { RUNTIME_WORKER_VERIFY_RUNTIME: 'qwencode' }, script: '' }), 'qwen')
+  assert.equal(runtimeBinary({ env: {}, script: 'scripts/verify-goose-loopback.ts' }), 'goose')
+  assert.equal(runtimeBinary({ env: {}, script: 'scripts/verify-worker-gate-concurrency.ts' }), null)
+  assert.equal(runtimeBinary({ env: {}, script: 'scripts/verify-deepseekharness.ts' }), null)
 })
 
 test('buildSystemdRunArgs：delegate 子域、超时、工作目录与脚本参数', () => {

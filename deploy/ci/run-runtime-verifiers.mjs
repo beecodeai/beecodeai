@@ -52,6 +52,25 @@ export const KNOWN_FAILING = [
   },
 ]
 
+/** 各 Runtime 的 CLI 命令（与 daemon/src/runtime/engine-install-catalog.js 一致）。 */
+export const RUNTIME_BINARIES = {
+  pi: 'pi',
+  claude: 'claude',
+  codex: 'codex',
+  codebuddy: 'codebuddy',
+  opencode: 'opencode',
+  mimocode: 'mimo',
+  qwencode: 'qwen',
+  goose: 'goose',
+}
+
+export function runtimeBinary(verifier) {
+  const runtime = verifier.env.RUNTIME_WORKER_VERIFY_RUNTIME
+  if (runtime) return RUNTIME_BINARIES[runtime] ?? null
+  if (verifier.script.includes('goose')) return RUNTIME_BINARIES.goose
+  return null
+}
+
 export const VERIFIERS = [
   ...SIGKILL_RUNTIMES.map((runtime) => ({
     id: `${runtime}-sigkill`,
@@ -117,6 +136,10 @@ export function parseArgs(argv) {
       options.list = true
       continue
     }
+    if (argument === '--doctor') {
+      options.doctor = true
+      continue
+    }
     if (argument === '--only') {
       const value = argv[index + 1]
       if (!value) throw new Error('--only needs a comma-separated list')
@@ -136,7 +159,16 @@ export function selectVerifiers(only) {
   if (unknown.length > 0) {
     throw new Error(`unknown verifier: ${unknown.join(', ')} (known: ${[...known].join(', ')})`)
   }
-  return VERIFIERS.filter((verifier) => only.includes(verifier.id))
+  const selected = VERIFIERS.filter((verifier) => only.includes(verifier.id))
+  if (selected.length === 0) {
+    const knownFailing = KNOWN_FAILING.filter((entry) => only.includes(entry.id)).map((entry) => entry.id)
+    throw new Error(
+      knownFailing.length > 0
+        ? `no runnable verifier selected: ${knownFailing.join(', ')} is in KNOWN_FAILING`
+        : `no runnable verifier selected: ${only.join(', ')}`,
+    )
+  }
+  return selected
 }
 
 /**
@@ -234,6 +266,22 @@ export async function runMatrix(verifiers, { run, baseEnv = process.env, log = c
     }
     // 上次失败会留下 loaded 的 unit，同名再起会被 systemd 拒绝；先清掉失败状态。
     await run(['systemctl', 'reset-failed', unitName], 10_000, baseEnv)
+    const binary = runtimeBinary(verifier)
+    if (binary) {
+      // 不能用 sudo 的 secure_path 检查：Runtime 装在 runner 用户 home 的 PATH 里。
+      const found = await spawnWithTimeout('sh', ['-c', `command -v ${binary}`], 20_000, baseEnv)
+      const check = found.exitCode === 0
+        ? await spawnWithTimeout('sh', ['-c', `${binary} --version 2>&1 | head -1`], 20_000, baseEnv)
+        : found
+      const version = check.output.trim().split('\n').filter(Boolean).pop() ?? ''
+      if (found.exitCode !== 0) {
+        const message = `runtime binary not found: ${binary} (install via daemon engine catalog; see deploy/ci/README.md)`
+        results.push({ id: verifier.id, ok: false, exitCode: 2, durationMs: 0, output: message })
+        error(`FAIL ${verifier.id}: ${message}`)
+        continue
+      }
+      log(`RUNTIME ${binary}: ${version}`)
+    }
     const env = unitEnvironment(verifier, { unitName, baseEnv })
     const args = buildSystemdRunArgs({
       unitName,
@@ -291,6 +339,22 @@ async function main() {
   const options = parseArgs(process.argv.slice(2))
   if (options.list) {
     for (const verifier of VERIFIERS) console.log(verifier.id)
+    return
+  }
+  if (options.doctor) {
+    // 矩阵依赖 runner 用户 PATH 里的 Runtime 二进制；换 runner / 升级后先跑这个看版本。
+    let missing = 0
+    for (const [runtime, binary] of Object.entries(RUNTIME_BINARIES)) {
+      const found = await spawnWithTimeout('sh', ['-c', `command -v ${binary}`], 20_000, process.env)
+      if (found.exitCode !== 0) {
+        missing += 1
+        console.error(`MISSING ${runtime}: ${binary}`)
+        continue
+      }
+      const version = await spawnWithTimeout('sh', ['-c', `${binary} --version 2>&1 | head -1`], 20_000, process.env)
+      console.log(`${runtime} (${binary}): ${version.output.trim() || 'unknown version'}`)
+    }
+    if (missing > 0) process.exitCode = 1
     return
   }
   const acceptanceEnv = process.env.BEECODEAI_ACCEPTANCE_ENV_FILE ?? join(homedir(), '.beecodeai-ci', 'acceptance.env')
