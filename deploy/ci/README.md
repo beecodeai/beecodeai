@@ -120,7 +120,7 @@ APK 构建入口会跑 NewApi 门禁。qa 是 debug 包、不引入签名密钥�
 | Shell 静态检查（shellcheck） | `node deploy/quality/run-quality-gate.mjs --repo . --report-only-shell` | 渲染后的安装器或独立脚本有 warning（退出 1）；shellcheck 缺失、渲染失败、扫描失败（退出 2，不静默当通过） |
 
 - 工具固定版本：`knip@6.44.2`、`jscpd@5.4.2`，装在 `webapp` devDependencies，随 `npm ci` 落地；脚本统一从 `webapp/node_modules/.bin` 调用，不走 npx。shellcheck 用 runner 的系统包（0.9.0）。
-- **安装器为什么必须渲染后再查**：`deploy/installer/*.sh` 是构建时内联进 `install-quick.sh` 的分片，不是可执行脚本；单独查会把「在别的分片/主模板里使用」的变量误报成未使用（实测 39 条里 31 条是这种假阳性）。门禁只查两处：用 `deploy/build-install-script.mjs` 渲染出的完整安装脚本，和其余独立脚本；`poc/` 不在范围。
+- **安装器为什么必须渲染后再查**：`deploy/installer/*.sh` 是构建时内联进 `install-quick.sh` 的分片，不是可执行脚本；单独查会把「在别的分片/主模板里使用」的变量误报成未使用（实测 39 条里 31 条是这种假阳性）。门禁只查两处：用 `deploy/build-install-script.mjs` 渲染出的完整安装脚本，和其余独立脚本。
 - 机器结果：`tmp/quality/{death,duplication,redundant-tests,length,shell}.json`（runner 本地，全量，不截断）；面向人的日志默认最多 10 组并给出 `omitted` 数（行数清点同样按 `--limit` 截断，默认 10 个），失败时现有"失败时输出各阶段日志"步骤会打印日志尾部。
 - 手工执行：在仓库根运行上表命令即可（`--repo .` 内部会 resolve 成绝对路径）；加 `--limit N` 可调人读日志条数。
 
