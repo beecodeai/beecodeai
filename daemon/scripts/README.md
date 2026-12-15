@@ -52,6 +52,7 @@
 | `verify:pi-worker-bootstrap/resume/sigkill` | 真实 pi Runtime 二进制 + 模型凭据 | 改 pi 适配、会话恢复或 Worker 清理时 |
 | `verify:*-worker-sigkill`（kimicode/opencode/mimo/qwencode/codebuddy/claude/codex/goose） | 对应 Runtime 真实二进制 + 模型凭据 | 改对应 Runtime 适配或 Worker 清理时 |
 | `verify:deepseekharness-{anthropic,chat,responses}` | 真实 provider API | 改 DSH 模型协议适配时 |
+| `verify:deepseekharness-latest` | 联网把 catalog 默认 spec 装到临时 prefix（升级闸） | 升级 DSH / 改安装通道时 |
 | `verify:goose-*`（loopback / shell-* / write / edit / resume / terminal-sigkill） | 真实 goose Runtime + 已委派 cgroup 根 | 改 goose 适配、工具调用或中断处理时 |
 | `verify:claude-worker-isolation`、`verify:worker-gate-concurrency` | 已委派 cgroup 根（`RUNTIME_WORKER_VERIFY_CGROUP_ROOT`） | 改 Worker 隔离或并发 gate 时 |
 | `verify:heavy-environment` | 运行中的 daemon + heavy 环境（VM/Docker） | 改 heavy 执行环境时 |
