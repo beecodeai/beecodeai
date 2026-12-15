@@ -36,7 +36,7 @@ npm run acceptance:ios -- \
 ## 测试
 
 ```bash
-npm run test:appium-ios
+node --test scripts/appium-ios/*.test.mjs
 ```
 
 测试使用非秘密 canary，覆盖参数解析、0600 权限、bundleId-only capabilities、秘密只走 stdin、WEBVIEW 有界等待和清理顺序。真实验收仍需在最终远程 SHA 构建的已安装 App 上执行，并在前后核对 executable hash、截图和零命中扫描。

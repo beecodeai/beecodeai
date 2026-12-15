@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { readFile, stat } from 'node:fs/promises'
 import { isAbsolute } from 'node:path'
-import { chromium } from 'playwright'
+import { chromium } from '@playwright/test'
 
 function requiredFileOption(name) {
   const prefix = `--${name}=`
@@ -102,20 +102,20 @@ try {
 
   if (health.initialized === false) {
     await page.getByRole('heading', { name: '设置管理员密码' }).waitFor()
-    await page.getByPlaceholder('8位登录码').fill(bootstrapCode)
-    await page.getByPlaceholder('密码').fill(humanPassword)
+    await page.getByPlaceholder('填写 8 位登录码').fill(bootstrapCode)
+    await page.getByPlaceholder('设置新密码').fill(humanPassword)
     await page.getByRole('button', { name: '设置密码并进入' }).click()
   } else {
     assert.equal(health.initialized, true)
     await page.getByRole('heading', { name: '登录艺爪编程' }).waitFor()
     await page.getByPlaceholder('填写用户名或邮箱').fill(OWNER_ACCOUNT)
-    await page.getByPlaceholder('密码').fill(humanPassword)
-    await page.getByRole('button', { name: '登录艺爪编程' }).click()
+    await page.getByPlaceholder('填写登录密码').fill(humanPassword)
+    await page.getByRole('button', { name: '登录', exact: true }).click()
   }
 
   await page.waitForURL(`${base}/home`)
   await websocketPromise
-  await page.getByRole('heading', { name: '我的' }).waitFor()
+  await page.getByRole('button', { name: '我的', exact: true }).waitFor()
 
   const expectedTitle = deployment === 'prod' ? '艺爪编程' : `艺爪编程${deployment.toUpperCase()}`
   assert.equal(await page.title(), expectedTitle)

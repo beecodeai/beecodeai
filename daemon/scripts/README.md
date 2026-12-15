@@ -39,6 +39,26 @@
 | `verify-claude-result.ts` | Claude SDK result 格式实测（normal/interrupt/badkey/badmodel），验证中断 vs API 错误的 subtype/terminal_reason/errors |
 | `verify-deepseekharness-latest.ts` | 装 catalog 的 DSH 默认 spec 到临时 prefix，用 mock provider 断言规则真的到达模型请求（升级兼容性闸）|
 
+### 什么时候必须跑（未进 CI 的入口）
+
+夜间 `--nightly` 阶段已自动执行：`verify:task-storage-ext4`、`verify:task-cleanup-btrfs`、
+`verify:message-store-multiprocess`、`verify:runtime-worker-bootstrap`、`verify:dsh-prompt-accept`。
+
+其余入口依赖 CI runner 不具备的前置，按下面的时机手工跑；跑完把原始输出贴到任务评论：
+
+| 入口 | 前置 | 什么时候必须跑 |
+|---|---|---|
+| `verify:local-model-gateway`、`verify:codex-model-gateway` | 本机/内网 OpenAI 兼容模型网关 | 改模型网关或 Provider 适配时 |
+| `verify:pi-worker-bootstrap/resume/sigkill` | 真实 pi Runtime 二进制 + 模型凭据 | 改 pi 适配、会话恢复或 Worker 清理时 |
+| `verify:*-worker-sigkill`（kimicode/opencode/mimo/qwencode/codebuddy/claude/codex/goose） | 对应 Runtime 真实二进制 + 模型凭据 | 改对应 Runtime 适配或 Worker 清理时 |
+| `verify:deepseekharness-{anthropic,chat,responses}` | 真实 provider API | 改 DSH 模型协议适配时 |
+| `verify:goose-*`（loopback / shell-* / write / edit / resume / terminal-sigkill） | 真实 goose Runtime + 已委派 cgroup 根 | 改 goose 适配、工具调用或中断处理时 |
+| `verify:claude-worker-isolation`、`verify:worker-gate-concurrency` | 已委派 cgroup 根（`RUNTIME_WORKER_VERIFY_CGROUP_ROOT`） | 改 Worker 隔离或并发 gate 时 |
+| `verify:heavy-environment` | 运行中的 daemon + heavy 环境（VM/Docker） | 改 heavy 执行环境时 |
+| `test:unit` / `test:integration` | 无（分层调试入口） | 本地分层调试；提交前仍跑 `bun run check` |
+
+新增 `verify:*` 入口时，先决定它进夜间（`deploy/test-metrics-nightly.mjs`）还是写进本表；同一批测试不要新增加别名入口。
+
 ### 手工诊断脚本（非门禁）
 
 以下脚本不进 `package.json`，需手工运行，用于部署后环境验收或链路诊断：

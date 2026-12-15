@@ -86,6 +86,37 @@ export const NIGHTLY_PHASES = [
     command: 'bun scripts/verify-dsh-prompt-accept.ts',
     cwd: 'daemon',
   },
+  // 环境依赖验证器：前置是 CI 主机已有的文件系统 / 多进程 / Worker 启动链路。
+  // 失败必须红：这些入口长期没人跑，坏过（btrfs 清理脚本的符号链接断言停在旧契约）。
+  {
+    module: 'daemon',
+    name: 'verify-task-storage-ext4',
+    // ext4 用 /tmp（CI 主机上 / 是 ext4）；任务根由脚本自己创建和清理。
+    command:
+      'dir=$(mktemp -d /tmp/beecodeai-ext4-verify-XXXXXX) && BEECODEAI_DIR="$dir" bun scripts/verify-task-storage-ext4.ts && rm -rf "$dir"',
+    cwd: 'daemon',
+  },
+  {
+    module: 'daemon',
+    name: 'verify-task-cleanup-btrfs',
+    // btrfs 用 $HOME（CI 主机上 /home 是带 user_subvol_rm_allowed 的 btrfs）。
+    // 失败中断可能留下子卷，所以每次用新目录，不覆盖历史现场。
+    command:
+      'mkdir -p "$HOME/.cache" && dir=$(mktemp -d "$HOME/.cache/beecodeai-btrfs-verify-XXXXXX") && BEECODEAI_DIR="$dir" bun scripts/verify-task-cleanup-btrfs.ts && rm -rf "$dir"',
+    cwd: 'daemon',
+  },
+  {
+    module: 'daemon',
+    name: 'verify-message-store-multiprocess',
+    command: 'bun scripts/verify-message-store-multiprocess.ts',
+    cwd: 'daemon',
+  },
+  {
+    module: 'daemon',
+    name: 'verify-runtime-worker-bootstrap',
+    command: 'bun scripts/verify-runtime-worker-bootstrap.ts',
+    cwd: 'daemon',
+  },
 ]
 
 /** 阶段声明但当前缺失的文件（给 skipped 原因用）。 */

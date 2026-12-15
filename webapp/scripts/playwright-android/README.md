@@ -32,7 +32,7 @@ ST-9 读取的变量：`ST9_SERVER_URL`、`ST9_HUMAN_TOKEN`、`ST9_LOGIN_ACCOUNT
 ## 核心 API
 
 ```javascript
-import { _android as android } from 'playwright'
+import { _android as android } from '@playwright/test'
 
 // 连接设备
 const devices = await android.devices()
@@ -121,4 +121,4 @@ cd server
 npx vitest run tests/business/st9-driver-rpc-contract.test.ts
 ```
 
-改 `createFixture` 的 RPC 入参后，同步跑该测试与 `npm run test:st9-real-device-ui`。
+改 `createFixture` 的 RPC 入参后，同步跑该测试与 `npm run build && node --test scripts/playwright-android/st9-real-device-ui.test.mjs`（夜间 `webapp:e2e-unit` 阶段会跑同一文件）。

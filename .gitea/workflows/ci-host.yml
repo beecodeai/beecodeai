@@ -167,3 +167,16 @@ jobs:
           assets="$HOME/.cache/beecodeai/android-runtime"
           test -d "$assets" || { echo "FAIL: 缺少运行时资产缓存 $assets（见 deploy/android-runtime/README.md）"; exit 1; }
           node deploy/build-all.mjs --deployment qa --with-app-server --assets-dir "$assets"
+
+      # 镜像里的 Web 产物、部署代号与认领/登录链路只有跑起来才能验证；
+      # 仓库级 CI 没有「已部署的 Server」，所以对刚构建出的镜像起一次性容器 + 临时库跑。
+      - name: 镜像部署 E2E（真实容器 + 浏览器）
+        env:
+          PG_DATABASE_URL: ${{ secrets.PG_DATABASE_URL }}
+          PG_APP_DATABASE_URL: ${{ secrets.PG_APP_DATABASE_URL }}
+        run: |
+          export PG_DATABASE_URL="$(node -e 'const u=new URL(process.env.PG_DATABASE_URL);u.hostname="127.0.0.1";console.log(u.toString())')"
+          export PG_APP_DATABASE_URL="$(node -e 'const u=new URL(process.env.PG_APP_DATABASE_URL);u.hostname="127.0.0.1";console.log(u.toString())')"
+          # 浏览器版本跟仓库锁定的 @playwright/test 走；已存在时秒过。
+          (cd webapp && npx playwright install chromium)
+          node deploy/ci/run-server-image-e2e.mjs --deployment qa
