@@ -40,7 +40,7 @@
 
 字段含义都在 `backup.env.example` 里逐条注释。几个容易错的地方：
 
-- `ATTACHMENTS_DIR` 是**宿主路径**（`docker inspect <server 容器> --format '{{range .Mounts}}{{.Source}}{{end}}'`），不是容器内路径。
+- `ATTACHMENTS_DIR` 是**宿主路径**（`docker inspect <server 容器> --format '{{range .Mounts}}{{if eq .Destination "/var/lib/beecodeai-server/attachments"}}{{.Source}}{{end}}{{end}}'`），不是容器内路径。
 - `GITEA_DATA_DIR` 是 Gitea 容器 `/data` 的宿主路径，`app.ini` 在 `<GITEA_DATA_DIR>/gitea/conf/app.ini`。
 - `GITEA_DB_NAME` / `GITEA_DB_USER`：Gitea 用 SQLite 时留空，切到 PostgreSQL 后填库名与角色。脚本会读 `app.ini` 的 `DB_TYPE` 做双向校验——`postgres` 必须非空、`sqlite3` 必须为空，不一致**整轮失败**，避免静默漏库或 dump 一个已不用的库。
 - `RESTIC_PASSWORD_FILE` 的口令是唯一能打开仓的钥匙：**口令丢失 = 备份永久打不开**。生成后离线另存一份。
