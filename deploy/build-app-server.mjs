@@ -8,7 +8,8 @@ import {
 	prepareBuild,
 	stageArtifactSource,
 } from "./build-products.mjs";
-import { parseDeploymentArg } from "./deployment-code.mjs";
+import { parseBuildArgs } from "./build-args.mjs";
+import { parseDeploymentCode } from "./deployment-code.mjs";
 
 /**
  * 手机服务端版（主机版）APK 的独立构建入口。
@@ -27,16 +28,41 @@ import { parseDeploymentArg } from "./deployment-code.mjs";
  *   node deploy/build-app-server.mjs --deployment prod --without-artifacts
  */
 const repoRoot = dirname(dirname(fileURLToPath(import.meta.url)));
-const argv = process.argv.slice(2);
-const assetsIndex = argv.indexOf("--assets-dir");
-const assetsArg = assetsIndex >= 0 ? argv[assetsIndex + 1] : undefined;
-if (assetsArg && assetsArg.startsWith("--")) throw new Error("--assets-dir 需要一个目录");
+const usage = `只构建手机服务端版 APK。
+
+用法：
+  node deploy/build-app-server.mjs --deployment <代号> (--artifacts <目录> | --without-artifacts) [参数]
+
+参数：
+  --deployment <代号>  部署代号，不能省略
+  --artifacts <目录>   用已有制品目录（build/server-artifacts/<buildId>）产出可安装桌面端的包
+  --without-artifacts  不内嵌桌面安装，只用于本地开发
+  --assets-dir <目录>  运行时资产目录，缺省 ~/.cache/beecodeai/android-runtime
+  --allow-dirty        工作区不干净也继续构建（本地 POC）
+  -h, --help           打印本帮助并退出
+
+说明：
+  --artifacts 与 --without-artifacts 必须二选一。
+  prod 代号构建对外分发的包，需要固定密钥签名配置（见 docs/release-build.md）；其它代号不需要。
+  构建会先清空 build/ 与 dist/release、dist/acceptance。`;
+
+const args = parseBuildArgs({
+	argv: process.argv.slice(2),
+	command: "node deploy/build-app-server.mjs",
+	usage,
+	options: {
+		deployment: { type: "string" },
+		artifacts: { type: "string" },
+		"without-artifacts": { type: "boolean" },
+		"assets-dir": { type: "string" },
+		"allow-dirty": { type: "boolean" },
+	},
+});
+const assetsArg = args["assets-dir"];
 const assetsDir = assetsArg ? resolve(assetsArg) : undefined;
 
-const artifactsIndex = argv.indexOf("--artifacts");
-const artifactsArg = artifactsIndex >= 0 ? argv[artifactsIndex + 1] : undefined;
-if (artifactsArg && artifactsArg.startsWith("--")) throw new Error("--artifacts 需要一个目录");
-const withoutArtifacts = argv.includes("--without-artifacts");
+const artifactsArg = args.artifacts;
+const withoutArtifacts = args["without-artifacts"] === true;
 if (artifactsArg && withoutArtifacts) throw new Error("--artifacts 与 --without-artifacts 只能二选一");
 if (!artifactsArg && !withoutArtifacts) {
 	throw new Error(
@@ -44,7 +70,7 @@ if (!artifactsArg && !withoutArtifacts) {
 	);
 }
 
-const deployment = parseDeploymentArg(argv);
+const deployment = parseDeploymentCode(args.deployment);
 
 // 先读制品 buildId 与运行期条目，再把源目录挪到 build/ 之外。
 // 顺序不能反：prepareBuild 会清空 build/，--artifacts 指向 build/server-artifacts/<B> 时
@@ -73,7 +99,7 @@ if (artifactsArg) {
 let context
 try {
 	// 发布制品必须从干净提交构建，与 build-all / build-desktop 同一套约定；本地 POC 显式加 --allow-dirty。
-	context = prepareBuild({ deployment, requireClean: !argv.includes("--allow-dirty") });
+	context = prepareBuild({ deployment, requireClean: args["allow-dirty"] !== true });
 	if (stagedDir && runtimeMetadata) {
 		const target = join(context.buildDir, "server-artifacts", context.buildId);
 		// 整目录放回（13 个制品 + metadata.json）：只写回 JSON 会让它指向 12 个不存在的文件。
