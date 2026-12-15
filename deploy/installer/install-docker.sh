@@ -19,7 +19,7 @@ pkg_lock_hit() {
 
 # 跑包管理器命令：输出照常打到 stderr，同时留一份给归因；被占用时最多等约 40 秒。
 pkg_run() {
-  local attempt=0
+  local attempt=0 rc
   [ -n "$PKG_LOG" ] || PKG_LOG=$(mktemp "${TMPDIR:-/tmp}/beecodeai-pkg.XXXXXX")
   while :; do
     if pkg_busy; then
@@ -29,9 +29,9 @@ pkg_run() {
       [ "$attempt" -le 2 ] || return 1
     else
       # 子 shell 里显式开 pipefail：tee 的退出码会盖住命令本身，不能靠调用方的 shell 选项。
-      if ( set -o pipefail; "$@" 2>&1 | tee "$PKG_LOG" >&2 ); then return 0; fi
+      if ( set -o pipefail; "$@" 2>&1 | tee "$PKG_LOG" >&2 ); then return 0; else rc=$?; fi
       attempt=$((attempt + 1))
-      if [ "$attempt" -gt 2 ] || ! pkg_lock_hit; then return 1; fi
+      if [ "$attempt" -gt 2 ] || ! pkg_lock_hit; then return "$rc"; fi
     fi
     warn "包管理器被占用，20 秒后重试（${attempt}/2）"
     sleep 20
@@ -135,7 +135,7 @@ install_docker() {
 # 由调用方给最终提示；子 shell 里把 fail 改成直接退出，避免补装失败被当成整次安装失败。
 ensure_compose_plugin() {
   if command -v apt-get >/dev/null 2>&1 && [ -r /etc/os-release ]; then
-    ( fail() { exit 1; }; install_docker_apt plugin )
+    ( trap cleanup_temp_sources EXIT; fail() { exit 1; }; install_docker_apt plugin )
   elif command -v dnf >/dev/null 2>&1 || command -v yum >/dev/null 2>&1; then
     ( fail() { exit 1; }; install_docker_rpm plugin )
   else
@@ -146,69 +146,156 @@ ensure_compose_plugin() {
 # ---- 临时补充源：只对本次命令生效，不改用户配置 ---------------------------------
 
 APT_TMP_SOURCE=""
+APT_PARTS=""
 DNF_TMP_REPODIR=""
 # 本次运行独有的 apt 请求标记：只用来定位自己启动的 apt-get，避免按 "apt-get update" 全局匹配。
 APT_UA_MARKER="beecodeai-installer-$$"
 
 # 只终止本次运行启动的 apt-get：按标记匹配，并锚定命令行开头，避免误杀用户/系统的更新进程。
-kill_apt_update() {
+kill_apt_fetch() {
   local pid
-  for pid in $(pgrep -f "^(/usr/bin/)?apt-get .*${APT_UA_MARKER}" 2>/dev/null || true); do
+  for pid in $(pgrep -f "^(/usr/bin/)?apt-get .*${APT_UA_MARKER}( |$)" 2>/dev/null || true); do
     $SUDO kill "$pid" 2>/dev/null || true
   done
 }
 
 cleanup_temp_sources() {
   [ -n "${APT_TMP_SOURCE:-}" ] && rm -f "$APT_TMP_SOURCE" 2>/dev/null
+  [ -n "${APT_PARTS:-}" ] && rm -rf "$APT_PARTS" 2>/dev/null
+  APT_PARTS=""
   [ -n "${DNF_TMP_REPODIR:-}" ] && rm -rf "$DNF_TMP_REPODIR" 2>/dev/null
   [ -n "${PKG_LOG:-}" ] && rm -f "$PKG_LOG" 2>/dev/null
   APT_TMP_SOURCE=""
   DNF_TMP_REPODIR=""
 }
 
-# 生成 apt 临时源文件：$1=发行版id $2=codename $3=是否带 docker 源 $4=docker keyring
+# apt_install_packages 共享 install_docker_apt 的局部变量，换源后下一阶段沿用。
 apt_temp_source() {
-  local id="$1" codename="$2" with_docker="$3" keyring="$4" file="${5:-}" ubuntu_base
-  [ -n "$file" ] || file=$(mktemp "${TMPDIR:-/tmp}/beecodeai-apt.XXXXXX")
-  case "$id" in
-    ubuntu)
-      # Ubuntu 的 arm64/armhf 等架构在 ports 仓库；/ubuntu 只有 amd64 的包索引。
-      ubuntu_base=https://mirrors.aliyun.com/ubuntu
-      if [ "$(dpkg --print-architecture)" != "amd64" ]; then
-        ubuntu_base=https://mirrors.aliyun.com/ubuntu-ports
-      fi
-      printf "deb %s %s main universe\n" "$ubuntu_base" "$codename" >"$file"
-      printf "deb %s %s-updates main universe\n" "$ubuntu_base" "$codename" >>"$file"
-      ;;
-    *)
-      printf "deb https://mirrors.aliyun.com/debian %s main\n" "$codename" >"$file"
-      printf "deb https://mirrors.aliyun.com/debian %s-updates main\n" "$codename" >>"$file"
-      ;;
-  esac
-  if [ "$with_docker" = "1" ]; then
-    printf "deb [arch=%s signed-by=%s] https://mirrors.aliyun.com/docker-ce/linux/%s %s stable\n" \
-      "$(dpkg --print-architecture)" "$keyring" "$id" "$codename" >>"$file"
+  local base="$system_repo/$id" components=main
+  if [ "$id" = ubuntu ]; then
+    components="main universe"
+    if [ "$(dpkg --print-architecture)" != amd64 ]; then base="$base-ports"; fi
   fi
-  printf "%s" "$file"
+  printf 'deb %s %s %s\ndeb %s %s-updates %s\n' "$base" "$codename" "$components" "$base" "$codename" "$components"
 }
 
-# 带临时源参数的 apt-get / dnf 调用
+apt_docker_key() {
+  curl -fsSL --connect-timeout 10 --max-time 60 "$docker_repo/docker-ce/linux/$id/gpg" -o "$APT_PARTS/key"
+}
+
+apt_docker_source() {
+  printf 'deb [arch=%s signed-by=%s] %s/docker-ce/linux/%s %s stable\n' \
+    "$(dpkg --print-architecture)" "$1" "$docker_repo" "$id" "$codename"
+}
+
+# 只计包内容。partial 完成后移入上级目录，不能把同一个包算两遍。
+apt_archive_bytes() {
+  $SUDO find "$1" -type f -name '*.deb' -printf '%s\n' | awk '{n+=$1} END {printf "%.0f", n}'
+}
+
+# 只中止仍在下载的慢站；快速下载跨过多个窗口时保留原进程。
+apt_window_slow() {
+  [ $(($2 - $1)) -lt 10000000 ]
+}
+
+apt_download() {
+  local archives="" before after pid start
+  eval "$(apt-config shell archives Dir::Cache::archives/d)"
+  [ -n "$archives" ] || return 1
+  before=$(apt_archive_bytes "$archives") || return 1
+  "$@" &
+  pid=$!
+  start=$SECONDS
+  while kill -0 "$pid" 2>/dev/null; do
+    sleep 1
+    [ $((SECONDS - start)) -ge 45 ] || continue
+    after=$(apt_archive_bytes "$archives") || break
+    if apt_window_slow "$before" "$after"; then
+      kill_apt_fetch
+      wait "$pid" && return 0
+      return 124
+    fi
+    before=$after
+    start=$SECONDS
+  done
+  wait "$pid"
+}
+
 apt_run() {
-  # Error-Mode=any 只对 update 有意义：默认情况下 apt 对不可达源只告警、返回 0
-  local err_mode=""
-  if [ "${1:-}" = "update" ]; then err_mode="-o APT::Update::Error-Mode=any"; fi
-  if [ -n "${APT_TMP_SOURCE:-}" ]; then
-    $SUDO env LC_ALL=C DEBIAN_FRONTEND=noninteractive apt-get "$@" $err_mode \
-      -o "Dir::Etc::sourcelist=$APT_TMP_SOURCE" -o Dir::Etc::sourceparts=- \
-      -o Acquire::http::Timeout=20 -o Acquire::https::Timeout=20 -o Acquire::Retries=1
-  else
-    $SUDO env LC_ALL=C DEBIAN_FRONTEND=noninteractive apt-get "$@" $err_mode \
-      -o Acquire::http::Timeout=20 -o Acquire::https::Timeout=20 -o Acquire::Retries=1
+  local -a opts=(-o Acquire::http::Timeout=20 -o Acquire::https::Timeout=20 -o Acquire::Retries=1)
+  local -a prefix=()
+  if [ -n "$APT_TMP_SOURCE" ]; then
+    opts+=(-o "Dir::Etc::sourcelist=$APT_TMP_SOURCE" -o Dir::Etc::sourceparts=-)
+  elif [ -n "$APT_PARTS" ]; then
+    opts+=(-o "Dir::Etc::sourceparts=$APT_PARTS")
   fi
+  if [ "$1" = update ]; then
+    opts+=(-o APT::Update::Error-Mode=any -o APT::Get::List-Cleanup=false)
+    if [ "$system_repo" != "$tencent" ]; then prefix=(timeout -k 5 45); fi
+  elif [ "$2" = --download-only ] && [ "$system_repo" != "$tencent" ]; then
+    prefix=(apt_download)
+  fi
+  "${prefix[@]}" $SUDO env LC_ALL=C DEBIAN_FRONTEND=noninteractive apt-get "$@" "${opts[@]}" \
+    -o Acquire::http::User-Agent="$APT_UA_MARKER"
+}
+
+apt_fetch_failed() {
+  case "$1" in 124|137) return 0 ;; esac
+  grep -Eqi 'Could not (connect|resolve)|Temporary failure resolving|Connection (failed|refused|timed out)|Could not handshake|Network is unreachable|[45][0-9][0-9] .*\[IP:' "$PKG_LOG"
+}
+
+apt_install_packages() {
+  local code=$1 action=$2 file rc stage
+  shift 2
+  while :; do
+    if [ -n "$system_repo" ]; then
+      [ -n "$APT_TMP_SOURCE" ] || APT_TMP_SOURCE=$(mktemp "${TMPDIR:-/tmp}/beecodeai-apt.XXXXXX")
+      apt_temp_source >"$APT_TMP_SOURCE"
+      if [ -n "$docker_repo" ]; then apt_docker_source "$APT_PARTS/docker.gpg" >>"$APT_TMP_SOURCE"; fi
+    elif [ -n "$docker_repo" ]; then
+      for file in /etc/apt/sources.list.d/*.list /etc/apt/sources.list.d/*.sources; do
+        if [ -f "$file" ] && [ "${file##*/}" != docker.list ]; then ln -s "$file" "$APT_PARTS/"; fi
+      done
+      apt_docker_source "$APT_PARTS/docker.gpg" >"$APT_PARTS/docker.list"
+    fi
+
+    stage=update
+    if pkg_run apt_run update -qq; then
+      stage=download
+      if pkg_run apt_run install --download-only -y -qq "$@"; then break; else rc=$?; fi
+    else
+      rc=$?
+      if [ "$rc" = 124 ] || [ "$rc" = 137 ]; then kill_apt_fetch; fi
+    fi
+    # 只对超时或网络获取失败换源，签名、磁盘、锁和依赖问题原样报错。
+    if [ "$system_repo" = "$tencent" ] || pkg_lock_hit || ! apt_fetch_failed "$rc"; then
+      if [ "$stage" = update ]; then
+        if [ -n "$docker_repo" ]; then pkg_fail docker.repo_unreachable "更新 docker-ce 源索引"; fi
+        if [ -n "$system_repo" ]; then pkg_fail docker.repo_unreachable "更新备用系统软件源"; fi
+        pkg_fail docker.repo_unreachable "更新系统软件源索引"
+      fi
+      pkg_fail "$code" "$action"
+    fi
+    if [ -z "$system_repo" ]; then
+      system_repo=$ustc
+      log "系统软件源较慢或不可用，切换到中科大镜像…"
+    else
+      system_repo=$tencent
+      log "系统软件源较慢或不可用，切换到腾讯云镜像…"
+    fi
+    if [ "$docker_repo" = "$ustc" ]; then
+      docker_repo=$tencent
+      log "Docker 较慢或不可用，切换到腾讯云镜像…"
+    fi
+  done
+  pkg_run apt_run install --no-download -y -qq "$@" || pkg_fail "$code" "$action"
 }
 
 install_docker_apt() {
-  local mode=${1:-} id="" codename="" mirror key pkgs action
+  local mode=${1:-} id="" codename="" action
+  local -a pkgs
+  local ustc=https://mirrors.ustc.edu.cn tencent=https://mirrors.cloud.tencent.com
+  local system_repo="" docker_repo=""
   if [ -r /etc/os-release ]; then
     # shellcheck disable=SC1091
     . /etc/os-release
@@ -221,56 +308,40 @@ install_docker_apt() {
     *) unsupported_autoinstall "$mode" "${id:-linux}" "${VERSION_ID:-}" ;;
   esac
   [ -n "$codename" ] || unsupported_autoinstall "$mode" "$id" "${VERSION_ID:-}"
-  mirror="https://mirrors.aliyun.com/docker-ce/linux/${id}"
-
-  # 1) 先用用户自己的源，45 秒总时长上限；慢或卡住就切阿里云临时补充源。
-  #    撞锁不是源慢：走 pkg_run 有界重试，等不到锁就按锁冲突收口，不切镜像。
   log "更新软件源索引…"
-  if ! pkg_run timeout -k 5 45 $SUDO env LC_ALL=C DEBIAN_FRONTEND=noninteractive apt-get update -qq \
-    -o APT::Update::Error-Mode=any \
-    -o Acquire::http::Timeout=20 -o Acquire::https::Timeout=20 -o Acquire::Retries=1 \
-    -o Acquire::http::User-Agent="$APT_UA_MARKER"; then
-    # timeout 自己被终止时 sudo 可能留下 apt-get 子进程，会占着 dpkg 锁；只终止本次运行自己的 apt-get。
-    kill_apt_update
-    if pkg_lock_hit; then pkg_fail docker.install_failed "更新系统软件源索引"; fi
-    sleep 1
-    log "提示：系统软件源较慢，改用备用镜像…"
-    # 阿里云是硬依赖（docker-ce 只有它有），这条不通就直接失败，不再回退用户源
-    APT_TMP_SOURCE=$(apt_temp_source "$id" "$codename" 0 "")
-    pkg_run apt_run update -qq || pkg_fail docker.repo_unreachable "更新阿里云镜像（系统软件源）"
+  apt_install_packages docker.deps_failed "安装 ca-certificates / curl / gnupg" ca-certificates curl gnupg
+
+  # 先用临时源完成安装，失败时保留用户已有的 docker.list 和密钥。
+  # signed-by 由 _apt 读取，不能放在用户私有的 TMPDIR 下，也不能继承受限 umask。
+  APT_PARTS=$(mktemp -d /tmp/beecodeai-apt.XXXXXX) || fail docker.repo_key_failed "创建 Docker 公钥目录失败"
+  chmod 755 "$APT_PARTS" || fail docker.repo_key_failed "设置 Docker 公钥目录权限失败"
+  docker_repo=$ustc
+  if [ "$system_repo" = "$tencent" ]; then docker_repo=$tencent; fi
+  if ! apt_docker_key; then
+    if [ "$docker_repo" = "$tencent" ]; then
+      fail docker.repo_key_failed "下载 docker-ce GPG key 失败。请检查网络后重跑"
+    fi
+    docker_repo=$tencent
+    log "Docker 较慢或不可用，切换到腾讯云镜像…"
+    apt_docker_key || fail docker.repo_key_failed "下载 docker-ce GPG key 失败。请检查网络后重跑"
   fi
+  gpg --dearmor --yes -o "$APT_PARTS/docker.gpg" "$APT_PARTS/key" || fail docker.repo_key_failed "Docker 公钥无效"
+  chmod 644 "$APT_PARTS/docker.gpg" || fail docker.repo_key_failed "设置 Docker 公钥权限失败"
 
-  # 2) 前置包
-  pkg_run apt_run install -y -qq ca-certificates curl gnupg || pkg_fail docker.deps_failed "安装 ca-certificates / curl / gnupg"
-
-  # 3) docker key → keyring（签名校验不关）
-  key=$(mktemp)
-  curl -fsSL --connect-timeout 10 --max-time 60 "${mirror}/gpg" -o "$key" || { rm -f "$key"; fail docker.repo_key_failed "下载 docker-ce GPG key 失败（阿里云镜像不可达？）。请检查网络后重跑"; }
-  $SUDO install -m 0755 -d /etc/apt/keyrings
-  $SUDO gpg --dearmor --yes -o /etc/apt/keyrings/docker.gpg "$key" 2>/dev/null || $SUDO gpg --dearmor -o /etc/apt/keyrings/docker.gpg "$key"
-  rm -f "$key"
-  $SUDO chmod a+r /etc/apt/keyrings/docker.gpg
-
-  # 4) 持久 docker 源（供以后 apt upgrade 更新 docker）
-  printf "deb [arch=%s signed-by=/etc/apt/keyrings/docker.gpg] %s %s stable\n" \
-    "$(dpkg --print-architecture)" "$mirror" "$codename" | $SUDO tee /etc/apt/sources.list.d/docker.list >/dev/null
-
-  # 5) 若正在用备用源，把 docker 源也加进临时文件（校验收紧，仍带 signed-by）
-  if [ -n "${APT_TMP_SOURCE:-}" ]; then
-    apt_temp_source "$id" "$codename" 1 /etc/apt/keyrings/docker.gpg "$APT_TMP_SOURCE" >/dev/null
-  fi
-  pkg_run apt_run update -qq || pkg_fail docker.repo_unreachable "更新 docker-ce 源索引"
-
-  pkgs="docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin"
+  pkgs=(docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin)
   action="安装 docker-ce"
   if [ "$mode" = "plugin" ]; then
-    pkgs="docker-compose-plugin"
+    pkgs=(docker-compose-plugin)
     action="补装 Compose 插件"
     log "补装 Compose v2 插件（${id} / ${codename}）…"
   else
     log "安装 Docker（${id} / ${codename}）…"
   fi
-  pkg_run apt_run install -y -qq $pkgs || pkg_fail docker.install_failed "$action"
+  apt_install_packages docker.install_failed "$action" "${pkgs[@]}"
+  $SUDO install -m 0755 -d /etc/apt/keyrings &&
+    $SUDO install -m 0644 "$APT_PARTS/docker.gpg" /etc/apt/keyrings/docker.gpg &&
+    apt_docker_source /etc/apt/keyrings/docker.gpg | $SUDO tee /etc/apt/sources.list.d/docker.list >/dev/null ||
+    fail docker.install_failed "保存 Docker 软件源失败"
   cleanup_temp_sources
   [ "$mode" = "plugin" ] || start_docker_service || true
 }

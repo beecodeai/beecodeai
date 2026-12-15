@@ -41,12 +41,12 @@ Linux（Ubuntu / Debian / CentOS 系 / Fedora / Alibaba Cloud Linux 3 / TencentO
 
 | 平台 | 前提 |
 | --- | --- |
-| Ubuntu / Debian | 没有 Docker 会自动装（阿里云 docker-ce 源） |
-| CentOS 7 / CentOS Stream / Rocky / AlmaLinux / Oracle Linux | 同上（dnf / yum）；CentOS 7 用 el7 包（docker-ce 26.1，上游最后一批） |
-| RHEL 8 / 9 / 10 | 同上（dnf / yum）；需要系统订阅源可用 |
+| Ubuntu / Debian | 没有 Docker 会通过 apt 自动安装 |
+| CentOS 7 / CentOS Stream / Rocky / AlmaLinux / Oracle Linux | 通过 dnf / yum 自动安装；CentOS 7 用 el7 包（docker-ce 26.1，上游最后一批） |
+| RHEL 8 / 9 / 10 | 通过 dnf / yum 自动安装；需要系统订阅源可用 |
 | RHEL 7 | 不自动装（已 EOL；docker-ce 没有 rhel/7 仓库）。先按官方文档装好 Docker Engine + Compose v2，或升级系统 |
-| Fedora | 同上（`fedora/<版本>` 源） |
-| Alibaba Cloud Linux 3 / TencentOS Server 3 | 同上（el8 包，docker-ce 26.1；依赖用系统自带源） |
+| Fedora | 自动安装（`fedora/<版本>` 源） |
+| Alibaba Cloud Linux 3 / TencentOS Server 3 | 自动安装（el8 包，docker-ce 26.1；依赖用系统自带源） |
 | 只有 podman（+ compose provider）的 Linux | 用 podman 承载，不另装 Docker；见下面「podman」。同时有可用 Docker 时优先 Docker |
 | 其他 Linux | 先按 https://docs.docker.com/engine/install/ 自己装好 Docker Engine + Compose v2，再重跑 |
 | macOS | 13.0 及以上；低于 13.0 不在支持范围（安装器不校验版本，但桌面端二进制的 minos 是 13.0，可能无法运行）。需先装好并启动 Docker Desktop 或 OrbStack；不代装 |
@@ -73,14 +73,20 @@ Docker 在跑但缺 Compose v2 插件时，安装器会自动补装；补装失�
 - 需要 compose provider（`podman-compose`）：Fedora / Alibaba Cloud Linux 3 / TencentOS 3 用 `sudo dnf install -y podman-compose`（TencentOS 3 先装 `epel-release`）。
 - 与 Docker 的差异：`memswap_limit` 不生效（Meilisearch 的 swap 上限是内存的 2 倍）；日志按 max-size 截断（conmon < 2.2 不轮转）；重启机器由 `podman-restart.service` 拉起容器（安装器会启用它，所以 compose 里用 `restart: always`）。
 
-自动装 Docker 的**硬前提是能访问阿里云镜像**：docker-ce 包只有阿里云这一个来源，访问不到就装不了。系统的软件源只影响依赖（`ca-certificates` / `curl` / `gnupg`、docker-ce 的依赖包）装得快不快。
+## 自动安装 Docker 时的软件源
 
-源很慢或不可用时，安装器会自动改用阿里云镜像，不需要你干预：
+**Ubuntu / Debian（apt）**
 
-1. 先用自己的系统源；超过 45 秒还没完成索引更新，就改用阿里云镜像（只对这次安装生效，不改你的 `/etc/apt`、`/etc/yum.repos.d`）；
-2. 阿里云镜像也装不上，就按失败时正在用的那份源报错：「更新阿里云镜像（系统软件源） 失败（网络或镜像不可达）」或「更新 docker-ce 源索引 失败（网络或镜像不可达）」，不会静默卡住、也不会退回去慢慢等。
+- 系统依赖先用本机配置的软件源，备用镜像依次为中科大、腾讯云。切换只对本次安装生效，不改系统源配置。
+- Docker CE 优先用中科大，备用为腾讯云。如果系统依赖已切到腾讯云，Docker CE 也直接用腾讯云。安装成功后，安装器将最终使用的 Docker CE 源写入 `/etc/apt/sources.list.d/docker.list`，供后续更新。
 
-日志里会打「提示：系统软件源较慢，改用备用镜像…」，看到这行不是错误。
+连接失败或索引更新 45 秒未完成时，安装器会切换到下一个镜像。下载软件包时，每 45 秒检查一次进度。如果还没下完，且这段时间内软件包缓存净增不足 10,000,000 字节，也会切换镜像。一起下载系统依赖和 Docker 时，两类源有备用就一起切换。看到「系统软件源较慢或不可用，切换到中科大镜像…」等提示时，等待安装继续即可。
+
+最后一组源允许慢慢下完，连接失败会报错。软件包下载完成后，本地安装不受 45 秒限制。
+
+**使用 dnf / yum 的系统**
+
+Docker CE 包从阿里云镜像下载，需要能访问该镜像。系统依赖优先用本机软件源。索引更新失败或超过 45 秒时，有可用备用镜像的发行版会临时改用阿里云镜像。
 
 ## 只装服务端（--only-server）
 
