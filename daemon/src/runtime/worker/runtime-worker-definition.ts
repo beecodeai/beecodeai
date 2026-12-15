@@ -169,6 +169,10 @@ function buildPi(
     config = baseConfig('pi', options, messageStorePath, context, {
       provider: model.provider,
       modelId: model.modelId,
+      // models.json 必须声明协议。调用方没给 modelApi 时按 provider 推导：anthropic
+      // provider 配 openai-completions 会把 /chat/completions 打到 Anthropic 端点（404）。
+      modelApi:
+        options.modelApi ?? (model.provider === 'anthropic' ? 'anthropic.messages' : 'openai.chat'),
       providerEnv: model.extraEnv,
       ...piExtras,
       ...(model.contextWindow === undefined ? {} : { contextWindow: model.contextWindow }),

@@ -28,8 +28,10 @@ export const MCP_SERVER_NAME = 'beecode_verifier'
 export const PROBE_TOOL_NAME = `mcp__${MCP_SERVER_NAME}__session_probe`
 export const PROBE_SENTINEL = 'CLAUDE_VERIFY_PROBE_SENTINEL'
 export const SLEEP_SENTINEL = 'CLAUDE_VERIFY_SLEEP_SENTINEL'
-export const SLEEP_SECONDS = 60
-export const SLEEP_COMMAND = `sleep ${SLEEP_SECONDS}`
+// Claude Code 2.1.346 起会把「standalone sleep」直接判为 blocked（提示改用 until 循环等
+// 条件），所以这里用一个永不满足的条件循环：CLI 放行，进程一直活着，供 cgroup 断言。
+export const SLEEP_MARKER = '/tmp/beecodeai-claude-verify-sleep-release'
+export const SLEEP_COMMAND = `until [ -f ${SLEEP_MARKER} ]; do sleep 2; done`
 
 export interface ClaudeLoopbackProvider {
   readonly label: string

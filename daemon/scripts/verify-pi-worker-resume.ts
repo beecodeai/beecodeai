@@ -224,7 +224,8 @@ async function promptUntilStored(
   let messages: ReturnType<InstanceType<typeof SessionMessageReader>['listNormalizedAfter']> = []
   while (Date.now() < deadline) {
     const reader = new SessionMessageReader(sessionId, messageStorePath)
-    messages = reader.listNormalizedAfter(0)
+    // 只认模型输出：user_prompt 里带着要复述的词，拿它当证据会把「模型没答」判成通过。
+    messages = reader.listNormalizedAfter(0).filter((m) => m.contentType !== 'user_prompt')
     reader.close()
     observed = messages.map(extractText).join('')
     if (observed.includes(expectedText)) return

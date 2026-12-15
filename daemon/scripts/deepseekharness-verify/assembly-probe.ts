@@ -1,7 +1,14 @@
 import { randomUUID } from 'node:crypto'
 import { realpathSync } from 'node:fs'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
-import { createServer, type Server } from 'node:http'
+import {
+  createServer,
+  request as httpRequest,
+  type IncomingMessage,
+  type Server,
+  type ServerResponse,
+} from 'node:http'
+import { request as httpsRequest } from 'node:https'
 import { createRequire } from 'node:module'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -89,9 +96,14 @@ export interface DeepSeekHarnessMockProvider {
 }
 
 /**
- * Minimal OpenAI-compatible SSE provider. It never reaches a real model: it
- * records each request body and answers with a fixed assistant turn, so the
- * probe can inspect exactly what DSH sent without spending tokens.
+ * Minimal OpenAI-compatible SSE provider. It records each request body, then
+ * either answers with a fixed assistant turn (default) or forwards the request
+ * to the real provider and streams its answer back untouched (`forwardTo`).
+ *
+ * The forwarding mode exists so a verifier can assert on what the Runtime sent
+ * — prior turns replayed after resume, system rules attached — without asking a
+ * real model to repeat exact wording, which would make the assertion depend on
+ * model compliance instead of product behaviour.
  *
  * Reusable outside this probe: it answers both OpenAI chat-completions
  * (`/chat/completions`) and Anthropic Messages (`/messages`) SSE, so pointing
@@ -100,7 +112,7 @@ export interface DeepSeekHarnessMockProvider {
  */
 export async function startDeepSeekHarnessMockProvider(
   replyText = 'ok',
-  options: { delayMs?: number } = {},
+  options: { delayMs?: number; forwardTo?: string } = {},
 ): Promise<DeepSeekHarnessMockProvider> {
   const requests: Array<Record<string, unknown>> = []
   const server: Server = createServer((request, response) => {
@@ -113,6 +125,10 @@ export async function startDeepSeekHarnessMockProvider(
         requests.push(JSON.parse(body) as Record<string, unknown>)
       } catch {
         requests.push({ unparsed: body })
+      }
+      if (options.forwardTo !== undefined) {
+        forwardToUpstream(options.forwardTo, request, response, body)
+        return
       }
       const id = `chatcmpl-mock-${requests.length}`
       const created = Math.floor(Date.now() / 1000)
@@ -218,14 +234,47 @@ export async function startDeepSeekHarnessMockProvider(
   if (address === null || typeof address === 'string') {
     throw new Error('mock provider failed to bind a loopback port')
   }
+  // 转发模式沿用上游的路径前缀（例如 /v1），Runtime 拼出来的路径才与直连一致。
+  const prefix =
+    options.forwardTo === undefined ? '/v1' : new URL(options.forwardTo).pathname.replace(/\/$/, '')
   return {
-    baseUrl: `http://127.0.0.1:${address.port}/v1`,
+    baseUrl: `http://127.0.0.1:${address.port}${prefix}`,
     requests,
     close: () =>
       new Promise<void>((resolve, reject) => {
         server.close((error) => (error ? reject(error) : resolve()))
       }),
   }
+}
+
+/**
+ * 原样转发到真实 provider，只记录请求体：断言看的是 Runtime 发出去的内容，
+ * 而不是模型是否照着指令复述，避免真实模型的措辞波动把门禁打红。
+ */
+function forwardToUpstream(
+  upstream: string,
+  request: IncomingMessage,
+  response: ServerResponse,
+  body: string,
+): void {
+  // 请求路径里已经带着 base 的路径前缀（Runtime 用 recorder.baseUrl 拼的），
+  // 所以只替换 origin，避免把前缀拼两遍。
+  const target = new URL(new URL(upstream).origin + (request.url ?? '/'))
+  const headers: Record<string, string | string[]> = {}
+  for (const [key, value] of Object.entries(request.headers)) {
+    if (key !== 'host' && value !== undefined) headers[key] = value
+  }
+  headers['content-length'] = String(Buffer.byteLength(body))
+  const send = target.protocol === 'https:' ? httpsRequest : httpRequest
+  const upstreamRequest = send(target, { method: request.method, headers }, (upstreamResponse) => {
+    response.writeHead(upstreamResponse.statusCode ?? 502, upstreamResponse.headers)
+    upstreamResponse.pipe(response)
+  })
+  upstreamRequest.on('error', (error: Error) => {
+    if (!response.headersSent) response.writeHead(502, { 'content-type': 'text/plain' })
+    response.end(error.message)
+  })
+  upstreamRequest.end(body)
 }
 
 /**

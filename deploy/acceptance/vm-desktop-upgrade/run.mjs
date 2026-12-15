@@ -1,5 +1,5 @@
 // VM acceptance for the desktop rename + clean install (task 44668).
-// Manual run only; NOT part of CI. Boots a systemd VM via libvirt, installs the packaged build,
+// Runs in the nightly CI (ci-host.yml, package-build 之后) and manually. Boots a systemd VM via libvirt, installs the packaged build,
 // then asserts the new naming contract, the sync/upgrade path, idempotent re-install and uninstall.
 // An optional second package drives the upgrade + interruption recovery leg.
 //
@@ -14,6 +14,7 @@ import process from 'node:process'
 import { startLocalAcceptanceEnvironment } from '../environment/local-environment.mjs'
 import { postRpc } from '../environment/readiness.mjs'
 import { assertLocalBridge, createVm, destrovVmQuiet, fileSha256, scpTo, ssh, sshScript, waitForSsh } from './vm.mjs'
+import { run } from './vm.mjs'
 
 const here = dirname(fileURLToPath(import.meta.url))
 const repoRoot = resolve(here, '..', '..', '..')
@@ -295,6 +296,39 @@ async function main() {
       log('E skipped (no --next-package-dir)')
     }
 
+    // ---- G Heavy 执行环境（在 VM 内跑，验的是安装后的部署而不是工作区二进制）----
+    // heavy 需要真实 session context：用本轮 install 的 computer token 造一个，
+    // taskId/sessionId 只用于计算 session wrapper 目录（heavy 只在本地 daemon 侧执行）。
+    const daemonRuntime = JSON.parse(ssh(ip, 'cat ' + dataRoot + '/daemon.runtime.json'))
+    // 令牌从 VM 内 daemon 自己的配置读： enrollment 后 daemon 才持有可用 token。
+    const computerConfig = JSON.parse(ssh(ip, 'cat ' + dataRoot + '/daemon-config.json'))
+    const heavyContext = Buffer.from(
+      JSON.stringify({
+        serverUrl: computerConfig.serverUrl,
+        daemonUrl: 'http://127.0.0.1:' + daemonRuntime.port,
+        sessionId: 424242,
+        agentId: 1,
+        taskId: 45857,
+        computerToken: computerConfig.computerToken,
+      }),
+    ).toString('base64url')
+    const heavyRun = run(
+      'bun',
+      [
+        'daemon/scripts/verify-heavy-environment.ts',
+        '--ssh',
+        'ubuntu@' + ip,
+        '--binary',
+        dataRoot + '/bin/beecodeai',
+        '--session-context',
+        heavyContext,
+      ],
+      { cwd: repoRoot },
+    )
+    record('G-heavy-environment.txt', heavyRun)
+    const heavyReport = JSON.parse(heavyRun)
+    if (heavyReport.ok !== true) throw new Error('G heavy verification did not pass')
+    log('G heavy environment OK (buildId=' + heavyReport.buildId + ')')
     // ---- F 卸载 ----
     ssh(ip, 'sudo ' + dataRoot + '/bin/beecodeai daemon uninstall')
     const fRaw = ssh(ip, 'echo M UNITS; systemctl list-units --all "beecodeai-*" --no-pager; echo M FILES; sudo ls -la /etc/systemd/system/ | grep -c "' + unitBase + '" || true; echo M DATA; test -d ' + dataRoot + ' && echo present || echo missing; echo M END')

@@ -154,7 +154,9 @@ const providerEnv = Object.fromEntries(
   Object.entries(process.env).filter(
     ([key, value]) =>
       value !== undefined &&
-      (key.startsWith('OPENAI_') || key.startsWith('ANTHROPIC_') || key.startsWith('DEEPSEEK_')),
+      (key.startsWith('OPENAI_') || key.startsWith('ANTHROPIC_') || key.startsWith('DEEPSEEK_')) &&
+      // Claude 适配器明确拒绝 OpenAI 兼容配置；验收环境同时带两套变量时按 Runtime 取用。
+      !(runtimeType === 'claude' && key.startsWith('OPENAI_')),
   ),
 ) as Record<string, string>
 if (runtimeType === 'opencode' || runtimeType === 'mimocode') {
@@ -180,6 +182,7 @@ const [
   { SessionMessageReader },
   { SessionRegistry },
   { safeSessionId },
+  { sessionStorePath },
 ] = await Promise.all([
   import('../src/resources/resource-guard'),
   import('../src/runtime/worker/runtime-worker-factory'),
@@ -187,6 +190,7 @@ const [
   import('../src/session/message-store/sqlite-store'),
   import('../src/session/registry'),
   import('../src/resources/utils'),
+  import('../src/services/task-paths'),
 ])
 
 /** 每个 sessionId 的 worker port（callback server 收到 /ready 时填入） */
@@ -338,6 +342,21 @@ function readCgroupPids(cgroupPath: string): number[] {
     : []
 }
 
+/** 残留进程的可读描述：pid + cmdline，用于定位 cgroup 清理失败。 */
+function describeCgroupProcesses(cgroupPath: string): string {
+  const pids = readCgroupPids(cgroupPath)
+  if (pids.length === 0) return 'no processes in cgroup.procs'
+  return pids
+    .map((pid) => {
+      try {
+        return `${pid} (${readFileSync(`/proc/${pid}/cmdline`, 'utf8').replaceAll('\0', ' ').trim() || '<defunct>'})`
+      } catch {
+        return `${pid} (<exited>)`
+      }
+    })
+    .join(', ')
+}
+
 function descendantPids(rootPid: number): number[] {
   const descendants: number[] = []
   const pending = [rootPid]
@@ -429,7 +448,14 @@ async function assertWorkerCleanedUp(
 ): Promise<void> {
   // cgroup 路径不存在（仅 cgroup-ready 时断言）
   if (cgroupReady) {
-    await waitFor(() => !existsSync(cgroupPath), 10_000, `session cgroup cleanup: ${cgroupPath}`)
+    try {
+      await waitFor(() => !existsSync(cgroupPath), 10_000, `session cgroup cleanup: ${cgroupPath}`)
+    } catch (error) {
+      // 失败时把残留进程打出来，否则只能看到「超时」而不知道是谁没退出。
+      throw new Error(
+        `${error instanceof Error ? error.message : String(error)}; remaining: ${describeCgroupProcesses(cgroupPath)}`,
+      )
+    }
     assert(!existsSync(cgroupPath), `session cgroup remains: ${cgroupPath}`)
   }
   // Worker 端口已死
@@ -457,13 +483,8 @@ async function scenarioStartSigkill(): Promise<void> {
   registry.registerPlaceholder(sessionId, { taskId, agentId: 1, runtimeType })
   registry.attachTurnQueue(sessionId)
 
-  const messageStorePath = join(
-    tempRoot,
-    'tasks',
-    String(taskId),
-    'sessions',
-    `${sessionId}.sqlite`,
-  )
+  // 与 worker 同一路径契约（session-stores/<taskId>/<sessionId>.sqlite），不手拼目录。
+  const messageStorePath = sessionStorePath(taskId, sessionId)
 
   try {
     // 不 await factory — 保持 Runtime startup 进行中

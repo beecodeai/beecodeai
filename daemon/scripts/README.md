@@ -39,24 +39,53 @@
 | `verify-claude-result.ts` | Claude SDK result 格式实测（normal/interrupt/badkey/badmodel），验证中断 vs API 错误的 subtype/terminal_reason/errors |
 | `verify-deepseekharness-latest.ts` | 装 catalog 的 DSH 默认 spec 到临时 prefix，用 mock provider 断言规则真的到达模型请求（升级兼容性闸）|
 
-### 什么时候必须跑（未进 CI 的入口）
+### 夜间 Runtime / 模型验证器矩阵
 
-夜间 `--nightly` 阶段已自动执行：`verify:task-storage-ext4`、`verify:task-cleanup-btrfs`、
-`verify:message-store-multiprocess`、`verify:runtime-worker-bootstrap`、`verify:dsh-prompt-accept`。
+夜间 job 跑 `deploy/ci/run-runtime-verifiers.mjs`，共 26 条：
 
-其余入口依赖 CI runner 不具备的前置，按下面的时机手工跑；跑完把原始输出贴到任务评论：
+- 9 个 Runtime 的 `*-worker-sigkill`（pi/claude/codex/codebuddy/opencode/mimocode/qwencode/goose/kimicode）；
+- `pi-resume`（会话文件在 session-stores 里、任务目录回收后仍能恢复）与 `claude-worker-isolation`（两个并发 Worker 的 provider/settings/MCP/workdir 隔离 + 活跃 close 清理）；
+- 模型网关 2 条（`verify:local-model-gateway`、`verify:codex-model-gateway`，进程内起产品网关接真实 provider，不需要本地网关服务）；
+- DSH 四种协议（`dsh-anthropic` / `dsh-openai-chat` / `dsh-openai-responses` / `dsh-latest`）；
+- goose 8 个变体（loopback、shell-read/write/failure/timeout/interrupt、edit、resume）；
+- `worker-gate-concurrency`（24 并发 × 3 进程 cgroup 断言）。
+
+DSH 的三条协议验证器在真实 provider 前面挂一层记录代理（`startDeepSeekHarnessMockProvider` 的 `forwardTo`）：
+断言看 Runtime 实际发出去的请求（首轮输入、resume 后的历史、系统规则是否还在），不看模型有没有照指令复述——
+真实模型的措辞波动不该把夜间门禁打红，但「上下文丢了 / 规则没带上」这类产品回归照样会失败。
+依赖真实 provider 的验证器（`*-sigkill`、`pi-resume`、两条网关、三条 DSH 协议）失败时重试一次，第二次仍失败才判红；
+日志用 `RETRIED` 标出「重试后通过」，重试不掩盖持续失败。
+
+`verify:pi-worker-bootstrap` 已在 `--nightly` 阶段跑，矩阵不重复。每条验证器跑在独立的 delegated systemd unit 里，cgroup root
+指向 unit 自身（普通进程里指自建 root 会 EACCES）；本地复跑先
+`set -a; . ~/.beecodeai-ci/acceptance.env; set +a`，再执行该脚本（`--only <id>` 单跑，`--list` 列出 id，`--doctor` 打印各 Runtime 版本）。每条验证器启动前会
+校验对应 Runtime 二进制存在并打印版本，缺失直接判失败。
+
+保留在脚本 `KNOWN_FAILING`、不进矩阵的一条（需 macOS 真机才能确认，负责人决定记为手工、接受该限制）：
+
+- `verify:goose-terminal-sigkill`：goose 1.63 把 Bash 工具命令放进新的进程组（实测 command pgid 283018 !== Worker pgid 282770），验证器的 PGID 断言失败。Linux 侧 session cgroup 仍能兜住清理；macOS 的 PGID scope 是否会漏杀要 macOS 真机才能确认，按负责人决定接受为已知限制，不在本任务修。
+
+### Heavy 执行环境验收（VM 内跑）
+
+`verify:heavy-environment` 验的是**装好并在运行的部署**（工作区里的 `dist/production` 二进制会被 `daemon status` 拒绝），
+所以它跟着 VM 验收一起跑（夜间 `ci-host.yml` 的 `package-build` 用刚构建的包自动起 VM；手工见
+`deploy/acceptance/vm-desktop-upgrade/run.sh`）：装完 daemon 后执行第 G 步，
+用 `--ssh` 把同一个脚本送进 VM，断言与本地运行完全同一份（cwd/argv/env 透传、session wrapper 剥离、
+exec 拒绝可见、stop 回收整棵进程树、CLI 与 daemon buildId 一致）。证据落在 `G-heavy-environment.txt`。
+
+本地直接复跑需要一台已装好 daemon 并带真实 session context 的机器：
+`bun scripts/verify-heavy-environment.ts [--ssh user@host --binary <部署内 CLI>] --session-context <base64url>`。
+
+### 未进 CI 的手工入口（何时必须跑）
+
+这些入口需要 CI runner 不具备的前置，保留手工执行；改动落在对应面时必须跑，并在任务评论贴原始输出。
 
 | 入口 | 前置 | 什么时候必须跑 |
 |---|---|---|
-| `verify:local-model-gateway`、`verify:codex-model-gateway` | 本机/内网 OpenAI 兼容模型网关 | 改模型网关或 Provider 适配时 |
-| `verify:pi-worker-bootstrap/resume/sigkill` | 真实 pi Runtime 二进制 + 模型凭据 | 改 pi 适配、会话恢复或 Worker 清理时 |
-| `verify:*-worker-sigkill`（kimicode/opencode/mimo/qwencode/codebuddy/claude/codex/goose） | 对应 Runtime 真实二进制 + 模型凭据 | 改对应 Runtime 适配或 Worker 清理时 |
-| `verify:deepseekharness-{anthropic,chat,responses}` | 真实 provider API | 改 DSH 模型协议适配时 |
-| `verify:deepseekharness-latest` | 联网把 catalog 默认 spec 装到临时 prefix（升级闸） | 升级 DSH / 改安装通道时 |
-| `verify:goose-*`（loopback / shell-* / write / edit / resume / terminal-sigkill） | 真实 goose Runtime + 已委派 cgroup 根 | 改 goose 适配、工具调用或中断处理时 |
-| `verify:claude-worker-isolation`、`verify:worker-gate-concurrency` | 已委派 cgroup 根（`RUNTIME_WORKER_VERIFY_CGROUP_ROOT`） | 改 Worker 隔离或并发 gate 时 |
-| `verify:heavy-environment` | 运行中的 daemon + heavy 环境（VM/Docker） | 改 heavy 执行环境时 |
-| `test:unit` / `test:integration` | 无（分层调试入口） | 本地分层调试；提交前仍跑 `bun run check` |
+| `verify:goose-terminal-sigkill` | macOS 真机（确认 PGID scope 是否会漏杀；Linux 已有 session cgroup 兜底） | 改 goose shell 工具时手工跑；已接受为已知限制，不阻塞夜间 |
+| `test:unit` / `test:integration` | 无（`test:full` 的子集） | 只做分层调试；不作为第二次 CI 执行 |
+| `acceptance:ios`（webapp） | 真实 iOS 设备 + Appium | 改 iOS App / WebView 行为时（见 `docs/development.md`） |
+| `acceptance:local`（webapp） | 本机验收环境 | 需要预置真实 daemon 电脑的 UI 验收时；它是环境启动器，不是测试用例 |
 
 新增 `verify:*` 入口时，先决定它进夜间（`deploy/test-metrics-nightly.mjs`）还是写进本表；同一批测试不要新增加别名入口。
 

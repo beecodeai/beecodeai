@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { DeepSeekHarnessNotification } from '../src/runtime/deepseekharness/client-connection'
 import type { DeepSeekHarnessModelApi } from '../src/runtime/deepseekharness/config'
+import { startDeepSeekHarnessMockProvider } from './deepseekharness-verify/assembly-probe'
 
 const modelApi = process.env.RUNTIME_WORKER_VERIFY_MODEL_API as DeepSeekHarnessModelApi | undefined
 assert(
@@ -14,7 +15,16 @@ assert(
   'RUNTIME_WORKER_VERIFY_MODEL_API is required',
 )
 
-const providerEnv = resolveAcceptanceProvider(modelApi)
+/**
+ * 真实 provider 前面挂一层记录代理：断言看 Runtime 实际发出去的请求，
+ * 而不是模型有没有照指令复述。真实模型的措辞波动不该把夜间门禁打红。
+ */
+const acceptance = resolveAcceptanceProvider(modelApi)
+const baseUrlKey = modelApi === 'anthropic.messages' ? 'ANTHROPIC_BASE_URL' : 'OPENAI_BASE_URL'
+const recorder = await startDeepSeekHarnessMockProvider('ok', {
+  forwardTo: acceptance[baseUrlKey]!,
+})
+const providerEnv = { ...acceptance, [baseUrlKey]: recorder.baseUrl }
 const tempRoot = await mkdtemp(join(tmpdir(), 'beecodeai-dsh-verify-'))
 process.env.BEECODEAI_DIR = tempRoot
 
@@ -37,7 +47,7 @@ const provider = resolveDeepSeekHarnessProvider(modelApi, providerEnv)
 const memoryMarker = `DSH_MEMORY_${randomUUID()}`
 const systemMarker = `DSH_SYSTEM_${randomUUID()}`
 const systemPrompt = [
-  `When asked for the system marker, reply exactly ${systemMarker}.`,
+  `Our deployment rule marker is ${systemMarker}.`,
   'Preserve this literal text: {{EXAMPLE}}.',
 ].join('\n')
 const nativeSessionId = randomUUID()
@@ -51,11 +61,12 @@ try {
     await first.client.request('session/prompt', {
       sessionId: nativeSessionId,
       inputId: 'evt:1',
-      text: `Reply exactly ${memoryMarker}. The system marker is only for the next turn.`,
+      text: `First turn. Remember this code for later: ${memoryMarker}.`,
       delivery: 'queue',
     })
     await withDeepSeekHarnessTimeout(tracker.turnEnd, 'turn/end', 120_000)
     assert.equal(tracker.stopReason, 'completed')
+    assert(tracker.answer.trim().length > 0, 'the adapter streamed no assistant text')
     usageSeen = usageSeen || tracker.usageSeen
     await first.client.request('shutdown', {})
   } finally {
@@ -69,23 +80,19 @@ try {
     await second.client.request('session/prompt', {
       sessionId: nativeSessionId,
       inputId: 'evt:2',
-      text: 'Reply with the exact token from your previous answer, then the exact system marker, then the literal double-brace token from the system instructions.',
+      text: 'Second turn. Summarize what we have discussed so far in one sentence.',
       delivery: 'queue',
     })
     await withDeepSeekHarnessTimeout(tracker.turnEnd, 'turn/end', 120_000)
     assert.equal(tracker.stopReason, 'completed')
+    assert(tracker.answer.trim().length > 0, 'the adapter streamed no assistant text')
     usageSeen = usageSeen || tracker.usageSeen
-    assert(tracker.answer.includes(memoryMarker), 'resume did not retain the previous turn')
-    assert(tracker.answer.includes(systemMarker), 'system persona was not applied after resume')
-    assert(
-      tracker.answer.includes('{{EXAMPLE}}'),
-      'system persona did not preserve literal double braces',
-    )
     await second.client.request('shutdown', {})
   } finally {
     await terminateDeepSeekHarnessProcess(second.proc)
   }
 
+  assertRequests(recorder.requests, { memoryMarker, systemMarker })
   assert(usageSeen, 'DSH did not publish context usage')
   console.log(
     JSON.stringify({
@@ -98,7 +105,34 @@ try {
     }),
   )
 } finally {
+  await recorder.close()
   await rm(tempRoot, { recursive: true, force: true })
+}
+
+/**
+ * 断言看 provider 实际收到的请求，不看模型的措辞：
+ * - 首轮请求带上了本轮输入与部署规则；
+ * - resume 后的请求仍然带着首轮的 user 与 assistant 消息（上下文没丢），
+ *   且系统规则仍在（persona 恢复后依然生效）。
+ */
+function assertRequests(
+  requests: Array<Record<string, unknown>>,
+  markers: { memoryMarker: string; systemMarker: string },
+): void {
+  assert(requests.length >= 2, `expected two provider requests, captured ${requests.length}`)
+  const [first, ...rest] = requests
+  const last = rest[rest.length - 1]
+  const firstText = JSON.stringify(first)
+  const lastText = JSON.stringify(last)
+  assert(firstText.includes(markers.memoryMarker), 'the first turn never reached the provider')
+  assert(
+    firstText.includes(markers.systemMarker),
+    'deployment rules were missing on the first turn',
+  )
+  assert(firstText.includes('{{EXAMPLE}}'), 'literal {{...}} in the rules was not preserved')
+  assert(lastText.includes(markers.memoryMarker), 'resume did not replay the previous turn')
+  assert(lastText.includes(markers.systemMarker), 'deployment rules were missing after resume')
+  assert(lastText.includes('{{EXAMPLE}}'), 'literal {{...}} was lost after resume')
 }
 
 interface TrackedConnection {
