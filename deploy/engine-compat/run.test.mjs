@@ -384,7 +384,7 @@ test('renderMarkdown 标出跳过、修复、环境不可用和未完成核实',
         status: 'pending',
         unitTests: { status: 'passed' },
         l2: { status: 'passed' },
-        risks: ['Windows 路径风险'],
+        risks: ['Windows 路径风险', '长'.repeat(400)],
         pendingVerifications: ['Windows 未实测'],
         pendingRounds: 3,
       },
@@ -409,9 +409,11 @@ test('renderMarkdown 标出跳过、修复、环境不可用和未完成核实',
   assert.match(markdown, /\| pi \|.*computer\/installConfig invalid/)
   assert.match(markdown, /未完成核实：codex（Windows 未实测）/)
   assert.match(markdown, /升级：codex 已连续 3 轮未覆盖/)
-  // 风险表要进 report.md，不能只藏在 JSON/state 里
+  // 风险要进 report.md，不能只藏在 JSON/state 里；用列表完整显示，不按表格截断
   assert.match(markdown, /### 风险与核实/)
-  assert.match(markdown, /\| codex \| Windows 路径风险 \| Windows 未实测 \|/)
+  assert.match(markdown, /- \*\*codex\*\*\n {2}- 风险：Windows 路径风险\n {2}- 风险：长+/)
+  assert.match(markdown, / {2}- 未覆盖：Windows 未实测/)
+  assert.ok(markdown.includes('长'.repeat(400)))
 })
 
 test('renderMarkdown 对 probed 明确写「仅探测」，不能说全部通过', () => {
@@ -525,6 +527,24 @@ test('run.mjs 把 skipped 轮次的 --reviewed / --notes 写回 state（state �
     assert.equal(report.engines[0].status, 'pending')
     const markdown = await readFile(join(reportDir, 'report.md'), 'utf8')
     assert.match(markdown, /跳过复测，但仍有未完成核实项/)
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
+})
+
+test('run.mjs 跳过的引擎把本轮探测版本写进 state', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'engine-compat-version-'))
+  try {
+    const fakeSupport = await writeFakeSupport(dir)
+    const statePath = join(dir, 'state.json')
+    await writeFile(statePath, JSON.stringify({ schemaVersion: 2, engines: {
+      qwencode: { version: '0.28.0', installedVersion: '0.29.10', status: 'passed', reviewedTo: '0.29.10', pendingVerifications: [], fixTaskIds: [] },
+    } }))
+    const result = runCli(['--engines=qwencode', `--state=${statePath}`, '--reviewed=qwencode=0.29.10', '--no-install', '--skip-tests', `--report-dir=${join(dir, 'report')}`], fakeSupport)
+    assert.equal(result.status, 0, result.stderr)
+    const next = JSON.parse(await readFile(join(dir, 'report', 'state.json'), 'utf8'))
+    // version 是 registry 探测值：跳过的轮次也要写成本轮探测到的 0.29.10，不能留 0.28.0
+    assert.equal(next.engines.qwencode.version, '0.29.10')
   } finally {
     await rm(dir, { recursive: true, force: true })
   }

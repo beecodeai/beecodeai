@@ -423,8 +423,8 @@ async function main() {
       nextState.engines[record.engine] = {
         // 跳过的轮次没有重新测试，保留上次的状态字段（testedAt / platform 等）。
         ...(skipped ? previous : {}),
-        // version 是 registry 探测值（给报告看）；installedVersion 才是增量基准。
-        version: skipped ? previous?.version : record.latestVersion,
+        // version 是 registry 探测值（给报告看），跳过轮次也写本轮值；installedVersion 才是增量基准。
+        version: record.latestVersion,
         installedVersion: skipped
           ? previous?.installedVersion
           : (record.installedVersion ?? null),
