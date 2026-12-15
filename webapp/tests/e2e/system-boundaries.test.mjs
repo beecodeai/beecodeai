@@ -25,9 +25,7 @@ const ignoredDirectories = new Set([
   'test-results',
 ])
 // 顶层目录盘点时额外忽略无源码或非仓库产物目录；docs/ 只有 md 与图片，本来就不含源码。
-// poc/ 是自包含的安卓原型（任务 45619）：不参与构建、不被任何模块 import，因此不构成模块耦合；
-// 它是原型目录而不是第五个产品模块，转成产品代码时必须迁进所属模块或删除。
-const ignoredTopLevelDirectories = new Set([...ignoredDirectories, '.husky', 'poc', 'tmp'])
+const ignoredTopLevelDirectories = new Set([...ignoredDirectories, '.husky', 'tmp'])
 
 async function exists(path) {
   try {
@@ -100,7 +98,6 @@ test('Webapp delegates the runtime test environment to deploy acceptance by CLI'
 })
 
 test('top-level product modules are only daemon, server, webapp, and deploy', async () => {
-  // poc/ 是原型目录（见 ignoredTopLevelDirectories），不算产品模块；这里断言的是产品模块集合。
   assert.deepEqual(await topLevelSourceDirectories(), ['daemon', 'deploy', 'server', 'webapp'])
 })
 

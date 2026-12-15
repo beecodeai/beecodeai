@@ -340,9 +340,8 @@ function lengthInventory() {
 // ---------- L5: shellcheck ----------
 // 安装器是「主模板 + deploy/installer 下的分片」在构建时内联出来的，分片不是可执行脚本：
 // 单独查会把「在别的分片/主模板里使用」的变量误报成未使用（39 条里 31 条是这种假阳性）。
-// 所以这里只查两处：渲染后的完整安装脚本 + 其余独立脚本；分片与 poc/ 不在范围。
+// 所以这里只查两处：渲染后的完整安装脚本 + 其余独立脚本；分片不单独检查。
 const SHELL_FRAGMENT_DIR = 'deploy/installer/';
-const SHELL_EXCLUDED_DIRS = ['poc/'];
 
 function shellFiles() {
   const res = run('git', ['ls-files', '*.sh', '*.bash'], REPO);
@@ -351,8 +350,7 @@ function shellFiles() {
     .split('\n')
     .map((line) => line.trim())
     .filter(Boolean)
-    .filter((file) => !file.startsWith(SHELL_FRAGMENT_DIR))
-    .filter((file) => !SHELL_EXCLUDED_DIRS.some((dir) => file.startsWith(dir)));
+    .filter((file) => !file.startsWith(SHELL_FRAGMENT_DIR));
   return { files };
 }
 
@@ -431,7 +429,7 @@ async function shellGate() {
     warnings: issues.length,
     issues,
   };
-  log('L5 shell ' + report.status + ' scripts=' + report.scripts + ' warnings=' + report.warnings + '（渲染脚本 + 独立脚本；分片与 poc/ 不在范围）');
+  log('L5 shell ' + report.status + ' scripts=' + report.scripts + ' warnings=' + report.warnings + '（渲染脚本 + 独立脚本；分片不单独检查）');
   for (const issue of issues.slice(0, LIMIT)) {
     log('SHELL-WARNING ' + issue.file + ':' + issue.line + ':' + issue.column + ' ' + issue.code + ' ' + issue.message);
   }
