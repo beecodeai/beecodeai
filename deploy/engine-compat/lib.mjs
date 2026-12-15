@@ -337,12 +337,12 @@ export function renderMarkdown(report) {
       (record.risks ?? []).length > 0 || (record.pendingVerifications ?? []).length > 0,
   )
   if (riskRows.length > 0) {
-    lines.push('', '### 风险与核实', '', '| 引擎 | 风险 | 未覆盖 |', '|---|---|---|')
+    // 用列表而不是表格：风险往往很长，表格单元格 160 字截断会把决策材料切掉一半。
+    lines.push('', '### 风险与核实', '')
     for (const record of riskRows) {
-      lines.push(
-        `| ${cell(record.engine)} | ${cell((record.risks ?? []).join('；') || '—')} | ` +
-          `${cell((record.pendingVerifications ?? []).join('；') || '—')} |`,
-      )
+      lines.push(`- **${record.engine}**`)
+      for (const risk of record.risks ?? []) lines.push(`  - 风险：${risk}`)
+      for (const item of record.pendingVerifications ?? []) lines.push(`  - 未覆盖：${item}`)
     }
   }
   const failures = report.engines.filter((record) => record.status === 'failed')
