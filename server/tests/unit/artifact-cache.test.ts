@@ -10,6 +10,17 @@ import {
   ensureArtifactFile,
 } from '../../src/artifact-cache.js'
 
+/** 新版签名按对象传参：测试里用这个薄包装保持调用点短。 */
+const ensure = (
+  artifactsRoot: string,
+  buildId: string,
+  storedFile: string,
+  storedSha256: string,
+  storedSize: number,
+  baseUrl: string | null,
+  options?: { stallTimeoutMs?: number },
+) =>
+  ensureArtifactFile({ artifactsRoot, buildId, storedFile, storedSha256, storedSize, baseUrl, options })
 const BUILD_ID = '20261104095651-335490122e27'
 const FILE = 'beecodeai-setup-windows-x64.exe'
 const BODY = Buffer.from('fake-installer-bytes')
@@ -56,13 +67,13 @@ describe('ensureArtifactFile', () => {
     process.env.BEECODEAI_SERVER_ARTIFACTS_CACHE_DIR = cache
     const sha256 = createHash('sha256').update(BODY).digest('hex')
 
-    const path = await ensureArtifactFile(root, BUILD_ID, FILE, sha256, BODY.length, cdn.base)
+    const path = await ensure(root, BUILD_ID, FILE, sha256, BODY.length, cdn.base)
     expect(path).toBe(join(cache, BUILD_ID, FILE))
     expect(readFileSync(path as string)).toEqual(BODY)
     expect(existsSync(`${path}.part`)).toBe(false)
     expect(cdn.hits()).toBe(1)
 
-    await ensureArtifactFile(root, BUILD_ID, FILE, sha256, BODY.length, cdn.base)
+    await ensure(root, BUILD_ID, FILE, sha256, BODY.length, cdn.base)
     expect(cdn.hits()).toBe(1)
     await cdn.close()
   })
@@ -74,7 +85,7 @@ describe('ensureArtifactFile', () => {
     process.env.BEECODEAI_SERVER_ARTIFACTS_CACHE_DIR = cache
 
     await expect(
-      ensureArtifactFile(root, BUILD_ID, FILE, 'deadbeef', BODY.length, cdn.base),
+      ensure(root, BUILD_ID, FILE, 'deadbeef', BODY.length, cdn.base),
     ).rejects.toBeInstanceOf(ArtifactFetchError)
     expect(existsSync(join(cache, BUILD_ID, FILE))).toBe(false)
     expect(existsSync(join(cache, BUILD_ID, `${FILE}.part`))).toBe(false)
@@ -104,7 +115,7 @@ describe('ensureArtifactFile', () => {
     process.env.BEECODEAI_SERVER_ARTIFACTS_CACHE_DIR = cache
     const sha256 = createHash('sha256').update(body).digest('hex')
     // 8 字节 × 60ms ≈ 480ms，超过 150ms 的停滞超时，但每块间隔都小于它。
-    const path = await ensureArtifactFile(
+    const path = await ensure(
       root,
       BUILD_ID,
       FILE,
@@ -133,7 +144,7 @@ describe('ensureArtifactFile', () => {
     const sha256 = createHash('sha256').update(BODY).digest('hex')
     const started = Date.now()
     await expect(
-      ensureArtifactFile(
+      ensure(
         root,
         BUILD_ID,
         FILE,
@@ -158,7 +169,7 @@ describe('ensureArtifactFile', () => {
     process.env.BEECODEAI_SERVER_ARTIFACTS_CACHE_DIR = cache
 
     await expect(
-      ensureArtifactFile(root, BUILD_ID, FILE, 'deadbeef', BODY.length, null),
+      ensure(root, BUILD_ID, FILE, 'deadbeef', BODY.length, null),
     ).rejects.toBeInstanceOf(ArtifactsUnavailableError)
     expect(cdn.hits()).toBe(0)
     await cdn.close()
@@ -168,7 +179,7 @@ describe('ensureArtifactFile', () => {
     const cdn = await startCdn()
     const root = tempDir()
 
-    const path = await ensureArtifactFile(root, BUILD_ID, FILE, 'deadbeef', BODY.length, cdn.base)
+    const path = await ensure(root, BUILD_ID, FILE, 'deadbeef', BODY.length, cdn.base)
     expect(path).toBeNull()
     expect(cdn.hits()).toBe(0)
     await cdn.close()
@@ -184,7 +195,7 @@ describe('ensureArtifactFile', () => {
     mkdirSync(localDir, { recursive: true })
     writeFileSync(join(localDir, FILE), BODY)
 
-    const path = await ensureArtifactFile(root, BUILD_ID, FILE, 'ignored', BODY.length, cdn.base)
+    const path = await ensure(root, BUILD_ID, FILE, 'ignored', BODY.length, cdn.base)
     expect(path).toBe(join(localDir, FILE))
     expect(cdn.hits()).toBe(0)
     await cdn.close()

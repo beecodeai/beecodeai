@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
 	chmodSync,
@@ -28,6 +29,9 @@ export function targetDefinition(target) {
 /** 磁盘文件名只允许 ASCII；中文名只用于下载响应 displayName。 */
 export const ARTIFACT_FILE_NAME_PATTERN = /^[A-Za-z0-9._-]+$/;
 
+/** 与 deploy/android-runtime/build-assemble.mjs 的 runtime.tar.zst 保持一致：高等级 + 64 MiB 窗口。 */
+export const ZSTD_ARGS = Object.freeze(["-q", "-T0", "--ultra", "-22", "--long=26"]);
+
 export function daemonFileName(target) {
 	const definition = targetDefinition(target);
 	return (
@@ -50,6 +54,8 @@ export function assertAsciiArtifactFileNames(metadata) {
 	for (const entry of metadata.files ?? []) {
 		if (!ARTIFACT_FILE_NAME_PATTERN.test(entry.file))
 			throw new Error("Artifact file name must be ASCII: " + entry.file);
+		if (!ARTIFACT_FILE_NAME_PATTERN.test(entry.storedFile))
+			throw new Error("Stored artifact file name must be ASCII: " + entry.storedFile);
 	}
 }
 
@@ -57,20 +63,58 @@ function sha256(path) {
 	return createHash("sha256").update(readFileSync(path)).digest("hex");
 }
 
-function fileEntry(file, kind, fields = {}) {
+/** 原始路径 + 磁盘对象名；storedSize 只用于展示。 */
+function stored(sourcePath, storedPath) {
 	return {
-		// metadata.files[].file 是 /dl/<buildId>/ 下的文件名，不是构建机上的绝对路径。
-		file: basename(file),
+		sourcePath,
+		storedPath,
+		storedFile: basename(storedPath),
+		storedSize: statSync(storedPath).size,
+	};
+}
+
+/** 未压缩的二进制：高等级 zstd，服务和镜像读的时候解压。 */
+function storeZstd(sourcePath, outputDir) {
+	const storedPath = join(outputDir, basename(sourcePath) + ".zst");
+	execFileSync("zstd", [...ZSTD_ARGS, "-f", "-o", storedPath, sourcePath], { stdio: "inherit" });
+	return stored(sourcePath, storedPath);
+}
+
+/** Windows 安装程序对外全程是 ZIP：构建产物、CDN、下载地址同名。 */
+function storeZip(sourcePath, outputDir) {
+	const storedPath = join(outputDir, basename(sourcePath).replace(/\.exe$/i, "") + ".zip");
+	execFileSync("zip", ["-9", "-q", "-j", storedPath, sourcePath], { stdio: "inherit" });
+	return stored(sourcePath, storedPath);
+}
+
+/** 已经是压缩容器的制品（nupkg、APK）原样放，不再套一层。 */
+function storeRaw(sourcePath, outputDir) {
+	const storedPath = join(outputDir, basename(sourcePath));
+	copyFileSync(sourcePath, storedPath);
+	return stored(sourcePath, storedPath);
+}
+
+function fileEntry(file, storedArtifact, kind, fields = {}) {
+	// sha256/size 永远对应 /dl 实际返回的字节：file 与 storedFile 同名时（ZIP、nupkg、APK）
+	// 就是盘上对象；不同名时（.zst）是解压后的原件。
+	const digestSource =
+		file === storedArtifact.storedFile ? storedArtifact.storedPath : storedArtifact.sourcePath;
+	return {
+		file,
 		kind,
 		...fields,
-		sha256: sha256(file),
-		size: statSync(file).size,
+		sha256: sha256(digestSource),
+		size: statSync(digestSource).size,
+		storedFile: storedArtifact.storedFile,
+		storedSize: storedArtifact.storedSize,
+		storedSha256: sha256(storedArtifact.storedPath),
 	};
 }
 
 /**
- * 组装 /dl 的 build 目录：13 个物理制品 + metadata.json。
- * 不再打 tar/zip，也不发布 tea；daemon 和 desktop 都是裸文件。
+ * 组装 /dl 的 build 目录：13 个运行期制品 + metadata.json。
+ * 每个制品都登记 file（下载名）和 storedFile（盘上对象名）：接入器与桌面程序存 .zst，
+ * Windows 安装程序存 .zip，nupkg 和两个 APK 已经是压缩容器，原样存。
  */
 export function packageDaemonArtifacts({
 	buildId,
@@ -101,12 +145,10 @@ export function packageDaemonArtifacts({
 		const rawBinary = join(rawDir, rawName);
 		if (!existsSync(rawBinary)) throw new Error("Missing daemon binary: " + rawBinary);
 
-		const daemonName = daemonFileName(target);
-		const daemonPath = join(outputDir, daemonName);
-		copyFileSync(rawBinary, daemonPath);
-		if (definition.platform !== "windows") chmodSync(daemonPath, 0o755);
+		const daemonFile = daemonFileName(target);
+		const daemonStored = storeZstd(rawBinary, outputDir);
 		add(
-			fileEntry(daemonPath, "daemon", {
+			fileEntry(daemonFile, daemonStored, "daemon", {
 				platform: definition.platform,
 				arch: definition.architecture,
 				format: "raw",
@@ -118,11 +160,9 @@ export function packageDaemonArtifacts({
 			if (!desktop?.binaryPath)
 				throw new Error("Missing desktop binary for " + target);
 			const name = desktopFileName(target);
-			const destination = join(outputDir, name);
-			copyFileSync(desktop.binaryPath, destination);
-			chmodSync(destination, 0o755);
+			const desktopStored = storeZstd(desktop.binaryPath, outputDir);
 			add(
-				fileEntry(destination, "desktop", {
+				fileEntry(name, desktopStored, "desktop", {
 					platform: definition.platform,
 					arch: definition.architecture,
 					format: "raw",
@@ -133,15 +173,15 @@ export function packageDaemonArtifacts({
 
 	const windowsTarget = targets.includes("windows-x64");
 	if (windowsTarget && windowsDesktop) {
-		const setupName = "beecodeai-setup-windows-x64.exe";
-		const setupPath = join(outputDir, setupName);
-		copyFileSync(windowsDesktop.setupPath, setupPath);
+		// file 与 storedFile 都是 .zip：下载名和盘上对象同名，sha256/size 也对应 ZIP。
+		const setupName = "beecodeai-setup-windows-x64.zip";
+		const setupStored = storeZip(windowsDesktop.setupPath, outputDir);
 		add(
-			fileEntry(setupPath, "setup", {
+			fileEntry(setupName, setupStored, "setup", {
 				platform: "windows",
 				arch: "x64",
-				format: "exe",
-				displayName: "艺爪编程安装程序-" + buildId + ".exe",
+				format: "zip",
+				displayName: "艺爪编程安装程序-" + buildId + ".zip",
 			}),
 		);
 
@@ -150,8 +190,8 @@ export function packageDaemonArtifacts({
 		const feedSource = join(feedDir, feedName);
 		if (!existsSync(feedSource))
 			throw new Error("Windows feed is missing: " + feedSource);
-		const feed = JSON.parse(readFileSync(feedSource, "utf8"));
-		const nupkgName = feed?.FileName;
+		const feedDocument = JSON.parse(readFileSync(feedSource, "utf8"));
+		const nupkgName = feedDocument?.FileName;
 		if (typeof nupkgName !== "string" || !nupkgName)
 			throw new Error("Windows feed is missing FileName");
 		if (!nupkgName.endsWith("-full.nupkg"))
@@ -159,10 +199,9 @@ export function packageDaemonArtifacts({
 		if (!nupkgName.includes(buildId))
 			throw new Error("Windows update package must include buildId: " + nupkgName);
 
-		const feedPath = join(outputDir, feedName);
-		copyFileSync(feedSource, feedPath);
+		const feedStored = storeRaw(feedSource, outputDir);
 		add(
-			fileEntry(feedPath, "feed", {
+			fileEntry(feedName, feedStored, "feed", {
 				platform: "windows",
 				arch: "x64",
 				format: "json",
@@ -173,10 +212,9 @@ export function packageDaemonArtifacts({
 		const nupkgSource = join(feedDir, nupkgName);
 		if (!existsSync(nupkgSource))
 			throw new Error("Windows update package is missing: " + nupkgSource);
-		const nupkgPath = join(outputDir, nupkgName);
-		copyFileSync(nupkgSource, nupkgPath);
+		const nupkgStored = storeRaw(nupkgSource, outputDir);
 		add(
-			fileEntry(nupkgPath, "update", {
+			fileEntry(nupkgName, nupkgStored, "update", {
 				platform: "windows",
 				arch: "x64",
 				format: "nupkg",
@@ -187,10 +225,9 @@ export function packageDaemonArtifacts({
 
 	if (appPath) {
 		const appName = "beecodeai-app-android.apk";
-		const appDestination = join(outputDir, appName);
-		copyFileSync(appPath, appDestination);
+		const appStored = storeRaw(appPath, outputDir);
 		add(
-			fileEntry(appDestination, "app", {
+			fileEntry(appName, appStored, "app", {
 				platform: "android",
 				arch: "universal",
 				format: "apk",
@@ -207,9 +244,9 @@ export function packageDaemonArtifacts({
 		files,
 	};
 	assertAsciiArtifactFileNames(metadata);
-	const feed = files.find((entry) => entry.kind === "feed");
-	if (feed) {
-		const document = JSON.parse(readFileSync(join(outputDir, feed.file), "utf8"));
+	const feedEntry = files.find((entry) => entry.kind === "feed");
+	if (feedEntry) {
+		const document = JSON.parse(readFileSync(join(outputDir, feedEntry.file), "utf8"));
 		if (!files.some((entry) => entry.file === document.FileName))
 			throw new Error("feed FileName is not in metadata.files: " + document.FileName);
 	}

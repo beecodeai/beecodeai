@@ -71,16 +71,16 @@ function prepareCacheBuild(cacheDir: string, buildId: string): void {
 async function download(
   cacheDir: string,
   buildId: string,
-  file: string,
+  storedFile: string,
   expectedSha256: string,
   size: number,
   baseUrl: string,
   options: ArtifactDownloadOptions = {},
 ): Promise<string> {
   const dir = join(cacheDir, buildId)
-  const target = join(dir, file)
+  const target = join(dir, storedFile)
   const part = target + '.part'
-  const url = `${baseUrl}/${buildId}/${encodeURIComponent(file)}`
+  const url = `${baseUrl}/${buildId}/${encodeURIComponent(storedFile)}`
   // 停滞超时：每收到一块数据就重置，连续无数据才中断；不限制总时长。
   const stallTimeoutMs = options.stallTimeoutMs ?? ARTIFACT_STALL_TIMEOUT_MS
   const controller = new AbortController()
@@ -88,7 +88,7 @@ async function download(
   const armStallTimer = () => {
     if (stallTimer !== null) clearTimeout(stallTimer)
     stallTimer = setTimeout(() => {
-      controller.abort(new ArtifactFetchError(`下载停滞超过 ${stallTimeoutMs}ms：${file}`))
+      controller.abort(new ArtifactFetchError(`下载停滞超过 ${stallTimeoutMs}ms：${storedFile}`))
     }, stallTimeoutMs)
   }
   const clearStallTimer = () => {
@@ -105,7 +105,7 @@ async function download(
   }
   if (!response.ok || !response.body) {
     clearStallTimer()
-    throw new ArtifactFetchError(`下载失败（HTTP ${response.status}）：${file}`)
+    throw new ArtifactFetchError(`下载失败（HTTP ${response.status}）：${storedFile}`)
   }
   const hash = createHash('sha256')
   // 流式落盘：安装包上百 MB，不能整个读进内存（主机版跑在手机上）。
@@ -123,10 +123,10 @@ async function download(
     })
     const actual = hash.digest('hex')
     if (actual !== expectedSha256) {
-      throw new ArtifactFetchError(`sha256 校验失败：${file}`)
+      throw new ArtifactFetchError(`storedSha256 校验失败：${storedFile}`)
     }
     if (statSync(part).size !== size) {
-      throw new ArtifactFetchError(`大小不一致：${file}`)
+      throw new ArtifactFetchError(`大小不一致：${storedFile}`)
     }
     // 先写 .part 再 rename：中途失败不会留下看起来可用的半文件。
     await rename(part, target)
@@ -140,31 +140,35 @@ async function download(
 }
 
 /**
- * 取到本地可读的制品文件：本机制品目录 → 缓存 → 远端拉取。
- * 返回 null 表示拿不到（未配置缓存、文件未登记、或下载失败）。
+ * 取到本地可读的制品对象：本机制品目录 → 缓存 → 远端拉取。
+ *
+ * 全部按 storedFile 找和存，缓存里放的就是压缩件/原样对象，不预解压；
+ * 返回该对象路径，调用方发送前再按扩展名解压。下载只校验 storedSha256/storedSize。
  */
-export async function ensureArtifactFile(
-  artifactsRoot: string,
-  buildId: string,
-  file: string,
-  expectedSha256: string,
-  size: number,
-  baseUrl: string | null,
-  options: ArtifactDownloadOptions = {},
-): Promise<string | null> {
-  const local = join(artifactsRoot, buildId, file)
+export async function ensureArtifactFile(input: {
+  artifactsRoot: string
+  buildId: string
+  storedFile: string
+  storedSha256: string
+  storedSize: number
+  baseUrl: string | null
+  options?: ArtifactDownloadOptions
+}): Promise<string | null> {
+  const { artifactsRoot, buildId, storedFile, storedSha256, storedSize, baseUrl } = input
+  const options = input.options ?? {}
+  const local = join(artifactsRoot, buildId, storedFile)
   if (existsSync(local)) return local
   const cacheDir = resolveArtifactsCacheDir()
   if (!cacheDir) return null
-  const cached = join(cacheDir, buildId, file)
+  const cached = join(cacheDir, buildId, storedFile)
   if (existsSync(cached)) return cached
   // 本机/缓存都没有，才需要云端基址；没有上报数据就不给用云端制品。
   if (baseUrl === null) throw new ArtifactsUnavailableError()
   prepareCacheBuild(cacheDir, buildId)
-  const key = `${buildId}/${file}`
+  const key = `${buildId}/${storedFile}`
   const existing = inflight.get(key)
   if (existing) return existing
-  const task = download(cacheDir, buildId, file, expectedSha256, size, baseUrl, options)
+  const task = download(cacheDir, buildId, storedFile, storedSha256, storedSize, baseUrl, options)
   inflight.set(key, task)
   try {
     return await task

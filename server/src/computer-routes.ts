@@ -559,14 +559,13 @@ const daemonDesktopSync: RpcHandler = async (ctx, raw) => {
           auto = { action: 'none', reason: 'busy-first-round' }
         } else {
           plan = catalog.plan(canonicalComputerPlatform(row.platform), row.arch)
-          const file = plan === null ? '' : (plan.path.split('/').pop() ?? '')
           const artifactServable =
             plan !== null &&
             (hasDaemonArtifactFile({
               artifactsRoot: catalog.artifactsRoot,
               cacheRoot: resolveArtifactsCacheDir(),
               buildId: plan.buildId,
-              file,
+              storedFile: plan.storedFile,
             }) ||
               (await resolveArtifactsBaseUrl(tx)) !== null)
           auto = decideDaemonUpgrade({

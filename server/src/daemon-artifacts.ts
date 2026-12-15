@@ -33,6 +33,15 @@ const artifactFileSchema = z.object({
   format: z.string(),
   sha256: z.string(),
   size: z.number(),
+  /**
+   * 构建目录、镜像与 CDN 上的真实对象名（.zst / .zip / 与 file 同名的原件）。
+   * file 仍是下载名和 sha256/size 的归属对象；大体积二进制存压缩态，读的时候按它找盘上文件。
+   */
+  storedFile: z.string().min(1),
+  /** storedFile 的字节数。 */
+  storedSize: z.number(),
+  /** storedFile 的 sha256：下载后先校验它，不用等解压。 */
+  storedSha256: z.string(),
   displayName: z.string().optional(),
   channel: z.string().optional(),
 })
@@ -51,6 +60,8 @@ export interface DaemonInstallPlan {
   buildId: string
   path: string
   sha256: string
+  /** 盘上和缓存里的真实对象名，可用性检查按它找。 */
+  storedFile: string
 }
 
 /**
@@ -129,6 +140,7 @@ export function resolveDaemonInstallPlan(
     buildId,
     path: `/dl/${buildId}/${file.file}`,
     sha256: file.sha256,
+    storedFile: file.storedFile,
   }
 }
 

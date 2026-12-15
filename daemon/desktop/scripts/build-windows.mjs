@@ -386,6 +386,13 @@ for (const required of [generatedNupkgPath, releasesPath, velopackSetupPath]) {
 await rename(generatedNupkgPath, nupkgPath)
 const releases = JSON.parse(await readFile(releasesPath, 'utf8'))
 releases.FileName = nupkgName
+// Velopack 的 HttpSource 只认 Assets[].FileName（velopack-1.3.39 src/manager.rs），
+// 只改顶层会让更新器去请求 rename 前的旧名，404。两处必须同指实际文件。
+if (Array.isArray(releases.Assets)) {
+  for (const asset of releases.Assets) {
+    if (asset && asset.FileName === generatedNupkgName) asset.FileName = nupkgName
+  }
+}
 await writeFile(releasesPath, JSON.stringify(releases, null, 2) + '\n')
 const members = execFileSync('unzip', ['-Z1', nupkgPath], { encoding: 'utf8' })
   .split('\n')

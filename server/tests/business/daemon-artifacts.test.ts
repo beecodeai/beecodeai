@@ -29,7 +29,7 @@ function writeMetadata(buildId: string, files: Array<Record<string, unknown>>): 
 }
 
 function fileEntry(overrides: Record<string, unknown>): Record<string, unknown> {
-  return {
+  const entry: Record<string, unknown> = {
     kind: 'daemon',
     platform: 'windows',
     arch: 'x64',
@@ -37,6 +37,13 @@ function fileEntry(overrides: Record<string, unknown>): Record<string, unknown> 
     sha256: 'a'.repeat(64),
     size: 1,
     ...overrides,
+  }
+  // 清单现在必须带存储对象名/长度/哈希；测试默认与原件一致，需要时用 overrides 覆盖。
+  return {
+    ...entry,
+    storedFile: entry.storedFile ?? entry.file,
+    storedSize: entry.storedSize ?? entry.size,
+    storedSha256: entry.storedSha256 ?? entry.sha256,
   }
 }
 
@@ -65,6 +72,7 @@ describe('resolveDaemonInstallPlan', () => {
       buildId: BUILD_ID,
       path: `/dl/${BUILD_ID}/beecodeai-windows-x64.exe`,
       sha256: 'c'.repeat(64),
+      storedFile: 'beecodeai-windows-x64.exe',
     })
   })
 

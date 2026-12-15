@@ -78,12 +78,12 @@ function validateMetadata(artifactsDir, buildId) {
 		if (!entry.file || names.has(entry.file))
 			throw new Error("metadata.json has duplicate file: " + entry.file);
 		names.add(entry.file);
-		const path = join(artifactsDir, entry.file);
-		assertFile(path, "artifact " + entry.file);
-		if (sha256(path) !== entry.sha256)
-			throw new Error("artifact sha256 mismatch: " + entry.file);
-		if (statSync(path).size !== entry.size)
-			throw new Error("artifact size mismatch: " + entry.file);
+		const path = join(artifactsDir, entry.storedFile);
+		assertFile(path, "artifact " + entry.storedFile);
+		if (sha256(path) !== entry.storedSha256)
+			throw new Error("artifact storedSha256 mismatch: " + entry.storedFile);
+		if (statSync(path).size !== entry.storedSize)
+			throw new Error("artifact storedSize mismatch: " + entry.storedFile);
 	}
 	const feed = metadata.files.find((entry) => entry.kind === "feed");
 	if (!feed) throw new Error("metadata.json is missing the Windows feed");
@@ -91,7 +91,7 @@ function validateMetadata(artifactsDir, buildId) {
 	if (!names.has(document.FileName))
 		throw new Error("feed FileName is not in metadata.files: " + document.FileName);
 	for (const file of [
-		"beecodeai-setup-windows-x64.exe",
+		"beecodeai-setup-windows-x64.zip",
 		"beecodeai-app-android.apk",
 		"beecodeai-windows-x64.exe",
 		"beecodeai-linux-x64",
@@ -125,7 +125,7 @@ export function release({
 
 	const artifactsDir = join(buildDir, "server-artifacts", buildId);
 	assertFile(join(artifactsDir, "metadata.json"), "build/server-artifacts/<buildId>/metadata.json");
-	validateMetadata(artifactsDir, buildId);
+	const metadata = validateMetadata(artifactsDir, buildId);
 	assertFile(quickInstallScriptPath, "build/install-quick.sh");
 	assertFile(readmePath, "build/deploy-assets/README.md");
 	assertFile(cleanupScriptPath, "build/deploy-assets/cleanup-server-images.sh");
@@ -144,6 +144,30 @@ export function release({
 		cpSync(backupDir, join(staging, "backup"), { recursive: true });
 		cpSync(readmePath, join(staging, "README.md"));
 		chmodSync(join(staging, "README.md"), 0o644);
+		// 离线安装包：把要从服务器按需拉的安装器直接放进包里，内网客户不用事后上网找。
+		const installersDir = join(staging, "installers");
+		mkdirSync(installersDir, { recursive: true });
+		const installers = metadata.files.filter(
+			(entry) => entry.kind === "setup" || entry.kind === "app-server",
+		);
+		for (const entry of installers) {
+			cpSync(join(artifactsDir, entry.storedFile), join(installersDir, entry.storedFile));
+		}
+		const hasAppServer = installers.some((entry) => entry.kind === "app-server");
+		writeFileSync(
+			join(installersDir, "README.md"),
+			[
+				"# 离线安装包",
+				"",
+				"Windows：解压 setup ZIP，双击里面的安装程序，按提示装好后粘贴配置码。",
+				hasAppServer
+					? "安卓主机版：把 APK 传到手机安装，安装后在连接页选「仅配置接入器」并粘贴配置码。"
+					: "本次构建没有带安卓主机版 APK（构建时未开 --with-app-server），需要时用开了该选项的构建。",
+				"",
+				"本目录文件已登记在包根 SHA256SUMS 里。",
+				"",
+			].join("\n"),
+		);
 
 		for (const arch of ["amd64", "arm64"]) {
 			const imagesDir = join(staging, "images", arch);

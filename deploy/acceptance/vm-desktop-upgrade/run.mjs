@@ -7,7 +7,7 @@
 // virt-install, ssh key; PG_DATABASE_URL + PG_APP_DATABASE_URL in the environment.
 import { createHash } from 'node:crypto'
 import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
-import { homedir } from 'node:os'
+import { homedir, tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import process from 'node:process'
@@ -135,8 +135,26 @@ async function main() {
     const installConfig = await rpc('computer/installConfig', { id: computerId })
     const configCode = installConfig.installOptions[0].daemonInstallConfig
 
+    // 构建目录里存的是 storedFile（.zst）；服务目录同样按 storedFile 放，再走真实 /dl 取原始字节。
+    const pkgMetadata = JSON.parse(readFileSync(join(args.packageDir, 'metadata.json'), 'utf8'))
+    const storedOf = (file) =>
+      pkgMetadata.files.find((entry) => entry.file === file)?.storedFile ?? file
+    const downloaded = new Map()
+    const ensureDownloaded = async (file) => {
+      const cached = downloaded.get(file)
+      if (cached) return cached
+      const target = join(tmpdir(), 'vm-desktop-' + pkg.buildId + '-' + file)
+      const response = await fetch(serverUrl + '/dl/' + pkg.buildId + '/' + file)
+      if (!response.ok) throw new Error('/dl ' + file + ' HTTP ' + response.status)
+      writeFileSync(target, Buffer.from(await response.arrayBuffer()))
+      downloaded.set(file, target)
+      return target
+    }
     mkdirSync(join(artifactsRoot, pkg.buildId), { recursive: true })
-    copyFileSync(join(args.packageDir, 'beecodeai-linux-x64'), join(artifactsRoot, pkg.buildId, 'beecodeai-linux-x64'))
+    copyFileSync(
+      join(args.packageDir, storedOf('beecodeai-linux-x64')),
+      join(artifactsRoot, pkg.buildId, storedOf('beecodeai-linux-x64')),
+    )
     copyFileSync(join(args.packageDir, 'metadata.json'), join(artifactsRoot, pkg.buildId, 'metadata.json'))
     const dlStatus = await fetch(serverUrl + '/dl/' + pkg.buildId + '/metadata.json').then((r) => r.status)
     if (dlStatus !== 200) throw new Error('/dl preflight failed with ' + dlStatus)
@@ -147,8 +165,8 @@ async function main() {
     log(vm.domain + ' ready at ' + ip)
 
     // ---- A 干净安装 ----
-    scpTo(ip, join(args.packageDir, 'beecodeai-linux-x64'), '/home/ubuntu/beecodeai')
-    scpTo(ip, join(args.packageDir, 'beecodeai-desktop-linux-x64'), '/home/ubuntu/beecodeai-desktop')
+    scpTo(ip, await ensureDownloaded('beecodeai-linux-x64'), '/home/ubuntu/beecodeai')
+    scpTo(ip, await ensureDownloaded('beecodeai-desktop-linux-x64'), '/home/ubuntu/beecodeai-desktop')
     ssh(ip, 'chmod +x /home/ubuntu/beecodeai /home/ubuntu/beecodeai-desktop && sudo /home/ubuntu/beecodeai daemon install --deployment ' + dep + ' --config ' + JSON.stringify(configCode))
     await until(async () => trySsh(ip, 'systemctl is-active ' + unitBase + '.timer').trim() === 'active', { label: 'desktop timer', timeoutMs: 120000 })
     const aRaw = ssh(ip, 'echo M UNIT; systemctl cat ' + unitBase + '.service; echo M EXEC; systemctl show -p ExecStart --value ' + unitBase + '.service; echo M VERSION; ' + dataRoot + '/bin/beecodeai --version; echo M SHA; sudo sha256sum ' + libexec + '; echo M UNITS; systemctl list-units --all "beecodeai-*" --no-pager; echo M END')
@@ -165,7 +183,7 @@ async function main() {
     assertContains(aUnit, 'Description=BeeCodeAI Desktop (' + dep + ')', 'A unit description')
     assertNotContains(aUnits, 'beecodeai-host-', 'A no legacy host units')
     if (aVersion !== pkg.buildId) throw new Error('A daemon version ' + aVersion + ' != ' + pkg.buildId)
-    if (aSha !== fileSha256(join(args.packageDir, 'beecodeai-desktop-linux-x64'))) throw new Error('A libexec sha mismatch')
+    if (aSha !== fileSha256(await ensureDownloaded('beecodeai-desktop-linux-x64'))) throw new Error('A libexec sha mismatch')
     log('A clean install OK; libexec=' + libexec)
 
     // ---- B sync 与 root-tick ----

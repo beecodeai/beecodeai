@@ -162,14 +162,14 @@ export function loadDaemonUpgradeCatalog(input: {
   }
 }
 
-/** 制品文件是否已经在本地制品目录或缓存目录里。 */
+/** 制品对象是否已经在本地制品目录或缓存目录里；两处都按 storedFile 命名。 */
 export function hasDaemonArtifactFile(input: {
   artifactsRoot: string
   cacheRoot: string | null
   buildId: string
-  file: string
+  storedFile: string
 }): boolean {
-  if (existsSync(join(input.artifactsRoot, input.buildId, input.file))) return true
+  if (existsSync(join(input.artifactsRoot, input.buildId, input.storedFile))) return true
   if (input.cacheRoot === null) return false
-  return existsSync(join(input.cacheRoot, input.buildId, input.file))
+  return existsSync(join(input.cacheRoot, input.buildId, input.storedFile))
 }
