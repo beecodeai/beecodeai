@@ -23,6 +23,7 @@ test('parseArgs：默认全量、--only 列表、--list、非法参数', () => {
 
 test('selectVerifiers：未知 id 直接报错，不静默跳过', () => {
   assert.equal(selectVerifiers(null).length, VERIFIERS.length)
+  assert.ok(VERIFIERS.some((verifier) => verifier.id === 'worker-gate-concurrency'))
   assert.deepEqual(
     selectVerifiers(['pi-sigkill']).map((verifier) => verifier.id),
     ['pi-sigkill'],

@@ -42,8 +42,9 @@
 ### 夜间 Runtime / 模型验证器矩阵
 
 夜间 job 跑 `deploy/ci/run-runtime-verifiers.mjs`：7 个 Runtime 的 `*-worker-sigkill`
-（pi/claude/codex/codebuddy/opencode/qwencode/goose）、`pi-worker-bootstrap`、goose loopback 的
-shell-read/write、DSH 三种模型协议。每条验证器跑在独立的 delegated systemd unit 里，cgroup root
+（pi/claude/codex/codebuddy/opencode/qwencode/goose）、`pi-worker-bootstrap`、
+`worker-gate-concurrency`（24 并发 × 3 进程 cgroup 断言）、goose loopback 的 shell-read/write、
+DSH 三种模型协议。每条验证器跑在独立的 delegated systemd unit 里，cgroup root
 指向 unit 自身（普通进程里指自建 root 会 EACCES）；本地复跑先
 `set -a; . ~/.beecodeai-ci/acceptance.env; set +a`，再执行该脚本（`--only <id>` 单跑，`--list` 列出 id）。
 
@@ -51,6 +52,7 @@ shell-read/write、DSH 三种模型协议。每条验证器跑在独立的 deleg
 
 - `verify:mimocode-worker-sigkill`：running 阶段 SIGKILL 后 10s 内 session cgroup 仍有进程，待定位产品泄漏还是等待过短。
 - `verify:pi-worker-resume`：resume 后第二次提问 404，待确认 resume 是否丢 provider 配置。
+- `verify:claude-worker-isolation`：等「session A 里出现 sleep 60」30s 超时，待确认是 Claude CLI 工具调用行为变化还是验证器假设过期。
 ### 手工诊断脚本（非门禁）
 
 以下脚本不进 `package.json`，需手工运行，用于部署后环境验收或链路诊断：

@@ -84,6 +84,12 @@ export const VERIFIERS = [
     timeoutMs: 180_000,
   },
   {
+    id: 'worker-gate-concurrency',
+    script: 'scripts/verify-worker-gate-concurrency.ts',
+    env: {},
+    timeoutMs: 240_000,
+  },
+  {
     id: 'dsh-anthropic',
     script: 'scripts/verify-deepseekharness.ts',
     env: { RUNTIME_WORKER_VERIFY_MODEL_API: 'anthropic.messages' },

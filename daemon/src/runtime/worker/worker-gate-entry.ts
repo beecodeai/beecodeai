@@ -42,3 +42,8 @@ export async function runWorkerGateEntry(argv: string[]): Promise<void> {
   }
   process.exitCode = result.exitCode ?? 1
 }
+
+// 供验证器直接 spawn 本文件（worker-gate 并发/清理验证）：CLI 路径从 internal 命令调用。
+if (import.meta.main) {
+  await runWorkerGateEntry(process.argv.slice(2))
+}
