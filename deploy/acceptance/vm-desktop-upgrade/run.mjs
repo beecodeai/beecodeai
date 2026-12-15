@@ -122,7 +122,8 @@ async function main() {
   }
   try {
     log('starting local acceptance environment on ' + args.bridge)
-    environment = await startLocalAcceptanceEnvironment({ host: args.bridge, keepData: true }, { build: true })
+    // 只有 --keep-env（手工排查/截图流程）才保留环境目录与临时库；否则每次都留一份库，夜间跑会天天堆。
+    environment = await startLocalAcceptanceEnvironment({ host: args.bridge, keepData: args.keepEnv === true }, { build: true })
     const serverUrl = environment.network.serverUrl
     if (new URL(serverUrl).hostname !== args.bridge) throw new Error('acceptance serverUrl is not reachable from the VM: ' + serverUrl)
     const rpc = (method, params) => postRpc(serverUrl, method, params, environment.humanToken)
