@@ -20,7 +20,15 @@ const ensure = (
   baseUrl: string | null,
   options?: { stallTimeoutMs?: number },
 ) =>
-  ensureArtifactFile({ artifactsRoot, buildId, storedFile, storedSha256, storedSize, baseUrl, options })
+  ensureArtifactFile({
+    artifactsRoot,
+    buildId,
+    storedFile,
+    storedSha256,
+    storedSize,
+    baseUrl,
+    options,
+  })
 const BUILD_ID = '20261104095651-335490122e27'
 const FILE = 'beecodeai-setup-windows-x64.exe'
 const BODY = Buffer.from('fake-installer-bytes')
@@ -144,17 +152,9 @@ describe('ensureArtifactFile', () => {
     const sha256 = createHash('sha256').update(BODY).digest('hex')
     const started = Date.now()
     await expect(
-      ensure(
-        root,
-        BUILD_ID,
-        FILE,
-        sha256,
-        BODY.length,
-        `http://127.0.0.1:${address.port}`,
-        {
-          stallTimeoutMs: 150,
-        },
-      ),
+      ensure(root, BUILD_ID, FILE, sha256, BODY.length, `http://127.0.0.1:${address.port}`, {
+        stallTimeoutMs: 150,
+      }),
     ).rejects.toBeInstanceOf(ArtifactFetchError)
     expect(Date.now() - started).toBeLessThan(2_000)
     expect(existsSync(join(cache, BUILD_ID, FILE))).toBe(false)

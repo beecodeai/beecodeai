@@ -1,6 +1,5 @@
 import { createReadStream, existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { Readable } from 'node:stream'
 import { createZstdDecompress } from 'node:zlib'
 import { serveStatic } from '@hono/node-server/serve-static'
 import { Hono } from 'hono'
@@ -653,7 +652,9 @@ export function buildApp({
           'content-length': String(content.length),
           'x-request-id': requestId,
         }
-        return method === 'HEAD' ? new Response(null, { headers }) : new Response(content, { headers })
+        return method === 'HEAD'
+          ? new Response(null, { headers })
+          : new Response(content, { headers })
       }
       const metadata = readDaemonArtifactMetadata(artifactsRoot, buildId)
       const entry = metadata?.files.find((candidate) => candidate.file === match[2])
