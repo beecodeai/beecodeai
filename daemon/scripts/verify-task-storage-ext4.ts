@@ -69,11 +69,25 @@ async function main(): Promise<void> {
     assert(existsSync(join(destination, 'payload.bin')), 'ext4 cache hydrate failed')
     await rm(destination, { recursive: true, force: true })
 
-    const capacity = await getDiskCapacityService().read()
-    const reserveBytes = capacity.totalBytes * ((100 - capacity.blockPercent) / 100)
-    const fillerBytes = Math.floor(capacity.availableBytes - reserveBytes - 2 * 1024 * 1024)
+    // 这台机器是共享的：填盘期间别的进程可能释放空间。只按一次读数留 2 MiB 余量时，
+    // 并发释放几 MB 就会让限制失效（2026-12-16 夜间实测「capacity-limited hydrate unexpectedly succeeded」）。
+    // 按实测反复补，直到这块盘确实低于 block 阈值。
+    const payloadBytes = 4 * 1024 * 1024
+    let fillerBytes = 0
+    for (let attempt = 0; attempt < 4; attempt += 1) {
+      const capacity = await getDiskCapacityService().read()
+      const reserveBytes = capacity.totalBytes * ((100 - capacity.blockPercent) / 100)
+      if (capacity.availableBytes - payloadBytes < reserveBytes) break
+      fillerBytes += Math.ceil(capacity.availableBytes - reserveBytes + 1024 * 1024)
+      execFileSync('/usr/bin/fallocate', ['-l', String(fillerBytes), filler])
+    }
     assert(fillerBytes > 0, 'ext4 verifier mount is too full before capacity scenario')
-    execFileSync('/usr/bin/fallocate', ['-l', String(fillerBytes), filler])
+    const filled = await getDiskCapacityService().read()
+    const filledReserve = filled.totalBytes * ((100 - filled.blockPercent) / 100)
+    assert(
+      filled.availableBytes - payloadBytes < filledReserve,
+      'capacity filler could not push the mount below the block threshold',
+    )
 
     try {
       await hydrateWorkdirCache(workdir, prepared)
