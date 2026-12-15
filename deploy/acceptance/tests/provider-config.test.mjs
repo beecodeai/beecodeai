@@ -150,6 +150,20 @@ test('requires selected provider fields and private file permissions', async () 
   await assert.rejects(loadProviderConfig(envFile, 'goose'), /permissions/)
 })
 
+test('ignores unrelated keys carried by a shared credential env file', async () => {
+  await writeEnv(`
+ACCEPTANCE_OPENAI_API_KEY=secret
+ACCEPTANCE_OPENAI_BASE_URL=https://openai.invalid
+ACCEPTANCE_OPENAI_MODEL=model
+bailian_apikey=unrelated-secret
+bailian_empty=
+`)
+
+  const provider = await loadProviderConfig(envFile, 'goose')
+  assert.equal(provider.apiKey, 'secret')
+  assert.equal(provider.modelId, 'model')
+})
+
 test('loads explicit Human credentials from the private acceptance env file', async () => {
   await writeEnv(`
 BEECODEAI_ACCEPTANCE_HUMAN_ACCOUNT=admin@example.test
