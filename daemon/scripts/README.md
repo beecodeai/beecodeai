@@ -61,14 +61,15 @@ DSH 的三条协议验证器在真实 provider 前面挂一层记录代理（`st
 `set -a; . ~/.beecodeai-ci/acceptance.env; set +a`，再执行该脚本（`--only <id>` 单跑，`--list` 列出 id，`--doctor` 打印各 Runtime 版本）。每条验证器启动前会
 校验对应 Runtime 二进制存在并打印版本，缺失直接判失败。
 
-已知失败、暂不进矩阵的一条（原因写在脚本 `KNOWN_FAILING`，修好后删掉即回到矩阵）：
+保留在脚本 `KNOWN_FAILING`、不进矩阵的一条（需 macOS 真机才能确认，负责人决定记为手工、接受该限制）：
 
-- `verify:goose-terminal-sigkill`：goose 1.63 把 Bash 工具命令放进新的进程组（实测 command pgid 283018 !== Worker pgid 282770），验证器的 PGID 断言失败。Linux 侧 session cgroup 仍能兜住清理；影响面是 macOS 的 PGID scope 是否会漏杀，待产品确认。
+- `verify:goose-terminal-sigkill`：goose 1.63 把 Bash 工具命令放进新的进程组（实测 command pgid 283018 !== Worker pgid 282770），验证器的 PGID 断言失败。Linux 侧 session cgroup 仍能兜住清理；macOS 的 PGID scope 是否会漏杀要 macOS 真机才能确认，按负责人决定接受为已知限制，不在本任务修。
 
 ### Heavy 执行环境验收（VM 内跑）
 
 `verify:heavy-environment` 验的是**装好并在运行的部署**（工作区里的 `dist/production` 二进制会被 `daemon status` 拒绝），
-所以它跟着 VM 验收一起跑：`deploy/acceptance/vm-desktop-upgrade/run.sh` 在装完 daemon 后执行第 G 步，
+所以它跟着 VM 验收一起跑（夜间 `ci-host.yml` 的 `package-build` 用刚构建的包自动起 VM；手工见
+`deploy/acceptance/vm-desktop-upgrade/run.sh`）：装完 daemon 后执行第 G 步，
 用 `--ssh` 把同一个脚本送进 VM，断言与本地运行完全同一份（cwd/argv/env 透传、session wrapper 剥离、
 exec 拒绝可见、stop 回收整棵进程树、CLI 与 daemon buildId 一致）。证据落在 `G-heavy-environment.txt`。
 
@@ -81,7 +82,7 @@ exec 拒绝可见、stop 回收整棵进程树、CLI 与 daemon buildId 一致�
 
 | 入口 | 前置 | 什么时候必须跑 |
 |---|---|---|
-| `verify:goose-terminal-sigkill` | delegated cgroup（矩阵里那条 unit 形态） | 修好进程组逃逸后回到矩阵；在那之前改 goose shell 工具时手工跑 |
+| `verify:goose-terminal-sigkill` | macOS 真机（确认 PGID scope 是否会漏杀；Linux 已有 session cgroup 兜底） | 改 goose shell 工具时手工跑；已接受为已知限制，不阻塞夜间 |
 | `test:unit` / `test:integration` | 无（`test:full` 的子集） | 只做分层调试；不作为第二次 CI 执行 |
 | `acceptance:ios`（webapp） | 真实 iOS 设备 + Appium | 改 iOS App / WebView 行为时（见 `docs/development.md`） |
 | `acceptance:local`（webapp） | 本机验收环境 | 需要预置真实 daemon 电脑的 UI 验收时；它是环境启动器，不是测试用例 |

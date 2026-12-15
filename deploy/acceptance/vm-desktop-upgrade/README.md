@@ -1,6 +1,6 @@
 # VM acceptance: 桌面端改名后的干净安装与升级
 
-手工执行的 systemd VM 验收，**不进 CI**。用真实 libvirt VM + 真实 systemd，验证：
+systemd VM 验收：夜间 CI 的 `package-build` 在镜像 E2E 之后自动跑（`.gitea/workflows/ci-host.yml`），也可手工执行。用真实 libvirt VM + 真实 systemd，验证：
 干净安装写出新命名契约、desktop/sync 正常、重装幂等、卸载只清新命名；给第二个包时再验证
 升级中断后的 `.bak` 收敛。
 

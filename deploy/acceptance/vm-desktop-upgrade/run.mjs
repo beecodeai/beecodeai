@@ -1,5 +1,5 @@
 // VM acceptance for the desktop rename + clean install (task 44668).
-// Manual run only; NOT part of CI. Boots a systemd VM via libvirt, installs the packaged build,
+// Runs in the nightly CI (ci-host.yml, package-build 之后) and manually. Boots a systemd VM via libvirt, installs the packaged build,
 // then asserts the new naming contract, the sync/upgrade path, idempotent re-install and uninstall.
 // An optional second package drives the upgrade + interruption recovery leg.
 //

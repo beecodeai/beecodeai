@@ -200,3 +200,17 @@ jobs:
           # 浏览器版本跟仓库锁定的 @playwright/test 走；已存在时秒过。
           (cd webapp && npx playwright install chromium)
           node deploy/ci/run-server-image-e2e.mjs --deployment qa
+
+      # 桌面端安装/升级与 heavy 执行环境要真实 systemd 与已安装部署，容器替代不了：
+      # 用 libvirt 起一次性 VM，跑与手工验收同一条路径（deploy/acceptance/vm-desktop-upgrade）。
+      - name: VM 桌面安装 + heavy 执行环境验收
+        if: always()
+        env:
+          PG_DATABASE_URL: ${{ secrets.PG_DATABASE_URL }}
+          PG_APP_DATABASE_URL: ${{ secrets.PG_APP_DATABASE_URL }}
+        run: |
+          export PG_DATABASE_URL="$(node -e 'const u=new URL(process.env.PG_DATABASE_URL);u.hostname="127.0.0.1";console.log(u.toString())')"
+          export PG_APP_DATABASE_URL="$(node -e 'const u=new URL(process.env.PG_APP_DATABASE_URL);u.hostname="127.0.0.1";console.log(u.toString())')"
+          artifact_dir="$(ls -d build/server-artifacts/*/ | tail -1)"
+          sha="$(node -p "require('./${artifact_dir}metadata.json').gitSha")"
+          ./deploy/acceptance/vm-desktop-upgrade/run.sh --sha "$sha" --package-dir "$artifact_dir" --deployment qa --evidence-dir tmp/vm-desktop-upgrade
