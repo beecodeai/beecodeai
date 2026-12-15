@@ -94,8 +94,11 @@ function runAsync(command, args) {
 	});
 }
 
-/** 同时跑多少个压缩线程：单路 -22 峰值约 800 MB，按 4 路封顶。 */
-export const COMPRESS_CONCURRENCY = Math.min(cpus().length, 4);
+/**
+ * 同时压多少个文件：取 CPU 线程数的一半（8 核 4 路、16 核 8 路）。
+ * 单路 -22 峰值约 800 MB，并发只影响构建耗时，不影响产物。
+ */
+export const COMPRESS_CONCURRENCY = Math.max(1, Math.floor(cpus().length / 2));
 
 async function storeZstd(sourcePath, outputDir, storedFileName) {
 	const storedPath = join(outputDir, storedFileName);
