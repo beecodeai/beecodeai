@@ -19,6 +19,7 @@ import { existsSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { resolveRuntimePath } from './runtime-path.mjs'
 
 const REPO_ROOT = join(dirname(fileURLToPath(import.meta.url)), '../..')
 const DAEMON_DIR = join(REPO_ROOT, 'daemon')
@@ -421,32 +422,6 @@ function spawnWithTimeout(command, args, timeoutMs, env) {
       resolve({ exitCode: code ?? 1, output })
     })
   })
-}
-
-/**
- * 产品解析引擎二进制用的 PATH（`bash -lic` 捕获的登录环境 + 产品 bin 目录前置）。
- *
- * 不能在这里自己拼：CI 与 daemon 必须是同一份，否则矩阵验的是「runner 碰巧有没有」而不是
- * 「daemon 能不能看到」。实现归 daemon（`scripts/print-runtime-path.ts`，bun 跑），这里只调 CLI。
- */
-export async function resolveRuntimePath({ bunPath, env = process.env } = {}) {
-  const executable =
-    bunPath ?? env.BUN_PATH ?? execFileSync('sh', ['-c', 'command -v bun'], { encoding: 'utf8' }).trim()
-  const cli = join(DAEMON_DIR, 'scripts', 'print-runtime-path.ts')
-  const result = await spawnWithTimeout(executable, [cli, DAEMON_DIR], 30_000, env)
-  // 登录 shell 的噪音走 stderr，而 spawnWithTimeout 合并了两路输出：取最后一条能解析的 JSON。
-  const lines = result.output.split('\n').map((line) => line.trim()).filter(Boolean)
-  for (let index = lines.length - 1; index >= 0; index -= 1) {
-    const line = lines[index]
-    if (!line.startsWith('{')) continue
-    try {
-      const parsed = JSON.parse(line)
-      if (typeof parsed.path === 'string' && parsed.path.length > 0) return parsed.path
-    } catch {
-      // 不是 JSON 行，继续往前找
-    }
-  }
-  throw new Error(`解析登录环境 PATH 失败（${executable} ${cli}，exit ${result.exitCode}）: ${result.output.trim()}`)
 }
 
 async function main() {
