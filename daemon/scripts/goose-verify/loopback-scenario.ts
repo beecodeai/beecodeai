@@ -1,6 +1,6 @@
 import { strict as assert } from 'node:assert'
 import { randomUUID } from 'node:crypto'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import {
   type ProcessSnapshot,
@@ -169,8 +169,13 @@ export async function runGooseLoopbackScenario(options: LoopbackScenarioOptions)
         processTree.every((item) => item.cgroup === expectedCgroup),
         `Process escaped session cgroup: ${JSON.stringify(processTree)}`,
       )
-      assert.equal(readFileSync(markerFile, 'utf8').trim(), uniqueOutput)
-      assert.equal(readFileSync(join(workdir, 'relative-marker.txt'), 'utf8').trim(), uniqueOutput)
+      // 命令先写 command.pid/grandchild.pid，rg/cat/sed 之后才写 marker；看到 pid 就立刻读会和
+      // 脚本执行赛跑（夜间 CI 实测 1.7s 内就读了、本地 6s 才读到，同一竞态两种结果）。等内容出现再断言。
+      assert.equal((await waitForFileContent(markerFile, 30_000)).trim(), uniqueOutput)
+      assert.equal(
+        (await waitForFileContent(join(workdir, 'relative-marker.txt'), 30_000)).trim(),
+        uniqueOutput,
+      )
       if (options.tool === 'shell' || options.tool === 'shell-read') writeFileSync(releaseFile, '')
       if (options.tool === 'shell-interrupt') await worker.handle.interrupt()
     }

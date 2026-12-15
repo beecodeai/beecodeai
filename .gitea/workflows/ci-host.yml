@@ -89,13 +89,19 @@ jobs:
       # 真实 Runtime / 模型验证器要往 session cgroup 写 cgroup.procs 并做 SIGKILL 清理断言，
       # 普通进程里指自建 cgroup root 会 EACCES；脚本用 delegated systemd unit 起每条验证器，
       # 与生产 daemon 的 Delegate + DelegateSubgroup 形态一致。
-      - name: 确保矩阵需要的 Runtime（缺 kimicode 时按 catalog 安装）
+      - name: 确保矩阵需要的 Runtime（缺 kimicode/mimocode 时按 catalog 安装）
         if: always()
         run: |
-          command -v kimi >/dev/null && { kimi --version; exit 0; }
-          curl -fsSL https://code.kimi.com/kimi-code/install.sh | bash
-          command -v kimi >/dev/null || { echo "FAIL: kimicode install did not provide kimi"; exit 1; }
-          kimi --version
+          # 厂商安装器把二进制装在自己的目录（~/.kimi-code/bin、~/.mimocode/bin）并只改 .bashrc；
+          # CI 是非交互 shell、不读 .bashrc，runner 的 PATH 里只有 ~/.local/bin，所以装完链接一份过去。
+          test -x "$HOME/.kimi-code/bin/kimi" || curl -fsSL https://code.kimi.com/kimi-code/install.sh | bash
+          test -x "$HOME/.mimocode/bin/mimo" || curl -fsSL https://mimo.xiaomi.com/install | bash
+          ln -sf "$HOME/.kimi-code/bin/kimi" "$HOME/.local/bin/kimi"
+          ln -sf "$HOME/.mimocode/bin/mimo" "$HOME/.local/bin/mimo"
+          for binary in kimi mimo; do
+            command -v "$binary" >/dev/null || { echo "FAIL: $binary 不在 PATH（catalog 安装见 deploy/ci/README.md）"; exit 1; }
+            "$binary" --version
+          done
 
       - name: 真实 Runtime / 模型验证器矩阵
         if: always()

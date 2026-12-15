@@ -91,6 +91,15 @@ sudo systemctl daemon-reload && sudo systemctl enable --now beecodeai-ci-runner
 APK 构建入口会跑 NewApi 门禁。qa 是 debug 包、不引入签名密钥，产物不发布；如果要产 prod 签名包，
 需要先把 Android 签名密钥放到 runner（另行决定）。本机缓存命中时约 5 分钟，作业超时 60 分钟。
 
+## 夜间 Runtime / 模型矩阵的前置
+
+夜间 `full-gate` 的矩阵跑 9 个 Runtime 的真实二进制，runner 的 PATH 里必须能找到（矩阵启动前
+`command -v` + `--version` 校验，缺了该条直接判失败、退出 2）。多数引擎由 npm 全局装到 `~/.local/bin`
+（已在 runner PATH 里）；mimo、kimi 的厂商安装器把二进制放进自己的目录（`~/.mimocode/bin`、
+`~/.kimi-code/bin`）并只改 `.bashrc`——CI 是非交互 shell、不读 `.bashrc`，所以 workflow 装完会把它们
+链接到 `~/.local/bin`。安装命令与产品 `engine-install-catalog` 一致：
+`curl -fsSL https://mimo.xiaomi.com/install | bash`、`curl -fsSL https://code.kimi.com/kimi-code/install.sh | bash`。
+
 ## 排障
 
 - **作业日志**：Gitea 仓库 Actions 页面的 Run 里；失败时 workflow 最后一步会把各阶段日志头尾打出来。**Agent 没有浏览器**，用主机 `~/.netrc` 的凭据直接取：`curl -sn "http://<server>/api/v1/repos/<owner>/<repo>/actions/jobs/<jobId>/logs"`（`-n` 读 netrc；不要手拼 `-u`，凭据拼错就只剩 401，会被误判成"没有权限"）。
