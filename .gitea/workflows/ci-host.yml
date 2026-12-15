@@ -89,6 +89,14 @@ jobs:
       # 真实 Runtime / 模型验证器要往 session cgroup 写 cgroup.procs 并做 SIGKILL 清理断言，
       # 普通进程里指自建 cgroup root 会 EACCES；脚本用 delegated systemd unit 起每条验证器，
       # 与生产 daemon 的 Delegate + DelegateSubgroup 形态一致。
+      - name: 确保矩阵需要的 Runtime（缺 kimicode 时按 catalog 安装）
+        if: always()
+        run: |
+          command -v kimi >/dev/null && { kimi --version; exit 0; }
+          curl -fsSL https://code.kimi.com/kimi-code/install.sh | bash
+          command -v kimi >/dev/null || { echo "FAIL: kimicode install did not provide kimi"; exit 1; }
+          kimi --version
+
       - name: 真实 Runtime / 模型验证器矩阵
         if: always()
         run: |

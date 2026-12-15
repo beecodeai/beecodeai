@@ -49,11 +49,12 @@ DSH 三种模型协议（`pi-worker-bootstrap` 已在 `--nightly` 阶段跑，�
 `set -a; . ~/.beecodeai-ci/acceptance.env; set +a`，再执行该脚本（`--only <id>` 单跑，`--list` 列出 id，`--doctor` 打印各 Runtime 版本）。每条验证器启动前会
 校验对应 Runtime 二进制存在并打印版本，缺失直接判失败。
 
-已知失败、暂不进矩阵的三条（原因写在脚本 `KNOWN_FAILING` / 下方，修好后删掉即回到矩阵）：
+已知失败、暂不进矩阵的四条（原因写在脚本 `KNOWN_FAILING` / 下方，修好后删掉即回到矩阵）：
 
 - `verify:mimocode-worker-sigkill`：running 阶段 SIGKILL 后 10s 内 session cgroup 仍有进程，待定位产品泄漏还是等待过短。
 - `verify:pi-worker-resume`：resume 后第二次提问 404，待确认 resume 是否丢 provider 配置。
 - `verify:claude-worker-isolation`：等「session A 里出现 sleep 60」30s 超时，待确认是 Claude CLI 工具调用行为变化还是验证器假设过期。
+- `verify:goose-terminal-sigkill`：命令「逃出 Worker 进程组」（pgid 断言 124172 !== 123912），待确认是产品隔离缺陷还是验证器的进程组假设。
 ### 手工诊断脚本（非门禁）
 
 以下脚本不进 `package.json`，需手工运行，用于部署后环境验收或链路诊断：

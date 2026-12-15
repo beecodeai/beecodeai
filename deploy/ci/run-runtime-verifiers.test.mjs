@@ -99,6 +99,7 @@ test('missingCredentials：按 Runtime / 模型协议判断，不把缺密钥当
 test('runtimeBinary：sigkill 按 Runtime 取命令，goose loopback 走 goose，dsh/bootstrap 不需要', () => {
   assert.equal(runtimeBinary({ env: { RUNTIME_WORKER_VERIFY_RUNTIME: 'mimocode' }, script: '' }), 'mimo')
   assert.equal(runtimeBinary({ env: { RUNTIME_WORKER_VERIFY_RUNTIME: 'qwencode' }, script: '' }), 'qwen')
+  assert.equal(runtimeBinary({ env: { RUNTIME_WORKER_VERIFY_RUNTIME: 'kimicode' }, script: '' }), 'kimi')
   assert.equal(runtimeBinary({ env: {}, script: 'scripts/verify-goose-loopback.ts' }), 'goose')
   assert.equal(runtimeBinary({ env: {}, script: 'scripts/verify-worker-gate-concurrency.ts' }), null)
   assert.equal(runtimeBinary({ env: {}, script: 'scripts/verify-deepseekharness.ts' }), null)

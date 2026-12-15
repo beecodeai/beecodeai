@@ -62,6 +62,7 @@ export const RUNTIME_BINARIES = {
   mimocode: 'mimo',
   qwencode: 'qwen',
   goose: 'goose',
+  kimicode: 'kimi',
 }
 
 export function runtimeBinary(verifier) {
@@ -94,6 +95,66 @@ export const VERIFIERS = [
     id: 'goose-write',
     script: 'scripts/verify-goose-loopback.ts',
     env: { GOOSE_LOOPBACK_TOOL: 'write' },
+    timeoutMs: 180_000,
+  },
+  {
+    id: 'kimicode-sigkill',
+    script: 'scripts/verify-runtime-worker-sigkill.ts',
+    env: { RUNTIME_WORKER_VERIFY_RUNTIME: 'kimicode' },
+    timeoutMs: 240_000,
+  },
+  {
+    id: 'local-model-gateway',
+    script: 'scripts/verify-local-model-gateway.ts',
+    env: {},
+    timeoutMs: 180_000,
+  },
+  {
+    id: 'codex-model-gateway',
+    script: 'scripts/verify-codex-model-gateway.ts',
+    env: {},
+    timeoutMs: 180_000,
+  },
+  {
+    id: 'dsh-latest',
+    script: 'scripts/verify-deepseekharness-latest.ts',
+    env: {},
+    timeoutMs: 300_000,
+  },
+  {
+    id: 'goose-shell-failure',
+    script: 'scripts/verify-goose-loopback.ts',
+    env: { GOOSE_LOOPBACK_MODE: 'failure' },
+    timeoutMs: 180_000,
+  },
+  {
+    id: 'goose-shell-timeout',
+    script: 'scripts/verify-goose-loopback.ts',
+    env: { GOOSE_LOOPBACK_TOOL: 'shell-timeout' },
+    timeoutMs: 180_000,
+  },
+  {
+    id: 'goose-shell-interrupt',
+    script: 'scripts/verify-goose-loopback.ts',
+    env: { GOOSE_LOOPBACK_TOOL: 'shell-interrupt' },
+    timeoutMs: 180_000,
+  },
+  {
+    id: 'goose-edit',
+    script: 'scripts/verify-goose-loopback.ts',
+    env: { GOOSE_LOOPBACK_TOOL: 'edit' },
+    timeoutMs: 180_000,
+  },
+  {
+    id: 'goose-resume',
+    script: 'scripts/verify-goose-resume.ts',
+    env: {},
+    timeoutMs: 180_000,
+  },
+  {
+    id: 'goose-loopback',
+    script: 'scripts/verify-goose-loopback.ts',
+    env: {},
     timeoutMs: 180_000,
   },
   {
