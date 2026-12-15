@@ -98,7 +98,10 @@ export function buildWindowsInstallBootstrap(
 ): string | null {
   const setup = findArtifactFile(input.metadata, 'setup', 'windows', 'x64')
   if (!setup) return null
+  // setup 对外就是 ZIP：下载后先验 ZIP，再解压运行里面的安装程序。
   const url = `${input.serverUrl}/dl/${input.buildId}/${setup.file}`
+  const zipName = setup.file
+  const exeName = zipName.replace(/\.zip$/i, '.exe')
   return (
     '\uFEFF' +
     [
@@ -111,13 +114,17 @@ export function buildWindowsInstallBootstrap(
       "if (-not $Config) { Fail '必须提供 -Config <配置码>' }",
       "$desktopDir = Join-Path $env:LOCALAPPDATA ('BeeCodeAI-Desktop-' + $Deployment)",
       "$daemonDir = Join-Path $env:LOCALAPPDATA ('BeeCodeAI-' + $Deployment)",
-      `$setup = Join-Path $env:TEMP ${powershellQuote(setup.file)}`,
+      `$zip = Join-Path $env:TEMP ${powershellQuote(zipName)}`,
+      "$extract = Join-Path $env:TEMP ('beecodeai-setup-' + [guid]::NewGuid())",
       'try {',
-      `  Invoke-WebRequest -Uri ${powershellQuote(url)} -OutFile $setup -UseBasicParsing`,
-      '  $actual = (Get-FileHash -Algorithm SHA256 -Path $setup).Hash.ToLowerInvariant()',
-      `  if ($actual -ne ${powershellQuote(setup.sha256)}) { Fail ${powershellQuote(`${setup.file} sha256 校验失败`)} }`,
+      `  Invoke-WebRequest -Uri ${powershellQuote(url)} -OutFile $zip -UseBasicParsing`,
+      '  $actual = (Get-FileHash -Algorithm SHA256 -Path $zip).Hash.ToLowerInvariant()',
+      `  if ($actual -ne ${powershellQuote(setup.sha256)}) { Fail ${powershellQuote(`${zipName} sha256 校验失败`)} }`,
+      '  Expand-Archive -Path $zip -DestinationPath $extract -Force',
+      `  $setup = Join-Path $extract ${powershellQuote(exeName)}`,
+      "  if (-not (Test-Path $setup)) { Fail 'ZIP 里没有找到安装程序' }",
       "  $process = Start-Process -FilePath $setup -ArgumentList @('--silent') -Wait -PassThru",
-      `  if ($process.ExitCode -ne 0) { Fail (${powershellQuote(`${setup.file} 退出码 `)} + $process.ExitCode) }`,
+      `  if ($process.ExitCode -ne 0) { Fail (${powershellQuote(`${exeName} 退出码 `)} + $process.ExitCode) }`,
       "  if (-not (Test-Path (Join-Path $daemonDir 'beecodeai.exe'))) {",
       '    New-Item -ItemType Directory -Force -Path $daemonDir | Out-Null',
       "    Copy-Item (Join-Path $desktopDir 'current\\daemon\\beecodeai.exe') (Join-Path $daemonDir 'beecodeai.exe')",
@@ -129,7 +136,8 @@ export function buildWindowsInstallBootstrap(
       '  & $daemon daemon start',
       "  if ($LASTEXITCODE -ne 0) { Fail ('daemon start 退出码 ' + $LASTEXITCODE + '；文件与配置已保留，登录后会自动启动') }",
       '} finally {',
-      '  Remove-Item -Path $setup -Force -ErrorAction SilentlyContinue',
+      '  Remove-Item -Path $zip -Force -ErrorAction SilentlyContinue',
+      '  Remove-Item -Path $extract -Recurse -Force -ErrorAction SilentlyContinue',
       '}',
       'Write-Host "艺爪编程接入器（$Deployment）已安装并启动"',
       '',

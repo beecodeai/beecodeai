@@ -138,3 +138,5 @@ PostgreSQL 与 Meilisearch 由外面维护时用这个模式。首次安装时 `
 ## 离线包
 
 离线包（beecodeai-<buildId>/）除 `install-quick.sh`（本页这套命令），还有两个独立工具：`cleanup-server-images.sh`（旧镜像清理）与 `backup/`（备份参考脚本，不安装）；配法见 [deployment-runbook.md](./deployment-runbook.md) §6、§7。
+
+`installers/` 里放这个构建的 Windows 安装程序和安卓主机版 APK：镜像内不再带这两项，内网客户直接从包里拿，不用事后上网找。Windows 是 ZIP，解压后双击安装；没有开 `--with-app-server` 的构建不含主机版 APK，`installers/README.md` 会写明。

@@ -95,7 +95,7 @@ describe('DownloadCard', () => {
     ).toBeInTheDocument()
     expect(
       screen.getByText(
-        'http://127.0.0.1:9630/dl/20260101000000-abcdef123456/beecodeai-setup-windows-x64.exe',
+        'http://127.0.0.1:9630/dl/20260101000000-abcdef123456/beecodeai-setup-windows-x64.zip',
       ),
     ).toBeInTheDocument()
   })
@@ -112,7 +112,7 @@ describe('DownloadCard', () => {
     ).toBeInTheDocument()
     expect(
       screen.getByText(
-        'http://192.0.2.10:9630/dl/20260101000000-abcdef123456/beecodeai-setup-windows-x64.exe',
+        'http://192.0.2.10:9630/dl/20260101000000-abcdef123456/beecodeai-setup-windows-x64.zip',
       ),
     ).toBeInTheDocument()
   })

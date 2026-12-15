@@ -2,6 +2,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
 	chmodSync,
+	copyFileSync,
 	cpSync,
 	existsSync,
 	mkdirSync,
@@ -675,6 +676,9 @@ export function appendAppServerArtifact(context, apkPath) {
 		displayName: `艺爪编程主机-${context.buildId}.apk`,
 		sha256: sha256(destination),
 		size: statSync(destination).size,
+		storedFile: fileName,
+		storedSize: statSync(destination).size,
+		storedSha256: sha256(destination),
 	});
 	writeFileSync(metadataPath, JSON.stringify(metadata, null, 2) + "\n");
 	return metadata;
@@ -757,10 +761,32 @@ export function parseServerArch(value) {
 	return SERVER_ARCHES.filter((arch) => items.includes(arch));
 }
 
+/** 镜像里不出这三类制品：它们改由服务端按需从 CDN 取。 */
+export const REMOTE_ONLY_KINDS = Object.freeze(new Set(["setup", "update", "app-server"]));
+
+/**
+ * 生成只装进镜像的制品目录：剔除远程制品，但 metadata.json 仍是完整清单。
+ * Dockerfile 的 COPY 是目录级、不能按文件名排除，所以镜像目录单独生成。
+ */
+export function stageImageArtifacts(context) {
+	const fullDir = join(context.buildDir, "server-artifacts", context.buildId);
+	const imageDir = join(context.buildDir, "server-artifacts-image", context.buildId);
+	const metadata = JSON.parse(readFileSync(join(fullDir, "metadata.json"), "utf8"));
+	rmSync(imageDir, { recursive: true, force: true });
+	mkdirSync(imageDir, { recursive: true });
+	for (const entry of metadata.files) {
+		if (REMOTE_ONLY_KINDS.has(entry.kind)) continue;
+		copyFileSync(join(fullDir, entry.storedFile), join(imageDir, entry.storedFile));
+	}
+	copyFileSync(join(fullDir, "metadata.json"), join(imageDir, "metadata.json"));
+	return { fullDir, imageDir, metadata };
+}
+
 export async function buildServer(context, arches = SERVER_ARCHES, options = {}) {
 	// 镜像只做装配：先在本机构建 web 与 server 产物（都与架构无关，一份服务两个架构）。
 	if (!options.webappDist) buildWebappDist(context, context.deployment ?? "prod");
 	buildServerDist(context);
+	stageImageArtifacts(context);
 	for (const arch of arches) {
 		const output = join(context.buildDir, `beecodeai-server-${arch}.docker`);
 		rmSync(output, { force: true });

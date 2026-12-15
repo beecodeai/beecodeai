@@ -29,3 +29,5 @@ build/*
 !build/server-dist/**
 !build/server-artifacts
 !build/server-artifacts/**
+!build/server-artifacts-image
+!build/server-artifacts-image/**

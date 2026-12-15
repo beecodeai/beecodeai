@@ -144,27 +144,36 @@ Rust 编译与 Android 解包缓存放宿主机目录，跨任务工作区复用
 
 ### server-artifacts
 
-`build/server-artifacts/<buildId>/` 是镜像内 `/app/server-artifacts/<buildId>/` 的直接内容，默认 14 个文件
-（13 个物理制品 + metadata.json；用 `--with-app-server` 构建时再按第二阶段加 1 个主机版 APK）：
+`build/server-artifacts/<buildId>/` 是**完整制品目录**，供镜像装配、CDN 上传和离线包取材，默认 15 个文件
+（14 条制品 + metadata.json；用 `--with-app-server` 时第 15 条是主机版 APK）：
 
-- 5 个 daemon：`beecodeai-linux-x64`、`beecodeai-linux-arm64`、`beecodeai-windows-x64.exe`、`beecodeai-macos-x64`、`beecodeai-macos-arm64`
-- 4 个 desktop：`beecodeai-desktop-linux-x64`、`beecodeai-desktop-linux-arm64`、`beecodeai-desktop-macos-x64`、`beecodeai-desktop-macos-arm64`
-- `beecodeai-setup-windows-x64.exe`
-- `beecodeai-app-android.apk`
-- `releases.windows.json`
-- `beecodeai-desktop-windows-x64-<buildId>-full.nupkg`
-- `metadata.json`
+- 9 个未压缩二进制，逐个 `zstd -q -T0 --ultra -22 --long=24` 存成 `.zst`：5 个 daemon + 4 个 Linux/macOS desktop。窗口是 16 MiB 而不是更大：这些包由 `/dl` 并发下发，窗口决定每路解压的内存；32 MiB 以上窗口在这批制品上只多省零点几 MiB，却让每路多占几十 MB。
+- `beecodeai-setup-windows-x64.zip` —— 由 Windows 安装程序转成的 ZIP，对外全程 ZIP
+- `beecodeai-app-android.apk`、`beecodeai-app-android-server.apk` —— 已是压缩容器，原样
+- `beecodeai-desktop-windows-x64-<buildId>-full.nupkg` —— 同上，原样
+- `releases.windows.json`、`metadata.json` —— 原文，不压
 
-主机版构建额外产出（清单里 `kind=app-server`，14 条）：
+`build/server-artifacts-image/<buildId>/` 是**镜像内目录**：从完整目录剔除 `setup`、`update`、`app-server` 三类，
+只留 9 个 `.zst` + 标准版 APK + 两份 JSON（12 个文件）。Dockerfile 的 COPY 是目录级、不能按文件名排除，
+所以镜像目录单独生成；`/dl` 缺这几项时由服务端按需从 CDN 取。
 
-- `beecodeai-app-android-server.apk` —— 只在 `--with-app-server` 或 `--artifacts` 重建时出现。
-  它**不写进 APK 自身内嵌的那份 metadata**（包里始终是 13 条运行期制品，不含 APK 自己的 sha256）；
-  这条 `app-server` 只追加到发布用的 14 条清单里，供 CDN/官网发布使用。
+`.zst` 不在每次下载时现解：某个版本的文件**第一次被下载时解压一次**，校验 `sha256`/`size` 后落进制品缓存目录
+（`BEECODEAI_SERVER_ARTIFACTS_CACHE_DIR`，Docker 挂命名卷），之后所有请求（含 Range 和断点续传）直接读原件。
+同一个文件并发下载只解压一次。缓存里因此同时有压缩件和原件，按实际被下载过的文件计：
+只下 Linux x64 接入器约 108 MiB，九件全用到约 532 MiB；旧版本目录在下次用到新版本时清掉。
 
-Linux/macOS 的 daemon 与 desktop 都是裸文件，不再打 tar/zip。Windows 的 nupkg 是唯一允许 buildId 进物理文件名的例外；feed 的 `FileName`、metadata 的 `files[].file`、实际文件三者同名。
+`metadata.json` schemaVersion=2，每条含 `file/kind/platform/arch/format/sha256/size`、
+`storedFile/storedSize/storedSha256`，可选 `displayName/channel`。两组字段的归属：
 
-`metadata.json` schemaVersion=2，只有扁平 `files[]`，每项含 `file/kind/platform/arch/format/sha256/size`，可选 `displayName/channel`。`kind` 为 daemon、desktop、setup、app、app-server、feed、update（`app-server` 是主机版 APK，与标准 APK 同平台同架构，必须有独立类型）。没有 aliases，`/dl` 纯静态。
+- `file`/`sha256`/`size`：下载名和 `/dl` 实际返回的字节（原件或 ZIP）
+- `storedFile`/`storedSha256`/`storedSize`：构建目录、镜像、CDN 上的真实对象
 
+`kind` 为 daemon、desktop、setup、app、app-server、feed、update。setup 的 `format` 是 `zip`，
+`file` 和 `storedFile` 同名。nupkg 是唯一允许 buildId 进物理文件名的例外；feed 的 `FileName`、
+metadata 的 `files[].file`、实际文件三者同名。
+
+`/dl` 不再是纯静态：按 `storedFile` 找盘上对象，`.zst` 解压后按原始字节返回，ZIP 和原件直发；
+GET 解压、HEAD 只按清单回头（本地没缓存也回 200 和原件长度，不拉远端）、Range 按原始字节裁剪。
 ## 离线包
 
     node deploy/release.mjs
@@ -220,6 +229,6 @@ release 校验：`metadata.json` schema/数量/文件名/SHA-256/大小；feed `
 关键检查：
 
 - 离线包 `sha256sum -c SHA256SUMS` 全 OK。
-- `/app/server-artifacts/<buildId>/` 14 个文件；`/dl/<buildId>/metadata.json` 200。
+  镜像内是 12 个文件（9 个 `.zst`、标准版 APK、两份 JSON）；`/dl/<buildId>/metadata.json` 200。
 - `/dl/<buildId>/beecodeai-linux-x64`、`/dl/<buildId>/beecodeai-desktop-linux-x64` 200；`/dl/<buildId>/install.sh` 404。
 - 重跑 `install-quick.sh`（本机只有一个部署时可省略 `--deployment`；有多个部署时必须写明）保留 `config/` 与命名数据卷，重新生成 `compose.yaml`；`--only-server` 会等 `/api/server/health` 就绪后再打印结果。

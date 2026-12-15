@@ -12,6 +12,7 @@ import { execFileSync, spawn, spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 
 import { packVersionFromBuildId, readVpkVersion } from './velopack-version.mjs'
+import { rewriteWindowsFeed } from './velopack-feed.mjs'
 import { deploymentDisplayName } from './display-name.mjs'
 import { cachePaths, ensureBuildLock } from './build-windows-lock.mjs'
 
@@ -384,9 +385,7 @@ for (const required of [generatedNupkgPath, releasesPath, velopackSetupPath]) {
   await stat(required)
 }
 await rename(generatedNupkgPath, nupkgPath)
-const releases = JSON.parse(await readFile(releasesPath, 'utf8'))
-releases.FileName = nupkgName
-await writeFile(releasesPath, JSON.stringify(releases, null, 2) + '\n')
+await rewriteWindowsFeed(releasesPath, { from: generatedNupkgName, to: nupkgName })
 const members = execFileSync('unzip', ['-Z1', nupkgPath], { encoding: 'utf8' })
   .split('\n')
   .map((line) => line.trim())

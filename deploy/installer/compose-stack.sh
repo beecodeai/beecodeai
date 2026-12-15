@@ -163,12 +163,14 @@ $SERVER_ENV_FILE_BLOCK    environment:
       BEECODEAI_SERVER_PUBLIC_URL: $PUBLIC_URL
       BEECODEAI_SERVER_INTERNAL_URL: $PUBLIC_URL
 $PUBLIC_URLS_ENV      BEECODEAI_SERVER_ATTACHMENT_DIR: /var/lib/beecodeai-server/attachments
+      BEECODEAI_SERVER_ARTIFACTS_CACHE_DIR: /var/lib/beecodeai-server/artifacts-cache
       BEECODEAI_SERVER_DEPLOYMENT: $DEPLOYMENT
       BEECODEAI_SERVER_BOOTSTRAP_CODE: $BOOTSTRAP_CODE
       BEECODEAI_SERVER_ID: $BEECODEAI_SERVER_ID
 $SERVER_DB_ENV      BEECODEAI_SERVER_SECRET_KEY: $SECRET_KEY
 $SERVER_MEILI_ENV    volumes:
       - attachments:/var/lib/beecodeai-server/attachments
+      - artifacts-cache:/var/lib/beecodeai-server/artifacts-cache
 $SERVER_NETWORKS_BLOCK
 SERVER
   printf 'volumes:\n'
@@ -183,6 +185,8 @@ DEPLOYVOL
   cat <<ATTACH
   attachments:
     name: beecodeai-$DEPLOYMENT-server-attachments
+  artifacts-cache:
+    name: beecodeai-$DEPLOYMENT-server-artifacts-cache
 
 ATTACH
   if [ "$ONLY_SERVER" -eq 0 ]; then

@@ -1,11 +1,14 @@
-import { existsSync, readFileSync } from 'node:fs'
+import { createReadStream, existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { Readable } from 'node:stream'
 import { serveStatic } from '@hono/node-server/serve-static'
 import { Hono } from 'hono'
 import {
   ArtifactFetchError,
+  ArtifactsCacheUnavailableError,
   ArtifactsUnavailableError,
   ensureArtifactFile,
+  ensureArtifactOriginal,
   resolveArtifactsCacheDir,
 } from './artifact-cache.js'
 import { readAttachmentBinary } from './attachment-binary.js'
@@ -105,6 +108,31 @@ export function contentDisposition(raw: string, download = false): string {
     (character) => `%${character.charCodeAt(0).toString(16).toUpperCase()}`,
   )
   return `${download ? 'attachment' : 'inline'}; filename*=UTF-8''${encoded}`
+}
+
+type ByteRange = { start: number; end: number } | null | 'invalid'
+
+/** 解析单段 Range；多段、越界一律当作无效或忽略，和静态服务行为保持一致。 */
+function parseByteRange(header: string | undefined, total: number): ByteRange {
+  if (!header) return null
+  const match = /^bytes=(\d*)-(\d*)$/.exec(header.trim())
+  if (!match) return null
+  const [, rawStart, rawEnd] = match
+  if (rawStart === '' && rawEnd === '') return null
+  let start: number
+  let end: number
+  if (rawStart === '') {
+    const suffix = Number(rawEnd)
+    if (!Number.isFinite(suffix) || suffix <= 0) return 'invalid'
+    start = Math.max(0, total - suffix)
+    end = total - 1
+  } else {
+    start = Number(rawStart)
+    end = rawEnd === '' ? total - 1 : Number(rawEnd)
+  }
+  if (!Number.isFinite(start) || !Number.isFinite(end)) return 'invalid'
+  if (start < 0 || start >= total || end < start) return 'invalid'
+  return { start, end: Math.min(end, total - 1) }
 }
 
 export function buildApp({
@@ -572,90 +600,145 @@ export function buildApp({
     return response.response
   })
   if (artifactsRoot) {
-    const artifactFiles = existsSync(artifactsRoot)
-      ? serveStatic({
-          root: artifactsRoot,
-          rewriteRequestPath: (path) => path.slice('/dl'.length),
-        })
-      : null
-    // 缓存目录可能还没创建：首次拉取时由 ensureArtifactFile 建目录，这里懒建静态处理器。
-    // 命中缓存后走同一套 serveStatic，Range / Content-Length / Content-Type 与本机制品一致。
     const cacheRoot = resolveArtifactsCacheDir()
-    let cacheFiles: ReturnType<typeof serveStatic> | null = null
-    const cachedArtifactFiles = () =>
-      (cacheFiles ??= serveStatic({
-        root: cacheRoot ?? artifactsRoot,
-        rewriteRequestPath: (path) => path.slice('/dl'.length),
-      }))
-    /** 磁盘文件是 ASCII 逻辑名；下载响应按 metadata.displayName 给出中文名。 */
-    const withDisplayName = (response: Response, requestPath: string): Response => {
-      const displayName = resolveArtifactDisplayName(artifactsRoot, requestPath)
-      if (!displayName) return response
-      const headers = new Headers(response.headers)
-      headers.set('Content-Disposition', contentDisposition(displayName, true))
-      return new Response(response.body, { status: response.status, headers })
+    const currentBuildId = () => listDaemonBuildIds(artifactsRoot!)[0] ?? null
+    /** 盘上对象名是 storedFile：镜像目录和缓存目录同一套命名。 */
+    const localArtifactPath = (buildId: string, storedFile: string): string | null => {
+      const inArtifacts = join(artifactsRoot!, buildId, storedFile)
+      if (existsSync(inArtifacts)) return inArtifacts
+      if (cacheRoot !== null) {
+        const cached = join(cacheRoot, buildId, storedFile)
+        if (existsSync(cached)) return cached
+      }
+      return null
     }
+    /** 发送只读文件：.zst 在取原件时已经解压，这里只有「读盘」一条路径。 */
+    const sendFile = (filePath: string, range: { start: number; end: number } | null) =>
+      Readable.toWeb(
+        range
+          ? createReadStream(filePath, { start: range.start, end: range.end })
+          : createReadStream(filePath, { highWaterMark: 64 * 1024 }),
+      )
     app.use('/dl/*', async (ctx) => {
-      const readable = ctx.req.method === 'GET' || ctx.req.method === 'HEAD'
-      const response =
-        readable && artifactFiles ? ((await artifactFiles(ctx, async () => {})) ?? null) : null
-      if (response) return withDisplayName(response, ctx.req.path)
-      // 本机没有二进制时按需从 CDN 拉：只认当前 buildId + metadata 登记的文件，其它一律 404 且不外联。
-      // HEAD 不触发下载：只有缓存里已有文件才回头部，否则 404，避免探测请求引发上百 MB 的下载。
-      if (cacheRoot && (ctx.req.method === 'GET' || ctx.req.method === 'HEAD')) {
-        const match = /^\/dl\/([^/]+)\/([^/]+)$/.exec(ctx.req.path)
-        const currentBuildId = listDaemonBuildIds(artifactsRoot)[0] ?? null
-        if (match && currentBuildId !== null && match[1] === currentBuildId) {
-          const metadata = readDaemonArtifactMetadata(artifactsRoot, currentBuildId)
-          const entry = metadata?.files.find((candidate) => candidate.file === match[2])
-          if (entry) {
-            const requestId = ctx.req.header('x-request-id') ?? crypto.randomUUID()
-            // HEAD 且缓存里没有：直接 404，不进下载分支。缓存命中时 ensureArtifactFile 会直接返回路径。
-            if (
-              ctx.req.method === 'HEAD' &&
-              !existsSync(join(cacheRoot, currentBuildId, entry.file))
-            ) {
-              return ctx.json({ code: 'NotFound', message: 'Not found' }, 404, {
-                'x-request-id': requestId,
-              })
-            }
-            // 基址只来自云端下发的 manifest（本地测试可用 env 覆盖）；没有上报数据就不给用。
-            const baseUrl = await resolveArtifactsBaseUrl(deps.db.orm)
-            try {
-              await ensureArtifactFile(
-                artifactsRoot,
-                currentBuildId,
-                entry.file,
-                entry.sha256,
-                entry.size,
-                baseUrl,
-              )
-            } catch (error) {
-              if (error instanceof ArtifactsUnavailableError) {
-                return ctx.json(
-                  {
-                    code: 'ArtifactsUnavailable',
-                    message: '制品下载不可用：尚未获取云端下发的制品地址',
-                  },
-                  503,
-                  { 'x-request-id': requestId },
-                )
-              }
-              const message =
-                error instanceof ArtifactFetchError ? error.message : '安装包下载失败，请稍后重试'
-              return ctx.json({ code: 'ArtifactFetchFailed', message }, 502, {
-                'x-request-id': requestId,
-              })
-            }
-            const cached = (await cachedArtifactFiles()(ctx, async () => {})) ?? null
-            if (cached) return withDisplayName(cached, ctx.req.path)
+      const requestId = ctx.req.header('x-request-id') ?? crypto.randomUUID()
+      const notFound = () =>
+        ctx.json({ code: 'NotFound', message: 'Not found' }, 404, { 'x-request-id': requestId })
+      const fail = (error: unknown) => {
+        if (error instanceof ArtifactsUnavailableError) {
+          return ctx.json(
+            {
+              code: 'ArtifactsUnavailable',
+              message: '制品下载不可用：尚未获取云端下发的制品地址',
+            },
+            503,
+            { 'x-request-id': requestId },
+          )
+        }
+        if (error instanceof ArtifactsCacheUnavailableError) {
+          return ctx.json(
+            {
+              code: 'ArtifactsCacheUnavailable',
+              message: '制品下载不可用：未配置制品缓存目录',
+            },
+            503,
+            { 'x-request-id': requestId },
+          )
+        }
+        const message =
+          error instanceof ArtifactFetchError ? error.message : '安装包下载失败，请稍后重试'
+        return ctx.json({ code: 'ArtifactFetchFailed', message }, 502, {
+          'x-request-id': requestId,
+        })
+      }
+      const match = /^\/dl\/([^/]+)\/([^/]+)$/.exec(ctx.req.path)
+      const buildId = currentBuildId()
+      if (!match || buildId === null || match[1] !== buildId) return notFound()
+      const method = ctx.req.method
+      if (method !== 'GET' && method !== 'HEAD') return notFound()
+      // 清单本身不是 file 条目：官方发布和验收脚本都直接读它，原样返回。
+      if (match[2] === 'metadata.json') {
+        const metadataPath = join(artifactsRoot, buildId, 'metadata.json')
+        if (!existsSync(metadataPath)) return notFound()
+        const content = readFileSync(metadataPath)
+        const headers = {
+          'content-type': 'application/json; charset=utf-8',
+          'content-length': String(content.length),
+          'x-request-id': requestId,
+        }
+        return method === 'HEAD'
+          ? new Response(null, { headers })
+          : new Response(content, { headers })
+      }
+      const metadata = readDaemonArtifactMetadata(artifactsRoot, buildId)
+      const entry = metadata?.files.find((candidate) => candidate.file === match[2])
+      if (!entry) return notFound()
+
+      const total = entry.size
+      const range = parseByteRange(ctx.req.header('range'), total)
+      if (range === 'invalid') {
+        return new Response(null, {
+          status: 416,
+          headers: { 'content-range': `bytes */${total}`, 'x-request-id': requestId },
+        })
+      }
+      const headers: Record<string, string> = {
+        'content-type': 'application/octet-stream',
+        'content-length': String(range ? range.end - range.start + 1 : total),
+        'accept-ranges': 'bytes',
+        'x-request-id': requestId,
+        ...fileResponseSecurityHeaders,
+      }
+      if (range) headers['content-range'] = `bytes ${range.start}-${range.end}/${total}`
+      const displayName = resolveArtifactDisplayName(artifactsRoot, ctx.req.path)
+      if (displayName) headers['content-disposition'] = contentDisposition(displayName, true)
+      if (method === 'HEAD') {
+        // HEAD 不解压、不下载：清单里有这一条就按清单回原件长度，本地有没有压缩件都一样。
+        // 断点续传、下载器预检都先发 HEAD，未缓存的包不能报 404，否则客户端会当成没有这个包。
+        return new Response(null, { status: range ? 206 : 200, headers })
+      }
+
+      try {
+        let filePath: string | null
+        if (entry.storedFile.endsWith('.zst')) {
+          // .zst 一律走「首次解压一次、之后读原件」；本地都在时不需要云端基址，不查库。
+          const localStored = localArtifactPath(buildId, entry.storedFile)
+          const baseUrl =
+            localStored === null && localArtifactPath(buildId, entry.file) === null
+              ? await resolveArtifactsBaseUrl(deps.db.orm)
+              : null
+          filePath = await ensureArtifactOriginal({
+            artifactsRoot,
+            buildId,
+            file: entry.file,
+            storedFile: entry.storedFile,
+            sha256: entry.sha256,
+            size: entry.size,
+            storedSha256: entry.storedSha256,
+            storedSize: entry.storedSize,
+            baseUrl,
+          })
+        } else {
+          // ZIP、nupkg、APK 本身就是可发送字节，直发。
+          filePath = localArtifactPath(buildId, entry.storedFile)
+          if (filePath === null) {
+            filePath = await ensureArtifactFile({
+              artifactsRoot,
+              buildId,
+              storedFile: entry.storedFile,
+              storedSha256: entry.storedSha256,
+              storedSize: entry.storedSize,
+              baseUrl: await resolveArtifactsBaseUrl(deps.db.orm),
+            })
           }
         }
+        if (filePath === null) return notFound()
+        return new Response(sendFile(filePath, range), {
+          status: range ? 206 : 200,
+          headers,
+        })
+      } catch (error) {
+        return fail(error)
       }
-      const requestId = ctx.req.header('x-request-id') ?? crypto.randomUUID()
-      return ctx.json({ code: 'NotFound', message: 'Not found' }, 404, {
-        'x-request-id': requestId,
-      })
     })
   }
   // daemon 安装引导：/install.sh 与 /install.ps1 由 Server 按最新制品与部署代号现场生成，

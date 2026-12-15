@@ -60,7 +60,7 @@ export function DownloadCard() {
   const filenames = buildId
     ? {
         apk: `艺爪编程-正式版-${buildId}.apk`,
-        setup: `艺爪编程安装程序-${buildId}.exe`,
+        setup: `艺爪编程安装程序-${buildId}.zip`,
       }
     : null
 
@@ -92,8 +92,8 @@ export function DownloadCard() {
       />
       <DownloadRow
         label="Windows 安装程序"
-        sublabel="艺爪编程安装程序.exe"
-        url={`${base}/dl/${buildId}/beecodeai-setup-windows-x64.exe`}
+        sublabel="艺爪编程安装程序.zip（解压后安装）"
+        url={`${base}/dl/${buildId}/beecodeai-setup-windows-x64.zip`}
         filename={filenames.setup}
       />
     </ul>

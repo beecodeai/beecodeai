@@ -1,4 +1,6 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { execFileSync } from 'node:child_process'
+import { createHash } from 'node:crypto'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { get as httpGet } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -15,27 +17,9 @@ const artifactsRoot = join(root, 'artifacts')
 const artifactsBuildId = '20260917120000-0123456789ab'
 const assetBytes = Buffer.from('console.log("static-exact-bytes")\n')
 const setupDisplayName = `艺爪编程安装程序-${artifactsBuildId}.exe`
-const metadataBytes = Buffer.from(
-  `${JSON.stringify({
-    schemaVersion: 2,
-    buildId: artifactsBuildId,
-    gitSha: '0'.repeat(40),
-    createdAt: 1789000000000,
-    files: [
-      {
-        kind: 'setup',
-        platform: 'windows',
-        arch: 'x64',
-        file: 'beecodeai-setup-windows-x64.exe',
-        displayName: setupDisplayName,
-        format: 'exe',
-        sha256: 'a'.repeat(64),
-        size: 1,
-      },
-    ],
-  })}\n`,
-)
 const packageBytes = Buffer.from([0x1f, 0x8b, 0x08, 0x00, 0xde, 0xad, 0xbe, 0xef])
+// 清单里的 sha256/size 必须和盘上字节一致：/dl 首次解压会按它们校验，假值会被判成坏包。
+let metadataBytes: Buffer
 let server: BeeCodeAIServer
 let base = ''
 let target: TestDatabase
@@ -53,13 +37,70 @@ beforeAll(async () => {
   writeFileSync(join(webRoot, 'assets', 'index-a1B2c3D4.js'), assetBytes)
   writeFileSync(join(webRoot, 'favicon.svg'), '<svg xmlns="http://www.w3.org/2000/svg"/>')
   mkdirSync(join(artifactsRoot, artifactsBuildId), { recursive: true })
-  writeFileSync(join(artifactsRoot, artifactsBuildId, 'metadata.json'), metadataBytes)
-  writeFileSync(join(artifactsRoot, artifactsBuildId, 'beecodeai-linux-x64'), packageBytes)
+  // 接入器在镜像里存 .zst，/dl 读出时必须解压回原始字节。
+  const rawDaemon = join(artifactsRoot, artifactsBuildId, 'beecodeai-linux-x64.raw')
+  writeFileSync(rawDaemon, packageBytes)
+  const storedDaemon = join(artifactsRoot, artifactsBuildId, 'beecodeai-linux-x64.zst')
+  execFileSync('zstd', ['-q', '-f', '-o', storedDaemon, rawDaemon])
+  rmSync(rawDaemon, { force: true })
   writeFileSync(
     join(artifactsRoot, artifactsBuildId, 'beecodeai-setup-windows-x64.exe'),
     packageBytes,
   )
+  const daemonStored = readFileSync(storedDaemon)
+  metadataBytes = Buffer.from(
+    `${JSON.stringify({
+      schemaVersion: 2,
+      buildId: artifactsBuildId,
+      gitSha: '0'.repeat(40),
+      createdAt: 1789000000000,
+      files: [
+        {
+          kind: 'setup',
+          platform: 'windows',
+          arch: 'x64',
+          file: 'beecodeai-setup-windows-x64.exe',
+          displayName: setupDisplayName,
+          format: 'exe',
+          sha256: createHash('sha256').update(packageBytes).digest('hex'),
+          size: packageBytes.length,
+          storedFile: 'beecodeai-setup-windows-x64.exe',
+          storedSize: packageBytes.length,
+          storedSha256: createHash('sha256').update(packageBytes).digest('hex'),
+        },
+        {
+          // 只在远端、盘上没有的制品：HEAD 仍要按清单回长度，下载时才去取。
+          kind: 'app-server',
+          platform: 'android',
+          arch: 'arm64',
+          file: 'beecodeai-app-android-server.apk',
+          format: 'apk',
+          sha256: 'a'.repeat(64),
+          size: 225442676,
+          storedFile: 'beecodeai-app-android-server.apk',
+          storedSize: 225442676,
+          storedSha256: 'a'.repeat(64),
+        },
+        {
+          kind: 'daemon',
+          platform: 'linux',
+          arch: 'x64',
+          file: 'beecodeai-linux-x64',
+          format: 'raw',
+          sha256: createHash('sha256').update(packageBytes).digest('hex'),
+          size: packageBytes.length,
+          storedFile: 'beecodeai-linux-x64.zst',
+          storedSize: daemonStored.length,
+          storedSha256: createHash('sha256').update(daemonStored).digest('hex'),
+        },
+      ],
+    })}\n`,
+  )
+  writeFileSync(join(artifactsRoot, artifactsBuildId, 'metadata.json'), metadataBytes)
   writeFileSync(join(root, 'secret.txt'), 'top-secret-canary')
+  // /dl 首次下载要把 .zst 解压成原件后落盘，所以必须有可写的制品缓存目录。
+  process.env.BEECODEAI_SERVER_ARTIFACTS_CACHE_DIR = join(root, 'artifacts-cache')
+  mkdirSync(join(root, 'artifacts-cache'), { recursive: true })
   server = new BeeCodeAIServer({
     databaseUrl: target.appUrl,
     attachmentDir: join(root, 'attachments'),
@@ -82,6 +123,7 @@ afterAll(async () => {
   try {
     await server?.stop()
   } finally {
+    delete process.env.BEECODEAI_SERVER_ARTIFACTS_CACHE_DIR
     try {
       await target?.drop()
     } finally {
@@ -212,6 +254,35 @@ describe('Server Web static listener', () => {
       expect(response.status, path).toBe(404)
       expect(response.body, path).not.toContain('top-secret-canary')
     }
+  })
+
+  it('serves HEAD from the manifest and Range from the extracted original', async () => {
+    const url = `${base}/dl/${artifactsBuildId}/beecodeai-linux-x64`
+
+    // 镜像里已有压缩件：HEAD 按清单回原件长度，不触发解压。
+    const head = await fetch(url, { method: 'HEAD' })
+    expect(head.status).toBe(200)
+    expect(head.headers.get('content-length')).toBe(String(packageBytes.length))
+    expect(head.headers.get('accept-ranges')).toBe('bytes')
+
+    // 未缓存的远端制品：HEAD 也按清单回长度，不报 404。
+    const remoteOnly = await fetch(
+      `${base}/dl/${artifactsBuildId}/beecodeai-app-android-server.apk`,
+      { method: 'HEAD' },
+    )
+    expect(remoteOnly.status).toBe(200)
+    expect(remoteOnly.headers.get('content-length')).toBe('225442676')
+
+    // Range 直接读已解压的原件，不从头解压。
+    const ranged = await fetch(url, { headers: { range: 'bytes=2-5' } })
+    expect(ranged.status).toBe(206)
+    expect(Buffer.from(await ranged.arrayBuffer())).toEqual(packageBytes.subarray(2, 6))
+    expect(ranged.headers.get('content-range')).toBe(`bytes 2-5/${packageBytes.length}`)
+
+    // 第二次下载读缓存里的原件，字节完全一致。
+    const again = await fetch(url)
+    expect(again.status).toBe(200)
+    expect(Buffer.from(await again.arrayBuffer())).toEqual(packageBytes)
   })
 
   it('keeps WebSocket upgrade on the same listener', async () => {

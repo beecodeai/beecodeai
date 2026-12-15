@@ -204,9 +204,9 @@ export function InstallPanel({
   const posixCommand = selected.installCommand?.posix ?? null
   const windowsCommand = selected.installCommand?.windows ?? null
   const configCode = selected.daemonInstallConfig
-  const setupExeUrl = noArtifacts
+  const setupZipUrl = noArtifacts
     ? null
-    : `${downloadBase}/dl/${buildId}/beecodeai-setup-windows-x64.exe`
+    : `${downloadBase}/dl/${buildId}/beecodeai-setup-windows-x64.zip`
   // 和 Windows 安装程序同一套：buildId + 固定文件名，不判断这个制品有没有。
   const apkUrl = noArtifacts
     ? null
@@ -268,7 +268,7 @@ export function InstallPanel({
           <div className="space-y-4">
             <div className="space-y-2">
               <p className="text-sm font-medium">第 1 步：下载安装程序</p>
-              {setupExeUrl === null ? (
+              {setupZipUrl === null ? (
                 <p className="text-sm text-muted-foreground">
                   这台服务器不提供安装程序。从别处取得「艺爪编程」安装包，双击安装后继续下一步。
                 </p>
@@ -282,19 +282,19 @@ export function InstallPanel({
                       requestActionSheet(
                         {
                           kind: 'link',
-                          href: setupExeUrl,
+                          href: setupZipUrl,
                           label: '艺爪编程安装程序',
-                          filename: `艺爪编程安装程序-${buildId}.exe`,
+                          filename: `艺爪编程安装程序-${buildId}.zip`,
                           actions: ['download', 'copy-link'],
                         },
                         event.currentTarget,
                       )
                     }
                   >
-                    下载艺爪编程安装程序.exe
+                    下载艺爪编程安装程序.zip
                   </Button>
                   <p className="text-sm text-muted-foreground">
-                    双击安装；安装完成后打开「艺爪编程」。
+                    解压后双击里面的安装程序；安装完成后打开「艺爪编程」。
                   </p>
                 </>
               )}

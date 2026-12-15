@@ -93,12 +93,12 @@ describe('InstallPanel', () => {
     // Windows 的下载/配置码/PowerShell 只在 Windows tab 出现
     expect(screen.queryByText(windowsCommand)).not.toBeInTheDocument()
     expect(
-      screen.queryByRole('button', { name: '下载艺爪编程安装程序.exe' }),
+      screen.queryByRole('button', { name: '下载艺爪编程安装程序.zip' }),
     ).not.toBeInTheDocument()
 
     fireEvent.click(screen.getByRole('tab', { name: 'Windows' }))
     expect(screen.getByText('第 1 步：下载安装程序')).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '下载艺爪编程安装程序.exe' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '下载艺爪编程安装程序.zip' })).toBeInTheDocument()
     expect(screen.getByText(daemonInstallConfig)).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '复制配置码' })).toBeInTheDocument()
     expect(screen.queryByText(windowsCommand)).not.toBeInTheDocument()
@@ -136,13 +136,13 @@ describe('InstallPanel', () => {
 
     fireEvent.click(screen.getByRole('tab', { name: 'Windows' }))
     expect(screen.getByText(daemonInstallConfig)).toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: '下载艺爪编程安装程序.exe' }))
+    fireEvent.click(screen.getByRole('button', { name: '下载艺爪编程安装程序.zip' }))
     expect(useActionSheetStore.getState().target).toEqual({
       kind: 'link',
       // 下载基地址用默认项：这个面板的链接是给别的电脑用的，不跟着地址切换走。
-      href: `${SERVER}/dl/${BUILD}/beecodeai-setup-windows-x64.exe`,
+      href: `${SERVER}/dl/${BUILD}/beecodeai-setup-windows-x64.zip`,
       label: '艺爪编程安装程序',
-      filename: `艺爪编程安装程序-${BUILD}.exe`,
+      filename: `艺爪编程安装程序-${BUILD}.zip`,
       actions: ['download', 'copy-link'],
     })
   })
@@ -177,9 +177,9 @@ describe('InstallPanel', () => {
     // 配置码跟着选中项；下载链接仍用默认项（给别人用的地址）。
     fireEvent.click(screen.getByRole('tab', { name: 'Windows' }))
     expect(screen.getByText(lanConfig)).toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: '下载艺爪编程安装程序.exe' }))
+    fireEvent.click(screen.getByRole('button', { name: '下载艺爪编程安装程序.zip' }))
     expect(useActionSheetStore.getState().target?.href).toBe(
-      `${SERVER}/dl/${BUILD}/beecodeai-setup-windows-x64.exe`,
+      `${SERVER}/dl/${BUILD}/beecodeai-setup-windows-x64.zip`,
     )
   })
 
