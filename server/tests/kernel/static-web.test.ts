@@ -69,6 +69,19 @@ beforeAll(async () => {
           storedSha256: createHash('sha256').update(packageBytes).digest('hex'),
         },
         {
+          // 只在远端、盘上没有的制品：HEAD 仍要按清单回长度，下载时才去取。
+          kind: 'app-server',
+          platform: 'android',
+          arch: 'arm64',
+          file: 'beecodeai-app-android-server.apk',
+          format: 'apk',
+          sha256: 'a'.repeat(64),
+          size: 225442676,
+          storedFile: 'beecodeai-app-android-server.apk',
+          storedSize: 225442676,
+          storedSha256: 'a'.repeat(64),
+        },
+        {
           kind: 'daemon',
           platform: 'linux',
           arch: 'x64',
@@ -251,6 +264,14 @@ describe('Server Web static listener', () => {
     expect(head.status).toBe(200)
     expect(head.headers.get('content-length')).toBe(String(packageBytes.length))
     expect(head.headers.get('accept-ranges')).toBe('bytes')
+
+    // 未缓存的远端制品：HEAD 也按清单回长度，不报 404。
+    const remoteOnly = await fetch(
+      `${base}/dl/${artifactsBuildId}/beecodeai-app-android-server.apk`,
+      { method: 'HEAD' },
+    )
+    expect(remoteOnly.status).toBe(200)
+    expect(remoteOnly.headers.get('content-length')).toBe('225442676')
 
     // Range 直接读已解压的原件，不从头解压。
     const ranged = await fetch(url, { headers: { range: 'bytes=2-5' } })

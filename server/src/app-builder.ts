@@ -692,11 +692,8 @@ export function buildApp({
       const displayName = resolveArtifactDisplayName(artifactsRoot, ctx.req.path)
       if (displayName) headers['content-disposition'] = contentDisposition(displayName, true)
       if (method === 'HEAD') {
-        // HEAD 不解压、不下载：本地已有压缩件或原件就按清单回长度（断点续传先探一次也走这里），
-        // 只有本地都没有、只可能从远端取时才 404，免得先探再下的客户端误判成没有这个包。
-        const localStored = localArtifactPath(buildId, entry.storedFile)
-        const localOriginal = localArtifactPath(buildId, entry.file)
-        if (localStored === null && localOriginal === null) return notFound()
+        // HEAD 不解压、不下载：清单里有这一条就按清单回原件长度，本地有没有压缩件都一样。
+        // 断点续传、下载器预检都先发 HEAD，未缓存的包不能报 404，否则客户端会当成没有这个包。
         return new Response(null, { status: range ? 206 : 200, headers })
       }
 

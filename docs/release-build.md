@@ -173,7 +173,7 @@ Rust 编译与 Android 解包缓存放宿主机目录，跨任务工作区复用
 metadata 的 `files[].file`、实际文件三者同名。
 
 `/dl` 不再是纯静态：按 `storedFile` 找盘上对象，`.zst` 解压后按原始字节返回，ZIP 和原件直发；
-GET 解压、HEAD 只回头、Range 按原始字节裁剪。
+GET 解压、HEAD 只按清单回头（本地没缓存也回 200 和原件长度，不拉远端）、Range 按原始字节裁剪。
 ## 离线包
 
     node deploy/release.mjs

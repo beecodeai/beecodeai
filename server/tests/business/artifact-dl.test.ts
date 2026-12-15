@@ -143,9 +143,10 @@ describe('/dl 远端回落', () => {
     expect(hits).toBe(0)
   })
 
-  it('HEAD 不触发下载', async () => {
+  it('未缓存时 HEAD 也按清单返回 200 与长度，且不触发下载', async () => {
     const response = await app().request(`/dl/${BUILD_ID}/${FILE}`, { method: 'HEAD' })
-    expect(response.status).toBe(404)
+    expect(response.status).toBe(200)
+    expect(response.headers.get('content-length')).toBe(String(BODY.length))
     expect(hits).toBe(0)
   })
 
