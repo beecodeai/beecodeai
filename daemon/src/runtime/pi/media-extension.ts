@@ -154,6 +154,12 @@ const mediaByCall = new Map()
 /** codemode parent call id -> media details read by nested read calls. */
 const parentMedia = new Map()
 
+// Show the exact byte ceiling when rounded MiB values can look identical.
+function mediaLimitText() {
+  if (QWEN_OMNI) return (MAX_MEDIA_BYTES / 1048576).toFixed(2) + ' MiB (' + MAX_MEDIA_BYTES + ' bytes)'
+  return formatBytes(MAX_MEDIA_BYTES)
+}
+
 function formatBytes(bytes) {
   if (bytes >= 1024 * 1024) return (bytes / (1024 * 1024)).toFixed(1) + ' MiB'
   if (bytes >= 1024) return (bytes / 1024).toFixed(1) + ' KiB'
@@ -309,7 +315,7 @@ function inspectMedia(path) {
         'Media file is too large to attach (' +
         formatBytes(stats.size) +
         '; limit ' +
-        formatBytes(MAX_MEDIA_BYTES) +
+        mediaLimitText() +
         '): ' +
         path,
     }
@@ -456,7 +462,7 @@ function failureText(details, state) {
       'Media file is too large to attach (' +
       formatBytes(state.size) +
       '; limit ' +
-      formatBytes(MAX_MEDIA_BYTES) +
+      mediaLimitText() +
       '): ' +
       details.mediaPath +
       '. Convert or trim it, then read it again.'
@@ -486,7 +492,7 @@ function nestedFailureText(details, state) {
       ', but the media file is too large to attach (' +
       formatBytes(state.size) +
       '; limit ' +
-      formatBytes(MAX_MEDIA_BYTES) +
+      mediaLimitText() +
       '); only the script output is available.'
     )
   }

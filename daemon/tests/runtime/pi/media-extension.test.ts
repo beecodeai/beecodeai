@@ -952,7 +952,10 @@ describe('Bailian Qwen Omni', () => {
     }
     expect(definition.description).toContain('mkv, flv, webm')
     expect(test.inspectMedia(writeFixture('edge.mp4', 7_499_997)).kind).toBe('media')
-    expect(test.inspectMedia(writeFixture('over.mp4', 7_499_998)).kind).toBe('too-large')
+    expect(test.inspectMedia(writeFixture('over.mp4', 7_499_998))).toMatchObject({
+      kind: 'too-large',
+      text: expect.stringContaining('7.15 MiB (7499997 bytes)'),
+    })
   })
 
   it('groups parallel videos in call order after all results without editing history', async () => {
