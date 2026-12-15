@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { get as httpGet } from 'node:http'
 import { tmpdir } from 'node:os'
@@ -43,7 +44,7 @@ const metadataBytes = Buffer.from(
         format: 'raw',
         sha256: 'b'.repeat(64),
         size: 8,
-        storedFile: 'beecodeai-linux-x64',
+        storedFile: 'beecodeai-linux-x64.zst',
         storedSize: 8,
         storedSha256: 'b'.repeat(64),
       },
@@ -69,7 +70,17 @@ beforeAll(async () => {
   writeFileSync(join(webRoot, 'favicon.svg'), '<svg xmlns="http://www.w3.org/2000/svg"/>')
   mkdirSync(join(artifactsRoot, artifactsBuildId), { recursive: true })
   writeFileSync(join(artifactsRoot, artifactsBuildId, 'metadata.json'), metadataBytes)
-  writeFileSync(join(artifactsRoot, artifactsBuildId, 'beecodeai-linux-x64'), packageBytes)
+  // 接入器在镜像里存 .zst，/dl 读出时必须解压回原始字节。
+  const rawDaemon = join(artifactsRoot, artifactsBuildId, 'beecodeai-linux-x64.raw')
+  writeFileSync(rawDaemon, packageBytes)
+  execFileSync('zstd', [
+    '-q',
+    '-f',
+    '-o',
+    join(artifactsRoot, artifactsBuildId, 'beecodeai-linux-x64.zst'),
+    rawDaemon,
+  ])
+  rmSync(rawDaemon, { force: true })
   writeFileSync(
     join(artifactsRoot, artifactsBuildId, 'beecodeai-setup-windows-x64.exe'),
     packageBytes,
