@@ -411,7 +411,7 @@ export class TeaPullRequestAdapter implements PullRequestPlatformAdapter {
         const file = objectValue(entry)
         const status = stringValue(file?.status)
         if (status === null) invalidRequiredField('Gitea file status', file?.status)
-        if (status === 'removed') deletedFileCount += 1
+        if (status === 'deleted') deletedFileCount += 1
         if (deriveLineCounts) {
           pageAddedLineCount += requiredNonNegativeInteger(file?.additions, 'Gitea file additions')
           pageDeletedLineCount += requiredNonNegativeInteger(

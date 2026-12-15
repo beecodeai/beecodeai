@@ -125,7 +125,7 @@ describe('TeaPullRequestAdapter', () => {
     const { adapter, calls } = build({
       [DETAIL]: ok(detail()),
       [COMMITS]: ok([{}, {}]),
-      [FILES]: ok([{ status: 'modified' }, { status: 'removed' }]),
+      [FILES]: ok([{ status: 'changed', deletions: 3 }, { status: 'deleted', deletions: 0 }]),
       [STATUS]: ok({ state: 'success', total_count: 1 }),
     })
 
@@ -177,8 +177,8 @@ describe('TeaPullRequestAdapter', () => {
       ),
       [COMMITS]: ok([{}, {}]),
       [FILES]: ok([
-        { status: 'modified', additions: 10, deletions: 3 },
-        { status: 'removed', additions: 0, deletions: 7 },
+        { status: 'changed', additions: 10, deletions: 3 },
+        { status: 'deleted', additions: 0, deletions: 7 },
       ]),
       [STATUS]: ok({ state: 'success', total_count: 1 }),
     })
@@ -203,7 +203,7 @@ describe('TeaPullRequestAdapter', () => {
       ),
       [COMMITS]: ok([{}]),
       [FILES]: ok(
-        Array.from({ length: 50 }, () => ({ status: 'modified', additions: 1, deletions: 0 })),
+        Array.from({ length: 50 }, () => ({ status: 'renamed', additions: 1, deletions: 0 })),
       ),
       [STATUS]: ok({ state: '', total_count: 0 }),
     })
@@ -233,7 +233,7 @@ describe('TeaPullRequestAdapter', () => {
       ),
       [COMMITS]: ok([{}]),
       [FILES]: okWithHeaders(
-        Array.from({ length: 50 }, () => ({ status: 'modified', additions: 1, deletions: 0 })),
+        Array.from({ length: 50 }, () => ({ status: 'changed', additions: 1, deletions: 0 })),
         { 'X-Total-Count': '60' },
       ),
       [STATUS]: ok({ state: '', total_count: 0 }),
@@ -638,7 +638,7 @@ describe('TeaPullRequestAdapter', () => {
     const { adapter, calls } = build({
       [DETAIL]: ok(detail({ changed_files: 60 })),
       [COMMITS]: ok(Array.from({ length: 50 }, () => ({}))),
-      [FILES]: ok(Array.from({ length: 50 }, () => ({ status: 'modified' }))),
+      [FILES]: ok(Array.from({ length: 50 }, () => ({ status: 'changed' }))),
       [STATUS]: ok({ state: '', total_count: 0 }),
     })
     const snapshot = await adapter.view(ref)
