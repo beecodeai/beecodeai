@@ -24,21 +24,9 @@ import {
   type InlineAttachmentRuntime,
   isInlineAttachmentType,
 } from '@/components/tasks/inline-attachment-extensions.js'
+// 引用前缀是输入区 chip、正文序列化与标题提取共用的表，位置在 lib 里（见文件头注释）。
+import { MENTION_PREFIX, type MentionCategory } from '@/lib/mention-display'
 import { restoreLinkText, sanitizeLinkText } from '@/utils/markdown-link-text'
-
-type MentionCategory = 'agent' | 'credential' | 'repo' | 'user'
-
-/**
- * 引用在会话里的类别前缀。写进正文的链接文字和输入区 chip 上的文字共用这张表：
- * 凭证 🔑、代码库 📚，成员 / 智能体保持 @。解析历史内容时按同一批前缀剥掉
- * （见 parseMarkdownToNodes），改这里时两处一起看。
- */
-const MENTION_PREFIX: Record<MentionCategory, string> = {
-  agent: '@',
-  user: '@',
-  credential: '🔑',
-  repo: '📚',
-}
 
 /**
  * 引用的显示文字。sep 是前缀与名称之间的分隔：正文里用普通空格；输入区 chip

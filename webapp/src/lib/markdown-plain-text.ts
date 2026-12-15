@@ -4,7 +4,9 @@
  * 标题提取和以后任何「取摘要 / 纯文本」都走这里，不要写第二份正则替换。
  * 用项目现有的 remark 解析链（与 MarkdownContent 同一套插件），从 mdast 取文本：
  * - text：value
- * - link（mention://）：children 文字，去掉开头 @；不用 url
+ * - link（mention://）：按引用类型处理 children 文字，不用 url——
+ *   agent / user 的 @ 是称呼，整段不取；credential / repo 只去掉类型标记（🔑 / 📚）、
+ *   保留名字；其它类型（附件 / 任务 / 记忆 / workfile / 团队）原样保留
  * - break：\n（编辑器里按一次换行就是 break，必须启用 remarkBreaks）
  * - paragraph / heading 结束：\n
  * - inlineCode：value
@@ -16,12 +18,37 @@ import remarkBreaks from 'remark-breaks'
 import remarkParse from 'remark-parse'
 import { unified } from 'unified'
 import { remarkGfmWithoutAutolinks } from '@/components/markdown/remark-gfm-without-autolinks'
+import { MENTION_PREFIX, type MentionCategory } from '@/lib/mention-display'
 
 const processor = unified().use(remarkParse).use(remarkGfmWithoutAutolinks).use(remarkBreaks)
 
 function childrenText(node: Nodes): string {
   if (!('children' in node) || !Array.isArray(node.children)) return ''
   return (node.children as RootContent[]).map(nodeText).join('')
+}
+
+/** mention://<类型>/<id> 的类型；不是已知的引用类型时返回 null。 */
+function mentionCategory(url: string): MentionCategory | null {
+  if (!url.startsWith('mention://')) return null
+  const name = url.slice('mention://'.length).split('/')[0]
+  return name in MENTION_PREFIX ? (name as MentionCategory) : null
+}
+
+/**
+ * mention 链接在纯文本里的文字。
+ *
+ * - agent / user：文字以 @ 开头是点名（称呼），名字是「交给谁做」的归属信息，不进标题；
+ *   手写的、不带 @ 的人引用是普通引用，原样保留。
+ * - credential / repo：去掉编辑器加的类型标记、保留名字——名字是任务涉及的对象。
+ * - 其它 mention：原样保留，即使名字以 @ 开头（那不是类型标记，丢了会得到空标题）。
+ */
+function mentionPlainText(url: string, label: string): string {
+  const category = mentionCategory(url)
+  if (category === null) return label
+  const prefix = MENTION_PREFIX[category]
+  if (!label.startsWith(prefix)) return label
+  if (category === 'agent' || category === 'user') return ''
+  return label.slice(prefix.length).trimStart()
 }
 
 function nodeText(node: RootContent | Nodes): string {
@@ -38,7 +65,7 @@ function nodeText(node: RootContent | Nodes): string {
       return childrenText(node) + '\n'
     case 'link': {
       const label = childrenText(node)
-      return node.url.startsWith('mention://') ? label.replace(/^@/, '') : label
+      return mentionPlainText(node.url, label)
     }
     case 'image':
       return ''
