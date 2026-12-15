@@ -40,7 +40,12 @@ export class ComputerStatusReporter {
     if (this.active) return
     this.active = true
     this.trigger()
-    this.heartbeat = setInterval(() => this.trigger(), this.heartbeatMs)
+    // 自愈只挂在 30 秒心跳上：状态变化触发的上报不走 ensure，避免每次会话状态
+    // 变化都读一次运行期文件，也避免被在途上报拖住。
+    this.heartbeat = setInterval(() => {
+      this.ensureRuntimeState()
+      this.trigger()
+    }, this.heartbeatMs)
   }
 
   changed(): void {
@@ -80,17 +85,19 @@ export class ComputerStatusReporter {
     this.running = running
   }
 
+  /** 心跳自愈运行期发布文件；失败只记 warning，不阻断状态上报。 */
+  private ensureRuntimeState(): void {
+    if (!this.options.ensureRuntimeState) return
+    try {
+      this.options.ensureRuntimeState()
+    } catch (error) {
+      console.warn('[status-report] runtime state ensure failed:', error)
+    }
+  }
+
   private async run(): Promise<void> {
     while (this.active && this.dirty) {
       this.dirty = false
-      // 复用 30 秒心跳自愈运行期状态文件，不新增定时器；失败不阻断上报。
-      if (this.options.ensureRuntimeState) {
-        try {
-          this.options.ensureRuntimeState()
-        } catch (error) {
-          console.warn('[status-report] runtime state ensure failed:', error)
-        }
-      }
       const report = {
         reportSeq: ++this.reportSeq,
         sessions: this.options.snapshot(),

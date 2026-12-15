@@ -10,13 +10,11 @@ import { resolveDataPaths } from './src/db/data-paths'
  * 默认路径：dev → 仓库根 `data/beecodeai-dev.db`；部署代号 → `~/.beecodeai-<代号>/beecodeai-<代号>.db`；
  * 显式 `BEECODEAI_DIR` → 该目录下的同一文件名。
  */
-export const dbUrl = resolveDataPaths().dbPath
-
 export default defineConfig({
   out: './drizzle',
   schema: './src/db/schema.ts',
   dialect: 'sqlite',
   dbCredentials: {
-    url: dbUrl,
+    url: resolveDataPaths().dbPath,
   },
 })

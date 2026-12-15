@@ -25,11 +25,18 @@ afterEach(() => {
   for (const dir of tempDirs.splice(0)) rmSync(dir, { recursive: true, force: true })
 })
 
+/**
+ * 读 drizzle-kit 真正消费的默认导出里的 `dbCredentials.url`，而不是另加一个命名导出：
+ * 命名导出可以和默认导出不一致，测它证明不了工具指向哪个库。
+ */
 async function loadPaths(): Promise<{ drizzleUrl: string; daemonDbPath: string }> {
   vi.resetModules()
   const config = await import('../../drizzle.config')
   const database = await import('../../src/db/database')
-  return { drizzleUrl: config.dbUrl, daemonDbPath: database.resolveDbPath().dbPath }
+  return {
+    drizzleUrl: (config.default as { dbCredentials: { url: string } }).dbCredentials.url,
+    daemonDbPath: database.resolveDbPath().dbPath,
+  }
 }
 
 describe('drizzle 配置与 daemon 的 DB 路径一致', () => {
