@@ -131,8 +131,4 @@ PostgreSQL 与 Meilisearch 由外面维护时用这个模式。首次安装时 `
 
 ## 离线包
 
-离线包（beecodeai-<buildId>/）里只有一个安装器与两个独立工具：
-
-- `install-quick.sh`：安装器（本页这套命令）
-- `cleanup-server-images.sh`：清理旧 server 镜像（默认保留最近 3 个）
-- `backup/`：备份参考脚本（不是安装器），按 `backup/README.md` 配置；默认适配本机 PostgreSQL 容器，其他装法自己改
+离线包（beecodeai-<buildId>/）除 `install-quick.sh`（本页这套命令），还有两个独立工具：`cleanup-server-images.sh`（旧镜像清理）与 `backup/`（备份参考脚本，不安装）；配法见 [deployment-runbook.md](./deployment-runbook.md) §6、§7。

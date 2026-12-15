@@ -55,11 +55,8 @@ PostgreSQL 与 Meilisearch 由外面维护时：先在 `config/server.env` 写 `
 
 ## 独立工具（不在安装流程里）
 
-清理旧 server 镜像（默认保留最近 3 个）：
-
-    sudo ./cleanup-server-images.sh
-
-备份由 `deploy/backup/` 提供参考脚本（不在安装流程里，也不注册任何服务）：复制 `backup.sh` 与 `backup.env.example`，按 `deploy/backup/README.md` 配置。
+- `cleanup-server-images.sh`：清理旧 server 镜像，`sudo ./cleanup-server-images.sh`
+- `backup/`：备份参考脚本，复制 `backup.sh` 与 `backup.env.example`，按其中的 `README.md` 配置；不随安装执行
 
 ## 运维与排障
 
