@@ -32,8 +32,12 @@ export function targetDefinition(target) {
 /** 磁盘文件名只允许 ASCII；中文名只用于下载响应 displayName。 */
 export const ARTIFACT_FILE_NAME_PATTERN = /^[A-Za-z0-9._-]+$/;
 
-/** 与 deploy/android-runtime/build-assemble.mjs 的 runtime.tar.zst 保持一致：高等级 + 64 MiB 窗口。 */
-export const ZSTD_ARGS = Object.freeze(["-q", "-T0", "--ultra", "-22", "--long=26"]);
+/**
+ * 高等级 + 16 MiB 窗口（--long=24）。
+ * 窗口决定解压端内存：这些包由 /dl 并发下发，几个人同时下载就要同时解压几份。
+ * 32 MB 以上窗口在这批制品上只多省零点几 MiB，却让每路解压多占几十 MB，不划算。
+ */
+export const ZSTD_ARGS = Object.freeze(["-q", "-T0", "--ultra", "-22", "--long=24"]);
 
 export function daemonFileName(target) {
 	const definition = targetDefinition(target);

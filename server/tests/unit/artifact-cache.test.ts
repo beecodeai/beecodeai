@@ -1,13 +1,24 @@
 import { createHash } from 'node:crypto'
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs'
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { zstdCompressSync } from 'node:zlib'
 import { afterEach, describe, expect, it } from 'vitest'
 import {
   ArtifactFetchError,
+  ArtifactsCacheUnavailableError,
   ArtifactsUnavailableError,
   ensureArtifactFile,
+  ensureArtifactOriginal,
 } from '../../src/artifact-cache.js'
 
 /** 新版签名按对象传参：测试里用这个薄包装保持调用点短。 */
@@ -175,12 +186,14 @@ describe('ensureArtifactFile', () => {
     await cdn.close()
   })
 
-  it('未配置缓存目录时不访问远端', async () => {
+  it('未配置缓存目录时按部署错误报错，不访问远端', async () => {
     const cdn = await startCdn()
     const root = tempDir()
 
-    const path = await ensure(root, BUILD_ID, FILE, 'deadbeef', BODY.length, cdn.base)
-    expect(path).toBeNull()
+    // 没有缓存目录就做不到「只解压一次」，退回边解压边发会把进程打爆，所以直接报错。
+    await expect(
+      ensure(root, BUILD_ID, FILE, 'deadbeef', BODY.length, cdn.base),
+    ).rejects.toBeInstanceOf(ArtifactsCacheUnavailableError)
     expect(cdn.hits()).toBe(0)
     await cdn.close()
   })
@@ -199,5 +212,106 @@ describe('ensureArtifactFile', () => {
     expect(path).toBe(join(localDir, FILE))
     expect(cdn.hits()).toBe(0)
     await cdn.close()
+  })
+})
+/** .zst 原件场景：制品目录里放压缩件，缓存目录为空。 */
+function zstFixture() {
+  const original = Buffer.from('original-artifact-bytes-'.repeat(200))
+  const compressed = zstdCompressSync(original)
+  const root = tempDir()
+  const cache = tempDir()
+  const storedFile = FILE + '.zst'
+  mkdirSync(join(root, BUILD_ID), { recursive: true })
+  writeFileSync(join(root, BUILD_ID, storedFile), compressed)
+  process.env.BEECODEAI_SERVER_ARTIFACTS_CACHE_DIR = cache
+  const input = {
+    artifactsRoot: root,
+    buildId: BUILD_ID,
+    file: FILE,
+    storedFile,
+    sha256: createHash('sha256').update(original).digest('hex'),
+    size: original.length,
+    storedSha256: createHash('sha256').update(compressed).digest('hex'),
+    storedSize: compressed.length,
+    baseUrl: null,
+  }
+  return { original, cache, input, storedFile }
+}
+
+describe('ensureArtifactOriginal', () => {
+  it('首次解压落盘，再次调用直接复用同一份原件', async () => {
+    const { original, cache, input } = zstFixture()
+
+    const first = await ensureArtifactOriginal(input)
+    expect(first).toBe(join(cache, BUILD_ID, FILE))
+    expect(readFileSync(first)).toEqual(original)
+    expect(readdirSync(join(cache, BUILD_ID))).toEqual([FILE])
+
+    const second = await ensureArtifactOriginal(input)
+    expect(second).toBe(first)
+    expect(readdirSync(join(cache, BUILD_ID))).toEqual([FILE])
+  })
+
+  it('并发请求共用一次解压，不会各写一份', async () => {
+    const { cache, input } = zstFixture()
+
+    const paths = await Promise.all([
+      ensureArtifactOriginal(input),
+      ensureArtifactOriginal(input),
+      ensureArtifactOriginal(input),
+    ])
+
+    expect(new Set(paths).size).toBe(1)
+    expect(readdirSync(join(cache, BUILD_ID))).toEqual([FILE])
+  })
+
+  it('坏压缩件报错，且不留原件和半文件', async () => {
+    const { cache, input } = zstFixture()
+    const storedPath = join(input.artifactsRoot, BUILD_ID, input.storedFile)
+    const corrupted = Buffer.from(readFileSync(storedPath))
+    for (let i = 8; i < 16; i++) corrupted[i] = 0
+    writeFileSync(storedPath, corrupted)
+
+    await expect(ensureArtifactOriginal(input)).rejects.toBeInstanceOf(ArtifactFetchError)
+
+    const buildDir = join(cache, BUILD_ID)
+    const leftovers = existsSync(buildDir)
+      ? readdirSync(buildDir).filter((name) => name !== input.storedFile)
+      : []
+    expect(leftovers).toEqual([])
+    expect(existsSync(join(cache, BUILD_ID, FILE + '.part'))).toBe(false)
+  })
+
+  it('换版本时清掉旧版本目录，不动其他目录', async () => {
+    const { cache, input } = zstFixture()
+    await ensureArtifactOriginal(input)
+
+    const oldDir = join(cache, BUILD_ID)
+    const unrelated = join(cache, 'keep-me')
+    mkdirSync(unrelated, { recursive: true })
+    writeFileSync(join(unrelated, 'note.txt'), 'keep')
+    writeFileSync(join(cache, 'README'), 'keep')
+
+    const newBuild = '20261204095651-335490122e27'
+    const newRoot = join(input.artifactsRoot, newBuild)
+    mkdirSync(newRoot, { recursive: true })
+    writeFileSync(
+      join(newRoot, input.storedFile),
+      readFileSync(join(input.artifactsRoot, BUILD_ID, input.storedFile)),
+    )
+
+    await ensureArtifactOriginal({ ...input, buildId: newBuild })
+
+    expect(existsSync(oldDir)).toBe(false)
+    expect(existsSync(unrelated)).toBe(true)
+    expect(existsSync(join(cache, 'README'))).toBe(true)
+  })
+
+  it('未配置缓存目录时报部署错误', async () => {
+    const { input } = zstFixture()
+    delete process.env.BEECODEAI_SERVER_ARTIFACTS_CACHE_DIR
+    await expect(ensureArtifactOriginal(input)).rejects.toBeInstanceOf(
+      ArtifactsCacheUnavailableError,
+    )
   })
 })

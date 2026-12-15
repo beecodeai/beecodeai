@@ -1,12 +1,14 @@
 import { createReadStream, existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { createZstdDecompress } from 'node:zlib'
+import { Readable } from 'node:stream'
 import { serveStatic } from '@hono/node-server/serve-static'
 import { Hono } from 'hono'
 import {
   ArtifactFetchError,
+  ArtifactsCacheUnavailableError,
   ArtifactsUnavailableError,
   ensureArtifactFile,
+  ensureArtifactOriginal,
   resolveArtifactsCacheDir,
 } from './artifact-cache.js'
 import { readAttachmentBinary } from './attachment-binary.js'
@@ -133,24 +135,6 @@ function parseByteRange(header: string | undefined, total: number): ByteRange {
   return { start, end: Math.min(end, total - 1) }
 }
 
-/** 从解压流里按原始字节裁剪 Range；压缩流不可随机访问，只能顺序丢前缀。 */
-async function* sliceStream(
-  source: AsyncIterable<Uint8Array>,
-  start: number,
-  end: number,
-): AsyncGenerator<Uint8Array> {
-  let position = 0
-  for await (const chunk of source) {
-    const chunkStart = position
-    const chunkEnd = position + chunk.length - 1
-    position += chunk.length
-    if (chunkEnd < start) continue
-    if (chunkStart > end) break
-    const from = Math.max(0, start - chunkStart)
-    const to = Math.min(chunk.length, end - chunkStart + 1)
-    yield chunk.subarray(from, to)
-  }
-}
 export function buildApp({
   deps,
   router,
@@ -628,15 +612,44 @@ export function buildApp({
       }
       return null
     }
-    /** .zst 解压后发原始字节，ZIP 和原件直接读文件。 */
-    const artifactStream = (filePath: string, storedFile: string) => {
-      const raw = createReadStream(filePath)
-      return storedFile.endsWith('.zst') ? raw.pipe(createZstdDecompress()) : raw
-    }
+    /** 发送只读文件：.zst 在取原件时已经解压，这里只有「读盘」一条路径。 */
+    const sendFile = (filePath: string, range: { start: number; end: number } | null) =>
+      Readable.toWeb(
+        range
+          ? createReadStream(filePath, { start: range.start, end: range.end })
+          : createReadStream(filePath, { highWaterMark: 64 * 1024 }),
+      )
     app.use('/dl/*', async (ctx) => {
       const requestId = ctx.req.header('x-request-id') ?? crypto.randomUUID()
       const notFound = () =>
         ctx.json({ code: 'NotFound', message: 'Not found' }, 404, { 'x-request-id': requestId })
+      const fail = (error: unknown) => {
+        if (error instanceof ArtifactsUnavailableError) {
+          return ctx.json(
+            {
+              code: 'ArtifactsUnavailable',
+              message: '制品下载不可用：尚未获取云端下发的制品地址',
+            },
+            503,
+            { 'x-request-id': requestId },
+          )
+        }
+        if (error instanceof ArtifactsCacheUnavailableError) {
+          return ctx.json(
+            {
+              code: 'ArtifactsCacheUnavailable',
+              message: '制品下载不可用：未配置制品缓存目录',
+            },
+            503,
+            { 'x-request-id': requestId },
+          )
+        }
+        const message =
+          error instanceof ArtifactFetchError ? error.message : '安装包下载失败，请稍后重试'
+        return ctx.json({ code: 'ArtifactFetchFailed', message }, 502, {
+          'x-request-id': requestId,
+        })
+      }
       const match = /^\/dl\/([^/]+)\/([^/]+)$/.exec(ctx.req.path)
       const buildId = currentBuildId()
       if (!match || buildId === null || match[1] !== buildId) return notFound()
@@ -660,40 +673,6 @@ export function buildApp({
       const entry = metadata?.files.find((candidate) => candidate.file === match[2])
       if (!entry) return notFound()
 
-      let filePath = localArtifactPath(buildId, entry.storedFile)
-      if (filePath === null) {
-        // HEAD 不触发下载：镜像和缓存都没有就直接 404，避免探测请求拉上百 MB。
-        if (method === 'HEAD') return notFound()
-        const baseUrl = await resolveArtifactsBaseUrl(deps.db.orm)
-        try {
-          filePath = await ensureArtifactFile({
-            artifactsRoot,
-            buildId,
-            storedFile: entry.storedFile,
-            storedSha256: entry.storedSha256,
-            storedSize: entry.storedSize,
-            baseUrl,
-          })
-        } catch (error) {
-          if (error instanceof ArtifactsUnavailableError) {
-            return ctx.json(
-              {
-                code: 'ArtifactsUnavailable',
-                message: '制品下载不可用：尚未获取云端下发的制品地址',
-              },
-              503,
-              { 'x-request-id': requestId },
-            )
-          }
-          const message =
-            error instanceof ArtifactFetchError ? error.message : '安装包下载失败，请稍后重试'
-          return ctx.json({ code: 'ArtifactFetchFailed', message }, 502, {
-            'x-request-id': requestId,
-          })
-        }
-        if (filePath === null) return notFound()
-      }
-
       const total = entry.size
       const range = parseByteRange(ctx.req.header('range'), total)
       if (range === 'invalid') {
@@ -712,16 +691,57 @@ export function buildApp({
       if (range) headers['content-range'] = `bytes ${range.start}-${range.end}/${total}`
       const displayName = resolveArtifactDisplayName(artifactsRoot, ctx.req.path)
       if (displayName) headers['content-disposition'] = contentDisposition(displayName, true)
-      if (method === 'HEAD') return new Response(null, { status: range ? 206 : 200, headers })
+      if (method === 'HEAD') {
+        // HEAD 不解压、不下载：本地已有压缩件或原件就按清单回长度（断点续传先探一次也走这里），
+        // 只有本地都没有、只可能从远端取时才 404，免得先探再下的客户端误判成没有这个包。
+        const localStored = localArtifactPath(buildId, entry.storedFile)
+        const localOriginal = localArtifactPath(buildId, entry.file)
+        if (localStored === null && localOriginal === null) return notFound()
+        return new Response(null, { status: range ? 206 : 200, headers })
+      }
 
-      const source = artifactStream(filePath, entry.storedFile)
-      const body = range
-        ? sliceStream(source as AsyncIterable<Uint8Array>, range.start, range.end)
-        : source
-      return new Response(body as AsyncIterable<Uint8Array>, {
-        status: range ? 206 : 200,
-        headers,
-      })
+      try {
+        let filePath: string | null
+        if (entry.storedFile.endsWith('.zst')) {
+          // .zst 一律走「首次解压一次、之后读原件」；本地都在时不需要云端基址，不查库。
+          const localStored = localArtifactPath(buildId, entry.storedFile)
+          const baseUrl =
+            localStored === null && localArtifactPath(buildId, entry.file) === null
+              ? await resolveArtifactsBaseUrl(deps.db.orm)
+              : null
+          filePath = await ensureArtifactOriginal({
+            artifactsRoot,
+            buildId,
+            file: entry.file,
+            storedFile: entry.storedFile,
+            sha256: entry.sha256,
+            size: entry.size,
+            storedSha256: entry.storedSha256,
+            storedSize: entry.storedSize,
+            baseUrl,
+          })
+        } else {
+          // ZIP、nupkg、APK 本身就是可发送字节，直发。
+          filePath = localArtifactPath(buildId, entry.storedFile)
+          if (filePath === null) {
+            filePath = await ensureArtifactFile({
+              artifactsRoot,
+              buildId,
+              storedFile: entry.storedFile,
+              storedSha256: entry.storedSha256,
+              storedSize: entry.storedSize,
+              baseUrl: await resolveArtifactsBaseUrl(deps.db.orm),
+            })
+          }
+        }
+        if (filePath === null) return notFound()
+        return new Response(sendFile(filePath, range), {
+          status: range ? 206 : 200,
+          headers,
+        })
+      } catch (error) {
+        return fail(error)
+      }
     })
   }
   // daemon 安装引导：/install.sh 与 /install.ps1 由 Server 按最新制品与部署代号现场生成，

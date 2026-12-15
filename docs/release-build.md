@@ -147,7 +147,7 @@ Rust 编译与 Android 解包缓存放宿主机目录，跨任务工作区复用
 `build/server-artifacts/<buildId>/` 是**完整制品目录**，供镜像装配、CDN 上传和离线包取材，默认 15 个文件
 （14 条制品 + metadata.json；用 `--with-app-server` 时第 15 条是主机版 APK）：
 
-- 9 个未压缩二进制，逐个 `zstd -q -T0 --ultra -22 --long=26` 存成 `.zst`：5 个 daemon + 4 个 Linux/macOS desktop
+- 9 个未压缩二进制，逐个 `zstd -q -T0 --ultra -22 --long=24` 存成 `.zst`：5 个 daemon + 4 个 Linux/macOS desktop。窗口是 16 MiB 而不是更大：这些包由 `/dl` 并发下发，窗口决定每路解压的内存；32 MiB 以上窗口在这批制品上只多省零点几 MiB，却让每路多占几十 MB。
 - `beecodeai-setup-windows-x64.zip` —— 由 Windows 安装程序转成的 ZIP，对外全程 ZIP
 - `beecodeai-app-android.apk`、`beecodeai-app-android-server.apk` —— 已是压缩容器，原样
 - `beecodeai-desktop-windows-x64-<buildId>-full.nupkg` —— 同上，原样
@@ -156,6 +156,11 @@ Rust 编译与 Android 解包缓存放宿主机目录，跨任务工作区复用
 `build/server-artifacts-image/<buildId>/` 是**镜像内目录**：从完整目录剔除 `setup`、`update`、`app-server` 三类，
 只留 9 个 `.zst` + 标准版 APK + 两份 JSON（12 个文件）。Dockerfile 的 COPY 是目录级、不能按文件名排除，
 所以镜像目录单独生成；`/dl` 缺这几项时由服务端按需从 CDN 取。
+
+`.zst` 不在每次下载时现解：某个版本的文件**第一次被下载时解压一次**，校验 `sha256`/`size` 后落进制品缓存目录
+（`BEECODEAI_SERVER_ARTIFACTS_CACHE_DIR`，Docker 挂命名卷），之后所有请求（含 Range 和断点续传）直接读原件。
+同一个文件并发下载只解压一次。缓存里因此同时有压缩件和原件，按实际被下载过的文件计：
+只下 Linux x64 接入器约 108 MiB，九件全用到约 532 MiB；旧版本目录在下次用到新版本时清掉。
 
 `metadata.json` schemaVersion=2，每条含 `file/kind/platform/arch/format/sha256/size`、
 `storedFile/storedSize/storedSha256`，可选 `displayName/channel`。两组字段的归属：

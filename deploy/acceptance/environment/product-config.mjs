@@ -17,6 +17,10 @@ export function buildServerRuntimeConfiguration(network, layout, databaseUrl) {
       BEECODEAI_SERVER_ARTIFACTS_DIR:
         process.env.BEECODEAI_SERVER_ARTIFACTS_DIR ??
         (typeof layout === 'string' ? join(layout, 'artifacts') : layout.artifactsRoot),
+      // /dl 首次下载要把 .zst 解压成原件后落盘，没有这个目录就没有「只解压一次」。
+      BEECODEAI_SERVER_ARTIFACTS_CACHE_DIR:
+        process.env.BEECODEAI_SERVER_ARTIFACTS_CACHE_DIR ??
+        (typeof layout === 'string' ? join(layout, 'artifacts-cache') : layout.artifactsCacheRoot),
       BEECODEAI_SERVER_BOOTSTRAP_CODE:
         process.env.BEECODEAI_SERVER_BOOTSTRAP_CODE ?? 'accept01',
     },
