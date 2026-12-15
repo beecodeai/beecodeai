@@ -69,24 +69,23 @@ async function main(): Promise<void> {
     assert(existsSync(join(destination, 'payload.bin')), 'ext4 cache hydrate failed')
     await rm(destination, { recursive: true, force: true })
 
-    // 这台机器是共享的：填盘期间别的进程可能释放空间。只按一次读数留 2 MiB 余量时，
-    // 并发释放几 MB 就会让限制失效（2026-12-16 夜间实测「capacity-limited hydrate unexpectedly succeeded」）。
-    // 按实测反复补，直到这块盘确实低于 block 阈值。
+    // 容量场景要把这块盘填到 block 阈值以下，所以 BEECODEAI_DIR 必须是一块隔离的盘
+    // （CI 用一次性 loopback 镜像，见 deploy/test-metrics-nightly.mjs）：共享盘上填到 95%
+    // 会占掉几十 GB 并和别的进程抢空间，填盘结果也就不确定了。
     const payloadBytes = 4 * 1024 * 1024
-    let fillerBytes = 0
-    for (let attempt = 0; attempt < 4; attempt += 1) {
-      const capacity = await getDiskCapacityService().read()
-      const reserveBytes = capacity.totalBytes * ((100 - capacity.blockPercent) / 100)
-      if (capacity.availableBytes - payloadBytes < reserveBytes) break
-      fillerBytes += Math.ceil(capacity.availableBytes - reserveBytes + 1024 * 1024)
-      execFileSync('/usr/bin/fallocate', ['-l', String(fillerBytes), filler])
-    }
-    assert(fillerBytes > 0, 'ext4 verifier mount is too full before capacity scenario')
+    const capacity = await getDiskCapacityService().read()
+    const reserveBytes = capacity.totalBytes * ((100 - capacity.blockPercent) / 100)
+    assert(
+      capacity.availableBytes - payloadBytes > reserveBytes,
+      'ext4 verifier mount is too full before capacity scenario',
+    )
+    const fillerBytes = Math.ceil(capacity.availableBytes - reserveBytes + 1024 * 1024)
+    execFileSync('/usr/bin/fallocate', ['-l', String(fillerBytes), filler])
     const filled = await getDiskCapacityService().read()
     const filledReserve = filled.totalBytes * ((100 - filled.blockPercent) / 100)
     assert(
       filled.availableBytes - payloadBytes < filledReserve,
-      'capacity filler could not push the mount below the block threshold',
+      'capacity filler did not push the mount below the block threshold',
     )
 
     try {
