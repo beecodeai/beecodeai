@@ -43,6 +43,8 @@ Server 镜像是**装配式**：`build-all` 先在宿主构建 `webapp/dist`（W
     node deploy/build-app.mjs --deployment prod
     node deploy/build-app-server.mjs --deployment prod --artifacts build/server-artifacts/<buildId>   # 手机服务端版（见下节）
 
+所有构建入口都支持 `-h` / `--help`：只打印用法并退出，不触发构建；参数写错会直接报错并提示查看用法，不会按缺省代号继续构建。
+
 macOS 桌面安装包只做本机开发/验收：ad-hoc 签名、不公证，拷到别的 Mac 会被 Gatekeeper 拦截；正式分发需要 Developer ID 与公证，不在当前构建链路。前置依赖 `npm --prefix daemon/desktop ci`（Tauri CLI）。
 
 桌面端「一键安装服务器」的安装脚本来源：prod 构建运行时从正式站点下载；非 prod 构建在打包时把 `build/install-quick.sh` 复制为包内 `install-server.sh`（Windows/Linux 与可执行文件同目录，macOS 放 `Contents/Resources` 并设为 0644），运行时直接读取。非 prod 的 `build-desktop` 与 `build-all` 会在桌面打包前生成该脚本（prod 桌面不需要）；直接调用 `daemon/desktop/scripts/build-windows.mjs`/`build-macos.mjs` 时需先自行生成。

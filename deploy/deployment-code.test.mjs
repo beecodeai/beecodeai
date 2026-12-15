@@ -1,27 +1,27 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { parseDeploymentArg } from "./deployment-code.mjs";
+import { parseDeploymentCode } from "./deployment-code.mjs";
 
-test("requires --deployment", () => {
-	assert.throws(() => parseDeploymentArg([]), /缺少 --deployment/);
-	assert.throws(() => parseDeploymentArg(["--deployment"]), /缺少 --deployment/);
-	assert.throws(() => parseDeploymentArg(["--deployment", "--output"]), /缺少 --deployment/);
+test("代号不能为空", () => {
+	assert.throws(() => parseDeploymentCode(undefined), /缺少 --deployment/);
+	assert.throws(() => parseDeploymentCode(""), /缺少 --deployment/);
+	assert.throws(() => parseDeploymentCode("   "), /缺少 --deployment/);
 });
 
-test("normalizes a valid code", () => {
-	assert.equal(parseDeploymentArg(["--deployment", "v7"]), "v7");
-	assert.equal(parseDeploymentArg(["--deployment", " V7-Test1 "]), "v7-test1");
-	assert.equal(parseDeploymentArg(["--output", "x", "--deployment", "acceptance"]), "acceptance");
+test("归一化合法代号", () => {
+	assert.equal(parseDeploymentCode("v7"), "v7");
+	assert.equal(parseDeploymentCode(" V7-Test1 "), "v7-test1");
+	assert.equal(parseDeploymentCode("acceptance"), "acceptance");
 });
 
-test("rejects invalid codes and the local runtime identity", () => {
-	assert.throws(() => parseDeploymentArg(["--deployment", "Bad Name"]), /非法部署代号/);
-	assert.throws(() => parseDeploymentArg(["--deployment", "-leading"]), /非法部署代号/);
-	assert.throws(() => parseDeploymentArg(["--deployment", "dev"]), /本地运行时身份/);
+test("拒绝非法代号与本地运行时身份", () => {
+	assert.throws(() => parseDeploymentCode("Bad Name"), /非法部署代号/);
+	assert.throws(() => parseDeploymentCode("-leading"), /非法部署代号/);
+	assert.throws(() => parseDeploymentCode("dev"), /本地运行时身份/);
 });
 
-test("acceptance is a normal deployment code", () => {
+test("acceptance 是普通代号", () => {
 	// 验收环境用它做部署代号；只有 dev 是本地运行时身份。
-	assert.equal(parseDeploymentArg(["--deployment", "acceptance"]), "acceptance");
-	assert.equal(parseDeploymentArg(["--deployment", "t44696"]), "t44696");
+	assert.equal(parseDeploymentCode("acceptance"), "acceptance");
+	assert.equal(parseDeploymentCode("t44696"), "t44696");
 });
