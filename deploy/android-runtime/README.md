@@ -215,8 +215,8 @@ daemon 侧起 `tea`（以及任何外部程序）**必须经 `linux-run` 入口*
 
 ## 用户 Termux 环境（pkg/apt）
 
-APK 内置 Termux 官方 bootstrap（版本由 `packages.lock.json` 里那条官方 ZIP 的文件名表达，33 MB 压缩、
-约 91 MB 解包）。App 第一次启动服务时解包一次到 `data/termux/rootfs`，之后的包都装进
+APK 内置由 Termux 官方 bootstrap 转成的 tar.zst（约 22 MiB，版本取自 `packages.lock.json` 里的官方 ZIP 文件名）。
+App 第一次启动服务时解包一次到 `data/termux/rootfs`，之后的包都装进
 `data/termux/rootfs/data/data/com.termux/files/usr`；核心运行时 `<App>/runtime/usr` 随 APK 整棵替换，用户包不要装进去。
 
 - **装包**：`pkg install <包>` / `apt install <包>`，不需要审批；`apt/dpkg` 在 proot 里跑，
@@ -621,7 +621,7 @@ release 即可。
    ```
    它把官方 ZIP 按版本名放到缓存 `bootstrap/bootstrap-aarch64-<版本>.zip`，`unzip` 落盘（还原 unix mode），
    把官方 `SYMLINKS.txt` 展开成真实软链（过滤规则与运行时旧实现一致，展开条数必须等于清单行数），
-   再打确定性 tar 并 `zstd -19`，最后解压回读逐条比对类型/权限/软链目标，按内容 sha 命名写
+   再打确定性 tar 并 `zstd --ultra -22 --long=26 -T1`，最后解压回读逐条比对类型/权限/软链目标，按内容 sha 命名写
    `bootstrap/bootstrap-aarch64-<版本>-<sha12>.tar.zst`，替换清单里 `bootstrap/` 的两条；
 3. 合并之后传云盘 `bootstrap/`：两个文件按清单里的名字上传，**不要**再传固定名 `bootstrap-aarch64.zip`
    （全体分支共用同一目录，固定名会让别的分支的升级覆盖这一版）。旧版本文件留在云盘，升级不覆盖
