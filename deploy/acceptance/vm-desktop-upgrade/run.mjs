@@ -6,7 +6,7 @@
 // Prereqs: KVM + libvirt (qemu:///system), passwordless sudo, cloud-localds, /usr/bin/qemu-img,
 // virt-install, ssh key; PG_DATABASE_URL + PG_APP_DATABASE_URL in the environment.
 import { createHash } from 'node:crypto'
-import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { copyFileSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -119,6 +119,10 @@ async function main() {
     if (!args.keepVm) {
       try { destrovVmQuiet(vm.domain, vm.dir) } catch { /* ignore */ }
     }
+    // 临时下载的原始字节不能留在系统临时目录里。
+    for (const path of downloaded.values()) {
+      try { rmSync(path, { force: true }) } catch { /* ignore */ }
+    }
   }
   try {
     log('starting local acceptance environment on ' + args.bridge)
@@ -151,10 +155,12 @@ async function main() {
       return target
     }
     mkdirSync(join(artifactsRoot, pkg.buildId), { recursive: true })
-    copyFileSync(
-      join(args.packageDir, storedOf('beecodeai-linux-x64')),
-      join(artifactsRoot, pkg.buildId, storedOf('beecodeai-linux-x64')),
-    )
+    for (const file of ['beecodeai-linux-x64', 'beecodeai-desktop-linux-x64']) {
+      copyFileSync(
+        join(args.packageDir, storedOf(file)),
+        join(artifactsRoot, pkg.buildId, storedOf(file)),
+      )
+    }
     copyFileSync(join(args.packageDir, 'metadata.json'), join(artifactsRoot, pkg.buildId, 'metadata.json'))
     const dlStatus = await fetch(serverUrl + '/dl/' + pkg.buildId + '/metadata.json').then((r) => r.status)
     if (dlStatus !== 200) throw new Error('/dl preflight failed with ' + dlStatus)
@@ -275,8 +281,15 @@ async function main() {
     // ---- E 升级 + 中断恢复（可选，需要第二个包）----
     if (nextPkg) {
       if (nextPkg.buildId === pkg.buildId) throw new Error('--next-package-dir has the same buildId')
+      // 下一版同样按自己的清单准备对象：盘上是 storedFile（.zst），服务目录也按它放。
+      const nextMetadata = JSON.parse(readFileSync(join(args.nextPackageDir, 'metadata.json'), 'utf8'))
+      const nextStoredOf = (file) =>
+        nextMetadata.files.find((entry) => entry.file === file)?.storedFile ?? file
       mkdirSync(join(artifactsRoot, nextPkg.buildId), { recursive: true })
-      copyFileSync(join(args.nextPackageDir, 'beecodeai-linux-x64'), join(artifactsRoot, nextPkg.buildId, 'beecodeai-linux-x64'))
+      copyFileSync(
+        join(args.nextPackageDir, nextStoredOf('beecodeai-linux-x64')),
+        join(artifactsRoot, nextPkg.buildId, nextStoredOf('beecodeai-linux-x64')),
+      )
       copyFileSync(join(args.nextPackageDir, 'metadata.json'), join(artifactsRoot, nextPkg.buildId, 'metadata.json'))
       const accepted = await rpc('computer/upgradeDaemon', { id: computerId, buildId: nextPkg.buildId })
       if (!accepted.accepted) throw new Error('E upgradeDaemon not accepted')

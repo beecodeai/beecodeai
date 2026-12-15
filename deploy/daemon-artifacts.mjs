@@ -63,6 +63,10 @@ function sha256(path) {
 	return createHash("sha256").update(readFileSync(path)).digest("hex");
 }
 
+function sha256Buffer(buffer) {
+	return createHash("sha256").update(buffer).digest("hex");
+}
+
 /** 原始路径 + 磁盘对象名；storedSize 只用于展示。 */
 function stored(sourcePath, storedPath) {
 	return {
@@ -73,17 +77,39 @@ function stored(sourcePath, storedPath) {
 	};
 }
 
-/** 未压缩的二进制：高等级 zstd，服务和镜像读的时候解压。 */
-function storeZstd(sourcePath, outputDir) {
-	const storedPath = join(outputDir, basename(sourcePath) + ".zst");
+/**
+ * 未压缩的二进制：高等级 zstd，服务和镜像读的时候解压。
+ * 存储名由清单下载名派生，不能用源 basename——四个桌面程序的源文件都叫 beecodeai-desktop。
+ */
+function storeZstd(sourcePath, outputDir, storedFileName) {
+	const storedPath = join(outputDir, storedFileName);
 	execFileSync("zstd", [...ZSTD_ARGS, "-f", "-o", storedPath, sourcePath], { stdio: "inherit" });
+	// 构建时对实际产物做还原校验：解压回来必须和打包前逐字节一致。
+	const restored = execFileSync("zstd", ["-dc", storedPath]);
+	if (sha256Buffer(restored) !== sha256(sourcePath)) {
+		throw new Error("zstd 还原校验失败: " + storedFileName);
+	}
 	return stored(sourcePath, storedPath);
 }
 
-/** Windows 安装程序对外全程是 ZIP：构建产物、CDN、下载地址同名。 */
-function storeZip(sourcePath, outputDir) {
-	const storedPath = join(outputDir, basename(sourcePath).replace(/\.exe$/i, "") + ".zip");
-	execFileSync("zip", ["-9", "-q", "-j", storedPath, sourcePath], { stdio: "inherit" });
+/**
+ * Windows 安装程序对外全程是 ZIP：构建产物、CDN、下载地址同名。
+ * ZIP 里的条目名必须是安装脚本预期的 EXE 名，不跟构建机的源 basename 走。
+ */
+function storeZip(sourcePath, outputDir, storedFileName, entryName) {
+	const storedPath = join(outputDir, storedFileName);
+	const staged = join(outputDir, entryName);
+	copyFileSync(sourcePath, staged);
+	try {
+		execFileSync("zip", ["-9", "-q", "-j", storedPath, staged], { stdio: "inherit" });
+		// ZIP 的清单哈希对应 ZIP 本身；这里再解出 EXE 对照打包前原件。
+		const extracted = execFileSync("unzip", ["-p", storedPath, entryName]);
+		if (sha256Buffer(extracted) !== sha256(sourcePath)) {
+			throw new Error("ZIP 还原校验失败: " + storedFileName);
+		}
+	} finally {
+		rmSync(staged, { force: true });
+	}
 	return stored(sourcePath, storedPath);
 }
 
@@ -146,7 +172,7 @@ export function packageDaemonArtifacts({
 		if (!existsSync(rawBinary)) throw new Error("Missing daemon binary: " + rawBinary);
 
 		const daemonFile = daemonFileName(target);
-		const daemonStored = storeZstd(rawBinary, outputDir);
+		const daemonStored = storeZstd(rawBinary, outputDir, daemonFile + ".zst");
 		add(
 			fileEntry(daemonFile, daemonStored, "daemon", {
 				platform: definition.platform,
@@ -160,7 +186,7 @@ export function packageDaemonArtifacts({
 			if (!desktop?.binaryPath)
 				throw new Error("Missing desktop binary for " + target);
 			const name = desktopFileName(target);
-			const desktopStored = storeZstd(desktop.binaryPath, outputDir);
+			const desktopStored = storeZstd(desktop.binaryPath, outputDir, name + ".zst");
 			add(
 				fileEntry(name, desktopStored, "desktop", {
 					platform: definition.platform,
@@ -175,7 +201,12 @@ export function packageDaemonArtifacts({
 	if (windowsTarget && windowsDesktop) {
 		// file 与 storedFile 都是 .zip：下载名和盘上对象同名，sha256/size 也对应 ZIP。
 		const setupName = "beecodeai-setup-windows-x64.zip";
-		const setupStored = storeZip(windowsDesktop.setupPath, outputDir);
+		const setupStored = storeZip(
+			windowsDesktop.setupPath,
+			outputDir,
+			setupName.replace(/\.exe$/i, ".zip"),
+			setupName.replace(/\.zip$/i, ".exe"),
+		);
 		add(
 			fileEntry(setupName, setupStored, "setup", {
 				platform: "windows",

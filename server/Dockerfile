@@ -26,9 +26,12 @@ COPY --chown=bun:bun build/server-dist ./dist
 COPY --chown=bun:bun webapp/dist ./web
 COPY --chown=bun:bun server/package.json ./package.json
 COPY --chown=bun:bun server/drizzle ./drizzle
+# 两个挂载点都要显式 chown：只改父目录时子目录仍是 root:755，bun 在空卷上写不进去。
 RUN test -f /app/web/index.html \
   && mkdir -p /var/lib/beecodeai-server/attachments /var/lib/beecodeai-server/artifacts-cache \
-  && chown bun:bun /var/lib/beecodeai-server
+  && chown bun:bun /var/lib/beecodeai-server \
+    /var/lib/beecodeai-server/attachments \
+    /var/lib/beecodeai-server/artifacts-cache
 USER bun
 EXPOSE 9630
 VOLUME ["/var/lib/beecodeai-server/attachments", "/var/lib/beecodeai-server/artifacts-cache"]
