@@ -338,11 +338,13 @@ export async function runMatrix(verifiers, { run, baseEnv = process.env, log = c
     const binary = runtimeBinary(verifier)
     if (binary) {
       // 不能用 sudo 的 secure_path 检查：Runtime 装在 runner 用户 home 的 PATH 里。
-      const found = await spawnWithTimeout('sh', ['-c', `command -v ${binary}`], 20_000, baseEnv)
-      const check = found.exitCode === 0
-        ? await spawnWithTimeout('sh', ['-c', `${binary} --version 2>&1 | head -1`], 20_000, baseEnv)
-        : found
-      const version = check.output.trim().split('\n').filter(Boolean).pop() ?? ''
+     const found = await spawnWithTimeout('sh', ['-c', `command -v ${binary}`], 20_000, baseEnv)
+      // 版本只取 stdout：stderr 里常有代理/实验性警告，混进来会把版本挤掉。
+      const check =
+        found.exitCode === 0
+          ? await spawnWithTimeout('sh', ['-c', `${binary} --version 2>/dev/null | head -1`], 20_000, baseEnv)
+          : found
+      const version = check.output.trim()
       if (found.exitCode !== 0) {
         const message = `runtime binary not found: ${binary} (install via daemon engine catalog; see deploy/ci/README.md)`
         results.push({ id: verifier.id, ok: false, exitCode: 2, durationMs: 0, output: message })
@@ -437,7 +439,7 @@ async function main() {
         console.error(`MISSING ${runtime}: ${binary}`)
         continue
       }
-      const version = await spawnWithTimeout('sh', ['-c', `${binary} --version 2>&1 | head -1`], 20_000, process.env)
+      const version = await spawnWithTimeout('sh', ['-c', `${binary} --version 2>/dev/null | head -1`], 20_000, process.env)
       console.log(`${runtime} (${binary}): ${version.output.trim() || 'unknown version'}`)
     }
     if (missing > 0) process.exitCode = 1
