@@ -117,7 +117,7 @@ Gitea 由客户自己部署，完整步骤按 [Gitea 官方文档](https://docs.
     sudo ./cleanup-server-images.sh          # 默认保留最近 3 个
     sudo KEEP_IMAGES=5 ./cleanup-server-images.sh
 
-它会跳过仍被容器（含已停止的）引用的镜像。没有离线包时按同样规则手工删：保留最近 3 个，并跳过 `docker ps -a` 里出现的镜像。
+它会跳过仍被容器（含已停止的）引用的镜像；没有离线包时照此手工删，`docker ps -a` 里出现的镜像不删。
 
 ## 7. 备份
 
