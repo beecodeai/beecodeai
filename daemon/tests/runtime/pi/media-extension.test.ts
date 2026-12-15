@@ -22,7 +22,6 @@ import {
   PI_MEDIA_MODEL_APIS,
   preparePiMediaExtension,
   renderPiMediaExtension,
-  supportsPiMediaInput,
 } from '../../../src/runtime/pi/media-extension'
 
 const PNG_1X1 = Buffer.from(
@@ -218,28 +217,25 @@ describe('pi media capability gate', () => {
   it('enables the tested MiMo combinations', () => {
     expect(PI_MEDIA_MIN_VERSION).toBe('1.5.1')
     expect(PI_MEDIA_MODEL_APIS).toEqual(['openai.chat', 'anthropic.messages'])
-    expect(supportsPiMediaInput(base)).toBe(true)
-    expect(supportsPiMediaInput({ ...base, modelApi: 'anthropic.messages' })).toBe(true)
+    expect(preparePiMediaExtension(base)).toBeDefined()
+    expect(preparePiMediaExtension({ ...base, modelApi: 'anthropic.messages' })).toBeDefined()
     expect(
-      supportsPiMediaInput({ ...base, originalBaseUrl: 'https://api.xiaomimimo.com/v1' }),
-    ).toBe(true)
+      preparePiMediaExtension({ ...base, originalBaseUrl: 'https://api.xiaomimimo.com/v1' }),
+    ).toBeDefined()
   })
 
   it('skips older pi, other protocols, models and endpoints', () => {
-    expect(supportsPiMediaInput({ ...base, version: '1.5.0' })).toBe(false)
-    expect(supportsPiMediaInput({ ...base, version: undefined })).toBe(false)
-    expect(supportsPiMediaInput({ ...base, modelApi: 'openai.responses' })).toBe(false)
-    expect(supportsPiMediaInput({ ...base, modelApi: undefined })).toBe(false)
-    expect(supportsPiMediaInput({ ...base, modelId: 'mimo-v2.5-pro' })).toBe(false)
-    expect(supportsPiMediaInput({ ...base, modelId: undefined })).toBe(false)
-    expect(supportsPiMediaInput({ ...base, originalBaseUrl: 'https://api.example.com/v1' })).toBe(
-      false,
-    )
-    expect(supportsPiMediaInput({ ...base, originalBaseUrl: undefined })).toBe(false)
-  })
-
-  it('prepares nothing when the gate is closed', () => {
+    expect(preparePiMediaExtension({ ...base, version: '1.5.0' })).toBeUndefined()
+    expect(preparePiMediaExtension({ ...base, version: undefined })).toBeUndefined()
     expect(preparePiMediaExtension({ ...base, modelApi: 'openai.responses' })).toBeUndefined()
+    expect(preparePiMediaExtension({ ...base, modelApi: undefined })).toBeUndefined()
+    expect(preparePiMediaExtension({ ...base, modelId: 'mimo-v2.5-pro' })).toBeUndefined()
+    expect(preparePiMediaExtension({ ...base, modelId: undefined })).toBeUndefined()
+    expect(
+      preparePiMediaExtension({ ...base, originalBaseUrl: 'https://api.example.com/v1' }),
+    ).toBeUndefined()
+    expect(preparePiMediaExtension({ ...base, originalBaseUrl: undefined })).toBeUndefined()
+
     expect(preparePiMediaExtension({ ...base, originalBaseUrl: null })).toBeUndefined()
   })
 })

@@ -17,7 +17,7 @@ import {
   supportsPiCodemode,
 } from './compatibility'
 import type { PiEvent } from './converter'
-import { preparePiMediaExtension } from './media-extension'
+import { isBailianOmniChat, preparePiMediaExtension } from './media-extension'
 import { PiRuntimeSession } from './PiRuntimeSession'
 import { PiRpcClient } from './rpc-client'
 
@@ -103,6 +103,11 @@ export async function createPiWorkerSession(
         material.baseUrl,
         config.contextWindow,
         config.modelApi,
+        isBailianOmniChat({
+          modelApi: config.modelApi,
+          modelId,
+          originalBaseUrl: config.originalBaseUrl,
+        }),
       )
       // 上下文压缩：pi 在 <agentDir>/settings.json 读 compaction.reserveTokens，
       // 触发点 = window - reserveTokens。只在窗口与阈值都明确时下发，否则交给 pi 默认。
@@ -218,6 +223,7 @@ function writePiModelsJson(
   baseUrl: string,
   contextWindow: number | undefined,
   modelApi: ResolvedWorkerConfig['modelApi'],
+  bailianOmni: boolean,
 ): void {
   const api = modelApi === 'anthropic.messages' ? 'anthropic-messages' : 'openai-completions'
   const config = {
@@ -230,6 +236,8 @@ function writePiModelsJson(
             id: modelId,
             name: modelId,
             reasoning: true,
+            // Pi 的 openai provider 会把系统提示发成 developer，百炼只接受 system。
+            ...(bailianOmni ? { compat: { supportsDeveloperRole: false } } : {}),
             input: ['text', 'image'],
             cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
             // 未声明窗口时不写该字段：Pi 对自定义模型用自身默认 128000，仍会按该窗口自动压缩。

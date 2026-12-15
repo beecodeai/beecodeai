@@ -301,6 +301,21 @@ describe('Pi Worker adapter', () => {
       await session.close()
     })
 
+    it('uses system prompts and loads the dedicated extension for Bailian Omni Chat', async () => {
+      usePiVersion('1.10.0')
+      const cfg = mimoConfig({
+        modelId: 'qwen3.8-omni-flash',
+        originalBaseUrl: 'https://workspace.cn-beijing.maas.aliyuncs.com/compatible-mode/v1',
+      })
+      const session = await createPiWorkerSession(cfg)
+      expect(extensionsOf()).toContain(
+        join(tempRoot, 'runtime', 'pi', 'media', 'pi-media-qwen.mjs'),
+      )
+      const models = JSON.parse(readFileSync(join(cfg.piAgentDir!, 'models.json'), 'utf8'))
+      expect(models.providers.openai.models[0].compat).toEqual({ supportsDeveloperRole: false })
+      await session.close()
+    })
+
     it('loads the media extension for the tested Anthropic protocol', async () => {
       usePiVersion('1.5.1')
       const session = await createPiWorkerSession(

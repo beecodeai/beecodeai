@@ -60,26 +60,24 @@ export interface PiMediaCapabilityInput {
   modelId: string | undefined | null
 }
 
-function mediaProvider(input: PiMediaCapabilityInput) {
-  if (!supportsPiMediaExtension(input.version)) return
-  const model = input.modelId?.toLowerCase()
-  if (
+export function isBailianOmniChat(input: Omit<PiMediaCapabilityInput, 'version'>) {
+  return (
     input.modelApi === 'openai.chat' &&
-    model === 'qwen3.8-omni-flash' &&
+    input.modelId?.toLowerCase() === 'qwen3.8-omni-flash' &&
     isBailianWorkspaceBaseURL(input.originalBaseUrl)
   )
-    return 'qwen'
+}
+
+function mediaProvider(input: PiMediaCapabilityInput) {
+  if (!supportsPiMediaExtension(input.version)) return
+  if (isBailianOmniChat(input)) return 'qwen'
   if (
     input.modelApi &&
     PI_MEDIA_MODEL_APIS.includes(input.modelApi) &&
-    model?.startsWith(PI_MEDIA_MODEL_PREFIX) &&
+    input.modelId?.toLowerCase().startsWith(PI_MEDIA_MODEL_PREFIX) &&
     isOfficialMimoBaseURL(input.originalBaseUrl)
   )
     return 'mimo'
-}
-
-export function supportsPiMediaInput(input: PiMediaCapabilityInput): boolean {
-  return mediaProvider(input) !== undefined
 }
 
 /** 扩展源码。上限写成占位符，由 renderPiMediaExtension 渲染。 */
