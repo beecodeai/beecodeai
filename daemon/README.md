@@ -35,9 +35,9 @@ Remove-Item Env:BEECODEAI_ENV,Env:BEECODEAI_DIR -ErrorAction SilentlyContinue
 $env:BEECODEAI_ENV="dev"; $env:BEECODEAI_DIR="$env:TEMP\beecodeai-dev"; bun run dev
 ```
 
-Daemon 监听端口不再固定：启动缺省由 OS 随机分配，实际端口写入本部署数据根的 `daemon.runtime.json`（不含 secret），CLI `daemon status` 缺省据此定位本部署。同一主机可并存多个部署：`daemon install --deployment <代号> [--port <n>]`（`--deployment` 必填）为每个部署派生独立的 systemd 服务/launchd plist、数据根和二进制；缺省不写端口，显式 `--port` 才固定。`daemon status [--port <n>]` 可显式指定端口。`HOST` 可覆盖绑定地址；`BEECODEAI_ENV` 标识当前部署并选择隔离的数据目录，`BEECODEAI_DIR` 是显式数据目录覆盖，**优先于**按部署代号派生的默认根：安卓宿主、验收启动器、生产 Worker 与 macOS launchd 都会注入它，开发调试也可用它指向临时目录。
+Daemon 监听端口不再固定：启动缺省由 OS 随机分配，实际端口写入本部署数据根的 `daemon.runtime.json`（不含 secret），CLI `daemon status` 缺省据此定位本部署。同一主机可并存多个部署：`daemon install --deployment <代号> [--port <n>]`（`--deployment` 必填）为每个部署派生独立的 systemd 服务/launchd plist、数据根和二进制；缺省不写端口，显式 `--port` 才固定。`daemon status [--port <n>]` 可显式指定端口。`HOST` 可覆盖绑定地址；`BEECODEAI_ENV` 标识当前部署并选择隔离的数据目录，`BEECODEAI_DIR` 是显式数据目录覆盖：设置后**优先于**按部署代号派生的默认根。安卓宿主、验收启动器与生产 Worker 会注入它；macOS launchd 只在安装器进程已有 DIR 时透传；开发调试也可用它指向临时目录。
 
-注意：只改 `HOME` 不能把接入器隔离到临时目录（解析优先取 DIR）；启动写入守卫也只拦开发构建，正式构建仍会写部署根，验证正式构建时必须显式指定隔离目录并核对最终解析出的路径。
+注意：继承或显式设置了 DIR 时，只改 `HOME` 不能把接入器隔离到临时目录；未设 DIR 时仍按 ENV 派生。启动写入守卫只拦开发构建，正式构建仍会写部署根，验证正式构建时要显式指定隔离目录并核对最终解析出的路径。
 
 Computer 身份和 Server 地址只在 Daemon 启动时从数据目录的 `daemon-config.json` 读取；修改后需要重新执行安装或重启 Daemon，不支持运行期热加载。
 
