@@ -84,7 +84,7 @@ Windows 的 Desktop 安装在 `%LOCALAPPDATA%\BeeCodeAI-Desktop-<代号>`，Daem
 - 注销：Daemon 结束；下次登录再启动。
 - Windows 不提供系统服务模式；安装与运行都在当前用户下。
 
-Windows 图形安装先运行 Setup，再在安装后的 Desktop 主界面粘贴同一个配置码。自动化安装直接执行：
+Windows 图形安装先解压下载的 setup ZIP、运行里面的安装程序，再在安装后的 Desktop 主界面粘贴同一个配置码。自动化安装解压后直接执行：
 
 ```powershell
 .\beecodeai-setup-windows-x64.exe --silent
