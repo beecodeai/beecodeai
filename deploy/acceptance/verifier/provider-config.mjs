@@ -86,6 +86,7 @@ const claudeFields = Object.freeze({
   }),
 })
 
+/** 验收会消费的键；凭证 env 里其他 Provider 的键不属于验收输入，直接忽略。 */
 const knownFields = new Set([
   ...Object.values(profileFields).flatMap(({ source }) => source),
   ...claudeFields.source,
@@ -103,7 +104,9 @@ function parseEnv(contents) {
     if (separator < 1) throw new Error('Invalid acceptance env line')
     const name = trimmed.slice(0, separator).trim()
     const value = trimmed.slice(separator + 1).trim()
-    if (!knownFields.has(name)) throw new Error(`Unknown acceptance env key: ${name}`)
+    // 凭证 env 是多用途的 KEY=VALUE，同一份凭证可能带其他 Provider 的键（如 bailian_*）：
+    // 只取验收用到的键，其余忽略；必需键的缺失由 buildProviderConfig 统一校验。
+    if (!knownFields.has(name)) continue
     if (Object.hasOwn(values, name)) throw new Error(`Duplicate acceptance env key: ${name}`)
     if (!value) throw new Error(`Acceptance env key is empty: ${name}`)
     values[name] = value
