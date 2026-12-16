@@ -16,14 +16,22 @@ vi.mock('@/utils/open-link', async (importOriginal) => ({
   openAttachment: vi.fn(),
   openLink: vi.fn(),
 }))
+const { mockHighlightCode } = vi.hoisted(() => ({
+  mockHighlightCode: vi.fn<(code: string, lang: string) => Promise<string | null>>(),
+}))
 vi.mock('@/lib/shiki', () => ({
   SHIKI_MAX_INPUT_LENGTH: 100 * 1024,
   getHighlighter: () => Promise.resolve(null),
-  highlightCode: () => Promise.resolve(null),
+  highlightCode: (code: string, lang: string) => mockHighlightCode(code, lang),
   guessLangFromPath: () => 'text',
   guessPreviewLang: (filename: string) => (filename.endsWith('.ts') ? 'typescript' : 'text'),
   resolveLang: (lang: string) => lang,
 }))
+
+beforeEach(() => {
+  mockHighlightCode.mockReset()
+  mockHighlightCode.mockResolvedValue(null)
+})
 const { mockCopy, mockCreateAccessUrl, mockRenderMermaid, resolveLinks } = vi.hoisted(() => ({
   mockCopy: vi.fn(),
   mockCreateAccessUrl: vi.fn(),
@@ -622,7 +630,7 @@ describe('TextAttachmentPreviewContent central actions', () => {
     expect(screen.queryByText('原文模式')).not.toBeInTheDocument()
   })
 
-  it('代码文件菜单提供自动换行，开启后原文模式跟随折行', async () => {
+  it('代码文件菜单提供自动换行，阅读与原文共用开关且始终可滚动', async () => {
     render(
       <TextAttachmentPreviewContent
         contentWidth="full"
@@ -636,48 +644,103 @@ describe('TextAttachmentPreviewContent central actions', () => {
       />,
     )
     await screen.findByText('hello')
+    const readingDefault = document.querySelector('[data-testid="highlighted-code"]')
+    expect(readingDefault?.className).toContain('overflow-auto')
+    expect(readingDefault?.className).toContain('whitespace-pre')
+
     fireEvent.click(screen.getByLabelText('更多操作'))
     const wrapItem = await screen.findByText('自动换行')
 
-    // 默认不折行：阅读态代码容器可横向滚动
-    expect(document.querySelector('pre')?.className).toContain('overflow-auto')
-
     fireEvent.click(wrapItem)
-    await waitFor(() =>
-      expect(document.querySelector('pre')?.className).toContain('whitespace-pre-wrap'),
-    )
+    await waitFor(() => {
+      const reading = document.querySelector('[data-testid="highlighted-code"]')
+      expect(reading?.className).toContain('whitespace-pre-wrap')
+      expect(reading?.className).toContain('overflow-auto')
+    })
 
-    // 切到原文模式也必须跟随开关，不能固定折行
+    // 切到原文模式也必须跟随开关，且保留滚动容器
     fireEvent.click(screen.getByText('原文模式'))
     await waitFor(() => {
       const raw = document.querySelector('[data-testid="raw-source"]')
       expect(raw?.className).toContain('whitespace-pre-wrap')
+      expect(raw?.className).toContain('overflow-auto')
+    })
+
+    // 再关掉开关：原文恢复不换行并可横向滚动
+    fireEvent.click(screen.getByLabelText('更多操作'))
+    fireEvent.click(await screen.findByText('自动换行'))
+    await waitFor(() => {
+      const raw = document.querySelector('[data-testid="raw-source"]')
+      expect(raw?.className).toContain('whitespace-pre')
+      expect(raw?.className).not.toContain('whitespace-pre-wrap')
+      expect(raw?.className).toContain('overflow-auto')
     })
   })
 
-  it('纯文本原文模式保持默认换行，且没有自动换行菜单项', async () => {
+  it('未识别扩展名的 .bean 文本附件同样有自动换行，默认不换行且原文可滚动', async () => {
     render(
       <TextAttachmentPreviewContent
         contentWidth="full"
         target={{
           kind: 'text',
-          filename: 'notes.log',
-          typeFilename: 'notes.log',
+          filename: 'config.bean',
+          typeFilename: 'config.bean',
           attachmentSrc: testAttachmentSrc,
         }}
         onClose={vi.fn()}
       />,
     )
     await screen.findByText('hello')
+    const reading = document.querySelector('[data-testid="highlighted-code"]')
+    expect(reading?.className).toContain('overflow-auto')
+    expect(reading?.className).toContain('whitespace-pre')
+    expect(reading?.className).not.toContain('whitespace-pre-wrap')
+
     fireEvent.click(screen.getByLabelText('更多操作'))
-    await screen.findByText('原文模式')
-    expect(screen.queryByText('自动换行')).not.toBeInTheDocument()
+    expect(await screen.findByText('自动换行')).toBeInTheDocument()
 
     fireEvent.click(screen.getByText('原文模式'))
     await waitFor(() => {
       const raw = document.querySelector('[data-testid="raw-source"]')
+      expect(raw?.className).toContain('overflow-auto')
+      expect(raw?.className).toContain('whitespace-pre')
+      expect(raw?.className).not.toContain('whitespace-pre-wrap')
+    })
+
+    fireEvent.click(screen.getByLabelText('更多操作'))
+    fireEvent.click(await screen.findByText('自动换行'))
+    await waitFor(() => {
+      const raw = document.querySelector('[data-testid="raw-source"]')
+      expect(raw?.className).toContain('overflow-auto')
       expect(raw?.className).toContain('whitespace-pre-wrap')
-      expect(raw?.className).not.toContain('overflow-auto whitespace-pre')
+    })
+  })
+
+  it('阅读态 HighlightedCode 高亮成功分支开启换行后仍保留 overflow-auto', async () => {
+    mockHighlightCode.mockResolvedValue('<pre class="shiki"><code>highlighted</code></pre>')
+    render(
+      <TextAttachmentPreviewContent
+        contentWidth="full"
+        target={{
+          kind: 'text',
+          filename: 'test.ts',
+          typeFilename: 'test.ts',
+          attachmentSrc: testAttachmentSrc,
+        }}
+        onClose={vi.fn()}
+      />,
+    )
+    await waitFor(() => expect(document.querySelector('.shiki')).not.toBeNull())
+    const reading = document.querySelector('[data-testid="highlighted-code"]')
+    expect(reading?.className).toContain('overflow-auto')
+    expect(reading?.className).toContain('[&>pre]:!whitespace-pre')
+
+    fireEvent.click(screen.getByLabelText('更多操作'))
+    fireEvent.click(await screen.findByText('自动换行'))
+    await waitFor(() => {
+      const wrapped = document.querySelector('[data-testid="highlighted-code"]')
+      expect(wrapped?.className).toContain('overflow-auto')
+      expect(wrapped?.className).toContain('[&>pre]:!whitespace-pre-wrap')
     })
   })
 
