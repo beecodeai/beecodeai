@@ -101,6 +101,7 @@ test('runtime configuration and ready marker use one network value set', () => {
         BEECODEAI_SERVER_DATABASE_POOL_MAX: '2',
         BEECODEAI_SERVER_ATTACHMENT_DIR: '/tmp/acceptance/attachments',
         BEECODEAI_SERVER_ARTIFACTS_DIR: '/tmp/acceptance/artifacts',
+        BEECODEAI_SERVER_ARTIFACTS_CACHE_DIR: '/tmp/acceptance/artifacts-cache',
         BEECODEAI_SERVER_BOOTSTRAP_CODE: 'accept01',
       },
       viteEnv: {
@@ -129,6 +130,7 @@ test('runtime configuration and ready marker use one network value set', () => {
       PORT: '20002',
       BEECODEAI_PORT: '20002',
       BEECODEAI_IDLE_TIMEOUT_MS: process.env.BEECODEAI_IDLE_TIMEOUT_MS ?? '300000',
+      BEECODEAI_DISK_WARNING_PERCENT: process.env.BEECODEAI_DISK_WARNING_PERCENT ?? '90',
     },
   })
   const databaseName = buildDatabaseName('acceptance')

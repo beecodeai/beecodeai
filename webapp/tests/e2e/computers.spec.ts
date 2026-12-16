@@ -28,7 +28,7 @@ test('Computer create, install guidance, rename, monitor page and delete stay on
 
   // Windows 的下载与配置码在自己的 tab，默认 macOS/Linux 不显示
   await page.getByRole('tab', { name: 'Windows' }).click()
-  await expect(page.getByRole('button', { name: '下载艺爪编程安装程序.exe' })).toBeVisible()
+  await expect(page.getByRole('button', { name: '下载艺爪编程安装程序.zip' })).toBeVisible()
   await expect(page.getByRole('button', { name: '复制配置码' })).toBeVisible()
   await page.getByRole('tab', { name: 'macOS / Linux' }).click()
 

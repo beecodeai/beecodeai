@@ -52,6 +52,11 @@ export function buildDaemonRuntimeConfiguration(network, layout, computerConfig)
       BEECODEAI_PORT: String(network.daemonPort),
       // 兜底：验收环境用 5 分钟 idle（共享环境人工操作间隔常 >2 分钟）；主修复是 verifier 的 runCase 在 finally 关闭 task。
       BEECODEAI_IDLE_TIMEOUT_MS: process.env.BEECODEAI_IDLE_TIMEOUT_MS ?? '300000',
+      // 验收环境的数据根落在宿主机的工作盘上，而那块盘还背着同机其它任务的构建产物与镜像，
+      // 常年贴着 85% 的告警线浮动：默认阈值下「运行正常」这条断言会随宿主机占用红，
+      // 和验收环境自己要验的链路无关（2026-12-16 夜间 webapp:acceptance-env 就是这么红的）。
+      // 这里只声明这个环境自己的灵敏度，block（95%）不动，仍然是产品信号。
+      BEECODEAI_DISK_WARNING_PERCENT: process.env.BEECODEAI_DISK_WARNING_PERCENT ?? '90',
     },
   }
 }

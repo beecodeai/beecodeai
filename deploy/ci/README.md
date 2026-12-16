@@ -106,6 +106,13 @@ APK 构建入口会跑 NewApi 门禁。qa 是 debug 包、不引入签名密钥�
 装完/升级后登录环境会重新采集（`createLoginEnvironmentFingerprint` 把 `.bashrc` 的 mtime 算进指纹）。
 现场核对：`node deploy/ci/run-runtime-verifiers.mjs --doctor` 打印登录 PATH 与每个引擎命中的绝对路径。
 
+## 环境依赖验证器的前置
+
+`verify-task-storage-ext4` 要一块真实的 ext4：夜间跑时在 `/tmp` 建 512 MiB 的 loopback 镜像、
+`mkfs.ext4 -m 0` 后挂到临时目录，容量场景只把这块镜像填到 block 阈值以下。所以 runner 账户
+需要免密 `sudo`（mount/umount）和 `e2fsprogs`。不要改回在共享的 `/` 上填盘：183 GiB 的根盘
+填到 95% 要占掉几十 GB，既会挤到同机其它任务，也会被并发释放的空间搅成假红。
+
 ## 排障
 
 - **作业日志**：Gitea 仓库 Actions 页面的 Run 里；失败时 workflow 最后一步会把各阶段日志头尾打出来。**Agent 没有浏览器**，用主机 `~/.netrc` 的凭据直接取：`curl -sn "http://<server>/api/v1/repos/<owner>/<repo>/actions/jobs/<jobId>/logs"`（`-n` 读 netrc；不要手拼 `-u`，凭据拼错就只剩 401，会被误判成"没有权限"）。

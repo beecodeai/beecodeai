@@ -91,9 +91,22 @@ export const NIGHTLY_PHASES = [
   {
     module: 'daemon',
     name: 'verify-task-storage-ext4',
-    // ext4 用 /tmp（CI 主机上 / 是 ext4）；任务根由脚本自己创建和清理。
-    command:
-      'dir=$(mktemp -d /tmp/beecodeai-ext4-verify-XXXXXX) && BEECODEAI_DIR="$dir" bun scripts/verify-task-storage-ext4.ts && rm -rf "$dir"',
+    // 容量场景会把这块盘填到 block 阈值以下，所以用一次性 loopback 镜像，不在共享的 / 上填：
+    // CI 主机上 / 是 ext4，但填到 95% 要占掉几十 GB，还会和同机其它任务抢空间（2026-12-16 夜间假红）。
+    // mkfs 用绝对路径：runner 是 systemd 服务，PATH 里没有 /usr/sbin，写裸命令会 127。
+    // -m 0 去掉默认 5% 保留块（只给 root）：验证器以普通用户填盘，否则填不到阈值就先撞 ENOSPC。
+    command: [
+      'img=$(mktemp /tmp/beecodeai-ext4-verify-XXXXXX.img)',
+      'dir=$(mktemp -d /tmp/beecodeai-ext4-verify-XXXXXX)',
+      'cleanup() { status=$?; if mountpoint -q "$dir"; then sudo umount "$dir" && rm -rf "$dir"; else rm -rf "$dir"; fi; rm -f "$img"; exit $status; }',
+      'trap cleanup EXIT',
+      'set -e',
+      'truncate -s 512M "$img"',
+      '/usr/sbin/mkfs.ext4 -q -F -m 0 "$img"',
+      'sudo mount -o loop "$img" "$dir"',
+      'sudo chown "$(id -u):$(id -g)" "$dir"',
+      'BEECODEAI_DIR="$dir" bun scripts/verify-task-storage-ext4.ts',
+    ].join('\n'),
     cwd: 'daemon',
   },
   {

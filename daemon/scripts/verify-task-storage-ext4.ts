@@ -69,11 +69,24 @@ async function main(): Promise<void> {
     assert(existsSync(join(destination, 'payload.bin')), 'ext4 cache hydrate failed')
     await rm(destination, { recursive: true, force: true })
 
+    // 容量场景要把这块盘填到 block 阈值以下，所以 BEECODEAI_DIR 必须是一块隔离的盘
+    // （CI 用一次性 loopback 镜像，见 deploy/test-metrics-nightly.mjs）：共享盘上填到 95%
+    // 会占掉几十 GB 并和别的进程抢空间，填盘结果也就不确定了。
+    const payloadBytes = 4 * 1024 * 1024
     const capacity = await getDiskCapacityService().read()
     const reserveBytes = capacity.totalBytes * ((100 - capacity.blockPercent) / 100)
-    const fillerBytes = Math.floor(capacity.availableBytes - reserveBytes - 2 * 1024 * 1024)
-    assert(fillerBytes > 0, 'ext4 verifier mount is too full before capacity scenario')
+    assert(
+      capacity.availableBytes - payloadBytes > reserveBytes,
+      'ext4 verifier mount is too full before capacity scenario',
+    )
+    const fillerBytes = Math.ceil(capacity.availableBytes - reserveBytes + 1024 * 1024)
     execFileSync('/usr/bin/fallocate', ['-l', String(fillerBytes), filler])
+    const filled = await getDiskCapacityService().read()
+    const filledReserve = filled.totalBytes * ((100 - filled.blockPercent) / 100)
+    assert(
+      filled.availableBytes - payloadBytes < filledReserve,
+      'capacity filler did not push the mount below the block threshold',
+    )
 
     try {
       await hydrateWorkdirCache(workdir, prepared)

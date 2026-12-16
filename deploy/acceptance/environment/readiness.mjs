@@ -1,3 +1,4 @@
+import { request as httpRequest } from 'node:http'
 import { WebSocket } from 'ws'
 
 const readinessTimeoutMs = 30_000
@@ -108,23 +109,54 @@ export function assertServerHealth(value) {
 }
 
 export async function postRpc(baseUrl, method, params, token) {
-  const response = await fetch(`${baseUrl}/api/${method}`, {
-    method: 'POST',
-    headers: {
-      'content-type': 'application/json',
-      ...(token ? { authorization: `Bearer ${token}` } : {}),
-    },
-    body: JSON.stringify(params),
-  })
+  // 不复用连接：VM 验收在 A/B/C/D 之间隔着几十秒的 ssh 操作，fetch 的 keep-alive 连接池会拿到
+  // 服务端已经关掉的空闲 socket，报 UND_ERR_SOCKET（2026-12-16 夜间实测）。验收脚本要的是可重复，
+  // 不是省一次 TCP 握手，所以每条 RPC 都新建连接。
+  const payload = Buffer.from(JSON.stringify(params))
+  const url = new URL(`${baseUrl}/api/${method}`)
+  let status
+  let text
+  try {
+    const response = await new Promise((resolve, reject) => {
+      const request = httpRequest(
+        url,
+        {
+          method: 'POST',
+          agent: false,
+          headers: {
+            'content-type': 'application/json',
+            'content-length': payload.length,
+            ...(token ? { authorization: `Bearer ${token}` } : {}),
+          },
+        },
+        (incoming) => {
+          const chunks = []
+          incoming.on('data', (chunk) => chunks.push(chunk))
+          incoming.on('end', () => {
+            resolve({ status: incoming.statusCode ?? 0, text: Buffer.concat(chunks).toString('utf8') })
+          })
+          incoming.on('error', reject)
+        },
+      )
+      request.on('error', reject)
+      request.end(payload)
+    })
+    status = response.status
+    text = response.text
+  } catch (error) {
+    // 带上底层原因（ECONNREFUSED / ECONNRESET）：否则夜间红只看到一句话，没法判断是服务没起来还是连接抖动。
+    const detail = (error && (error.code || error.message)) || 'unknown cause'
+    throw new Error(`${method} request failed: ${detail}`)
+  }
   let body
   try {
-    body = await response.json()
+    body = JSON.parse(text)
   } catch {
-    throw new Error(`${method} returned a non-JSON response (${response.status})`)
+    throw new Error(`${method} returned a non-JSON response (${status})`)
   }
-  if (!response.ok) {
+  if (status < 200 || status >= 300) {
     const code = typeof body?.code === 'string' ? ` ${body.code}` : ''
-    throw new Error(`${method} failed with ${response.status}${code}`)
+    throw new Error(`${method} failed with ${status}${code}`)
   }
   return body
 }
