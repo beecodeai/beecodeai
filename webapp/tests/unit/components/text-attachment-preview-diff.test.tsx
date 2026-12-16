@@ -75,13 +75,23 @@ describe('TextAttachmentPreviewContent diff 阅读态', () => {
     expect(mockHighlightCode).toHaveBeenCalled()
   })
 
-  it('超过上限的 diff 退回纯文本，不渲染阅读/原文切换', async () => {
+  it('超过上限的 diff 退回纯文本，不渲染阅读/原文切换，开启换行仍保留滚动容器', async () => {
     const content = `--- a/x\n+++ b/x\n@@ -1,1 +1,1 @@\n+ ${'x'.repeat(200)}\n`
     const { container } = renderDiff(content)
     await waitFor(() => expect(screen.getByText('内容较大，已按纯文本显示')).not.toBeNull())
     expect(container.querySelector('.diff-review')).toBeNull()
+    const pre = container.querySelector('pre')
+    expect(pre?.className).toContain('overflow-auto')
+    expect(pre?.className).toContain('whitespace-pre')
+
     fireEvent.click(screen.getByLabelText('更多操作'))
     expect(screen.queryByText('阅读模式')).toBeNull()
+    fireEvent.click(await screen.findByText('自动换行'))
+    await waitFor(() => {
+      const wrapped = container.querySelector('pre')
+      expect(wrapped?.className).toContain('whitespace-pre-wrap')
+      expect(wrapped?.className).toContain('overflow-auto')
+    })
     expect(mockHighlightCode).not.toHaveBeenCalled()
   })
 
