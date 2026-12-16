@@ -208,25 +208,35 @@ export const CHECKUP_FIRST_DELAY_MS = 60_000
 export const CHECKUP_INTERVAL_MS = 24 * 60 * 60 * 1000
 const CHECKUP_TIMEOUT_MS = 10_000
 
-/** 站点每日 checkup：启动后一次 + 每 24h 一次，失败只记日志、不重试、不阻塞启动。 */
+/** 站点每日 checkup：启动后一次 + 每 24h 一次，网络或云端故障重试一次，不阻塞启动。 */
 export class CheckupService {
   private delayTimer: ReturnType<typeof setTimeout> | null = null
   private intervalTimer: ReturnType<typeof setInterval> | null = null
-  private running = false
+  private running: Promise<void> | null = null
 
   constructor(private readonly options: CheckupServiceOptions) {}
 
   start(): void {
     if (this.delayTimer !== null || this.intervalTimer !== null) return
     const firstDelayMs = this.options.firstDelayMs ?? CHECKUP_FIRST_DELAY_MS
-    const intervalMs = this.options.intervalMs ?? CHECKUP_INTERVAL_MS
-    this.delayTimer = setTimeout(() => {
-      this.delayTimer = null
-      void this.reportOnce()
-      this.intervalTimer = setInterval(() => void this.reportOnce(), intervalMs)
-      this.intervalTimer.unref?.()
-    }, firstDelayMs)
+    this.delayTimer = setTimeout(() => void this.ensureFirstReport(), firstDelayMs)
     this.delayTimer.unref?.()
+  }
+
+  /** 下载只能提前首轮，之后只等正在进行的上报，不因反复下载而额外采集。 */
+  async ensureFirstReport(): Promise<void> {
+    if (this.delayTimer === null) {
+      await this.running
+      return
+    }
+    clearTimeout(this.delayTimer)
+    this.delayTimer = null
+    this.intervalTimer = setInterval(
+      () => void this.reportOnce(),
+      this.options.intervalMs ?? CHECKUP_INTERVAL_MS,
+    )
+    this.intervalTimer.unref?.()
+    await this.reportOnce()
   }
 
   stop(): void {
@@ -236,31 +246,57 @@ export class CheckupService {
     this.intervalTimer = null
   }
 
-  /** 单飞：上一次未完成不重入；DB 不可用/任一查询失败时整次放弃。 */
-  async reportOnce(): Promise<void> {
-    if (this.running) return
-    this.running = true
+  reportOnce(): Promise<void> {
+    this.running ??= this.report().finally(() => {
+      this.running = null
+    })
+    return this.running
+  }
+
+  private async enabled(): Promise<boolean> {
+    if (!this.options.isUsageStatsEnabled) return true
     try {
-      if (this.options.isUsageStatsEnabled) {
-        try {
-          if (!(await this.options.isUsageStatsEnabled())) return
-        } catch (error) {
-          // 开关状态读取失败按关闭处理：宁可少发一次，也不在用户明确关掉后继续发。
-          console.info(
-            '[checkup] 读取运行统计开关失败，本次跳过',
-            error instanceof Error ? error.message : 'unknown',
-          )
-          return
-        }
-      }
-      const payload = await collectCheckup(this.options)
-      const fetcher = this.options.fetcher ?? fetch
-      const response = await fetcher(`${this.options.origin}/api/server/checkup`, {
+      return await this.options.isUsageStatsEnabled()
+    } catch (error) {
+      console.info(
+        '[checkup] 读取运行统计开关失败，本次跳过',
+        error instanceof Error ? error.message : 'unknown',
+      )
+      return false
+    }
+  }
+
+  private async send(body: string): Promise<Response | null> {
+    const fetcher = this.options.fetcher ?? fetch
+    const post = () =>
+      fetcher(`${this.options.origin}/api/server/checkup`, {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify(payload),
+        body,
         signal: AbortSignal.timeout(this.options.timeoutMs ?? CHECKUP_TIMEOUT_MS),
       })
+    try {
+      const response = await post()
+      if (response.status !== 408 && response.status < 500) return response
+      console.info(`[checkup] HTTP ${response.status}，1 秒后重试`)
+      void response.body?.cancel().catch(() => undefined)
+    } catch (error) {
+      console.info(
+        '[checkup] 请求失败，1 秒后重试',
+        error instanceof Error ? error.message : 'unknown',
+      )
+    }
+    await new Promise((resolve) => setTimeout(resolve, 1000))
+    if (!(await this.enabled())) return null
+    return post()
+  }
+
+  private async report(): Promise<void> {
+    try {
+      if (!(await this.enabled())) return
+      const payload = await collectCheckup(this.options)
+      const response = await this.send(JSON.stringify(payload))
+      if (!response) return
       if (!response.ok) {
         // 非 2xx 视为本次没有配置；读掉 body 释放连接。中断（ECONNRESET / terminated / 超时 abort）不影响本次跳过，也没有诊断价值。
         await response.text().catch(() => undefined)
@@ -291,8 +327,6 @@ export class CheckupService {
         '[checkup] 检查配置更新失败，本次跳过',
         error instanceof Error ? error.message : 'unknown',
       )
-    } finally {
-      this.running = false
     }
   }
 }

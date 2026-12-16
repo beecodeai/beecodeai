@@ -110,6 +110,29 @@ describe('/dl 远端回落', () => {
     expect(hits).toBe(1)
   })
 
+  it('只有缺地址的实际下载才等待首次上报，随后在原请求中取文件', async () => {
+    const base = process.env.BEECODEAI_SERVER_ARTIFACTS_BASE_URL
+    vi.stubEnv('BEECODEAI_SERVER_ARTIFACTS_BASE_URL', '')
+    const manifest: { artifactsBaseUrl: string | null } = { artifactsBaseUrl: null }
+    const ensureFirstReport = vi.fn(async () => {
+      manifest.artifactsBaseUrl = base ?? null
+    })
+    const server = buildApp({
+      deps: depsWithManifest(manifest),
+      router: createRouter(),
+      artifactsRoot: root,
+      ensureFirstReport,
+    })
+    const path = `/dl/${BUILD_ID}/${FILE}`
+    await server.request(path, { method: 'HEAD' })
+    expect(ensureFirstReport).not.toHaveBeenCalled()
+    expect(Buffer.from(await (await server.request(path)).arrayBuffer())).toEqual(BODY)
+    manifest.artifactsBaseUrl = null
+    expect((await server.request(path)).status).toBe(200)
+    expect(ensureFirstReport).toHaveBeenCalledTimes(1)
+    expect(hits).toBe(1)
+  })
+
   it('没有云端基址时 503 且不请求远端', async () => {
     vi.stubEnv('BEECODEAI_SERVER_ARTIFACTS_BASE_URL', '')
     const response = await app(depsWithManifest(null)).request(`/dl/${BUILD_ID}/${FILE}`)

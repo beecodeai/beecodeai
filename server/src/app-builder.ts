@@ -77,6 +77,7 @@ export interface AppDeps {
   buildId?: string
   webRoot?: string
   artifactsRoot?: string
+  ensureFirstReport?: () => Promise<void>
   deployment?: string | null
   serverId?: string | null
   /**
@@ -141,6 +142,7 @@ export function buildApp({
   buildId,
   webRoot,
   artifactsRoot,
+  ensureFirstReport,
   deployment = readServerDeployment(),
   serverId = null,
   health = STATIC_READY_HEALTH,
@@ -601,6 +603,13 @@ export function buildApp({
   })
   if (artifactsRoot) {
     const cacheRoot = resolveArtifactsCacheDir()
+    const downloadBaseUrl = async () => {
+      if (!cacheRoot) throw new ArtifactsCacheUnavailableError()
+      const baseUrl = await resolveArtifactsBaseUrl(deps.db.orm)
+      if (baseUrl || !ensureFirstReport) return baseUrl
+      await ensureFirstReport()
+      return resolveArtifactsBaseUrl(deps.db.orm)
+    }
     const currentBuildId = () => listDaemonBuildIds(artifactsRoot!)[0] ?? null
     /** 盘上对象名是 storedFile：镜像目录和缓存目录同一套命名。 */
     const localArtifactPath = (buildId: string, storedFile: string): string | null => {
@@ -704,7 +713,7 @@ export function buildApp({
           const localStored = localArtifactPath(buildId, entry.storedFile)
           const baseUrl =
             localStored === null && localArtifactPath(buildId, entry.file) === null
-              ? await resolveArtifactsBaseUrl(deps.db.orm)
+              ? await downloadBaseUrl()
               : null
           filePath = await ensureArtifactOriginal({
             artifactsRoot,
@@ -727,7 +736,7 @@ export function buildApp({
               storedFile: entry.storedFile,
               storedSha256: entry.storedSha256,
               storedSize: entry.storedSize,
-              baseUrl: await resolveArtifactsBaseUrl(deps.db.orm),
+              baseUrl: await downloadBaseUrl(),
             })
           }
         }
