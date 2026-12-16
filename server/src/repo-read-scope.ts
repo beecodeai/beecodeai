@@ -89,6 +89,7 @@ export const REPO_READ_SCOPE = {
   'computer/upgradeDaemon': { kind: 'none' },
   'credential/create': { kind: 'none' },
   'credential/createTemporary': { kind: 'none' },
+  'credential/createTemporaryFromModelProvider': { kind: 'none' },
   'credential/delete': { kind: 'none' },
   'credential/get': { kind: 'none' },
   'credential/list': { kind: 'none' },

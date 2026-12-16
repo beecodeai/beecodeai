@@ -4,6 +4,10 @@ import { toast } from 'sonner'
 import type { PickerGroup, PickerItem } from '@/components/picker-modal.js'
 import { PickerModal } from '@/components/picker-modal.js'
 import { useCredentialCandidates } from '@/components/tasks/use-credential-candidates.js'
+import {
+  parseModelProviderPickerId,
+  useModelProviderCandidates,
+} from '@/components/tasks/use-model-provider-candidates.js'
 import { FormCard } from '@/components/ui'
 import { errorText } from '@/lib/sdk'
 import type {
@@ -53,6 +57,7 @@ export function TaskCredentialCard({
   const [authorizing, setAuthorizing] = useState(false)
   const editable = canEdit && !closed
   const candidates = useCredentialCandidates(teamId, canAdd)
+  const modelProviderGroup = useModelProviderCandidates(canAdd && !closed)
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: reloadKey 是刷新触发器
   useEffect(() => {
@@ -89,18 +94,17 @@ export function TaskCredentialCard({
 
   // 已有凭证不隐藏：整组照常列出，已授权的置灰标「已添加」。
   const authorizedIds = useMemo(() => new Set(items.map((item) => item.id)), [items])
-  const pickerGroups = useMemo<PickerGroup[]>(
-    () =>
-      candidates.groups.map((group) => ({
-        ...group,
-        items: group.items.map((item) =>
-          authorizedIds.has(Number(item.id))
-            ? { ...item, disabled: true, disabledDescription: '已添加' }
-            : item,
-        ),
-      })),
-    [candidates.groups, authorizedIds],
-  )
+  const pickerGroups = useMemo<PickerGroup[]>(() => {
+    const groups = candidates.groups.map((group) => ({
+      ...group,
+      items: group.items.map((item) =>
+        authorizedIds.has(Number(item.id))
+          ? { ...item, disabled: true, disabledDescription: '已添加' }
+          : item,
+      ),
+    }))
+    return modelProviderGroup ? [...groups, modelProviderGroup] : groups
+  }, [candidates.groups, authorizedIds, modelProviderGroup])
 
   const handleRevoke = async (item: TaskCredentialSummary) => {
     const client = getClient()
@@ -133,8 +137,29 @@ export function TaskCredentialCard({
   }
 
   const handleAuthorize = async (item: PickerItem) => {
+    if (authorizing) return
     const client = getClient()
-    if (!client || typeof item.id !== 'number' || authorizing) return
+    if (!client) return
+    const modelProviderId = parseModelProviderPickerId(item.id)
+    if (modelProviderId !== null) {
+      setAuthorizing(true)
+      setPickerOpen(false)
+      try {
+        await useCredentialStore.getState().createTemporaryCredentialFromModelProvider({
+          taskId,
+          modelProviderId,
+        })
+        toast.success('已添加')
+        reload()
+      } catch (error) {
+        toast.error(errorText(error))
+        reload()
+      } finally {
+        setAuthorizing(false)
+      }
+      return
+    }
+    if (typeof item.id !== 'number') return
     setAuthorizing(true)
     // 选中即关闭：慢请求时用户也能立刻看到结果去向；成功/失败由 toast 反馈。
     setPickerOpen(false)

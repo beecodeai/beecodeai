@@ -47,6 +47,10 @@ interface CredentialActions {
     content: string
     contentEncoding: 'utf8' | 'base64'
   }) => Promise<TemporaryCredentialResult>
+  createTemporaryCredentialFromModelProvider: (params: {
+    taskId: number
+    modelProviderId: number
+  }) => Promise<TemporaryCredentialResult>
 
   /** 换账号/登出时由 app-data 调用：清数据与在途请求。 */
   reset: () => void
@@ -206,6 +210,18 @@ export const useCredentialStore = create<CredentialStore>()((set, get) => {
       if (!client) throw new Error('未连接服务器')
       const result = await client.credential.createTemporary(params)
       // 返回值不足以合成完整 summary；先让在途全局读失效，再强制刷新（避免返回更早的在途结果）。
+      invalidateGlobalReads()
+      void get()
+        .fetchCredentials({ force: true })
+        .catch(() => undefined)
+      return result
+    },
+
+    createTemporaryCredentialFromModelProvider: async (params) => {
+      const client = syncClient()
+      if (!client) throw new Error('未连接服务器')
+      const result = await client.credential.createTemporaryFromModelProvider(params)
+      // 与文件临时凭证同一套失效规则：先丢弃在途读，再强制刷新完整 summary。
       invalidateGlobalReads()
       void get()
         .fetchCredentials({ force: true })

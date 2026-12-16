@@ -111,6 +111,33 @@ async function ordinaryAgent(orm: ReturnType<typeof db>, id: number) {
   return row?.agent
 }
 
+/**
+ * 普通 Agent 不能借创建/修改智能体切换模型配置：
+ * 运行时会把所选模型配置的 Key 下发到引擎环境，等于绕过模型配置的读取限制。
+ * 创建时只能沿用自己当前的模型配置；特权执行者与用户不受限。
+ */
+async function assertOrdinaryAgentMayUseModelSelection(
+  ctx: Parameters<RpcHandler>[0],
+  actor: Awaited<ReturnType<typeof requireResourceActor>>,
+  selection: ModelSelection,
+): Promise<void> {
+  if (!ctx.agentPrincipal || actor.privileged === true) return
+  const own = await ordinaryAgent(db(ctx), ctx.agentPrincipal.agentId)
+  if (!own)
+    throw new RpcError('ObjectNotFound', '对象不存在', {
+      objectType: 'agent',
+      objectId: String(ctx.agentPrincipal.agentId),
+    })
+  const providerId = (value: number | null | undefined) =>
+    value === null || value === undefined ? null : Number(value)
+  const same =
+    providerId(own.providerId) === providerId(selection.providerId) &&
+    own.builtinModel === selection.builtinModel &&
+    (own.modelId ?? null) === (selection.modelId ?? null) &&
+    (own.modelApi ?? null) === (selection.modelApi ?? null)
+  if (!same) throw new RpcError('PermissionDenied', '普通智能体创建智能体时只能使用自己的模型配置')
+}
+
 /** agent/* 响应的显式投影：只暴露客户端契约字段，不随 DB 加列漂移。 */
 function agentResponse(row: typeof agents.$inferSelect) {
   return {
@@ -154,19 +181,20 @@ async function createAgent(ctx: Parameters<RpcHandler>[0], raw: unknown) {
   const orm = db(ctx)
   const time = now()
   const actor = await requireResourceActor(ctx)
+  const selection: ModelSelection = {
+    providerId: p.providerId ?? null,
+    builtinModel: p.providerId ? '' : (p.builtinModel ?? ''),
+    modelId: p.providerId ? (p.modelId ?? null) : null,
+    modelApi: p.providerId ? (p.modelApi ?? null) : null,
+    reasoningEffort: p.reasoningEffort ?? null,
+  }
+  await assertOrdinaryAgentMayUseModelSelection(ctx, actor, selection)
   const auditActor = await requireAuditActor(ctx)
   try {
     return await orm.transaction(async (tx) => {
       // 目标 Computer 必须存在且未软删，且为 owner/超管（软删=删除 -> 404）
       const computer = await assertComputerControl(tx, actor, p.computerId)
       const computerOwnerUserId = Number(computer.ownerUserId)
-      const selection: ModelSelection = {
-        providerId: p.providerId ?? null,
-        builtinModel: p.providerId ? '' : (p.builtinModel ?? ''),
-        modelId: p.providerId ? (p.modelId ?? null) : null,
-        modelApi: p.providerId ? (p.modelApi ?? null) : null,
-        reasoningEffort: p.reasoningEffort ?? null,
-      }
       await validateModelSelection(tx, selection, computerOwnerUserId, p.runtimeType)
       const [created] = await tx
         .insert(agents)
@@ -337,7 +365,18 @@ const agentUpdate: RpcHandler = async (ctx, raw) => {
   const orm = db(ctx)
   const current = await ordinaryAgent(orm, p.id)
   if (!current) objectNotFound('agent', p.id)
-  await assertAgentControl(orm, await requireResourceActor(ctx), p.id)
+  const actor = await requireResourceActor(ctx)
+  await assertAgentControl(orm, actor, p.id)
+  if (
+    ctx.agentPrincipal &&
+    actor.privileged !== true &&
+    (p.providerId !== undefined ||
+      p.builtinModel !== undefined ||
+      p.modelId !== undefined ||
+      p.modelApi !== undefined ||
+      p.reasoningEffort !== undefined)
+  )
+    throw new RpcError('PermissionDenied', '普通智能体不能修改智能体的模型配置')
   const auditActor = await requireAuditActor(ctx)
   assertToolsModeRuntime(current.runtimeType, p.toolsMode)
   let modelSelection: ModelSelection | undefined
