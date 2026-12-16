@@ -1,6 +1,7 @@
 import { and, asc, eq, isNull } from 'drizzle-orm'
 import { z } from 'zod'
 import { softDeleteAgents } from './agent-deletion.js'
+import { assertOrdinaryAgentMayUseModelSelection } from './agent-model-guard.js'
 import { type AuditFields, type AuditScalar, recordAudit, requireAuditActor } from './audit.js'
 import {
   assertComputer,
@@ -111,33 +112,6 @@ async function ordinaryAgent(orm: ReturnType<typeof db>, id: number) {
   return row?.agent
 }
 
-/**
- * 普通 Agent 不能借创建/修改智能体切换模型配置：
- * 运行时会把所选模型配置的 Key 下发到引擎环境，等于绕过模型配置的读取限制。
- * 创建时只能沿用自己当前的模型配置；特权执行者与用户不受限。
- */
-async function assertOrdinaryAgentMayUseModelSelection(
-  ctx: Parameters<RpcHandler>[0],
-  actor: Awaited<ReturnType<typeof requireResourceActor>>,
-  selection: ModelSelection,
-): Promise<void> {
-  if (!ctx.agentPrincipal || actor.privileged === true) return
-  const own = await ordinaryAgent(db(ctx), ctx.agentPrincipal.agentId)
-  if (!own)
-    throw new RpcError('ObjectNotFound', '对象不存在', {
-      objectType: 'agent',
-      objectId: String(ctx.agentPrincipal.agentId),
-    })
-  const providerId = (value: number | null | undefined) =>
-    value === null || value === undefined ? null : Number(value)
-  const same =
-    providerId(own.providerId) === providerId(selection.providerId) &&
-    own.builtinModel === selection.builtinModel &&
-    (own.modelId ?? null) === (selection.modelId ?? null) &&
-    (own.modelApi ?? null) === (selection.modelApi ?? null)
-  if (!same) throw new RpcError('PermissionDenied', '普通智能体创建智能体时只能使用自己的模型配置')
-}
-
 /** agent/* 响应的显式投影：只暴露客户端契约字段，不随 DB 加列漂移。 */
 function agentResponse(row: typeof agents.$inferSelect) {
   return {
@@ -188,7 +162,10 @@ async function createAgent(ctx: Parameters<RpcHandler>[0], raw: unknown) {
     modelApi: p.providerId ? (p.modelApi ?? null) : null,
     reasoningEffort: p.reasoningEffort ?? null,
   }
-  await assertOrdinaryAgentMayUseModelSelection(ctx, actor, selection)
+  const ownAgent = ctx.agentPrincipal
+    ? await ordinaryAgent(orm, ctx.agentPrincipal.agentId)
+    : undefined
+  assertOrdinaryAgentMayUseModelSelection(ctx, actor, selection, ownAgent)
   const auditActor = await requireAuditActor(ctx)
   try {
     return await orm.transaction(async (tx) => {
