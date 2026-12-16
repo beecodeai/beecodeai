@@ -9,6 +9,10 @@
 #   --restore-drill  每周演练：整仓下载 + restic restore latest + 抽查
 set -Eeuo pipefail
 
+# systemd 系统服务不设 HOME，restic 找不到缓存目录会每次告警、prune 退化成无缓存；
+# 以 root 运行，补回默认 HOME（缓存落在 /root/.cache/restic）。
+export HOME="${HOME:-/root}"
+
 CONFIG_FILE=/etc/beecodeai/backup/backup.env
 INIT=0
 MODE=backup
