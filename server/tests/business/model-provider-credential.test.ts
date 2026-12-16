@@ -111,7 +111,7 @@ async function createProvider(name = '智谱 GLM') {
 
 describe('model provider temporary credential', () => {
   it('creates a task temporary credential snapshot from a model provider', async () => {
-    const providerId = await createProvider()
+    const providerId = await createProvider('智谱 GLM (anthropic)')
     const created = await rpc(
       'credential/createTemporaryFromModelProvider',
       { taskId: 1, modelProviderId: providerId },
@@ -119,7 +119,7 @@ describe('model provider temporary credential', () => {
     )
     expect(created.response.status).toBe(200)
     const credentialId = Number(created.body.credentialId)
-    expect(created.body.name).toBe('模型配置 · 智谱 GLM')
+    expect(created.body.name).toBe('模型配置 · 智谱 GLM (anthropic)')
     const row = await target.one<{ taskId: number; ownerUserId: number | null; name: string }>(
       'SELECT "taskId","ownerUserId","name" FROM "credentials" WHERE "id"=$1',
       [credentialId],
@@ -143,7 +143,7 @@ describe('model provider temporary credential', () => {
     const config = JSON.parse(configFile!.content) as Record<string, any>
     expect(config).toMatchObject({
       providerId,
-      name: '智谱 GLM',
+      name: '智谱 GLM (anthropic)',
       models: ['m1', 'm2'],
     })
     expect(config.modelApis).toEqual(['anthropic.messages', 'openai.chat', 'openai.responses'])

@@ -282,8 +282,11 @@ export const credentialCreateTemporaryFromModelProvider: RpcHandler = async (ctx
     envKeys.push('OPENAI_API_KEY', 'OPENAI_BASE_URL')
   }
   if (envLines.length === 0) throw new RpcError('InvalidParams', '该模型配置没有可用地址')
-  const providerName = normalizeDisplayName(provider.name)
-  const displayName = [...('模型配置 · ' + providerName)].slice(0, 255).join('')
+  // 展示名保留模型配置的原始名称（含括号等标点）；只去掉控制字符，避免行内引用被换行打断。
+  const providerName = String(provider.name)
+    .replace(/[\p{Cc}\p{Zl}\p{Zp}]/gu, '')
+    .trim()
+  const displayName = [...('模型配置 · ' + (providerName || '模型配置'))].slice(0, 255).join('')
   const config = {
     providerId: Number(provider.id),
     name: String(provider.name),
