@@ -94,7 +94,7 @@
 | webapp | `rimraf` → 6.1.4 | @capacitor/cli 的 `^6.0.1` 允许；6.1.4 自带 glob 14 / minimatch 11，一并修掉 cli 链 |
 | webapp | `katex` → 0.18.11（mermaid、rehype-katex、micromark-extension-math） | 三者声明 `^0.16`，不含修复版；统一到一份 |
 | webapp | `zod` → 4.6.7（document-schema.js） | 上游精确锁 4.4.3，修复从 4.6.6 起 |
-| server/daemon | `vite` → 8.3.6 | vitest 的传递依赖；项目没有直接依赖 |
+| server/daemon | `vite` → 8.4.4 | vitest 的传递依赖；项目没有直接依赖 |
 | server/daemon | `source-map-js` → 1.2.2 | vite→postcss |
 | server/daemon | `esbuild` → 0.25.12（@esbuild-kit/core-utils） | drizzle-kit 的旧 loader 锁 `~0.18.20` |
 | daemon | `@modelcontextprotocol/sdk` → 1.32.2、`@hono/node-server` → 2.1.6 | 三个 agent SDK 的声明范围允许；不升 SDK 大版本（有精确版本补丁） |
