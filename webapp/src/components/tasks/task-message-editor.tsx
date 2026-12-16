@@ -17,7 +17,16 @@
  * - use-large-file-uploads：>10 MiB 大文件队列与抽屉
  * - task-message-editor-attachment-strip / task-message-editor-action-bar：附件条与工具行
  */
-import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState } from 'react'
+import { KeyRound, X } from 'lucide-react'
+import {
+  forwardRef,
+  useCallback,
+  useEffect,
+  useImperativeHandle,
+  useMemo,
+  useRef,
+  useState,
+} from 'react'
 import { MentionEditor, type MentionEditorRef } from '@/components/mention-editor.js'
 import { type PickerItem, PickerModal } from '@/components/picker-modal.js'
 import { RepoPicker } from '@/components/repo-picker.js'
@@ -37,9 +46,14 @@ import { useTaskMessageEditorFileIntake } from '@/components/tasks/use-task-mess
 import type { RepoListResponse } from '@/lib/schemas/repos-api.js'
 import { cn } from '@/lib/utils'
 import { getClient } from '@/services/agent-client.js'
+import { isStagedModelProviderAttachment } from '@/services/task-draft-store.js'
 import { isTouchPrimary } from '@/utils/platform'
 import type { TaskMessageEditorProps, TaskMessageEditorRef } from './task-message-editor-types.js'
 import { useCredentialCandidates } from './use-credential-candidates.js'
+import {
+  parseModelProviderPickerId,
+  useModelProviderCandidates,
+} from './use-model-provider-candidates.js'
 
 export type {
   TaskMessageEditorProps,
@@ -129,9 +143,19 @@ export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEdi
     // 候选 = 本人个人凭证 + 所有可见团队凭证（未冻结、未删除）；teamId 只用于推导默认自动集合。
     // task 作用域临时凭证不进 picker，只从「临时」tab 添加。
     // 过滤/排序与取数统一在 useCredentialCandidates + credential-store（唯一实现）。
-    const credentialCandidates = useCredentialCandidates(
-      teamId ?? null,
-      allowedCategories === undefined || allowedCategories.includes('credential'),
+    const credentialPickerEnabled =
+      allowedCategories === undefined || allowedCategories.includes('credential')
+    const credentialCandidates = useCredentialCandidates(teamId ?? null, credentialPickerEnabled)
+    // 模型配置始终是最后一个分组；只有已有任务且可创建临时凭证时才出现。
+    const modelProviderGroup = useModelProviderCandidates(
+      credentialPickerEnabled && taskId !== undefined && allowTemporaryCredentials,
+    )
+    const pickerGroups = useMemo(
+      () =>
+        modelProviderGroup
+          ? [...credentialCandidates.groups, modelProviderGroup]
+          : credentialCandidates.groups,
+      [credentialCandidates.groups, modelProviderGroup],
     )
 
     // ── Repo Picker ──
@@ -171,11 +195,17 @@ export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEdi
 
     const handleCredentialPick = useCallback(
       (item: PickerItem) => {
+        const modelProviderId = parseModelProviderPickerId(item.id)
+        if (modelProviderId !== null) {
+          staged.handleModelProviderSelect({ id: modelProviderId, name: item.label })
+          focusEditorAfterPicker()
+          return
+        }
         if (typeof item.id !== 'number') return
         editorRef.current?.insertCredentialMention(item.id, item.label)
         focusEditorAfterPicker()
       },
-      [focusEditorAfterPicker],
+      [focusEditorAfterPicker, staged],
     )
 
     // ── Repo Picker ──
@@ -276,6 +306,28 @@ export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEdi
           onRemove={staged.removeStaged}
           onOpenLargeFile={largeFiles.openLargeSheet}
         />
+        {attachments.some(isStagedModelProviderAttachment) && (
+          <div className="flex items-center gap-1.5 pb-1">
+            {attachments.filter(isStagedModelProviderAttachment).map((attachment) => (
+              <div
+                key={attachment.id}
+                className="flex max-w-full items-center gap-1.5 rounded-full bg-[#F5F5F5] py-1 pl-2.5 pr-1 text-[13px] font-medium text-[#333]"
+              >
+                <KeyRound size={13} className="shrink-0 text-[#666]" />
+                <span className="min-w-0 truncate">模型配置 · {attachment.name}</span>
+                <button
+                  type="button"
+                  onClick={() => staged.removeStaged(attachment.id)}
+                  disabled={disabled}
+                  aria-label={'移除模型配置：' + attachment.name}
+                  className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[#E5E5E5] text-[#666] disabled:opacity-50"
+                >
+                  <X size={10} />
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
         {belowAttachments}
 
         {/* Editor */}
@@ -338,7 +390,7 @@ export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEdi
                 }
               : undefined
           }
-          groups={credentialCandidates.groups}
+          groups={pickerGroups}
           loading={!credentialCandidates.loaded}
           onSelect={handleCredentialPick}
           searchable

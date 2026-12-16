@@ -1,9 +1,10 @@
-import { render, waitFor } from '@testing-library/react'
+import { act, render, screen, waitFor } from '@testing-library/react'
 import { useState } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { TaskMessageEditor } from '@/components/tasks/task-message-editor.js'
 import type { CredentialSummary } from '@/lib/sdk/modules/credential.js'
 import { useCredentialStore } from '@/services/credential-store.js'
+import { useProviderStore } from '@/services/provider-store.js'
 import type { TaskDraftAttachment } from '@/services/task-draft-store.js'
 
 const mocks = vi.hoisted(() => {
@@ -128,6 +129,7 @@ describe('TaskMessageEditor credential picker candidates', () => {
     mocks.list.mockResolvedValue(VISIBLE)
     // 每个用例从空 store 开始，避免用例间共享缓存。
     useCredentialStore.getState().reset()
+    useProviderStore.setState({ providers: [], loaded: false, loading: false, error: null })
   })
 
   it('当前团队第一、个人第二、其他团队按团队名排在后面', async () => {
@@ -197,6 +199,45 @@ describe('TaskMessageEditor credential picker candidates', () => {
     render(<Harness repoId={2} teamId={2} allowTemporary={false} />)
     await waitFor(() => expect(mocks.pickerProps).not.toBeNull())
     expect(mocks.pickerProps?.secondaryTab).toBeUndefined()
+  })
+
+  it('模型配置放在最后一个分组，选中后只暂存不写正文', async () => {
+    useProviderStore.setState({
+      providers: [
+        {
+          id: 7,
+          name: '智谱 GLM',
+          ownerUserId: 1,
+          modelApis: ['anthropic.messages'],
+          models: [{ id: 'glm-5.4', contextWindow: null }],
+          order: null,
+          createdAt: 1,
+          updatedAt: 1,
+        },
+      ],
+      loaded: true,
+      loading: false,
+      error: null,
+    })
+    render(<Harness repoId={2} teamId={2} />)
+    await waitFor(() => expect(mocks.pickerProps?.groups?.length).toBe(4))
+    expect(mocks.pickerProps?.groups?.map((group) => group.title)).toEqual([
+      '当前团队 · beta',
+      '个人凭证',
+      'alpha',
+      '模型配置',
+    ])
+    expect(mocks.pickerProps?.groups?.at(-1)?.items).toEqual([
+      expect.objectContaining({ id: 'provider:7', label: '智谱 GLM' }),
+    ])
+    expect(mocks.pickerProps?.groups?.at(-1)?.items[0]).not.toHaveProperty('subtitle')
+
+    act(() => {
+      ;(
+        mocks.pickerProps as { onSelect?: (item: { id: string; label: string }) => void } | null
+      )?.onSelect?.({ id: 'provider:7', label: '智谱 GLM' })
+    })
+    await waitFor(() => expect(screen.getByText('模型配置 · 智谱 GLM')).toBeInTheDocument())
   })
 
   it('没有任务团队时不显示当前团队组：个人在前，团队按名称在后面', async () => {

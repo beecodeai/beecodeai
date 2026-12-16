@@ -5,7 +5,10 @@
  */
 import { KeyRound, X } from 'lucide-react'
 import type { LargeFileUploadJob } from '@/services/large-file-upload-store.js'
-import type { TaskDraftAttachment } from '@/services/task-draft-store.js'
+import {
+  isStagedModelProviderAttachment,
+  type TaskDraftAttachment,
+} from '@/services/task-draft-store.js'
 import { formatBytes } from '@/utils/format-bytes'
 import { getFileIcon, truncateName } from './attachment-utils.js'
 import { LargeFileUploadCard } from './large-file-upload-card.js'
@@ -23,11 +26,13 @@ export function TaskMessageEditorAttachmentStrip({
   onRemove: (id: string) => void
   onOpenLargeFile: (jobId: string) => void
 }) {
-  if (attachments.length === 0 && largeFiles.length === 0) return null
+  // 模型配置暂存项在编辑器上方用 chip 展示，不进文件/图片瓦片条。
+  const visibleAttachments = attachments.filter((att) => !isStagedModelProviderAttachment(att))
+  if (visibleAttachments.length === 0 && largeFiles.length === 0) return null
 
   return (
     <div className="flex items-center gap-2 px-1 pt-2 pb-1 overflow-x-auto">
-      {attachments.map((att) =>
+      {visibleAttachments.map((att) =>
         att.type === 'image' && att.previewData ? (
           <div key={att.id} className="relative shrink-0 group">
             <img

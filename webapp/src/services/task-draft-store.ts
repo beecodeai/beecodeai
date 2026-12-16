@@ -27,7 +27,7 @@ interface TaskDraftAttachmentBase {
   name: string
   previewData: string
   type: 'image' | 'file'
-  size: number
+  size?: number
 }
 
 export type TaskDraftAttachment =
@@ -44,6 +44,22 @@ export type TaskDraftAttachment =
       /** 粘贴文本；发送时以 utf8 上送，内容原样保留不 trim */
       text: string
     })
+  | (TaskDraftAttachmentBase & {
+      status: 'staged-temporary-credential'
+      /** 暂存的模型配置来源；发送时由服务端生成任务临时凭证 */
+      modelProviderId: number
+    })
+
+export type StagedModelProviderAttachment = Extract<
+  TaskDraftAttachment,
+  { modelProviderId: number }
+>
+
+export function isStagedModelProviderAttachment(
+  attachment: TaskDraftAttachment,
+): attachment is StagedModelProviderAttachment {
+  return 'modelProviderId' in attachment
+}
 
 export interface TaskDraftData {
   text: string

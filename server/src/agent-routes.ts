@@ -1,6 +1,7 @@
 import { and, asc, eq, isNull } from 'drizzle-orm'
 import { z } from 'zod'
 import { softDeleteAgents } from './agent-deletion.js'
+import { assertOrdinaryAgentMayUseModelSelection } from './agent-model-guard.js'
 import { type AuditFields, type AuditScalar, recordAudit, requireAuditActor } from './audit.js'
 import {
   assertComputer,
@@ -154,19 +155,23 @@ async function createAgent(ctx: Parameters<RpcHandler>[0], raw: unknown) {
   const orm = db(ctx)
   const time = now()
   const actor = await requireResourceActor(ctx)
+  const selection: ModelSelection = {
+    providerId: p.providerId ?? null,
+    builtinModel: p.providerId ? '' : (p.builtinModel ?? ''),
+    modelId: p.providerId ? (p.modelId ?? null) : null,
+    modelApi: p.providerId ? (p.modelApi ?? null) : null,
+    reasoningEffort: p.reasoningEffort ?? null,
+  }
+  const ownAgent = ctx.agentPrincipal
+    ? await ordinaryAgent(orm, ctx.agentPrincipal.agentId)
+    : undefined
+  assertOrdinaryAgentMayUseModelSelection(ctx, actor, selection, ownAgent)
   const auditActor = await requireAuditActor(ctx)
   try {
     return await orm.transaction(async (tx) => {
       // 目标 Computer 必须存在且未软删，且为 owner/超管（软删=删除 -> 404）
       const computer = await assertComputerControl(tx, actor, p.computerId)
       const computerOwnerUserId = Number(computer.ownerUserId)
-      const selection: ModelSelection = {
-        providerId: p.providerId ?? null,
-        builtinModel: p.providerId ? '' : (p.builtinModel ?? ''),
-        modelId: p.providerId ? (p.modelId ?? null) : null,
-        modelApi: p.providerId ? (p.modelApi ?? null) : null,
-        reasoningEffort: p.reasoningEffort ?? null,
-      }
       await validateModelSelection(tx, selection, computerOwnerUserId, p.runtimeType)
       const [created] = await tx
         .insert(agents)
@@ -337,7 +342,18 @@ const agentUpdate: RpcHandler = async (ctx, raw) => {
   const orm = db(ctx)
   const current = await ordinaryAgent(orm, p.id)
   if (!current) objectNotFound('agent', p.id)
-  await assertAgentControl(orm, await requireResourceActor(ctx), p.id)
+  const actor = await requireResourceActor(ctx)
+  await assertAgentControl(orm, actor, p.id)
+  if (
+    ctx.agentPrincipal &&
+    actor.privileged !== true &&
+    (p.providerId !== undefined ||
+      p.builtinModel !== undefined ||
+      p.modelId !== undefined ||
+      p.modelApi !== undefined ||
+      p.reasoningEffort !== undefined)
+  )
+    throw new RpcError('PermissionDenied', '普通智能体不能修改智能体的模型配置')
   const auditActor = await requireAuditActor(ctx)
   assertToolsModeRuntime(current.runtimeType, p.toolsMode)
   let modelSelection: ModelSelection | undefined

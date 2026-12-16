@@ -45,6 +45,7 @@ export const SERVER_METHODS = [
   'computer/upgradeDaemon',
   'credential/create',
   'credential/createTemporary',
+  'credential/createTemporaryFromModelProvider',
   'credential/delete',
   'credential/get',
   'credential/list',

@@ -143,6 +143,7 @@ vi.mock('@/components/mention-editor.js', () => {
 // ── Mock SDK client ──
 const mockUpload = vi.fn()
 const mockCreateTemporary = vi.fn()
+const mockCreateTemporaryFromModelProvider = vi.fn()
 const mockCredentialDelete = vi.fn()
 const mockCredentialList = vi.fn().mockResolvedValue([])
 const mockRepoList = vi.fn().mockResolvedValue([])
@@ -153,6 +154,7 @@ vi.mock('@/services/agent-client.js', () => ({
     credential: {
       list: mockCredentialList,
       createTemporary: mockCreateTemporary,
+      createTemporaryFromModelProvider: mockCreateTemporaryFromModelProvider,
       delete: mockCredentialDelete,
     },
     repo: { list: mockRepoList },
@@ -417,6 +419,44 @@ describe('TaskInputBar — 粘贴/拖拽上传', () => {
     await waitFor(() =>
       expect(onSend).toHaveBeenCalledWith('请使用\n\n[🔑 临时凭证.txt](mention://credential/43)'),
     )
+  })
+
+  it('sends a staged model config by creating a task temporary credential snapshot', async () => {
+    const onSend = vi.fn().mockResolvedValue(true)
+    mockCreateTemporaryFromModelProvider.mockResolvedValue({
+      credentialId: 77,
+      name: '模型配置 · 智谱 GLM',
+      sizeBytes: 120,
+      createdAt: 1,
+    })
+    act(() => {
+      useTaskDraftStore.getState().setDraft(1, '用这个模型', [
+        {
+          id: 'staged-provider',
+          name: '智谱 GLM',
+          previewData: '',
+          type: 'file',
+          status: 'staged-temporary-credential',
+          modelProviderId: 7,
+        },
+      ])
+    })
+    render(<TaskInputBar {...PROPS} onSend={onSend} />)
+    expect(screen.getByText('模型配置 · 智谱 GLM')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: SEND_TITLE }))
+
+    await waitFor(() =>
+      expect(mockCreateTemporaryFromModelProvider).toHaveBeenCalledWith({
+        taskId: 1,
+        modelProviderId: 7,
+      }),
+    )
+    await waitFor(() =>
+      expect(onSend).toHaveBeenCalledWith(
+        '用这个模型\n\n[🔑 模型配置 · 智谱 GLM](mention://credential/77)',
+      ),
+    )
+    expect(mockCreateTemporary).not.toHaveBeenCalled()
   })
 
   it('预览图标注完成 → 只替换输入框节点，仍停在原预览', async () => {

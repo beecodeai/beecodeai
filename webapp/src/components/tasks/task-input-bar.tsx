@@ -85,6 +85,7 @@ import type { PendingTaskShare, SharedItem } from '@/services/share-target-store
 import { handOffTaskShare } from '@/services/share-target-store.js'
 import {
   getTaskDraftStore,
+  isStagedModelProviderAttachment,
   type TaskDraftAttachment,
   type TaskDraftStore,
   useTaskDraftStore,
@@ -494,8 +495,12 @@ export const TaskInputBar = forwardRef<TaskInputBarHandle, TaskInputBarProps>(fu
       setIsSendingTemporaryCredentials(true)
       try {
         for (const attachment of staged) {
-          const result =
-            'text' in attachment
+          const result = isStagedModelProviderAttachment(attachment)
+            ? await useCredentialStore.getState().createTemporaryCredentialFromModelProvider({
+                taskId,
+                modelProviderId: attachment.modelProviderId,
+              })
+            : 'text' in attachment
               ? await useCredentialStore.getState().createTemporaryCredential({
                   taskId,
                   name: PASTE_CREDENTIAL_NAME,
@@ -522,8 +527,15 @@ export const TaskInputBar = forwardRef<TaskInputBarHandle, TaskInputBarProps>(fu
         if (createdCredentials.length > 0) void useTaskStore.getState().loadTask(taskId)
         setIsSendingTemporaryCredentials(false)
         const code = (error as { code?: string }).code
+        const hasModelProvider = staged.some(isStagedModelProviderAttachment)
         toast.error(
-          code === 'ObjectInUse' ? '任务已关闭，无法上传临时凭证' : '临时凭证创建失败，请重试',
+          code === 'ObjectInUse'
+            ? hasModelProvider
+              ? '任务已关闭，无法添加模型配置'
+              : '任务已关闭，无法上传临时凭证'
+            : hasModelProvider
+              ? '模型配置添加失败，请重试'
+              : '临时凭证创建失败，请重试',
         )
         return
       }

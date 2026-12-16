@@ -57,7 +57,7 @@ BeeCodeAI（中文名“艺爪编程”）是 AI 编程 Agent 的任务协作与
 - `beecodeai session list|get|context-usage|interrupt|close|reset` — Session 管理
 - `beecodeai agent list|get|create|update` — Agent 管理
 - `beecodeai credential list|get|create|update|authorize|revoke` — Credential 管理
-- `beecodeai model-provider list|get|create|update` — 模型供应商管理
+- `beecodeai model-provider list|get|create|update|reveal` — 模型配置管理；普通 Agent 只能 list/get 查看不带 Key 的元数据，reveal、create、update 仅用户或特权执行者可用
 - `beecodeai team list|get|create|update|delete|add-member|remove-member|add-agent|remove-agent` — 团队与成员/Agent 编制
 - `beecodeai usage --days <7|14|30>` — 查看 Runtime 用量统计
 - `beecodeai daemon status|resource [--json]` — 查看接入器状态/资源

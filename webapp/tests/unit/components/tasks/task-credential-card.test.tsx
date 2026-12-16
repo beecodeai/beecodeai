@@ -9,6 +9,7 @@ const mocks = vi.hoisted(() => ({
   authorizeCredential: vi.fn(),
   deleteCredential: vi.fn(),
   refreshCredentials: vi.fn(),
+  createTemporaryCredentialFromModelProvider: vi.fn(),
 }))
 
 vi.mock('@/services/agent-client.js', () => ({
@@ -25,6 +26,7 @@ vi.mock('@/services/credential-store.js', () => ({
     getState: () => ({
       deleteCredential: mocks.deleteCredential,
       refreshCredentials: mocks.refreshCredentials,
+      createTemporaryCredentialFromModelProvider: mocks.createTemporaryCredentialFromModelProvider,
     }),
   },
 }))
@@ -41,6 +43,21 @@ vi.mock('@/components/tasks/use-credential-candidates.js', () => ({
 }))
 
 // 用 stub 渲染弹层内容：真实 PickerModal 是浮层，单测只关心分组、置灰、空态与选中回调。
+const providerGroup = vi.hoisted(() => ({
+  current: null as {
+    key: string
+    title: string
+    defaultExpanded?: boolean
+    items: Array<{ id: string | number; label: string }>
+  } | null,
+}))
+vi.mock('@/components/tasks/use-model-provider-candidates.js', () => ({
+  useModelProviderCandidates: () => providerGroup.current,
+  parseModelProviderPickerId: (value: string | number | null | undefined) =>
+    typeof value === 'string' && value.startsWith('provider:')
+      ? Number(value.slice('provider:'.length))
+      : null,
+}))
 const pickerProps = vi.hoisted(() => ({ current: null as Record<string, unknown> | null }))
 vi.mock('@/components/picker-modal.js', () => ({
   PickerModal: (props: {
@@ -148,6 +165,13 @@ beforeEach(() => {
   candidates.groups = GROUPS
   candidates.loaded = true
   candidates.error = null
+  providerGroup.current = null
+  mocks.createTemporaryCredentialFromModelProvider.mockResolvedValue({
+    credentialId: 77,
+    name: '模型配置 · 智谱 GLM',
+    sizeBytes: 120,
+    createdAt: 1,
+  })
 })
 
 function renderCard(props: Partial<{ closed: boolean; canEdit: boolean; canAdd: boolean }> = {}) {
@@ -236,6 +260,29 @@ describe('TaskCredentialCard', () => {
     expect(buttons.length).toBeGreaterThan(0)
     expect(pickerProps.current?.emptyAction).toBeUndefined()
     view.unmount()
+  })
+
+  it('模型配置分组排在最后，选中后生成任务临时凭证', async () => {
+    providerGroup.current = {
+      key: 'model-provider',
+      title: '模型配置',
+      defaultExpanded: true,
+      items: [{ id: 'provider:7', label: '智谱 GLM' }],
+    }
+    renderCard()
+    await screen.findByText('部署上传凭证')
+    fireEvent.click(screen.getByText('+ 添加凭证'))
+    const groups = pickerProps.current?.groups as Array<{ title: string }>
+    expect(groups.at(-1)?.title).toBe('模型配置')
+    fireEvent.click(screen.getByRole('button', { name: '智谱 GLM' }))
+    await waitFor(() =>
+      expect(mocks.createTemporaryCredentialFromModelProvider).toHaveBeenCalledWith({
+        taskId: 1,
+        modelProviderId: 7,
+      }),
+    )
+    expect(mocks.refreshCredentials).toHaveBeenCalled()
+    await waitFor(() => expect(screen.queryByTestId('picker')).toBeNull())
   })
 
   it('关闭态与无权限态只读，不出现添加入口', async () => {

@@ -190,6 +190,14 @@ export class CredentialModule {
     return this.#http.post('credential/createTemporary', { ...params })
   }
 
+  /** 从模型配置生成任务临时凭证：服务端读取 Key/地址/模型清单并快照。 */
+  createTemporaryFromModelProvider(params: {
+    taskId: number
+    modelProviderId: number
+  }): Promise<TemporaryCredentialResult> {
+    return this.#http.post('credential/createTemporaryFromModelProvider', { ...params })
+  }
+
   update(params: UpdateCredentialParams): Promise<CredentialSummary> {
     return this.#http.post('credential/update', { ...params })
   }

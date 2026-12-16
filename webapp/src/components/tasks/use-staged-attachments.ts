@@ -94,9 +94,30 @@ export function useStagedAttachments({
     [appendStaged, disabled, taskId],
   )
 
+  /** 选中模型配置：先暂存，发送评论时才由服务端生成任务临时凭证。 */
+  const handleModelProviderSelect = useCallback(
+    (provider: { id: number; name: string }) => {
+      if (disabled) return
+      if (!taskId) {
+        toast.error('请先创建任务，再引用模型配置')
+        return
+      }
+      appendStaged({
+        id: `temporary-credential-${Date.now()}-${nextUploadIdRef.current++}`,
+        name: provider.name,
+        previewData: '',
+        type: 'file',
+        status: 'staged-temporary-credential',
+        modelProviderId: provider.id,
+      })
+    },
+    [appendStaged, disabled, taskId],
+  )
+
   return {
     removeStaged,
     handleTemporaryCredentialChange,
     handleTemporaryCredentialPaste,
+    handleModelProviderSelect,
   }
 }
