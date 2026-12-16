@@ -88,7 +88,7 @@ Rust 编译与 Android 解包缓存放宿主机目录，跨任务工作区复用
 
     BEECODEAI_ANDROID_SIGNING_ENV_FILE=<本任务凭证目录>/android-signing.env
 
-`build-android` 启动时加载文件，已显式设置的变量优先；`build-all` 启动先跑同一检查，路径没设、文件不存在或缺键都立即失败。
+`prod` 代号的 `build-android` 启动时加载文件，已显式设置的变量优先；`build-all` 启动先跑同一 `--check-signing` 检查，路径没设、文件不存在或缺键都立即失败。
 `prod` 代号的 APK 打 release 变体，缺任一项直接失败，不回退调试签名——调试签名的包装不进
 用户已装的正式包，等于发了一个装不上的版本。其它代号的 APK 仍打 debug 变体，方便验收时
 `run-as` 读文件、开 WebView 远程调试。
@@ -134,7 +134,7 @@ Rust 编译与 Android 解包缓存放宿主机目录，跨任务工作区复用
       desktop/windows/                Setup + desktop-feed/
       app/                            beecodeai-app-android.apk
       app-server/                     beecodeai-app-android-server.apk
-      server-artifacts/<buildId>/     13 个物理制品 + metadata.json（--with-app-server 时另加主机版 APK）
+      server-artifacts/<buildId>/     13 个物理制品 + metadata.json（14 个文件；--with-app-server 时另加主机版 APK，共 15 个文件）
       beecodeai-server-amd64.docker
       beecodeai-server-arm64.docker
     dist/
@@ -144,10 +144,10 @@ Rust 编译与 Android 解包缓存放宿主机目录，跨任务工作区复用
 
 ### server-artifacts
 
-`build/server-artifacts/<buildId>/` 是**完整制品目录**，供镜像装配、CDN 上传和离线包取材，默认 15 个文件
-（14 条制品 + metadata.json；用 `--with-app-server` 时第 15 条是主机版 APK）：
+`build/server-artifacts/<buildId>/` 是**完整制品目录**，供镜像装配、CDN 上传和离线包取材，默认 14 个文件
+（13 条制品 + metadata.json；用 `--with-app-server` 时是 15 个文件、14 条制品）：
 
-- 9 个未压缩二进制，逐个 `zstd -q -T0 --ultra -22 --long=24` 存成 `.zst`：5 个 daemon + 4 个 Linux/macOS desktop。窗口是 16 MiB 而不是更大：这些包由 `/dl` 并发下发，窗口决定每路解压的内存；32 MiB 以上窗口在这批制品上只多省零点几 MiB，却让每路多占几十 MB。
+- 9 个未压缩二进制，逐个 `zstd -q -T0 --ultra -22 --long=24` 存成 `.zst`：5 个 daemon + 4 个 Linux/macOS desktop。窗口是 16 MiB 而不是更大：这些包由 `/dl` 并发下发，窗口决定每路解压的内存。本批样本实测：9 件换成 64 MiB 窗口只再省 2,687,700 字节（约 2.6 MiB），每路解压窗口变成 4 倍；该数据只对本批样本成立。
 - `beecodeai-setup-windows-x64.zip` —— 由 Windows 安装程序转成的 ZIP，对外全程 ZIP
 - `beecodeai-app-android.apk`、`beecodeai-app-android-server.apk` —— 已是压缩容器，原样
 - `beecodeai-desktop-windows-x64-<buildId>-full.nupkg` —— 同上，原样
@@ -158,9 +158,9 @@ Rust 编译与 Android 解包缓存放宿主机目录，跨任务工作区复用
 所以镜像目录单独生成；`/dl` 缺这几项时由服务端按需从 CDN 取。
 
 `.zst` 不在每次下载时现解：某个版本的文件**第一次被下载时解压一次**，校验 `sha256`/`size` 后落进制品缓存目录
-（`BEECODEAI_SERVER_ARTIFACTS_CACHE_DIR`，Docker 挂命名卷），之后所有请求（含 Range 和断点续传）直接读原件。
-同一个文件并发下载只解压一次。缓存里因此同时有压缩件和原件，按实际被下载过的文件计：
-只下 Linux x64 接入器约 108 MiB，九件全用到约 532 MiB；旧版本目录在下次用到新版本时清掉。
+（`BEECODEAI_SERVER_ARTIFACTS_CACHE_DIR`；Docker 挂命名卷，安卓主机版用同一套缓存目录逻辑），之后所有请求（含 Range 和断点续传）直接读原件。
+同一个文件并发下载只解压一次。缓存增量按解压出的原件计：只下 Linux x64 接入器约 108 MiB，九件全用到约 532 MiB；
+Docker 的压缩件本来就在镜像里，安卓主机版还会把从远端取到的压缩件存进同一缓存目录。旧版本目录在下次用到新版本时清掉。
 
 `metadata.json` schemaVersion=2，每条含 `file/kind/platform/arch/format/sha256/size`、
 `storedFile/storedSize/storedSha256`，可选 `displayName/channel`。两组字段的归属：
@@ -172,8 +172,8 @@ Rust 编译与 Android 解包缓存放宿主机目录，跨任务工作区复用
 `file` 和 `storedFile` 同名。nupkg 是唯一允许 buildId 进物理文件名的例外；feed 的 `FileName`、
 metadata 的 `files[].file`、实际文件三者同名。
 
-`/dl` 不再是纯静态：按 `storedFile` 找盘上对象，`.zst` 解压后按原始字节返回，ZIP 和原件直发；
-GET 解压、HEAD 只按清单回头（本地没缓存也回 200 和原件长度，不拉远端）、Range 按原始字节裁剪。
+`/dl` 不再是纯静态：按 `storedFile` 先找盘上对象，只有本地缺件时才从远端拉取；`.zst` 首次 GET 才解压并落缓存，按原始字节返回，ZIP 和原件直发；
+HEAD 只按清单回头（本地没缓存也回 200 和原件长度，不拉远端）、Range 按原始字节裁剪。
 ## 离线包
 
     node deploy/release.mjs
