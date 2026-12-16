@@ -72,7 +72,7 @@
   },
   "packageManager": "bun@1.4.5",
   "overrides": {
-    "vite": "8.3.6",
+    "vite": "8.4.4",
     "source-map-js": "1.2.2",
     "@esbuild-kit/core-utils": {
       "esbuild": "0.25.12"
