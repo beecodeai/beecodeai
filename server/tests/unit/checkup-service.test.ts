@@ -208,6 +208,7 @@ it('keeps the last staged manifest for null/invalid/non-2xx responses', async ()
     new Response(JSON.stringify({ manifest: null }), { status: 200 }),
     new Response('not-json', { status: 200 }),
     new Response('', { status: 500 }),
+    new Response('', { status: 500 }),
   ]
   let index = 0
   const fetcher = (async () => {
@@ -219,13 +220,14 @@ it('keeps the last staged manifest for null/invalid/non-2xx responses', async ()
   const checkup = service({ fetcher })
 
   await checkup.reportOnce()
-  for (let call = 1; call < responses.length; call += 1) {
+  for (let call = 1; call < 4; call += 1) {
     await checkup.reportOnce()
     expect(await readCloudManifest(target.database.orm)).toEqual({
       engines: [],
       artifactsBaseUrl: 'https://dl2.ezboti.com/beecodeai',
     })
   }
+  expect(index).toBe(responses.length)
 })
 
 describe('scheduling', () => {
@@ -262,4 +264,41 @@ describe('scheduling', () => {
     await new Promise((resolve) => setTimeout(resolve, 120))
     expect(sent).toBe(atStop)
   })
+})
+
+it('提前触发与并发下载等待同一轮重试，完成后不再提前上报', async () => {
+  const bodies: unknown[] = []
+  const fetcher = (async (_url: string, options: RequestInit) => {
+    bodies.push(options.body)
+    if (bodies.length === 1) throw new Error('connection reset')
+    return Response.json({ manifest: { engines: [], artifactsBaseUrl: 'https://cdn.example' } })
+  }) as unknown as typeof fetch
+  const checkup = service({ fetcher })
+  checkup.start()
+  try {
+    const first = checkup.ensureFirstReport()
+    await checkup.ensureFirstReport()
+    expect((await readCloudManifest(target.database.orm))?.artifactsBaseUrl).toBe(
+      'https://cdn.example',
+    )
+    await first
+    await checkup.ensureFirstReport()
+    expect(bodies).toHaveLength(2)
+    expect(bodies[1]).toBe(bodies[0])
+  } finally {
+    checkup.stop()
+  }
+})
+
+it('重试前关闭运行统计就不再发送', async () => {
+  let enabled = true
+  const fetcher = vi.fn(async () => {
+    enabled = false
+    return new Response(null, { status: 503 })
+  })
+  await service({
+    fetcher: fetcher as unknown as typeof fetch,
+    isUsageStatsEnabled: async () => enabled,
+  }).reportOnce()
+  expect(fetcher).toHaveBeenCalledTimes(1)
 })

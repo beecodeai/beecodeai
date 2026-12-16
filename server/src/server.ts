@@ -143,7 +143,9 @@ export class BeeCodeAIServer {
       },
       onReady: () => this.startBackgroundFeatures(),
     })
+    const checkup = this.checkup
     const app = buildApp({
+      ...(checkup ? { ensureFirstReport: () => checkup.ensureFirstReport() } : {}),
       deps: dependencies,
       router: createRouter(),
       health: lifecycle,
