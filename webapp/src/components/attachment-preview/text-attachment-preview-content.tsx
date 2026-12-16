@@ -139,7 +139,7 @@ function PreviewActions({
   target: Extract<AttachmentPreviewTarget, { kind: 'text' }>
   onClose: () => void
   mode: PreviewMode | null
-  /** null = 不显示自动换行菜单项（markdown / 纯文本等无需开关的预览）。 */
+  /** null = 不显示自动换行菜单项（markdown 等不提供开关的预览）。 */
   wrap: boolean | null
   content: string | null
   onModeChange: (mode: PreviewMode) => void
