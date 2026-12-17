@@ -231,6 +231,13 @@ pub fn run(start_hidden: bool) {
                     window_builder = window_builder.initialization_script(&script);
                 }
             }
+            // 仅 devtools/harness 构建：注入本地验证脚本，供 macOS 真机 GUI 驱动（生产不编译该分支）。
+            #[cfg(any(debug_assertions, feature = "devtools"))]
+            if let Ok(path) = std::env::var("BEECODEAI_DESKTOP_HARNESS_SCRIPT") {
+                if let Ok(script) = fs::read_to_string(&path) {
+                    window_builder = window_builder.initialization_script(&script);
+                }
+            }
             let _ = window_builder.build()?;
             if let Some(window) = app.get_webview_window("main") {
                 clamp_window_to_work_area(&window, !start_hidden);
