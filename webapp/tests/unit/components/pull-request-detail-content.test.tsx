@@ -1,5 +1,6 @@
-import { render, screen } from '@testing-library/react'
+import { fireEvent, render, screen } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
+import { useActionSheetStore } from '@/components/attachment-preview/action-sheet-store'
 import { SnapshotView } from '@/components/tasks/pull-request-detail-content'
 import type { PullRequestSnapshot } from '@/lib/schemas/pull-request'
 
@@ -52,5 +53,65 @@ describe('pull request change summary', () => {
       '变更: 暂不可用。GitLab API 返回 500 响应未包含可用的变更统计',
     )
     expect(screen.getByText(/变更: 暂不可用/)).toHaveClass('break-words')
+  })
+
+  it('桌面端合并条件链接右键弹应用内链接面板', () => {
+    ;(globalThis as { isTauri?: boolean }).isTauri = true
+    try {
+      render(
+        <SnapshotView
+          snapshot={{
+            ...snapshot,
+            mergeConditions: [
+              { level: 'success', text: 'CI checks', url: 'https://ci.example.test/run/1' },
+            ],
+          }}
+        />,
+      )
+      const link = screen.getByText('CI checks')
+
+      fireEvent.contextMenu(link)
+
+      expect(useActionSheetStore.getState().target).toEqual({
+        kind: 'link',
+        href: 'https://ci.example.test/run/1',
+        label: 'CI checks',
+        actions: ['copy-link', 'open-in-browser'],
+      })
+      expect(useActionSheetStore.getState().anchor).toBe(link.closest('a'))
+    } finally {
+      delete (globalThis as { isTauri?: boolean }).isTauri
+      useActionSheetStore.getState().close()
+    }
+  })
+
+  it('弹层内合并条件链接右键走居中对话框，不贴 Modal 内触发元素', () => {
+    ;(globalThis as { isTauri?: boolean }).isTauri = true
+    try {
+      render(
+        <div role="dialog">
+          <SnapshotView
+            snapshot={{
+              ...snapshot,
+              mergeConditions: [
+                { level: 'success', text: 'CI checks', url: 'https://ci.example.test/run/1' },
+              ],
+            }}
+          />
+        </div>,
+      )
+      const link = screen.getByText('CI checks')
+
+      fireEvent.contextMenu(link)
+
+      expect(useActionSheetStore.getState().target).toMatchObject({
+        kind: 'link',
+        href: 'https://ci.example.test/run/1',
+      })
+      expect(useActionSheetStore.getState().anchor).toBeNull()
+    } finally {
+      delete (globalThis as { isTauri?: boolean }).isTauri
+      useActionSheetStore.getState().close()
+    }
   })
 })

@@ -108,9 +108,9 @@
         "expected": "打印预览窗口出现并渲染出内容"
       },
       {
-        "id": "t5-external-embedded",
-        "desc": "t5-link → 访问网页 → 内嵌 webview 窗口",
-        "expected": "link 窗口 title=链接 host、Document 命中品牌/登录文本（非错误页）"
+        "id": "t5-external-link",
+        "desc": "t5-link → 访问网页 → 系统默认浏览器",
+        "expected": "Edge 地址栏(active tab) URL 命中链接 netloc 且不同于点击前；应用内不再出现 title=host 的 link 窗口"
       },
       {
         "id": "t5-external-browser",

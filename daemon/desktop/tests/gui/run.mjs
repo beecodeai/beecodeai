@@ -174,6 +174,27 @@ try {
       target.click()
       return true
     }, text)
+  const rightClickLinkByText = (text) =>
+    browser.execute((t) => {
+      const target = Array.from(document.querySelectorAll('a')).find(
+        (anchor) => (anchor.textContent ?? '').trim() === t,
+      )
+      if (!target) return false
+      target.scrollIntoView({ block: 'center' })
+      const rect = target.getBoundingClientRect()
+      target.dispatchEvent(
+        new MouseEvent('contextmenu', {
+          bubbles: true,
+          cancelable: true,
+          view: window,
+          button: 2,
+          buttons: 2,
+          clientX: rect.left + rect.width / 2,
+          clientY: rect.top + rect.height / 2,
+        }),
+      )
+      return true
+    }, text)
   const clickButtonByText = (text) =>
     browser.execute((t) => {
       const target = Array.from(document.querySelectorAll('button')).find(
@@ -197,6 +218,44 @@ try {
       await sleep(300)
     }
     throw new Error('button not found: ' + text)
+  }
+  const waitButtonGone = async (text, timeout = 5000) => {
+    const deadline = Date.now() + timeout
+    while (Date.now() < deadline) {
+      const exists = await browser.execute(
+        (t) =>
+          Array.from(document.querySelectorAll('button')).some(
+            (button) => (button.textContent ?? '').trim() === t,
+          ),
+        text,
+      )
+      if (!exists) return true
+      await sleep(200)
+    }
+    return false
+  }
+  const dismissActionSheet = async () => {
+    await browser.execute(() => {
+      const target = document.elementFromPoint(5, 500) || document.body
+      target.dispatchEvent(
+        new PointerEvent('pointerdown', {
+          bubbles: true,
+          cancelable: true,
+          clientX: 5,
+          clientY: 500,
+          pointerId: 1,
+          pointerType: 'mouse',
+          isPrimary: true,
+        }),
+      )
+      target.dispatchEvent(
+        new MouseEvent('mousedown', { bubbles: true, cancelable: true, clientX: 5, clientY: 500 }),
+      )
+      target.dispatchEvent(
+        new MouseEvent('click', { bubbles: true, cancelable: true, clientX: 5, clientY: 500 }),
+      )
+    })
+    await sleep(600)
   }
   const waitForFile = async (dir, name, timeout = 25000) => {
     const target = join(dir, name)
@@ -431,7 +490,7 @@ try {
   // 干净态：清掉上一轮 WebView 持久化，重载得到真正的 SetupScreen。
   await browser.execute(() => localStorage.clear())
   await browser.refresh()
-  await waitClickable('input[placeholder="http://server.example.com:9630"]', 25000)
+  await waitClickable("//h1[contains(., '开始使用')]", 25000)
   check('唯一 desktop-nav（Setup 态）', (await navCount()) === 1)
   check('gate 态任务/我的可点', await browser.execute(() => {
     const clickable = (label) => {
@@ -454,7 +513,7 @@ try {
 
     const tasksButton = await browser.$('[data-testid="desktop-nav"] button[aria-label="任务"]')
     await tasksButton.click()
-    await waitClickable('input[placeholder="http://server.example.com:9630"]', 15000)
+    await waitClickable("//h1[contains(., '开始使用')]", 15000)
     check('从「本机」点「任务」回到 Setup', true)
   }
   await assertNavAlign('Setup')
@@ -469,7 +528,7 @@ try {
 
     if (account && password) {
       await setReactInput('input[placeholder="填写用户名或邮箱"]', account)
-      await setReactInput('input[placeholder="密码"]', password)
+      await setReactInput('input[placeholder="填写登录密码"]', password)
       const loginButton = await browser.$("//button[contains(., '登录')]")
       await loginButton.click()
       await waitClickable('[data-testid="list-column"]', 30000)
@@ -610,35 +669,152 @@ try {
       )
       await art.screenshot(browser, '20-t5-download')
 
-      // 外链（seed 指向本地 webapp URL）→ open_webview，断言标题 + 真实渲染内容。
+      // 外链（seed 指向本地 webapp URL）→ 访问网页 → 系统默认浏览器（不再开应用内 link 窗口）。
       // seed 的链接 host 跟随验收环境 --host（回环或 LAN/Tailscale），不能写死 127.0.0.1。
-      const linkHost = await browser.execute(() => {
+      const linkInfo = await browser.execute(() => {
         const target = Array.from(document.querySelectorAll('a')).find(
           (anchor) => (anchor.textContent ?? '').trim() === 't5-link',
         )
-        return target instanceof HTMLAnchorElement ? new URL(target.href).hostname : ''
+        if (!(target instanceof HTMLAnchorElement)) return { href: '', host: '' }
+        return { href: target.href, host: new URL(target.href).hostname }
       })
-      check('T5 外链链接存在', await clickLinkByText('t5-link'))
-      await waitButtonText('访问网页')
-      check('T5 点击访问网页', await clickButtonByText('访问网页'))
-      await sleep(3000)
-      const linkIds = await searchWindows(linkHost.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
-      check('T5 open_webview 打开内嵌窗口', linkIds.length > 0, linkIds + ' :: host=' + linkHost)
-      if (linkIds) {
-        const linkId = linkIds.split('\n').filter(Boolean)[0]
-        const linkTitle = (await sh('xdotool', ['getwindowname', linkId])).trim()
-        check('T5 内嵌窗口标题为链接 host', linkTitle.includes(linkHost), linkTitle)
-        await sh('import', ['-window', linkId, join(art.dir, '21-t5-link-window.png')])
-        check('T5 内嵌窗口渲染了内容', await hasContent(join(art.dir, '21-t5-link-window.png')))
-      }
-      for (const id of linkIds.split('\n').filter(Boolean)) {
+      const linkHost = linkInfo.host
+      const normalizeUrl = (value) => {
         try {
-          await sh('xdotool', ['windowclose', id])
+          return new URL(String(value).trim()).href
+        } catch {
+          return ''
+        }
+      }
+      const expectedLinkUrl = normalizeUrl(linkInfo.href)
+      const windowsBeforeLink = await allWindows()
+      check('T5 外链链接存在（右键面板）', await rightClickLinkByText('t5-link'))
+      await waitButtonText('访问网页')
+      await waitButtonText('复制链接')
+      await art.screenshot(browser, '20b-t5-link-context-menu')
+      check('T5 点击访问网页', await clickButtonByText('访问网页'))
+      let windowsAfterLink = await allWindows()
+      let newLinkWindows = windowsAfterLink.filter((id) => !windowsBeforeLink.includes(id))
+      for (let i = 0; i < 30 && newLinkWindows.length === 0; i += 1) {
+        await sleep(500)
+        windowsAfterLink = await allWindows()
+        newLinkWindows = windowsAfterLink.filter((id) => !windowsBeforeLink.includes(id))
+      }
+      const newLinkNames = []
+      for (const id of newLinkWindows) {
+        try {
+          newLinkNames.push((await sh('xdotool', ['getwindowname', id])).trim())
         } catch {
           // 窗口可能已关闭
         }
       }
+      check(
+        'T5 访问网页拉起系统浏览器',
+        newLinkWindows.length > 0,
+        JSON.stringify({ host: linkHost, newLinkNames }),
+      )
+      // 核对系统浏览器实际加载的 URL：取浏览器窗口地址栏文本（Ctrl+L/Ctrl+C + X clipboard），
+      // 与 t5-link 的 href 比对；同时处理 Chrome 首次启动的条款弹窗，避免只凭新窗口放行。
+      let browserWindowId = newLinkWindows[0] ?? ''
+      let browserWindowName = ''
+      let browserUrl = ''
+      for (let attempt = 0; attempt < 30 && normalizeUrl(browserUrl) !== expectedLinkUrl; attempt += 1) {
+        const named = []
+        for (const id of await allWindows()) {
+          try {
+            named.push({ id, name: (await sh('xdotool', ['getwindowname', id])).trim() })
+          } catch {
+            // 窗口可能已关闭
+          }
+        }
+        const terms = named.find((entry) => /Additional Terms of Service/i.test(entry.name))
+        if (terms) {
+          try {
+            await sh('xdotool', ['windowactivate', '--sync', terms.id])
+          } catch {
+            // 无窗口管理器时激活可能失败，仍尝试发送按键
+          }
+          await sh('xdotool', ['key', '--clearmodifiers', 'Return']).catch(() => {})
+          await sleep(1200)
+          continue
+        }
+        const page = named.find((entry) =>
+          /(?: - Google Chrome| - Mozilla Firefox| - Chromium)$/i.test(entry.name),
+        )
+        if (page) {
+          browserWindowId = page.id
+          browserWindowName = page.name
+          try {
+            await sh('xdotool', ['windowactivate', '--sync', page.id])
+          } catch {
+            // 无窗口管理器时激活可能失败
+          }
+          await sleep(300)
+          try {
+            await sh('xdotool', ['key', '--clearmodifiers', 'ctrl+l'])
+            await sleep(250)
+            await sh('xdotool', ['key', '--clearmodifiers', 'ctrl+c'])
+            await sleep(300)
+            browserUrl = (await sh('xclip', ['-selection', 'clipboard', '-o'])).trim()
+          } catch {
+            browserUrl = ''
+          }
+          await sh('xdotool', ['key', '--clearmodifiers', 'Escape']).catch(() => {})
+          if (normalizeUrl(browserUrl) === expectedLinkUrl) break
+        }
+        await sleep(400)
+      }
+      check(
+        'T5 系统浏览器实际加载目标外链 URL',
+        normalizeUrl(browserUrl) === expectedLinkUrl,
+        JSON.stringify({ expected: expectedLinkUrl, actual: browserUrl, windowName: browserWindowName }),
+      )
+      if (browserWindowId) {
+        try {
+          await sh('xdotool', ['windowactivate', '--sync', browserWindowId])
+        } catch {
+          // 激活失败不阻塞
+        }
+        await sleep(1200)
+        try {
+          await sh('import', ['-window', 'root', join(art.dir, '21-t5-link-browser.png')])
+        } catch {
+          // 截图失败不影响断言
+        }
+      }
+      for (const id of newLinkWindows) {
+        try {
+          await sh('xdotool', ['windowclose', id])
+        } catch {
+          // 浏览器窗口可能已关闭
+        }
+      }
       await sleep(800)
+
+      // 左键仍进内容区 iframe 预览（不弹面板、不开应用内 link 窗口）。
+      check('T5 左键点击外链', await clickLinkByText('t5-link'))
+      let linkPreviewReady = false
+      for (let i = 0; i < 30 && !linkPreviewReady; i += 1) {
+        linkPreviewReady = await browser.execute(() => {
+          const iframe = document.querySelector('iframe')
+          return Boolean(iframe && document.querySelector('button[aria-label="关闭预览"]'))
+        })
+        if (!linkPreviewReady) await sleep(300)
+      }
+      check('T5 左键外链打开内容区预览', linkPreviewReady)
+      await art.screenshot(browser, '21b-t5-link-preview')
+      const closeLinkPreview = await browser.$('button[aria-label="关闭预览"]')
+      if (await closeLinkPreview.isExisting()) await closeLinkPreview.click()
+      await sleep(800)
+
+      // 文件链接右键只弹应用内文件面板（下载/复制链接/复制引用）。
+      check('T5 文件链接存在（右键面板）', await rightClickLinkByText('t5-export'))
+      await waitButtonText('下载')
+      await waitButtonText('复制链接')
+      await waitButtonText('复制引用')
+      await art.screenshot(browser, '21c-t5-file-context-menu')
+      await dismissActionSheet()
+      check('T5 文件右键面板可关闭', await waitButtonGone('复制引用'))
 
       // 图片附件预览（应用内预览面板）
       const imageClicked = await browser.execute(() => {
@@ -652,7 +828,7 @@ try {
       await sleep(1500)
       check(
         'T5 图片预览面板打开',
-        await browser.execute(() => Boolean(document.querySelector('[role="dialog"]'))),
+        await browser.execute(() => Boolean(document.querySelector('[aria-label="附件预览"]'))),
       )
       let imageLoaded = false
       for (let i = 0; i < 25 && !imageLoaded; i += 1) {
@@ -672,7 +848,7 @@ try {
       await sleep(1500)
       check(
         'T5 .md 预览面板打开',
-        await browser.execute(() => Boolean(document.querySelector('[role="dialog"]'))),
+        await browser.execute(() => Boolean(document.querySelector('[aria-label="附件预览"]'))),
       )
       const moreButton = await browser.$('button[aria-label="更多操作"]')
       await moreButton.click()
@@ -739,45 +915,6 @@ try {
       )
       await browser.keys(['Escape'])
       await sleep(600)
-
-      // open_external：真实系统浏览器（IPC 直达命令；UI 接线由单测覆盖）
-      const windowsBeforeBrowser = await allWindows()
-      await browser.execute(() => {
-        // 不 await：命令本身同步返回，避免 WebKitWebDriver 对 Promise 返回值的处理差异。
-        void window.__TAURI_INTERNALS__.invoke('open_external', { url: 'https://example.test/' })
-      })
-      await sleep(7000)
-      const windowsAfterBrowser = await allWindows()
-      const newBrowserWindows = windowsAfterBrowser.filter(
-        (id) => !windowsBeforeBrowser.includes(id),
-      )
-      const newBrowserNames = []
-      for (const id of newBrowserWindows) {
-        try {
-          newBrowserNames.push((await sh('xdotool', ['getwindowname', id])).trim())
-        } catch {
-          // 窗口可能已消失
-        }
-      }
-      check(
-        'T5 open_external 拉起系统浏览器',
-        newBrowserWindows.length > 0,
-        JSON.stringify(newBrowserNames),
-      )
-      if (newBrowserWindows.length > 0) {
-        const browserId = newBrowserWindows[0]
-        try {
-          await sh('xdotool', ['windowactivate', browserId])
-        } catch {
-          // 激活失败不阻塞
-        }
-        await sleep(2500)
-        try {
-          await sh('import', ['-window', 'root', join(art.dir, '29-t5-system-browser.png')])
-        } catch {
-          // 截图失败不影响命令验证
-        }
-      }
 
       // 剪贴板（About 复制 build id → 读回）
       await navigate('/about')
@@ -874,7 +1011,10 @@ try {
         const api = window.__APP_DIAGNOSTICS__
         return api ? api.getErrors().map((entry) => entry.message) : []
       })
-      check('T5 无未处理错误', t5Errors.length === 0, JSON.stringify(t5Errors).slice(0, 300))
+      // 只读目录那次保存失败是本用例故意注入的；它必须被业务捕获并只弹 toast，
+      // 这里只排除这条预期错误，其余任何记录都算未处理错误。
+      const unexpectedT5Errors = t5Errors.filter((message) => !message.includes('保存失败：Permission denied'))
+      check('T5 无未处理错误', unexpectedT5Errors.length === 0, JSON.stringify(t5Errors).slice(0, 300))
       }
 
       // BEECODEAI_GUI_DIALOG_PROBE=1：不设 HARNESS_SAVE_DIR，让 rfd 弹真实 GTK 保存对话框，

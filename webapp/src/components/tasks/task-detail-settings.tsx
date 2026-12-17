@@ -22,6 +22,7 @@ import { type TaskActivityCounts, taskLifecycle } from '@/lib/task-state'
 import type { AgentConfig } from '@/services/agent-store'
 import type { RepoConfig } from '@/services/repo-store'
 import type { TeamConfig } from '@/services/team-store.js'
+import { linkActionTarget, openLinkContextMenu } from '@/utils/link-context-menu'
 import { formatDateTime } from '@/utils/time-format'
 
 interface TaskDetailSettingsProps {
@@ -105,7 +106,15 @@ export function TaskDetailSettings({
                 label="来源"
                 value={
                   sourceIsHttp ? (
-                    <a href={sourceKey} target="_blank" rel="noreferrer" className="text-primary">
+                    <a
+                      href={sourceKey}
+                      target="_blank"
+                      rel="noreferrer"
+                      onContextMenu={(event) =>
+                        openLinkContextMenu(event, linkActionTarget(sourceKey, sourceKey))
+                      }
+                      className="text-primary"
+                    >
                       {sourceKey}
                     </a>
                   ) : (
