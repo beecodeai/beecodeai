@@ -279,6 +279,70 @@ describe('CodeBuddyRuntimeSession continuous Session API', () => {
     ).toHaveLength(1)
   })
 
+  it('merges separate thinking, text, and tool blocks that reuse one assistant message id', async () => {
+    const thinking = {
+      type: 'assistant',
+      message: {
+        id: 'a1',
+        role: 'assistant',
+        content: [{ type: 'thinking', thinking: '先分析问题' }],
+      },
+    }
+    const text = {
+      type: 'assistant',
+      message: { id: 'a1', role: 'assistant', content: [{ type: 'text', text: '开始执行' }] },
+    }
+    const firstTool = {
+      type: 'assistant',
+      message: {
+        id: 'a1',
+        role: 'assistant',
+        content: [{ type: 'tool_use', id: 'tool-1', name: 'Bash', input: { command: 'ls' } }],
+      },
+    }
+    const secondTool = {
+      type: 'assistant',
+      message: {
+        id: 'a1',
+        role: 'assistant',
+        content: [{ type: 'tool_use', id: 'tool-2', name: 'Read', input: { file_path: 'x' } }],
+      },
+    }
+    config.turns = [
+      [
+        thinking,
+        text,
+        firstTool,
+        secondTool,
+        { type: 'result', subtype: 'success', result: 'ok', is_error: false },
+      ],
+    ]
+    const session = makeSession()
+    const drained = drainOutputs(session)
+    await session.prompt({ inputId: crypto.randomUUID(), text: 'tool' })
+    await tick()
+    await session.close()
+    const outputs = (await drained) as Array<{
+      raw: { type?: string }
+      normalized: Array<{ type?: string; message?: { content?: unknown[] } }>
+    }>
+    const assistantOutputs = outputs.filter((output) => output.raw.type === 'assistant')
+
+    expect(assistantOutputs).toHaveLength(4)
+    expect(assistantOutputs.slice(0, 3).map((output) => output.normalized)).toEqual([[], [], []])
+    expect(assistantOutputs[3]?.raw).toBe(secondTool)
+    expect(
+      assistantOutputs
+        .flatMap((output) => output.normalized)
+        .flatMap((message) => message.message?.content ?? []),
+    ).toEqual([
+      { type: 'thinking', thinking: '先分析问题' },
+      { type: 'text', text: '开始执行' },
+      { type: 'tool_use', id: 'tool-1', name: 'Bash', input: { command: 'ls' } },
+      { type: 'tool_use', id: 'tool-2', name: 'Read', input: { file_path: 'x' } },
+    ])
+  })
+
   it('keeps usage_update and unknown messages raw-only, then reads contextUsed from result', async () => {
     const usageUpdate = {
       type: 'system',
