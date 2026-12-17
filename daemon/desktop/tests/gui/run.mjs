@@ -671,12 +671,22 @@ try {
 
       // 外链（seed 指向本地 webapp URL）→ 访问网页 → 系统默认浏览器（不再开应用内 link 窗口）。
       // seed 的链接 host 跟随验收环境 --host（回环或 LAN/Tailscale），不能写死 127.0.0.1。
-      const linkHost = await browser.execute(() => {
+      const linkInfo = await browser.execute(() => {
         const target = Array.from(document.querySelectorAll('a')).find(
           (anchor) => (anchor.textContent ?? '').trim() === 't5-link',
         )
-        return target instanceof HTMLAnchorElement ? new URL(target.href).hostname : ''
+        if (!(target instanceof HTMLAnchorElement)) return { href: '', host: '' }
+        return { href: target.href, host: new URL(target.href).hostname }
       })
+      const linkHost = linkInfo.host
+      const normalizeUrl = (value) => {
+        try {
+          return new URL(String(value).trim()).href
+        } catch {
+          return ''
+        }
+      }
+      const expectedLinkUrl = normalizeUrl(linkInfo.href)
       const windowsBeforeLink = await allWindows()
       check('T5 外链链接存在（右键面板）', await rightClickLinkByText('t5-link'))
       await waitButtonText('访问网页')
@@ -703,14 +713,69 @@ try {
         newLinkWindows.length > 0,
         JSON.stringify({ host: linkHost, newLinkNames }),
       )
-      if (newLinkWindows.length > 0) {
-        const browserId = newLinkWindows[0]
+      // 核对系统浏览器实际加载的 URL：取浏览器窗口地址栏文本（Ctrl+L/Ctrl+C + X clipboard），
+      // 与 t5-link 的 href 比对；同时处理 Chrome 首次启动的条款弹窗，避免只凭新窗口放行。
+      let browserWindowId = newLinkWindows[0] ?? ''
+      let browserWindowName = ''
+      let browserUrl = ''
+      for (let attempt = 0; attempt < 30 && normalizeUrl(browserUrl) !== expectedLinkUrl; attempt += 1) {
+        const named = []
+        for (const id of await allWindows()) {
+          try {
+            named.push({ id, name: (await sh('xdotool', ['getwindowname', id])).trim() })
+          } catch {
+            // 窗口可能已关闭
+          }
+        }
+        const terms = named.find((entry) => /Additional Terms of Service/i.test(entry.name))
+        if (terms) {
+          try {
+            await sh('xdotool', ['windowactivate', '--sync', terms.id])
+          } catch {
+            // 无窗口管理器时激活可能失败，仍尝试发送按键
+          }
+          await sh('xdotool', ['key', '--clearmodifiers', 'Return']).catch(() => {})
+          await sleep(1200)
+          continue
+        }
+        const page = named.find((entry) =>
+          /(?: - Google Chrome| - Mozilla Firefox| - Chromium)$/i.test(entry.name),
+        )
+        if (page) {
+          browserWindowId = page.id
+          browserWindowName = page.name
+          try {
+            await sh('xdotool', ['windowactivate', '--sync', page.id])
+          } catch {
+            // 无窗口管理器时激活可能失败
+          }
+          await sleep(300)
+          try {
+            await sh('xdotool', ['key', '--clearmodifiers', 'ctrl+l'])
+            await sleep(250)
+            await sh('xdotool', ['key', '--clearmodifiers', 'ctrl+c'])
+            await sleep(300)
+            browserUrl = (await sh('xclip', ['-selection', 'clipboard', '-o'])).trim()
+          } catch {
+            browserUrl = ''
+          }
+          await sh('xdotool', ['key', '--clearmodifiers', 'Escape']).catch(() => {})
+          if (normalizeUrl(browserUrl) === expectedLinkUrl) break
+        }
+        await sleep(400)
+      }
+      check(
+        'T5 系统浏览器实际加载目标外链 URL',
+        normalizeUrl(browserUrl) === expectedLinkUrl,
+        JSON.stringify({ expected: expectedLinkUrl, actual: browserUrl, windowName: browserWindowName }),
+      )
+      if (browserWindowId) {
         try {
-          await sh('xdotool', ['windowactivate', browserId])
+          await sh('xdotool', ['windowactivate', '--sync', browserWindowId])
         } catch {
           // 激活失败不阻塞
         }
-        await sleep(2500)
+        await sleep(1200)
         try {
           await sh('import', ['-window', 'root', join(art.dir, '21-t5-link-browser.png')])
         } catch {

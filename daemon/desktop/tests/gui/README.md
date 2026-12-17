@@ -79,7 +79,7 @@ node daemon/desktop/tests/gui/run.mjs
   ① 剪贴板：About 点击复制 build id → `xclip` 读回一致；
   ② 诊断导出：真实点击 → 真实文件含注入标记；
   ③ 附件下载：seed 的 `.zip` 附件链接 → action sheet「下载」→ 等固定最终路径 `t5-download.zip`，内容与 fixture 一致且无 `.part` 残留（走 `download_file`）；
-  ④ 外链访问网页：seed 指向本地 webapp 的 markdown 链接右键应用内面板（访问网页/复制链接）→「访问网页」拉起系统浏览器新窗口（不再开应用内 link 窗口）；左键仍打开内容区 iframe 预览；文件链接右键面板显示下载/复制链接/复制引用且可关闭；
+  ④ 外链访问网页：seed 指向本地 webapp 的 markdown 链接右键应用内面板（访问网页/复制链接）→「访问网页」拉起系统浏览器新窗口（不再开应用内 link 窗口），并从浏览器地址栏核对实际加载 URL 等于 t5-link 的 href；左键仍打开内容区 iframe 预览；文件链接右键面板显示下载/复制链接/复制引用且可关闭；
   ⑤ 图片附件预览：seed 为 64×64 可见图，断言 `img[alt=t5-preview].naturalWidth > 1`；
   ⑥ PDF 导出：点 `.md` 附件 → 预览 → 导出 PDF → 断言原生 GTK 打印对话框出现（锚定 `^打印$`/`^Print$`）→ Escape 关闭后无未处理错误；
   ⑦ 生命周期：`xdotool windowclose` 关主窗口 → 进程存活 + 窗口隐藏，再次启动触发单实例恢复，断言恢复后 webview 有渲染内容。
