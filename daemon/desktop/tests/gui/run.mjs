@@ -683,9 +683,13 @@ try {
       await waitButtonText('复制链接')
       await art.screenshot(browser, '20b-t5-link-context-menu')
       check('T5 点击访问网页', await clickButtonByText('访问网页'))
-      await sleep(7000)
-      const windowsAfterLink = await allWindows()
-      const newLinkWindows = windowsAfterLink.filter((id) => !windowsBeforeLink.includes(id))
+      let windowsAfterLink = await allWindows()
+      let newLinkWindows = windowsAfterLink.filter((id) => !windowsBeforeLink.includes(id))
+      for (let i = 0; i < 30 && newLinkWindows.length === 0; i += 1) {
+        await sleep(500)
+        windowsAfterLink = await allWindows()
+        newLinkWindows = windowsAfterLink.filter((id) => !windowsBeforeLink.includes(id))
+      }
       const newLinkNames = []
       for (const id of newLinkWindows) {
         try {
