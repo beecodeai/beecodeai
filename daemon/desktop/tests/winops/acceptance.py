@@ -1282,12 +1282,32 @@ def run_t5(r, args):
             raise Fail("t5-link has no readable http(s) href: %r" % expected_url)
         host = host_of(expected_url)
         expected_netloc = urlparse(expected_url).netloc
+        # 左键回归：任务详情里的外链仍进 iframe 预览，不直接跳浏览器。
+        link.click(real=True)
+        preview = r.try_find(name="关闭预览", control_type="Button", timeout=8)
+        if preview is None:
+            raise Fail("left-click t5-link did not open the in-app iframe preview")
+        r.shot("t5-link-preview")
+        r.invoke_element(preview, "关闭预览")
+        time.sleep(0.8)
+        link = r.find(name="t5-link", control_type="Hyperlink", timeout=8)
         before_urls = edge_urls()
-        link.raw.invoke()
-        time.sleep(2)
-        sheet = r.try_find(name="访问网页", control_type="Button", timeout=4) or r.find_button_containing("访问网页", timeout=6)
-        r.invoke_element(sheet, "访问网页")
-        # 系统默认浏览器（Edge）：地址栏 active tab URL 命中链接 netloc 且不同于点击前。
+        r.window.activate()
+        time.sleep(0.4)
+        x, y = link.center()
+        Mouse.click(int(x), int(y), button="right")
+        time.sleep(1.0)
+        menu = (
+            r.try_find(name="访问网页", control_type="Button", timeout=4)
+            or r.find_button_containing("访问网页", timeout=6)
+        )
+        if menu is None:
+            raise Fail("right-click t5-link did not show the in-app Chinese link panel")
+        if r.try_find(name="复制链接", control_type="Button", timeout=2) is None:
+            raise Fail("right-click t5-link panel is missing 复制链接")
+        r.shot("t5-link-context-menu")
+        r.invoke_element(menu, "访问网页")
+        # 系统默认浏览器（Edge）：地址栏 active tab URL 必须精确等于被点链接的 href。
         deadline = time.time() + 20
         matched = None
         while time.time() < deadline:
@@ -1299,16 +1319,18 @@ def run_t5(r, args):
                     continue
                 if before_urls.get(w.handle) == url or url in before_urls.values():
                     continue
+                if url.rstrip("/") != expected_url.rstrip("/"):
+                    continue
                 matched = (w, url)
                 break
             if matched:
                 break
             time.sleep(0.5)
         if not matched:
-            raise Fail("no Edge window opened for external link: expected=%r before=%r after=%r"
+            raise Fail("no Edge window loaded the exact external link: expected=%r before=%r after=%r"
                        % (expected_url, before_urls, edge_urls()))
         win, url = matched
-        app_link = [w for w in windows_by_pid(r.app_pid) if (w.get("title") or "") == host]
+        app_link = [w for w in windows_by_pid(r.app_pid) if (w.get("title") or "") in (host, expected_url)]
         if app_link:
             raise Fail("unexpected in-app link window: %r" % app_link)
         r.shot("t5-link-browser", win=win)

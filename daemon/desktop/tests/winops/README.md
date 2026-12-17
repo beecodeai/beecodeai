@@ -83,8 +83,8 @@ UIA harness 适合整窗/安装/多步流程；CDP 适合页面内部状态的�
   等 busy 清空 → raw.invoke("停止服务并退出") → raw.invoke("确定退出")；验收：app 进程 0 + .quit marker + HKCU Run 删除。
 - .quit marker 在接入器目录（%LOCALAPPDATA%\BeeCodeAI-<deployment>），manual 打开会清除它；验完不要再启动 app。
 - T5「导出 PDF」/「访问网页」入口在预览的「更多操作」popover 里，不在工具栏。
-- t5-link 走 openLink → 系统默认浏览器（不再开应用内 link 窗口）；系统浏览器走 openLinkInBrowser → open_external。
-- t5-external-link 判据：期望 URL 从被点的 `t5-link` 元素 value 读（UIA Value=href）；Edge 地址栏(active tab) URL 命中链接 URL 的 netloc 且不同于点击前；应用内不得出现 title=host 的 link 窗口。
+- t5-link：左键仍进应用内 iframe 预览；右键弹应用内中文链接面板（访问网页/复制链接），「访问网页」走 openLink → 系统默认浏览器（不再开应用内 link 窗口）。
+- t5-external-link 判据：期望 URL 从被点的 `t5-link` 元素 value 读（UIA Value=href）；左键先回归 iframe 预览；右键面板含访问网页/复制链接；点访问网页后 Edge 地址栏(active tab) URL 去掉尾斜杠后必须精确等于链接 href；应用内不得出现 title=host 的 link 窗口。
 - **Windows 打印预览**：`打印导出` 窗口里是 Chromium 打印预览，控件不经 UIA 暴露；release 包里 `harness_save_dir()` 被 cfg 编掉，3 秒自动关窗只在非 Windows，Windows 不自动关、由用户点预览的关闭按钮；因此 PDF 落盘门禁走 P1a harness（`BEECODEAI_DESKTOP_HARNESS_SAVE_DIR` 门控的 WebView2 `PrintToPdf`），真实入口只作对话框截图证据。
 - 系统浏览器真实入口：「我的→智能体→验收 CodeBuddy→模型字段→内置模型 tab→登录/切换 CodeBuddy→国内站」。
   - 判据是 **Edge 地址栏(active tab) URL**，不是顶层窗口差集：Edge 已在运行时 open_external 复用窗口、只开新标签，不产生新顶层窗口。
