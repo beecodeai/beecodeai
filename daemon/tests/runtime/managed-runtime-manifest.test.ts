@@ -20,10 +20,11 @@ const EXPECTED_RUNTIME_TYPES = [
   'kimicode',
   'mimocode',
   'qwencode',
+  'antigravity',
 ] as const
 
 describe('managed runtime manifest', () => {
-  it('contains exactly the ten managed runtimes', () => {
+  it('contains exactly the eleven managed runtimes', () => {
     expect(MANAGED_RUNTIME_TYPES).toEqual(EXPECTED_RUNTIME_TYPES)
     expect(Object.keys(MANAGED_RUNTIME_MANIFEST)).toEqual(EXPECTED_RUNTIME_TYPES)
   })
@@ -32,7 +33,7 @@ describe('managed runtime manifest', () => {
     expectTypeOf<(typeof MANAGED_RUNTIME_TYPES)[number]>().toEqualTypeOf<ManagedRuntimeType>()
   })
 
-  it('derives all ten required runtimes from the manifest delivery level', () => {
+  it('derives all eleven required runtimes from the manifest delivery level', () => {
     expect(REQUIRED_MANAGED_RUNTIME_TYPES).toEqual(EXPECTED_RUNTIME_TYPES)
     expect(
       MANAGED_RUNTIME_TYPES.filter(
@@ -145,6 +146,15 @@ describe('managed runtime manifest', () => {
         providerProfile: 'openai',
         compiledAdapter: 'runtime/pi/worker-adapter.js',
       },
+      antigravity: {
+        probe: {
+          kind: 'executable',
+          command: 'agy',
+          remediation: remediationFor('antigravity'),
+        },
+        providerProfile: 'gemini',
+        compiledAdapter: 'runtime/antigravity/worker-adapter.js',
+      },
     })
   })
 
@@ -225,6 +235,12 @@ describe('managed runtime manifest', () => {
         execution: 'externalProduct',
         command: 'pi',
       },
+      antigravity: {
+        included: true,
+        deliveryLevel: 'required',
+        execution: 'externalProduct',
+        command: 'agy',
+      },
     })
   })
 
@@ -247,6 +263,7 @@ describe('managed runtime manifest', () => {
       kimicode: 'queue',
       mimocode: 'steer',
       qwencode: 'queue',
+      antigravity: 'steer',
     })
   })
 

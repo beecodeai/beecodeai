@@ -3,6 +3,7 @@ import { RUNTIME_LOGOS } from '@/components/runtime-logo'
 import { getRuntimeLabel, RUNTIME_NAMES } from '@/lib/runtime-labels'
 
 const MANAGED_RUNTIME_TYPES = [
+  'antigravity',
   'deepseekharness',
   'pi',
   'claude',
@@ -24,6 +25,7 @@ describe('Runtime 展示名目录（Web 端单点）', () => {
   it('getRuntimeLabel 返回目录名，未知类型回落原值', () => {
     expect(getRuntimeLabel('claude')).toBe('Claude Code')
     expect(getRuntimeLabel('pi')).toBe('Pi Coding Agent')
+    expect(getRuntimeLabel('antigravity')).toBe('Google Antigravity')
     expect(getRuntimeLabel('custom-runtime')).toBe('custom-runtime')
   })
 })

@@ -272,6 +272,7 @@ export function useOnboardingRun(input: UseOnboardingRunInput) {
         apiKey: credential.apiKey,
         anthropicUrl: urls.anthropicUrl,
         openaiUrl: urls.openaiUrl,
+        geminiUrl: urls.geminiUrl,
         isSupportResponsesApi: urls.isSupportResponsesApi,
         modelId: credential.modelId,
       })
@@ -319,7 +320,7 @@ export function useOnboardingRun(input: UseOnboardingRunInput) {
       setPhase('checking')
       const result = await client.computer.runtimeProbe({
         id: computer!.id,
-        runtimeType: row.type as 'codex' | 'claude' | 'codebuddy',
+        runtimeType: row.type as 'codex' | 'claude' | 'codebuddy' | 'antigravity',
       })
       if (!result.ok) {
         setFailureCode(result.code)

@@ -11,6 +11,7 @@ import { HttpClient } from './http-transport.js'
 import type { Logger } from './logger.js'
 import { ConsoleLogger } from './logger.js'
 import { AgentModule } from './modules/agent.js'
+import { AntigravityModule } from './modules/antigravity.js'
 import { AttachmentModule } from './modules/attachment.js'
 import { AuditModule } from './modules/audit.js'
 import { AuthModule } from './modules/auth.js'
@@ -84,6 +85,7 @@ export class SdkClient {
   readonly file: FileModule
   readonly computer: ComputerModule
   readonly codebuddy: CodeBuddyModule
+  readonly antigravity: AntigravityModule
   readonly agent: AgentModule
   readonly attachment: AttachmentModule
   readonly modelProvider: ModelProviderModule
@@ -136,6 +138,7 @@ export class SdkClient {
     this.file = new FileModule(http)
     this.computer = new ComputerModule(http)
     this.codebuddy = new CodeBuddyModule(http)
+    this.antigravity = new AntigravityModule(http)
     this.agent = new AgentModule(http)
     this.attachment = new AttachmentModule(http)
     this.modelProvider = new ModelProviderModule(http)

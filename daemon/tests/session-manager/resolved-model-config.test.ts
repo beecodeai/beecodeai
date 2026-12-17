@@ -74,4 +74,33 @@ describe('resolveRuntimeModelConfig — tools mode', () => {
     expect(config.toolsMode).toBe('ptc')
     expect(config.modelApi).toBe('anthropic.messages')
   })
+
+  it('maps google.generative-ai providers to Gemini provider env', () => {
+    const config = resolveRuntimeModelConfig(
+      materialization({
+        toolsMode: 'native',
+        reasoningEffort: 'high',
+        provider: {
+          providerId: 7,
+          apiKey: 'gemini-key',
+          baseUrl: 'https://gemini-provider.test',
+          modelId: 'gemini-4-hydrogen',
+          modelApi: 'google.generative-ai',
+          reasoningEffort: 'high',
+        },
+      }),
+    )
+    expect(config).toEqual({
+      providerEnv: {
+        GEMINI_API_KEY: 'gemini-key',
+        GOOGLE_GEMINI_BASE_URL: 'https://gemini-provider.test',
+        GEMINI_MODEL: 'gemini-4-hydrogen',
+      },
+      modelApi: 'google.generative-ai',
+      modelProviderId: 7,
+      originalBaseUrl: 'https://gemini-provider.test',
+      reasoningEffort: 'high',
+      toolsMode: 'native',
+    })
+  })
 })

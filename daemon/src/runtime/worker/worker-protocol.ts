@@ -37,7 +37,9 @@ export const WorkerStartConfigSchema = z
     /** daemon 解析后的上下文压缩阈值（百分比）；仅显式/默认生效时存在。 */
     contextCompactionPercent: z.number().int().min(30).max(90).nullable().optional(),
     providerEnv: z.record(z.string(), z.string()).optional(),
-    modelApi: z.enum(['anthropic.messages', 'openai.chat', 'openai.responses']).optional(),
+    modelApi: z
+      .enum(['anthropic.messages', 'openai.chat', 'openai.responses', 'google.generative-ai'])
+      .optional(),
     modelProviderId: z.number().int().positive().safe().optional(),
     originalBaseUrl: httpUrl.optional(),
     reasoningEffort: z.string().min(1).max(100).optional(),

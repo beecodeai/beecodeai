@@ -97,7 +97,7 @@ export function ProviderSelfTestSheet({
   const openedRef = useRef(false)
   const { copy, copied } = useClipboard()
   const navigate = useNavigate()
-  const { apiKey, providerId, anthropicUrl, openaiUrl, isSupportResponsesApi } = config
+  const { apiKey, providerId, anthropicUrl, openaiUrl, geminiUrl, isSupportResponsesApi } = config
 
   const computers = useComputerStore((state) => state.computers)
   const computersLoaded = useComputerStore((state) => state.loaded)
@@ -110,10 +110,11 @@ export function ProviderSelfTestSheet({
     (modelId: string) => {
       if (!modelId) return '请先填写模型 ID'
       if (!apiKey?.trim() && providerId === undefined) return '请先填写 API Key'
-      if (!anthropicUrl?.trim() && !openaiUrl?.trim()) return '请先填写 API 地址'
+      if (!anthropicUrl?.trim() && !openaiUrl?.trim() && !geminiUrl?.trim())
+        return '请先填写 API 地址'
       return ''
     },
-    [anthropicUrl, apiKey, openaiUrl, providerId],
+    [anthropicUrl, apiKey, geminiUrl, openaiUrl, providerId],
   )
 
   const runTest = useCallback(
@@ -133,6 +134,7 @@ export function ProviderSelfTestSheet({
           ...(providerId === undefined ? {} : { providerId }),
           anthropicUrl,
           openaiUrl,
+          geminiUrl: geminiUrl ?? null,
           isSupportResponsesApi,
           modelId,
         })
@@ -143,7 +145,7 @@ export function ProviderSelfTestSheet({
         setTesting(false)
       }
     },
-    [anthropicUrl, apiKey, isSupportResponsesApi, missingFor, openaiUrl, providerId],
+    [anthropicUrl, apiKey, geminiUrl, isSupportResponsesApi, missingFor, openaiUrl, providerId],
   )
 
   useEffect(() => {

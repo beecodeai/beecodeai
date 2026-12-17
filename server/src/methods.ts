@@ -16,6 +16,10 @@ export const SERVER_METHODS = [
   'agent/modelOptions',
   'agent/selfTest',
   'agent/update',
+  'antigravity/authCancel',
+  'antigravity/authLogout',
+  'antigravity/authStart',
+  'antigravity/authSubmitCode',
   'codebuddy/authCancel',
   'codebuddy/authLogout',
   'codebuddy/authStart',
@@ -176,6 +180,10 @@ export const SERVER_METHODS = [
 ] as const
 export const DAEMON_EXECUTION_METHODS = [
   'agent/modelOptions',
+  'antigravity/authCancel',
+  'antigravity/authLogout',
+  'antigravity/authStart',
+  'antigravity/authSubmitCode',
   'codebuddy/authCancel',
   'codebuddy/authLogout',
   'codebuddy/authStart',

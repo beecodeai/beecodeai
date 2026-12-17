@@ -2,6 +2,12 @@ import { z } from 'zod'
 import { getEnv } from './env-config'
 import { type AcceptanceOperations, createAcceptanceHandlers } from './handlers/acceptance'
 import {
+  handleAntigravityAuthCancel,
+  handleAntigravityAuthLogout,
+  handleAntigravityAuthStart,
+  handleAntigravityAuthSubmitCode,
+} from './handlers/antigravity-auth'
+import {
   handleCodeBuddyAuthCancel,
   handleCodeBuddyAuthLogout,
   handleCodeBuddyAuthStart,
@@ -171,6 +177,10 @@ export function createRouter(options: RouterSetupOptions = {}): Router {
   router.register(Methods.codebuddy.authStatus, handleCodeBuddyAuthStatus)
   router.register(Methods.codebuddy.authCancel, handleCodeBuddyAuthCancel)
   router.register(Methods.codebuddy.authLogout, handleCodeBuddyAuthLogout)
+  router.register(Methods.antigravity.authStart, handleAntigravityAuthStart)
+  router.register(Methods.antigravity.authSubmitCode, handleAntigravityAuthSubmitCode)
+  router.register(Methods.antigravity.authCancel, handleAntigravityAuthCancel)
+  router.register(Methods.antigravity.authLogout, handleAntigravityAuthLogout)
   router.register(Methods.dependency.install, handleDependencyInstall)
   router.register(Methods.runtime.install, handleRuntimeInstall)
   router.register(Methods.runtime.resource, handleDaemonResource)

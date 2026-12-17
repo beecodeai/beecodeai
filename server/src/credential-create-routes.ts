@@ -281,6 +281,11 @@ export const credentialCreateTemporaryFromModelProvider: RpcHandler = async (ctx
     envLines.push(envLine('OPENAI_BASE_URL', provider.openaiUrl, 'OpenAI 地址'))
     envKeys.push('OPENAI_API_KEY', 'OPENAI_BASE_URL')
   }
+  if (provider.geminiUrl) {
+    envLines.push(envLine('GEMINI_API_KEY', apiKey, 'API Key'))
+    envLines.push(envLine('GOOGLE_GEMINI_BASE_URL', provider.geminiUrl, 'Gemini 地址'))
+    envKeys.push('GEMINI_API_KEY', 'GOOGLE_GEMINI_BASE_URL')
+  }
   if (envLines.length === 0) throw new RpcError('InvalidParams', '该模型配置没有可用地址')
   // 展示名保留模型配置的原始名称（含括号等标点）；只去掉控制字符，避免行内引用被换行打断。
   const providerName = String(provider.name)
@@ -292,6 +297,7 @@ export const credentialCreateTemporaryFromModelProvider: RpcHandler = async (ctx
     name: String(provider.name),
     anthropicUrl: provider.anthropicUrl,
     openaiUrl: provider.openaiUrl,
+    geminiUrl: provider.geminiUrl,
     isSupportResponsesApi: provider.isSupportResponsesApi === true,
     modelApis: providerModelApis(provider),
     models: (provider.models ?? []).map((model) => model.id),

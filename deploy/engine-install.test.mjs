@@ -28,6 +28,7 @@ test('generated shell covers every catalog tool and keeps script timeouts', () =
   for (const toolId of Object.keys(ENGINE_INSTALL_CATALOG)) {
     assert.match(shell, new RegExp('\\[' + toolId + '\\]='))
   }
-  assert.equal((shell.match(/--max-time 60/g) ?? []).length, 3)
+  assert.equal((shell.match(/--max-time 60/g) ?? []).length, 4)
   assert.match(shell, /\[qwencode\]='curl -fsSL --max-time 60 /)
+  assert.match(shell, /\[antigravity\]='rm -f .*; curl -fsSL --max-time 60 /)
 })

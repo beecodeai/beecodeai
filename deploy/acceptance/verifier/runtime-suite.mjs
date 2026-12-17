@@ -117,6 +117,7 @@ async function prepareTarget({ client, computerId, fixtureRepoRoot, runtimeType,
     apiKey: providerConfig.apiKey,
     anthropicUrl: providerConfig.anthropicUrl,
     openaiUrl: providerConfig.openaiUrl,
+    geminiUrl: providerConfig.geminiUrl,
     isSupportResponsesApi: providerConfig.modelApi === 'openai.responses',
     models: [{ id: providerConfig.modelId }],
   })

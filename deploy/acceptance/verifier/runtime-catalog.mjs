@@ -14,6 +14,7 @@ export const runtimeProviderProfiles = Object.freeze({
   kimicode: 'anthropic',
   pi: 'openai',
   deepseekharness: 'deepseek',
+  antigravity: 'gemini',
 })
 
 export function assertRuntimeType(runtimeType) {

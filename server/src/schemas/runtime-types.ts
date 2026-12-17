@@ -9,5 +9,6 @@ export const MANAGED_RUNTIME_TYPES = [
   'kimicode',
   'mimocode',
   'qwencode',
+  'antigravity',
 ] as const
 export const AGENT_RUNTIME_TYPES = MANAGED_RUNTIME_TYPES

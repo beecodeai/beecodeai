@@ -36,6 +36,7 @@ export const INSTALLABLE_RUNTIME_TYPES = [
   'pi',
   'kimicode',
   'deepseekharness',
+  'antigravity',
 ] as const
 
 export type InstallableRuntimeType = (typeof INSTALLABLE_RUNTIME_TYPES)[number]
@@ -118,6 +119,8 @@ interface InternalToolInstallState {
 export interface ToolInstallerDependencies {
   platform: NodeJS.Platform
   arch: string
+  /** Linux musl 判定；省略时由版本解析 helper 按运行环境检测。 */
+  musl?: boolean
   run(
     command: string,
     env: Readonly<Record<string, string>>,
@@ -457,8 +460,12 @@ export class ToolInstaller {
     if (toolId === 'deepseekharness' && this.dependencies.platform === 'win32') {
       return resolveDesktopDeepSeekHarness(this.desktopOptions())?.version
     }
-    // 版本来源（包名/registry/dist-tag/固定版本）只有一份：兼容性检测脚本也走这里。
-    return resolveLatestEngineVersion(toolId, this.dependencies)
+    // 版本来源（包名/registry/dist-tag/固定版本/manifest）只有一份：兼容性检测脚本也走这里。
+    return resolveLatestEngineVersion(toolId, this.dependencies, {
+      platform: this.dependencies.platform,
+      arch: this.dependencies.arch,
+      ...(this.dependencies.musl === undefined ? {} : { musl: this.dependencies.musl }),
+    })
   }
 
   private async performInstall(

@@ -105,6 +105,10 @@ const loadGoose: WorkerAdapterLoader = async (config) => {
   const { createGooseWorkerSession } = await import('../goose/worker-adapter')
   return createGooseWorkerSession(config)
 }
+const loadAntigravity: WorkerAdapterLoader = async (config) => {
+  const { createAntigravityWorkerSession } = await import('../antigravity/worker-adapter')
+  return createAntigravityWorkerSession(config)
+}
 const loadKimi: WorkerAdapterLoader = async (config) => {
   const { createKimiWorkerSession } = await import('../kimicode/worker-adapter')
   const providerEnv = config.providerEnv
@@ -199,6 +203,8 @@ async function buildDeepSeekHarness(
   // codemode 是 Pi 的模式；Server 按 runtime 白名单拒绝，不应走到这里。
   if (options.toolsMode === 'codemode')
     throw new Error('DeepSeek Harness does not support the codemode tools mode')
+  if (options.modelApi === 'google.generative-ai')
+    throw new Error('DeepSeek Harness does not support the google.generative-ai protocol')
   const config = baseConfig('deepseekharness', options, path, context)
   const launch = await materializeDeepSeekHarnessLaunch({
     taskId: options.taskId,
@@ -225,6 +231,13 @@ function buildGoose(
   context: WorkerDefinitionContext,
 ) {
   return baseConfig('goose', options, path, context)
+}
+function buildAntigravity(
+  options: CreateRuntimeWorkerSessionOptions,
+  path: string,
+  context: WorkerDefinitionContext,
+) {
+  return baseConfig('antigravity', options, path, context)
 }
 function buildQwen(
   options: CreateRuntimeWorkerSessionOptions,
@@ -354,6 +367,10 @@ export const managedRuntimeWorkerDefinitions = {
     cleanPrivateFiles: (config) => cleanDirectory(config, 'deepseekHarnessDir'),
   }),
   pi: define('pi', buildPi, loadPi, { cleanPrivateFiles: noPrivateFileCleanup }),
+  antigravity: define('antigravity', buildAntigravity, loadAntigravity, {
+    providerEnvLabel: 'Google Antigravity',
+    cleanPrivateFiles: noPrivateFileCleanup,
+  }),
 } satisfies Record<ManagedRuntimeType, ManagedRuntimeWorkerDefinition>
 
 export function getManagedRuntimeWorkerDefinition(

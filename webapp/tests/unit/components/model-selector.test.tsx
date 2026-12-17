@@ -119,6 +119,27 @@ describe('ModelSelectField — 内置模型空态按 status 分动作', () => {
 
     expect(within(drawer).getByRole('button', { name: '登录 CodeBuddy' })).toBeInTheDocument()
   })
+
+  it('runtimeLabel 定制未登录兜底文案：Google Antigravity', () => {
+    render(
+      <MemoryRouter>
+        <ModelSelectField
+          value={{ type: 'builtin', providerId: null, modelId: null, builtinModel: '' }}
+          onChange={vi.fn()}
+          providers={[]}
+          builtinModels={models('logged-out', { emptyMessage: '' })}
+          runtimeLabel="Google Antigravity"
+          builtinEmptyAction={{ label: '登录 Google Antigravity', onClick: vi.fn() }}
+        />
+      </MemoryRouter>,
+    )
+    const drawer = openDrawer()
+
+    expect(within(drawer).getByText('登录后可使用 Google Antigravity 内置模型')).toBeInTheDocument()
+    expect(
+      within(drawer).getByRole('button', { name: '登录 Google Antigravity' }),
+    ).toBeInTheDocument()
+  })
 })
 
 describe('ModelSelectField — 模型列表', () => {

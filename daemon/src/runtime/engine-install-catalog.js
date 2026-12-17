@@ -27,6 +27,10 @@ const GOOSE_REGISTRY = 'https://mirrors.cloud.tencent.com/npm'
 const ALLOW_ALL_SCRIPTS = '--dangerously-allow-all-scripts'
 const KIMI_LATEST_URL = 'https://code.kimi.com/kimi-code/latest'
 const MIMO_INSTALLER_URL = 'https://mimo.xiaomi.com/install'
+const ANTIGRAVITY_INSTALLER_URL = 'https://antigravity.google/cli/install.sh'
+const ANTIGRAVITY_WINDOWS_INSTALLER_URL = 'https://antigravity.google/cli/install.ps1'
+const ANTIGRAVITY_MANIFEST_URL =
+  'https://antigravity-cli-auto-updater-974169037036.us-central1.run.app/manifests/{platform}.json'
 
 /** 只接受 semver、latest、next；版本会被拼进 shell 命令，不能放任意字符串。 */
 const VERSION_PATTERN = /^(?:latest|next|\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)$/
@@ -34,7 +38,8 @@ const VERSION_PATTERN = /^(?:latest|next|\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)$/
 /** @typedef {{ default: string, replaceable: boolean }} InstallVersion */
 /** @typedef {{ kind: 'npm', package: string, registry: string, tag?: string, pinnedVersion?: string }} NpmLatestSource */
 /** @typedef {{ kind: 'text', url: string, extract: 'semver' | 'mimo-base' }} TextLatestSource */
-/** @typedef {NpmLatestSource | TextLatestSource} LatestSource */
+/** @typedef {{ kind: 'manifest', urlTemplate: string }} ManifestLatestSource */
+/** @typedef {NpmLatestSource | TextLatestSource | ManifestLatestSource} LatestSource */
 
 /**
  * @typedef {{
@@ -159,6 +164,15 @@ export const ENGINE_INSTALL_CATALOG = Object.freeze({
       registry: NPM_REGISTRY,
       tag: 'latest',
     },
+  },
+  antigravity: {
+    kind: 'script',
+    command: 'agy',
+    // 官方安装脚本检测到目标已存在会 exit 0 不升级；产品升级 = 先移除产品路径旧二进制再重跑脚本。
+    posix: `rm -f "$HOME/.local/bin/agy"; curl -fsSL ${ANTIGRAVITY_INSTALLER_URL} | bash`,
+    windows: `$script=Join-Path $env:TEMP 'antigravity-cli-install.ps1'; Invoke-WebRequest ${ANTIGRAVITY_WINDOWS_INSTALLER_URL} -OutFile $script; Remove-Item (Join-Path $env:LOCALAPPDATA 'agy\\bin\\agy.exe') -Force -ErrorAction SilentlyContinue; & $script; if ($LASTEXITCODE) { exit $LASTEXITCODE }`,
+    remediation: 'Install Google Antigravity from the BeeCodeAI Runtime installer',
+    latest: { kind: 'manifest', urlTemplate: ANTIGRAVITY_MANIFEST_URL },
   },
   ccusage: {
     // 报表解析契约按 20.1.2 验证：pi 的 modelBreakdowns 等 JSON 字段依赖该版本。

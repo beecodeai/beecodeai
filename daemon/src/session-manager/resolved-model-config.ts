@@ -2,7 +2,7 @@ import type { SessionMaterialization } from './session-prepare'
 
 export interface RuntimeModelConfig {
   providerEnv: Record<string, string>
-  modelApi?: 'anthropic.messages' | 'openai.chat' | 'openai.responses'
+  modelApi?: 'anthropic.messages' | 'openai.chat' | 'openai.responses' | 'google.generative-ai'
   modelProviderId?: number
   /** 改写为观测网关前的原始 Base URL；host/path 敏感判定必须用它。 */
   originalBaseUrl?: string
@@ -34,6 +34,21 @@ export function resolveRuntimeModelConfig(
         ANTHROPIC_AUTH_TOKEN: provider.apiKey,
         ANTHROPIC_BASE_URL: provider.baseUrl,
         ...(model ? { ANTHROPIC_MODEL: model } : {}),
+      },
+      modelApi: provider.modelApi,
+      modelProviderId: provider.providerId,
+      originalBaseUrl: provider.baseUrl,
+      reasoningEffort: provider.reasoningEffort ?? undefined,
+      ...(toolsMode === undefined ? {} : { toolsMode }),
+    }
+  }
+
+  if (provider.modelApi === 'google.generative-ai') {
+    return {
+      providerEnv: {
+        GEMINI_API_KEY: provider.apiKey,
+        ...(provider.baseUrl ? { GOOGLE_GEMINI_BASE_URL: provider.baseUrl } : {}),
+        ...(model ? { GEMINI_MODEL: model } : {}),
       },
       modelApi: provider.modelApi,
       modelProviderId: provider.providerId,

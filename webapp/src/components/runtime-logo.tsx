@@ -1,3 +1,4 @@
+import antigravityMark from '@/assets/runtime-logos/antigravity-mark.png'
 import claudeColor from '@/assets/runtime-logos/claude-color.svg'
 import codebuddyColor from '@/assets/runtime-logos/codebuddy-color.svg'
 import deepseekColor from '@/assets/runtime-logos/deepseek-color.svg'
@@ -26,6 +27,7 @@ export const RUNTIME_LOGOS: Record<string, string> = {
   kimicode: kimiOfficial,
   mimocode: mimoMark,
   qwencode: qwenColor,
+  antigravity: antigravityMark,
 }
 
 /** 方形图标统一 16px；MiMo 是横向字标，用 12px 高、宽度自适应。 */

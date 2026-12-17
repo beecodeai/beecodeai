@@ -9,6 +9,7 @@ import { PickerModal } from '@/components/picker-modal'
 import { Button, FormField, Slider } from '@/components/ui'
 import { Modal } from '@/components/ui/modal'
 import { formatModelApi } from '@/lib/model-api-labels'
+import { getRuntimeLabel } from '@/lib/runtime-labels'
 import type { ModelApi } from '@/lib/schemas/provider-api'
 import {
   formatToolsMode,
@@ -31,13 +32,14 @@ export function AgentModelFields({ model, isEdit }: AgentModelFieldsProps) {
     compatibleProviders,
     modelOptions,
     modelOptionsPending,
-    codeBuddyLoginStatus,
-    setCodeBuddyLoginOpen,
+    builtinLoginStatus,
+    setBuiltinLoginOpen,
     refreshModelOptions,
     modelPickerSignal,
     setModelPickerSignal,
     modelOptionsError,
-    codeBuddyNeedsLogin,
+    builtinNeedsLogin,
+    loginEligibleRuntime,
     builtinSelectionInvalid,
     savedBuiltinStale,
     protocolStale,
@@ -67,6 +69,7 @@ export function AgentModelFields({ model, isEdit }: AgentModelFieldsProps) {
   const [thresholdOpen, setThresholdOpen] = useState(false)
   const [thresholdDraft, setThresholdDraft] = useState(60)
   const [thresholdTouched, setThresholdTouched] = useState(false)
+  const runtimeLabel = getRuntimeLabel(runtimeType)
 
   function openThresholdSheet() {
     if (!compactionBounds) return
@@ -90,11 +93,12 @@ export function AgentModelFields({ model, isEdit }: AgentModelFieldsProps) {
           providers={compatibleProviders}
           builtinModels={modelOptions?.builtinModels ?? null}
           loading={modelOptionsPending}
+          runtimeLabel={runtimeLabel}
           // 登录入口只在 status=logged-out（已安装 + 确认未登录）时出现；
           // 未安装 / 读取失败 / 列表为空都不放登录按钮。
           builtinEmptyAction={
-            codeBuddyLoginStatus === 'logged-out'
-              ? { label: '登录 CodeBuddy', onClick: () => setCodeBuddyLoginOpen(true) }
+            loginEligibleRuntime && builtinLoginStatus === 'logged-out'
+              ? { label: '登录 ' + runtimeLabel, onClick: () => setBuiltinLoginOpen(true) }
               : undefined
           }
           onRetry={refreshModelOptions}
@@ -115,8 +119,22 @@ export function AgentModelFields({ model, isEdit }: AgentModelFieldsProps) {
           </Button>
         </div>
       )}
+      {!modelOptionsError && builtinNeedsLogin && (
+        <div className="mt-2 flex items-center justify-between gap-3 px-4">
+          <p className="min-w-0 flex-1 text-xs leading-5 text-muted-foreground">未登录请先登录</p>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className="shrink-0"
+            onClick={() => setBuiltinLoginOpen(true)}
+          >
+            登录 {runtimeLabel}
+          </Button>
+        </div>
+      )}
       {!modelOptionsError &&
-        !codeBuddyNeedsLogin &&
+        !builtinNeedsLogin &&
         builtinSelectionInvalid &&
         (savedBuiltinStale ? (
           <div className="mt-2 flex items-center justify-between gap-3 px-4">
@@ -133,7 +151,7 @@ export function AgentModelFields({ model, isEdit }: AgentModelFieldsProps) {
               重新选择
             </Button>
           </div>
-        ) : runtimeType === 'codebuddy' && modelOptions?.builtinModels.emptyMessage ? (
+        ) : loginEligibleRuntime && modelOptions?.builtinModels.emptyMessage ? (
           <div className="mt-2 flex items-center justify-between gap-3 px-4">
             <p className="min-w-0 flex-1 text-xs leading-5 text-muted-foreground">
               {modelOptions.builtinModels.emptyMessage}

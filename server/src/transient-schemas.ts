@@ -18,15 +18,21 @@ const builtinModelsResponse = inbound({
   emptyMessage: z.string(),
 })
 export const agentModelOptionsResponse = inbound({
-  modelApis: z.array(z.enum(['anthropic.messages', 'openai.chat', 'openai.responses'])),
+  modelApis: z.array(
+    z.enum(['anthropic.messages', 'openai.chat', 'openai.responses', 'google.generative-ai']),
+  ),
   // 老 Daemon 不返回：webapp 回退 modelApis[0]。
-  defaultModelApi: z.enum(['anthropic.messages', 'openai.chat', 'openai.responses']).optional(),
+  defaultModelApi: z
+    .enum(['anthropic.messages', 'openai.chat', 'openai.responses', 'google.generative-ai'])
+    .optional(),
   // 老 Daemon 不返回该字段：缺省即无 provider 推荐/默认窗口（不是失败）。
   providerRecommendations: z
     .array(
       inbound({
         providerId: z.number().int().positive(),
-        modelApi: z.enum(['anthropic.messages', 'openai.chat', 'openai.responses']).nullable(),
+        modelApi: z
+          .enum(['anthropic.messages', 'openai.chat', 'openai.responses', 'google.generative-ai'])
+          .nullable(),
         defaultContextWindows: z
           .record(
             z.enum(['anthropic.messages', 'openai.chat', 'openai.responses']),
@@ -39,7 +45,9 @@ export const agentModelOptionsResponse = inbound({
   builtinModels: builtinModelsResponse,
   reasoningEfforts: z.array(z.string().nullable()),
   reasoningEffortModelApis: z
-    .array(z.enum(['anthropic.messages', 'openai.chat', 'openai.responses']))
+    .array(
+      z.enum(['anthropic.messages', 'openai.chat', 'openai.responses', 'google.generative-ai']),
+    )
     .optional(),
   contextCompaction: z
     .discriminatedUnion('supported', [
@@ -77,6 +85,19 @@ export const codeBuddyAuthStatusResponse = inbound({
 })
 export const codeBuddyAuthCancelResponse = inbound({ cancelled: z.boolean() })
 export const codeBuddyAuthLogoutResponse = strict({ loggedOut: z.boolean() })
+
+export const antigravityAuthStartResponse = inbound({
+  attemptId: z.string().uuid(),
+  url: z.url(),
+  expiresAt: z.number().int().positive(),
+})
+export const antigravityAuthSubmitCodeResponse = inbound({
+  status: z.enum(['succeeded', 'failed', 'expired', 'cancelled']),
+  error: z.string().optional(),
+  errorDetail: z.string().optional(),
+})
+export const antigravityAuthCancelResponse = inbound({ cancelled: z.boolean() })
+export const antigravityAuthLogoutResponse = strict({ loggedOut: z.boolean() })
 export const interruptResponse = inbound({ interrupted: z.literal(true) })
 
 const sessionCheckpointResponse = inbound({
@@ -176,7 +197,12 @@ export const contextUsageResponse = z.discriminatedUnion('status', [
   }),
 ])
 const providerSelfTestResult = strict({
-  modelApi: z.enum(['anthropic.messages', 'openai.chat', 'openai.responses']),
+  modelApi: z.enum([
+    'anthropic.messages',
+    'openai.chat',
+    'openai.responses',
+    'google.generative-ai',
+  ]),
   modelId: z.string(),
   status: z.enum(['success', 'failed']),
   latencyMs: nonnegative,
@@ -293,7 +319,9 @@ const engineCredentialInbound = inbound({
   state: z.enum(['configured', 'logged-in', 'none']),
   origin: z.enum(['config', 'login', 'none']),
   modelId: z.string().nullable(),
-  modelApi: z.enum(['anthropic.messages', 'openai.chat', 'openai.responses']).nullable(),
+  modelApi: z
+    .enum(['anthropic.messages', 'openai.chat', 'openai.responses', 'google.generative-ai'])
+    .nullable(),
   baseUrl: z.string().nullable(),
   canFetchKey: z.boolean(),
 })
@@ -301,7 +329,9 @@ const engineCredentialStrict = strict({
   state: z.enum(['configured', 'logged-in', 'none']),
   origin: z.enum(['config', 'login', 'none']),
   modelId: z.string().nullable(),
-  modelApi: z.enum(['anthropic.messages', 'openai.chat', 'openai.responses']).nullable(),
+  modelApi: z
+    .enum(['anthropic.messages', 'openai.chat', 'openai.responses', 'google.generative-ai'])
+    .nullable(),
   baseUrl: z.string().nullable(),
   canFetchKey: z.boolean(),
 })
@@ -379,13 +409,23 @@ const credentialSecretInbound = inbound({
   apiKey: z.string().min(1),
   baseUrl: z.string().nullable(),
   modelId: z.string().min(1),
-  modelApi: z.enum(['anthropic.messages', 'openai.chat', 'openai.responses']),
+  modelApi: z.enum([
+    'anthropic.messages',
+    'openai.chat',
+    'openai.responses',
+    'google.generative-ai',
+  ]),
 })
 const credentialSecretStrict = strict({
   apiKey: z.string().min(1),
   baseUrl: z.string().nullable(),
   modelId: z.string().min(1),
-  modelApi: z.enum(['anthropic.messages', 'openai.chat', 'openai.responses']),
+  modelApi: z.enum([
+    'anthropic.messages',
+    'openai.chat',
+    'openai.responses',
+    'google.generative-ai',
+  ]),
 })
 export const runtimeCredentialResponse = inbound({
   credential: credentialSecretInbound.nullable(),

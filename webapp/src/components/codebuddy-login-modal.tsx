@@ -3,12 +3,12 @@
  *
  * 只承载「选站点 → 浏览器授权 → 成功/过期/失败」；不承载模型列表，也不提供退出/切换。
  */
-import { Check, ChevronRight, Copy, Loader2 } from 'lucide-react'
+import { ChevronRight, Loader2 } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { v4 as uuidv4 } from 'uuid'
+import { LoginErrorBlock } from '@/components/login-error-block'
 import { Button } from '@/components/ui'
 import { Modal } from '@/components/ui/modal'
-import { useClipboard } from '@/hooks/use-clipboard'
 import type { CodeBuddyAuthEnvironment } from '@/lib/schemas/runtime-api'
 import { errorText } from '@/lib/sdk'
 import { cn } from '@/lib/utils'
@@ -97,29 +97,13 @@ export function CodeBuddyLoginError({
   error: string | null
   errorDetail: string | null
 }) {
-  const { copy, copied } = useClipboard()
-  const detail = errorDetail?.trim()
-  if (!detail) return null
-  const reason = error ?? 'CodeBuddy 登录未完成，请重试'
   return (
-    <div className="mt-3 flex items-start gap-2 rounded-[var(--radius)] border border-border bg-muted/40 p-3">
-      <pre className="max-h-32 min-w-0 flex-1 overflow-auto whitespace-pre-wrap break-all font-mono text-xs leading-5 text-muted-foreground">
-        {detail}
-      </pre>
-      <button
-        type="button"
-        aria-label={copied ? '已复制' : '复制错误信息'}
-        title={copied ? '已复制' : '复制错误信息'}
-        onClick={() =>
-          void copy(
-            `【艺爪编程 登录失败】\n软件: CodeBuddy (codebuddy)\n原因: ${reason}\n— 详情 —\n${detail}`,
-          )
-        }
-        className="flex size-8 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-      >
-        {copied ? <Check size={15} /> : <Copy size={15} />}
-      </button>
-    </div>
+    <LoginErrorBlock
+      error={error}
+      errorDetail={errorDetail}
+      runtimeLabel="CodeBuddy"
+      runtimeType="codebuddy"
+    />
   )
 }
 

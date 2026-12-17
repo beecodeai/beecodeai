@@ -58,6 +58,13 @@ export const placeholderProviderConfigs = Object.freeze([
     modelId: 'acceptance-demo-model',
     modelApi: 'openai.chat',
   },
+  {
+    profile: 'gemini',
+    apiKey: 'acceptance-demo-key',
+    geminiUrl: 'https://acceptance.invalid',
+    modelId: 'acceptance-demo-model',
+    modelApi: 'google.generative-ai',
+  },
 ])
 
 /** 从人工验收 env 提取 Provider 所需键；未知键忽略，缺键报错。 */
@@ -71,7 +78,7 @@ export function buildProviderEnvValues(values) {
   if (!values.dsurl_anthropic) {
     throw new Error('Acceptance env is missing key: dsurl_anthropic')
   }
-  for (const key of ['dsurl_anthropic', 'dsurl_openai']) {
+  for (const key of ['dsurl_anthropic', 'dsurl_openai', 'gemini_apikey']) {
     if (values[key]) result[key] = values[key]
   }
   return result
@@ -138,6 +145,7 @@ export async function seedManualAcceptance({
       apiKey: config.apiKey,
       anthropicUrl: config.anthropicUrl,
       openaiUrl: config.openaiUrl,
+      geminiUrl: config.geminiUrl,
       isSupportResponsesApi: config.modelApi === 'openai.responses',
       models: [{ id: config.modelId }],
     })
@@ -155,6 +163,9 @@ export async function seedManualAcceptance({
     ['验收 Kimi Code', 'kimicode', 'anthropic.messages'],
     ['验收 Pi', 'pi', 'openai.chat'],
     ['验收 DeepSeek Harness', 'deepseekharness', 'openai.chat', 'deepseek'],
+    ...(providerBySelection.has('google.generative-ai')
+      ? [['验收 Google Antigravity', 'antigravity', 'google.generative-ai']]
+      : []),
   ]
   const createdAgents = []
   for (const [name, runtimeType, modelApi, providerSelection = modelApi] of agentDefinitions) {
@@ -322,12 +333,13 @@ export async function seedManualAcceptance({
   }
 }
 
-/** 读取环境私有文件并构造三种 Model API 及 DeepSeek Provider 配置。 */
+/** 读取环境私有文件并构造各 Model API Provider 配置；有 gemini_apikey 时带 Antigravity。 */
 export async function loadManualProviderConfigs(providerEnvPath) {
+  const values = await readAcceptanceEnvFile(providerEnvPath)
+  const runtimeTypes = ['claude', 'goose', 'codex', 'deepseekharness']
+  if (values.gemini_apikey) runtimeTypes.push('antigravity')
   return await Promise.all(
-    ['claude', 'goose', 'codex', 'deepseekharness'].map((runtimeType) =>
-      loadProviderConfig(providerEnvPath, runtimeType),
-    ),
+    runtimeTypes.map((runtimeType) => loadProviderConfig(providerEnvPath, runtimeType)),
   )
 }
 

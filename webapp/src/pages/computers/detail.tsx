@@ -24,6 +24,7 @@ import { useRepoStore } from '@/services/repo-store'
 import { useServerFeaturesStore } from '@/services/server-features-store'
 import { useTaskStore } from '@/services/task-store'
 import { parsePositiveIdParam } from '@/utils/task-id'
+import { AntigravityAccountCard } from './antigravity-account-card'
 import { CodeBuddyAccountCard } from './codebuddy-account-card'
 import { computerPresence, computerPresenceLabel } from './computer-presence'
 import { canUpgradeOnPlatform, shouldShowAppUpgradeNote } from './daemon-version'
@@ -113,6 +114,9 @@ function ComputerDetailBody({ data }: { data: ComputerReadyView }) {
   const codeBuddyRuntime = data.runtimeInfos?.find((info) => info.type === 'codebuddy')
   const codeBuddyLogin =
     codeBuddyRuntime?.availability === 'available' ? codeBuddyRuntime.login : undefined
+  const antigravityRuntime = data.runtimeInfos?.find((info) => info.type === 'antigravity')
+  const antigravityLogin =
+    antigravityRuntime?.availability === 'available' ? antigravityRuntime.login : undefined
 
   if (data.deleted) {
     // 删除通知已由加载门展示，不再渲染管理操作
@@ -317,6 +321,14 @@ function ComputerDetailBody({ data }: { data: ComputerReadyView }) {
             <CodeBuddyAccountCard
               computerId={data.computerId}
               login={codeBuddyLogin}
+              onChanged={data.retryRuntime}
+            />
+          )}
+
+          {canManage && !uninstalled && antigravityLogin && (
+            <AntigravityAccountCard
+              computerId={data.computerId}
+              login={antigravityLogin}
               onChanged={data.retryRuntime}
             />
           )}

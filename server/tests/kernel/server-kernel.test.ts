@@ -360,6 +360,7 @@ it('keeps runtime types sourced from the canonical types module without a Drizzl
     'kimicode',
     'mimocode',
     'qwencode',
+    'antigravity',
   ])
 })
 

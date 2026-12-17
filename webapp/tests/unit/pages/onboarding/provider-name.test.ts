@@ -5,8 +5,9 @@ function name(
   anthropicUrl: string | null,
   openaiUrl: string | null,
   modelId = 'deepseek-v4-flash',
+  geminiUrl: string | null = null,
 ) {
-  return providerNameForUrls({ anthropicUrl, openaiUrl }, modelId)
+  return providerNameForUrls({ anthropicUrl, openaiUrl, geminiUrl }, modelId)
 }
 
 describe('providerNameForUrls', () => {
@@ -40,5 +41,11 @@ describe('providerNameForUrls', () => {
 
   it('没有地址时退回模型 ID', () => {
     expect(name(null, null, 'gpt-6.1-sol')).toBe('gpt-6.1-sol')
+  })
+
+  it('只有 Gemini 地址时取 Gemini 地址域名', () => {
+    expect(name(null, null, 'gemini-2.5-flash', 'https://generativelanguage.googleapis.com')).toBe(
+      'generativelanguage.googleapis.com',
+    )
   })
 })

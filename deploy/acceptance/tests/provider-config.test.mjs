@@ -33,6 +33,7 @@ ACCEPTANCE_OPENAI_RESPONSE_MODEL=response-model
 dskey=deepseek-secret
 dsurl_anthropic=https://deepseek.invalid/anthropic
 dsmodel=deepseek-model
+gemini_apikey=gemini-secret
 `)
 
   assert.deepEqual(await loadProviderConfig(envFile, 'codex'), {
@@ -137,6 +138,19 @@ dsmodel=deepseek-model
       OPENAI_MODEL: 'openai-model',
     },
   })
+  assert.deepEqual(await loadProviderConfig(envFile, 'antigravity'), {
+    profile: 'gemini',
+    name: 'Runtime test antigravity provider',
+    apiKey: 'gemini-secret',
+    geminiUrl: 'https://generativelanguage.googleapis.com',
+    modelId: 'gemini-3.8-flash',
+    modelApi: 'google.generative-ai',
+    env: {
+      GEMINI_API_KEY: 'gemini-secret',
+      GOOGLE_GEMINI_BASE_URL: 'https://generativelanguage.googleapis.com',
+      GEMINI_MODEL: 'gemini-3.8-flash',
+    },
+  })
 })
 
 test('requires selected provider fields and private file permissions', async () => {
@@ -203,6 +217,7 @@ ACCEPTANCE_OPENAI_RESPONSE_MODEL=response-model
 dskey=deepseek-secret
 dsurl_anthropic=https://deepseek.invalid/anthropic
 dsmodel=deepseek-model
+gemini_apikey=gemini-secret
 `)
   const outputDir = resolve(root, 'generated')
 
@@ -219,6 +234,7 @@ dsmodel=deepseek-model
     'kimicode',
     'pi',
     'deepseekharness',
+    'antigravity',
   ])
   assert.deepEqual(JSON.parse(await readFile(paths.codex, 'utf8')), {
     label: 'acceptance-codex',
@@ -301,6 +317,16 @@ dsmodel=deepseek-model
       OPENAI_API_KEY: 'deepseek-secret',
       OPENAI_BASE_URL: 'https://deepseek.invalid',
       OPENAI_MODEL: 'deepseek-model',
+    },
+  })
+  assert.deepEqual(JSON.parse(await readFile(paths.antigravity, 'utf8')), {
+    label: 'acceptance-antigravity',
+    model: 'gemini-3.8-flash',
+    modelApi: 'google.generative-ai',
+    env: {
+      GEMINI_API_KEY: 'gemini-secret',
+      GOOGLE_GEMINI_BASE_URL: 'https://generativelanguage.googleapis.com',
+      GEMINI_MODEL: 'gemini-3.8-flash',
     },
   })
   assert.equal((await stat(outputDir)).mode & 0o077, 0)

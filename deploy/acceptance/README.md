@@ -28,7 +28,7 @@ cd deploy/acceptance && npm test              # 含 T3/T9 对抗用例
 ## L2 Provider 配置生成
 
 L2 `beecodeai daemon verify-runtime` 不手写 Provider JSON。使用标准测试相同的单一 0600 env
-模板，一次生成十个 Runtime 的私有配置：
+模板，一次生成十一个 Runtime 的私有配置：
 
 ```bash
 cd deploy/acceptance
@@ -43,8 +43,9 @@ beecodeai daemon verify-runtime \
 
 生成器自动为 Codex、OpenCode 和 MiMo 写入固定的非敏感验收 `modelProviderId`；claude / kimicode /
 qwencode / codex / opencode / codebuddy / mimocode / deepseekharness 走 env 模板中的 `dsurl_anthropic`
-（可选 `dsurl_openai`）、`dskey`、`dsmodel` DeepSeek 配置，仅 goose / pi 用标准 OpenAI 配置。
-密钥值只写入 0600 配置文件，不输出到日志。
+（可选 `dsurl_openai`）、`dskey`、`dsmodel` DeepSeek 配置，goose / pi 用标准 OpenAI 配置；
+antigravity 走 `gemini_apikey`（Google AI Studio 免费 tier Gemini API Key，`gemini_apikey=` 加到同一份
+验收 env 文件），固定官方地址与验收模型 `gemini-3.8-flash`。密钥值只写入 0600 配置文件，不输出到日志。
 
 ### Provider 响应慢
 

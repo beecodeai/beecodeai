@@ -553,10 +553,16 @@ const provider: RpcHandler = async (ctx, raw) => {
   if (
     modelApi !== 'anthropic.messages' &&
     modelApi !== 'openai.chat' &&
+    modelApi !== 'google.generative-ai' &&
     modelApi !== 'openai.responses'
   )
     throw new RpcError('InternalError', 'Agent model API is invalid')
-  const baseUrl = modelApi === 'anthropic.messages' ? provider.anthropicUrl : provider.openaiUrl
+  const baseUrl =
+    modelApi === 'anthropic.messages'
+      ? provider.anthropicUrl
+      : modelApi === 'google.generative-ai'
+        ? provider.geminiUrl
+        : provider.openaiUrl
   if (!baseUrl) throw new RpcError('InternalError', 'Selected Provider URL is missing')
   const payload = {
     providerId: provider.id,

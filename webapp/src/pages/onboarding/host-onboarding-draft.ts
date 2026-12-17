@@ -2,7 +2,7 @@ import { useSyncExternalStore } from 'react'
 import type { ModelApi } from '@/lib/schemas/provider-api'
 
 export type HostOnboardingTab = 'deepseek' | 'other'
-export type HostProtocol = 'anthropic.messages' | 'openai.chat'
+export type HostProtocol = 'anthropic.messages' | 'openai.chat' | 'google.generative-ai'
 
 export interface HostOnboardingDraft {
   rowType: string | null
@@ -10,6 +10,7 @@ export interface HostOnboardingDraft {
   apiKey: string
   anthropicUrl: string
   openaiUrl: string
+  geminiUrl: string
   modelId: string
   protocol: HostProtocol
 }
@@ -20,6 +21,7 @@ const EMPTY: HostOnboardingDraft = {
   apiKey: '',
   anthropicUrl: '',
   openaiUrl: '',
+  geminiUrl: '',
   modelId: '',
   protocol: 'anthropic.messages',
 }
@@ -35,7 +37,9 @@ export function resetHostOnboardingDraft(): void {
 }
 
 export function isHostProtocol(value: ModelApi): value is HostProtocol {
-  return value === 'anthropic.messages' || value === 'openai.chat'
+  return (
+    value === 'anthropic.messages' || value === 'openai.chat' || value === 'google.generative-ai'
+  )
 }
 
 export type HostRunStatus = 'idle' | 'creating' | 'created'

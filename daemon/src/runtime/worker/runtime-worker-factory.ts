@@ -40,7 +40,7 @@ export interface CreateRuntimeWorkerSessionOptions {
   workdir: string
   context: AgentContext | undefined
   providerEnv: Record<string, string>
-  modelApi?: 'anthropic.messages' | 'openai.chat' | 'openai.responses'
+  modelApi?: 'anthropic.messages' | 'openai.chat' | 'openai.responses' | 'google.generative-ai'
   modelProviderId?: number
   /** 改写前的原始 Base URL；host/path 敏感判定使用。 */
   originalBaseUrl?: string

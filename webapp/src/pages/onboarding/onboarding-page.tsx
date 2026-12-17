@@ -5,6 +5,7 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router'
+import { AntigravityLoginModal } from '@/components/antigravity-login-modal'
 import { CodeBuddyLoginModal } from '@/components/codebuddy-login-modal'
 import type { Computer } from '@/lib/schemas/computers-api'
 import { errorText } from '@/lib/sdk'
@@ -55,7 +56,9 @@ export function OnboardingPage({ className }: { className?: string }) {
   const host = hasLocalRuntime()
   const [sheet, setSheet] = useState<SheetState | null>(null)
   const [loginOpen, setLoginOpen] = useState(false)
+  const [antigravityLoginOpen, setAntigravityLoginOpen] = useState(false)
   const codeBuddyLoginSucceededRef = useRef(false)
+  const antigravityLoginSucceededRef = useRef(false)
   const hostRun = useHostOnboardingRun()
   const hostRunStatus = hostRun.status
 
@@ -159,30 +162,49 @@ export function OnboardingPage({ className }: { className?: string }) {
   const busy =
     phase === 'installing' || phase === 'checking' || phase === 'creating' || phase === 'success'
 
-  const verifyCodeBuddyLogin = useCallback(async (): Promise<boolean> => {
-    const client = getClient()
-    if (!client || !computer) return false
-    const info = await client.computer.runtimeInfo({ id: computer.id, view: 'engines' })
-    const rows = sortEngineRows(
-      info.items.filter((item) => item.included !== false).map((item) => toEngineRow(item)),
-    )
-    setEngines(rows)
-    return rows.find((row) => row.type === 'codebuddy')?.login?.state === 'logged-in'
-  }, [computer, setEngines])
-
-  const onCodeBuddyLoginSucceeded = useCallback(() => {
-    void (async () => {
+  const verifyRuntimeLogin = useCallback(
+    async (runtimeType: string): Promise<boolean> => {
       const client = getClient()
-      if (!client || !computer) return
+      if (!client || !computer) return false
       const info = await client.computer.runtimeInfo({ id: computer.id, view: 'engines' })
       const rows = sortEngineRows(
         info.items.filter((item) => item.included !== false).map((item) => toEngineRow(item)),
       )
       setEngines(rows)
-      const row = rows.find((item) => item.type === 'codebuddy')
-      if (row) form.openRow(row)
-    })()
-  }, [computer, setEngines, form.openRow])
+      return rows.find((row) => row.type === runtimeType)?.login?.state === 'logged-in'
+    },
+    [computer, setEngines],
+  )
+
+  const verifyCodeBuddyLogin = useCallback(
+    () => verifyRuntimeLogin('codebuddy'),
+    [verifyRuntimeLogin],
+  )
+  const onRuntimeLoginSucceeded = useCallback(
+    (runtimeType: string) => {
+      void (async () => {
+        const client = getClient()
+        if (!client || !computer) return
+        const info = await client.computer.runtimeInfo({ id: computer.id, view: 'engines' })
+        const rows = sortEngineRows(
+          info.items.filter((item) => item.included !== false).map((item) => toEngineRow(item)),
+        )
+        setEngines(rows)
+        const row = rows.find((item) => item.type === runtimeType)
+        if (row) form.openRow(row)
+      })()
+    },
+    [computer, setEngines, form.openRow],
+  )
+
+  const onCodeBuddyLoginSucceeded = useCallback(
+    () => onRuntimeLoginSucceeded('codebuddy'),
+    [onRuntimeLoginSucceeded],
+  )
+  const onAntigravityLoginSucceeded = useCallback(
+    () => onRuntimeLoginSucceeded('antigravity'),
+    [onRuntimeLoginSucceeded],
+  )
 
   const onSheetPrimary = useCallback(() => {
     if (!sheet) return
@@ -190,6 +212,15 @@ export function OnboardingPage({ className }: { className?: string }) {
       const row = sheet.row
       const client = getClient()
       if (!client) return
+      const openLogin = () => {
+        if (row.type === 'antigravity') {
+          antigravityLoginSucceededRef.current = false
+          setAntigravityLoginOpen(true)
+        } else {
+          codeBuddyLoginSucceededRef.current = false
+          setLoginOpen(true)
+        }
+      }
       if (!row.installed) {
         setFailure('')
         void (async () => {
@@ -197,7 +228,7 @@ export function OnboardingPage({ className }: { className?: string }) {
             await install(client, row)
             setSheet(null)
             setPhase('idle')
-            setLoginOpen(true)
+            openLogin()
           } catch (error) {
             setFailure(errorText(error))
             setPhase('error')
@@ -207,7 +238,7 @@ export function OnboardingPage({ className }: { className?: string }) {
       }
       setSheet(null)
       setPhase('idle')
-      setLoginOpen(true)
+      openLogin()
       return
     }
     if (phase === 'error' && sheet.row.type === 'codebuddy' && failureCode === 'LoginExpired') {
@@ -270,6 +301,7 @@ export function OnboardingPage({ className }: { className?: string }) {
             apiKey={form.apiKey}
             anthropicUrl={form.anthropicUrl}
             openaiUrl={form.openaiUrl}
+            geminiUrl={form.geminiUrl}
             modelId={form.modelId}
             phase={hostPhase}
             failure={failure || configError}
@@ -281,6 +313,7 @@ export function OnboardingPage({ className }: { className?: string }) {
             onApiKey={form.setApiKey}
             onAnthropicUrl={form.setAnthropicUrl}
             onOpenaiUrl={form.setOpenaiUrl}
+            onGeminiUrl={form.setGeminiUrl}
             onModelId={form.setModelId}
             onStart={() => void startFromConfig().catch(fail)}
           />
@@ -385,6 +418,28 @@ export function OnboardingPage({ className }: { className?: string }) {
           onSucceeded={() => {
             codeBuddyLoginSucceededRef.current = true
             onCodeBuddyLoginSucceeded()
+          }}
+        />
+      )}
+      {computer && (
+        <AntigravityLoginModal
+          open={antigravityLoginOpen}
+          onOpenChange={(next) => {
+            setAntigravityLoginOpen(next)
+            if (next) {
+              antigravityLoginSucceededRef.current = false
+              return
+            }
+            // 取消/失败关闭：回到 Antigravity 详情，不留在引擎列表。
+            if (!antigravityLoginSucceededRef.current) {
+              const row = engines?.find((item) => item.type === 'antigravity')
+              if (row) form.openRow(row)
+            }
+          }}
+          computerId={computer.id}
+          onSucceeded={() => {
+            antigravityLoginSucceededRef.current = true
+            onAntigravityLoginSucceeded()
           }}
         />
       )}

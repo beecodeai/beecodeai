@@ -11,6 +11,7 @@ function renderPage(overrides: Partial<ComponentProps<typeof HostConfigPage>> = 
       apiKey="sk-test"
       anthropicUrl=""
       openaiUrl=""
+      geminiUrl=""
       modelId="deepseek-chat"
       phase="idle"
       failure=""
@@ -22,6 +23,7 @@ function renderPage(overrides: Partial<ComponentProps<typeof HostConfigPage>> = 
       onApiKey={vi.fn()}
       onAnthropicUrl={vi.fn()}
       onOpenaiUrl={vi.fn()}
+      onGeminiUrl={vi.fn()}
       onModelId={vi.fn()}
       onStart={vi.fn()}
       {...overrides}
@@ -40,6 +42,17 @@ describe('HostConfigPage', () => {
     renderPage({ connecting: true })
     expect(screen.getByText('本机服务接入中…')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '重试' })).toBeInTheDocument()
+  })
+
+  it('切到 Google Gemini 时显示 Gemini API 地址', () => {
+    renderPage({
+      tab: 'other',
+      protocol: 'google.generative-ai',
+      geminiUrl: 'https://gemini.example.test',
+    })
+    expect((screen.getByLabelText('Gemini API 地址') as HTMLInputElement).value).toBe(
+      'https://gemini.example.test',
+    )
   })
 })
 describe('HostStartingPage', () => {

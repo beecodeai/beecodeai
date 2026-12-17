@@ -27,6 +27,7 @@ const DAEMON_DIR = join(REPO_ROOT, 'daemon')
 /** 运行时名 -> sigkill 验证器的 RUNTIME_WORKER_VERIFY_RUNTIME 取值。 */
 export const SIGKILL_RUNTIMES = [
   'pi',
+  'antigravity',
   'claude',
   'codex',
   'codebuddy',
@@ -59,6 +60,7 @@ export const RUNTIME_BINARIES = {
   qwencode: 'qwen',
   goose: 'goose',
   kimicode: 'kimi',
+  antigravity: 'agy',
 }
 
 export function runtimeBinary(verifier) {
@@ -253,6 +255,12 @@ export function mapCredentials(baseEnv = process.env) {
   for (const [target, source] of Object.entries(pairs)) {
     if (baseEnv[source]) mapped[target] = baseEnv[source]
   }
+  if (baseEnv.gemini_apikey) {
+    mapped.GEMINI_API_KEY = baseEnv.gemini_apikey
+    mapped.GOOGLE_GEMINI_BASE_URL =
+      baseEnv.ACCEPTANCE_GEMINI_BASE_URL ?? 'https://generativelanguage.googleapis.com'
+    mapped.GEMINI_MODEL = baseEnv.ACCEPTANCE_GEMINI_MODEL ?? 'gemini-3.8-flash'
+  }
   return mapped
 }
 
@@ -277,6 +285,7 @@ export function missingCredentials(verifier, baseEnv = process.env) {
   const api = verifier.env.RUNTIME_WORKER_VERIFY_MODEL_API
   // codebuddy 走内置登录，不需要模型密钥。
   if (runtime === 'codebuddy') return []
+  if (runtime === 'antigravity') return baseEnv.gemini_apikey ? [] : ['gemini_apikey']
   if (api === 'anthropic.messages') {
     return baseEnv.ACCEPTANCE_ANTHROPIC_API_KEY ? [] : ['ACCEPTANCE_ANTHROPIC_API_KEY']
   }

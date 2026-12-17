@@ -1,3 +1,4 @@
+import { getAntigravityVersion } from './antigravity/config'
 import { getClaudeVersion } from './claude/version'
 import { getCodeBuddyVersion } from './codebuddy/version'
 import { getCodexVersion } from './codex/version'
@@ -28,6 +29,7 @@ const MANAGED_RUNTIME_VERSION_LOADERS = {
   kimicode: getKimiVersion,
   deepseekharness: getDeepSeekHarnessVersion,
   pi: getPiVersion,
+  antigravity: getAntigravityVersion,
 } satisfies Record<ManagedRuntimeType, VersionLoader>
 
 interface RegistrationLogger {
