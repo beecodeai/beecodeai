@@ -41,5 +41,9 @@ export function openLinkContextMenu(
 ): void {
   if (!isTauri()) return
   event.preventDefault()
-  useActionSheetStore.getState().request(target, event.currentTarget)
+  // Radix Dialog（如 PR 详情弹层）的焦点陷阱会把焦点从贴在触发元素上的 Popover 拉回，
+  // Popover 随即因 focusOutside 自动关闭，表现为右键无面板；弹层内的链接改走 ActionSheet
+  // 的桌面居中对话框（嵌套 Dialog），避免焦点冲突。
+  const anchor = event.currentTarget.closest('[role="dialog"]') ? null : event.currentTarget
+  useActionSheetStore.getState().request(target, anchor)
 }
