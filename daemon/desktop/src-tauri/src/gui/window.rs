@@ -238,7 +238,7 @@ pub(crate) fn quit_daemon(app: tauri::AppHandle) -> Result<(), String> {
 }
 
 /// Windows WebView2 要求共享同一 data directory 的实例使用完全相同的浏览器参数。
-/// 主窗口与后续窗口必须应用同一份 WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS，否则后建窗口
+/// 主窗口与 print 窗口必须应用同一份 WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS，否则后建窗口
 /// 的 WebView2 环境创建会失败；而 Tauri 的建窗错误不会回传给命令调用方（build 先返回 Ok），
 /// 表现为「窗口静默不出现」或「print 一直等 print_ready」。非 Windows 不定义也不调用。
 ///
@@ -251,8 +251,7 @@ pub(crate) fn quit_daemon(app: tauri::AppHandle) -> Result<(), String> {
 ///   并进入登录页，未加本参数。
 /// - Linux WebKitGTK 2.52 实测同样可直连私网 http（daemon/desktop/tests/gui/run.mjs 到达登录/业务态），
 ///   无需对应开关。
-/// - main/link/print 共用同一 WebView2 环境：link 窗口加载 https 外部页面时，本参数会有
-///   其本来的 mixed content 放宽效果。
+/// - main/print 共用同一 WebView2 环境：print 窗口沿用同一份参数。
 /// 若桌面源改为 https、或注册为 restricting-mixed-content 的 scheme，再评估本函数。
 #[cfg(windows)]
 pub(crate) fn additional_browser_args() -> Option<String> {
@@ -262,35 +261,51 @@ pub(crate) fn additional_browser_args() -> Option<String> {
         .filter(|value| !value.is_empty())
 }
 
-#[tauri::command(async)]
-pub(crate) fn open_webview(app: tauri::AppHandle, url: String) -> Result<(), String> {
-    validate_http_url(&url)?;
-    let parsed: tauri::Url = url
-        .parse()
-        .map_err(|error| format!("链接格式无效：{error}"))?;
-    if let Some(window) = app.get_webview_window("link") {
-        window.navigate(parsed).map_err(|error| error.to_string())?;
-        let _ = window.show();
-        let _ = window.set_focus();
-        return Ok(());
+/// 新窗口请求是否交系统默认浏览器：只放行 http(s)，其它协议拒绝。
+pub(crate) fn should_open_new_window_in_browser(url: &tauri::Url) -> bool {
+    matches!(url.scheme(), "http" | "https")
+}
+
+/// 主窗口 on_new_window 处理：http(s) 交系统默认浏览器，失败记录日志；调用方总是拒绝应用内新窗。
+pub(crate) fn handle_new_window_request(url: &tauri::Url) {
+    if !should_open_new_window_in_browser(url) {
+        return;
     }
-    let title = parsed.host_str().unwrap_or("链接").to_owned();
-    #[allow(unused_mut)]
-    let mut builder =
-        tauri::WebviewWindowBuilder::new(&app, "link", tauri::WebviewUrl::External(parsed))
-            .title(title)
-            .inner_size(1024.0, 768.0)
-            .resizable(true);
-    #[cfg(windows)]
-    if let Some(extra) = additional_browser_args() {
-        builder = builder.additional_browser_args(&extra);
+    if let Err(error) = open::that_detached(url.as_str()) {
+        eprintln!("[desktop] open new window in browser failed: {error}");
     }
-    builder.build().map_err(|error| error.to_string())?;
-    Ok(())
 }
 
 #[tauri::command(async)]
 pub(crate) fn open_external(url: String) -> Result<(), String> {
     validate_http_url(&url)?;
     open::that_detached(&url).map_err(|error| format!("打开失败：{error}"))
+}
+
+#[cfg(test)]
+mod new_window_tests {
+    use super::*;
+
+    fn url(raw: &str) -> tauri::Url {
+        raw.parse().expect("valid url")
+    }
+
+    #[test]
+    fn only_http_and_https_open_in_browser() {
+        assert!(should_open_new_window_in_browser(&url(
+            "https://example.com/a"
+        )));
+        assert!(should_open_new_window_in_browser(&url(
+            "http://example.com/a"
+        )));
+        assert!(!should_open_new_window_in_browser(&url("mailto:a@b.com")));
+        assert!(!should_open_new_window_in_browser(&url("tel:10086")));
+        assert!(!should_open_new_window_in_browser(&url(
+            "tauri://localhost/"
+        )));
+        assert!(!should_open_new_window_in_browser(&url("file:///tmp/a")));
+        assert!(!should_open_new_window_in_browser(&url(
+            "javascript:alert(1)"
+        )));
+    }
 }

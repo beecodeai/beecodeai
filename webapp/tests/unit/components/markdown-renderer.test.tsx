@@ -13,7 +13,7 @@
  */
 
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { useActionSheetStore } from '@/components/attachment-preview/action-sheet-store'
 import { MarkdownContent } from '@/components/markdown/markdown-content'
 import { MarkdownRenderer } from '@/components/markdown/markdown-renderer'
@@ -1093,6 +1093,79 @@ describe('MarkdownRenderer', () => {
         actions: ['copy-email'],
       })
       expect(mockOpenLink).not.toHaveBeenCalled()
+    })
+  })
+
+  describe('链接右键菜单（桌面端）', () => {
+    beforeEach(() => {
+      useActionSheetStore.getState().close()
+      ;(globalThis as { isTauri?: boolean }).isTauri = true
+    })
+
+    afterEach(() => {
+      delete (globalThis as { isTauri?: boolean }).isTauri
+      useActionSheetStore.getState().close()
+    })
+
+    it('桌面端右键外链阻止原生菜单并弹中文操作面板', () => {
+      render(<MarkdownRenderer content="[链接](https://example.com)" />)
+      const link = screen.getByText('链接')
+      const event = new MouseEvent('contextmenu', { bubbles: true, cancelable: true })
+
+      link.dispatchEvent(event)
+
+      expect(event.defaultPrevented).toBe(true)
+      expect(useActionSheetStore.getState().target).toEqual({
+        kind: 'link',
+        href: 'https://example.com',
+        label: '链接',
+        actions: ['copy-link', 'open-in-browser'],
+      })
+    })
+
+    it('Web/移动端右键不拦截原生菜单', () => {
+      delete (globalThis as { isTauri?: boolean }).isTauri
+      render(<MarkdownRenderer content="[链接](https://example.com)" />)
+      const link = screen.getByText('链接')
+      const event = new MouseEvent('contextmenu', { bubbles: true, cancelable: true })
+
+      link.dispatchEvent(event)
+
+      expect(event.defaultPrevented).toBe(false)
+      expect(useActionSheetStore.getState().target).toBeNull()
+    })
+
+    it('桌面端右键只读链接只给复制链接', () => {
+      render(<MarkdownRenderer content="[链接](https://example.com)" readonly />)
+      const link = screen.getByText('链接')
+      const event = new MouseEvent('contextmenu', { bubbles: true, cancelable: true })
+
+      link.dispatchEvent(event)
+
+      expect(event.defaultPrevented).toBe(true)
+      expect(useActionSheetStore.getState().target).toEqual({
+        kind: 'link',
+        href: 'https://example.com',
+        label: '链接',
+        actions: ['copy-link'],
+      })
+    })
+
+    it('桌面端右键文件引用给下载/复制动作', () => {
+      render(<MarkdownRenderer content="[报告.pdf](mention://attachment/1.pdf)" />)
+      const link = screen.getByText('报告.pdf')
+      const event = new MouseEvent('contextmenu', { bubbles: true, cancelable: true })
+
+      link.dispatchEvent(event)
+
+      expect(event.defaultPrevented).toBe(true)
+      expect(useActionSheetStore.getState().target).toEqual({
+        kind: 'file',
+        attachmentSrc: 'mention://attachment/1.pdf',
+        filename: '报告.pdf',
+        typeFilename: '1.pdf',
+        actions: ['download', 'copy-link', 'copy-reference'],
+      })
     })
   })
 

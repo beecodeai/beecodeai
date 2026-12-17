@@ -610,7 +610,7 @@ try {
       )
       await art.screenshot(browser, '20-t5-download')
 
-      // 外链（seed 指向本地 webapp URL）→ open_webview，断言标题 + 真实渲染内容。
+      // 外链（seed 指向本地 webapp URL）→ 访问网页 → 系统默认浏览器（不再开应用内 link 窗口）。
       // seed 的链接 host 跟随验收环境 --host（回环或 LAN/Tailscale），不能写死 127.0.0.1。
       const linkHost = await browser.execute(() => {
         const target = Array.from(document.querySelectorAll('a')).find(
@@ -618,27 +618,40 @@ try {
         )
         return target instanceof HTMLAnchorElement ? new URL(target.href).hostname : ''
       })
+      const windowsBeforeLink = await allWindows()
       check('T5 外链链接存在', await clickLinkByText('t5-link'))
       await waitButtonText('访问网页')
       check('T5 点击访问网页', await clickButtonByText('访问网页'))
-      await sleep(3000)
-      const linkIds = await searchWindows(linkHost.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
-      check('T5 open_webview 打开内嵌窗口', linkIds.length > 0, linkIds + ' :: host=' + linkHost)
-      if (linkIds) {
-        const linkId = linkIds.split('\n').filter(Boolean)[0]
-        const linkTitle = (await sh('xdotool', ['getwindowname', linkId])).trim()
-        check('T5 内嵌窗口标题为链接 host', linkTitle.includes(linkHost), linkTitle)
-        await sh('import', ['-window', linkId, join(art.dir, '21-t5-link-window.png')])
-        check('T5 内嵌窗口渲染了内容', await hasContent(join(art.dir, '21-t5-link-window.png')))
-      }
-      for (const id of linkIds.split('\n').filter(Boolean)) {
+      await sleep(7000)
+      const windowsAfterLink = await allWindows()
+      const newLinkWindows = windowsAfterLink.filter((id) => !windowsBeforeLink.includes(id))
+      const newLinkNames = []
+      for (const id of newLinkWindows) {
         try {
-          await sh('xdotool', ['windowclose', id])
+          newLinkNames.push((await sh('xdotool', ['getwindowname', id])).trim())
         } catch {
           // 窗口可能已关闭
         }
       }
-      await sleep(800)
+      check(
+        'T5 访问网页拉起系统浏览器',
+        newLinkWindows.length > 0,
+        JSON.stringify({ host: linkHost, newLinkNames }),
+      )
+      if (newLinkWindows.length > 0) {
+        const browserId = newLinkWindows[0]
+        try {
+          await sh('xdotool', ['windowactivate', browserId])
+        } catch {
+          // 激活失败不阻塞
+        }
+        await sleep(2500)
+        try {
+          await sh('import', ['-window', 'root', join(art.dir, '21-t5-link-browser.png')])
+        } catch {
+          // 截图失败不影响断言
+        }
+      }
 
       // 图片附件预览（应用内预览面板）
       const imageClicked = await browser.execute(() => {
@@ -739,45 +752,6 @@ try {
       )
       await browser.keys(['Escape'])
       await sleep(600)
-
-      // open_external：真实系统浏览器（IPC 直达命令；UI 接线由单测覆盖）
-      const windowsBeforeBrowser = await allWindows()
-      await browser.execute(() => {
-        // 不 await：命令本身同步返回，避免 WebKitWebDriver 对 Promise 返回值的处理差异。
-        void window.__TAURI_INTERNALS__.invoke('open_external', { url: 'https://example.test/' })
-      })
-      await sleep(7000)
-      const windowsAfterBrowser = await allWindows()
-      const newBrowserWindows = windowsAfterBrowser.filter(
-        (id) => !windowsBeforeBrowser.includes(id),
-      )
-      const newBrowserNames = []
-      for (const id of newBrowserWindows) {
-        try {
-          newBrowserNames.push((await sh('xdotool', ['getwindowname', id])).trim())
-        } catch {
-          // 窗口可能已消失
-        }
-      }
-      check(
-        'T5 open_external 拉起系统浏览器',
-        newBrowserWindows.length > 0,
-        JSON.stringify(newBrowserNames),
-      )
-      if (newBrowserWindows.length > 0) {
-        const browserId = newBrowserWindows[0]
-        try {
-          await sh('xdotool', ['windowactivate', browserId])
-        } catch {
-          // 激活失败不阻塞
-        }
-        await sleep(2500)
-        try {
-          await sh('import', ['-window', 'root', join(art.dir, '29-t5-system-browser.png')])
-        } catch {
-          // 截图失败不影响命令验证
-        }
-      }
 
       // 剪贴板（About 复制 build id → 读回）
       await navigate('/about')

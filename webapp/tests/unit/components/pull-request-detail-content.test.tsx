@@ -1,5 +1,6 @@
-import { render, screen } from '@testing-library/react'
+import { fireEvent, render, screen } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
+import { useActionSheetStore } from '@/components/attachment-preview/action-sheet-store'
 import { SnapshotView } from '@/components/tasks/pull-request-detail-content'
 import type { PullRequestSnapshot } from '@/lib/schemas/pull-request'
 
@@ -52,5 +53,34 @@ describe('pull request change summary', () => {
       '变更: 暂不可用。GitLab API 返回 500 响应未包含可用的变更统计',
     )
     expect(screen.getByText(/变更: 暂不可用/)).toHaveClass('break-words')
+  })
+
+  it('桌面端合并条件链接右键弹应用内链接面板', () => {
+    ;(globalThis as { isTauri?: boolean }).isTauri = true
+    try {
+      render(
+        <SnapshotView
+          snapshot={{
+            ...snapshot,
+            mergeConditions: [
+              { level: 'success', text: 'CI checks', url: 'https://ci.example.test/run/1' },
+            ],
+          }}
+        />,
+      )
+      const link = screen.getByText('CI checks')
+
+      fireEvent.contextMenu(link)
+
+      expect(useActionSheetStore.getState().target).toEqual({
+        kind: 'link',
+        href: 'https://ci.example.test/run/1',
+        label: 'CI checks',
+        actions: ['copy-link', 'open-in-browser'],
+      })
+    } finally {
+      delete (globalThis as { isTauri?: boolean }).isTauri
+      useActionSheetStore.getState().close()
+    }
   })
 })

@@ -1,5 +1,6 @@
 import { CheckCircle2, CircleAlert, CircleX, Clock3 } from 'lucide-react'
 import type { PullRequestMergeCondition, PullRequestSnapshot } from '@/lib/schemas/pull-request'
+import { linkActionTarget, openLinkContextMenu } from '@/utils/link-context-menu'
 import { openLink } from '@/utils/open-link'
 
 export function SnapshotView({ snapshot }: { snapshot: PullRequestSnapshot }) {
@@ -100,6 +101,9 @@ function ConditionRow({ condition }: { condition: PullRequestMergeCondition }) {
             event.preventDefault()
             void openLink(condition.url as string)
           }}
+          onContextMenu={(event) =>
+            openLinkContextMenu(event, linkActionTarget(condition.url as string, condition.text))
+          }
           className="flex items-start gap-2 text-foreground hover:text-primary"
         >
           {content}

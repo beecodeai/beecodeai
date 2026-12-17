@@ -1,10 +1,11 @@
 /**
  * 统一的链接打开工具
  *
- * - openLink()：在 APP 内 WebView 打开链接（带导航栏）
- * - openAttachment()：按文件类型路由——非下载类附件走 WebView（HTML 已改走内置预览），Office/zip 等直接下载
- * - openLinkInBrowser()：使用系统浏览器（Chrome Custom Tabs），仅用于必须系统浏览器的场景（如 OAuth）
- * - Web 环境：降级使用 window.open()
+ * - openLink()：外部网页链接总入口——桌面端（Tauri）走系统默认浏览器；
+ *   移动端（Capacitor）用 APP 内 WebView；Web 环境 window.open()
+ * - openAttachment()：按文件类型路由——桌面端下载类直接下载、非下载类走系统默认浏览器；
+ *   移动端非下载类走 APP 内 WebView；Web 环境 window.open()
+ * - openLinkInBrowser()：系统浏览器（桌面 open_external；移动 Chrome Custom Tabs；Web 新标签页）
  */
 
 import type { SystemBrowserOptions, WebViewOptions } from '@capacitor/inappbrowser'
@@ -61,15 +62,17 @@ export function needsDownload(url: string): boolean {
 }
 
 /**
- * 在 APP 内 WebView 打开链接（显示导航栏与 URL 地址）
- * Web 环境降级为 window.open()
+ * 打开外部网页链接：
+ * - 桌面端（Tauri）：系统默认浏览器（open_external）
+ * - 移动端（Capacitor）：APP 内 WebView
+ * - Web 环境：window.open()
  */
 export async function openLink(url: string): Promise<void> {
   if (!url) return
 
   if (isTauri()) {
     try {
-      await tauriInvoke('open_webview', { url })
+      await tauriInvoke('open_external', { url })
     } catch (err) {
       console.error('[openLink] Error:', err)
       toast.error('无法打开网页，请稍后重试')
@@ -94,9 +97,10 @@ export async function openLink(url: string): Promise<void> {
 }
 
 /**
- * 打开附件链接——按文件类型自动路由：
- * - Office/zip/二进制 → Android DownloadManager 直接下载
- * - PDF/图片 → openInWebView（内置 PDF.js，带导航栏）
+ * 打开附件链接——按平台与文件类型自动路由：
+ * - 桌面端：下载类（Office/zip 等）直接下载；其它走系统默认浏览器
+ * - 移动端：下载类走 DownloadManager；其它走 APP 内 WebView
+ * - Web 环境：下载类走下载，其它 window.open()
  */
 export async function openAttachment(url: string): Promise<void> {
   if (!url) return
@@ -108,7 +112,7 @@ export async function openAttachment(url: string): Promise<void> {
         dlUrl.searchParams.set('download', '1')
         await enqueueDownload({ url: dlUrl.toString(), filename: extractFilename(url) })
       } else {
-        await tauriInvoke('open_webview', { url })
+        await tauriInvoke('open_external', { url })
       }
     } catch (err) {
       console.error('[openAttachment] Error:', err)
@@ -150,8 +154,8 @@ export async function openAttachment(url: string): Promise<void> {
 }
 
 /**
- * 在系统浏览器（Chrome Custom Tabs）中打开链接
- * 仅用于必须走系统浏览器的场景（如 CodeBuddy OAuth）
+ * 在系统默认浏览器中打开链接（桌面 open_external；移动 Chrome Custom Tabs；Web 新标签页）
+ * 用于：桌面端外部网页链接、CodeBuddy OAuth 等系统浏览器场景
  */
 export async function openLinkInBrowser(url: string): Promise<void> {
   if (!url) return

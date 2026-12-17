@@ -159,7 +159,7 @@ describe('ActionSheet', () => {
     await waitFor(() => expect(useActionSheetStore.getState().target).toBeNull())
   })
 
-  it('点「访问网页」调用 openLink（APP 内 WebView）', async () => {
+  it('点「访问网页」调用 openLink（平台决定打开通道）', async () => {
     render(<ActionSheet />)
     act(() => {
       useActionSheetStore.getState().request({

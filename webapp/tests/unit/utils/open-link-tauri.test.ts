@@ -28,10 +28,10 @@ describe('Tauri 桌面外链分支', () => {
     vi.unstubAllGlobals()
   })
 
-  it('openLink 走内嵌 webview 命令', async () => {
+  it('openLink 走系统浏览器命令', async () => {
     mocks.tauriInvoke.mockResolvedValue(undefined)
     await openLink('https://example.test/page')
-    expect(mocks.tauriInvoke).toHaveBeenCalledWith('open_webview', {
+    expect(mocks.tauriInvoke).toHaveBeenCalledWith('open_external', {
       url: 'https://example.test/page',
     })
   })
@@ -42,10 +42,10 @@ describe('Tauri 桌面外链分支', () => {
     expect(mocks.toastError).toHaveBeenCalledWith('无法打开网页，请稍后重试')
   })
 
-  it('openAttachment 的 PDF 走内嵌 webview', async () => {
+  it('openAttachment 的 PDF 走系统浏览器', async () => {
     mocks.tauriInvoke.mockResolvedValue(undefined)
     await openAttachment('https://files.test/download?name=doc.pdf')
-    expect(mocks.tauriInvoke).toHaveBeenCalledWith('open_webview', {
+    expect(mocks.tauriInvoke).toHaveBeenCalledWith('open_external', {
       url: 'https://files.test/download?name=doc.pdf',
     })
   })

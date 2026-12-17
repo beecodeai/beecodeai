@@ -2,6 +2,7 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import { useState } from 'react'
 import { MemoryRouter } from 'react-router'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { useActionSheetStore } from '@/components/attachment-preview/action-sheet-store'
 import { TaskDetailSettings } from '@/components/tasks/task-detail-settings.js'
 import type { TaskConfig } from '@/lib/schemas/task-events.js'
 import type { RepoConfig } from '@/services/repo-store.js'
@@ -486,6 +487,28 @@ describe('TaskDetailSettings 来源行', () => {
     })
     expect(link).toHaveAttribute('href', 'https://github.com/o/r/pull/9#discussion_r1')
     expect(screen.getByLabelText('复制来源')).toBeInTheDocument()
+  })
+
+  it('桌面端 URL 来源右键弹应用内链接面板且不导航', () => {
+    ;(globalThis as { isTauri?: boolean }).isTauri = true
+    try {
+      renderSettings({ externalSourceKey: 'https://github.com/o/r/pull/9#discussion_r1' })
+      const link = screen.getByRole('link', {
+        name: 'https://github.com/o/r/pull/9#discussion_r1',
+      })
+
+      fireEvent.contextMenu(link)
+
+      expect(useActionSheetStore.getState().target).toEqual({
+        kind: 'link',
+        href: 'https://github.com/o/r/pull/9#discussion_r1',
+        label: 'https://github.com/o/r/pull/9#discussion_r1',
+        actions: ['copy-link', 'open-in-browser'],
+      })
+    } finally {
+      delete (globalThis as { isTauri?: boolean }).isTauri
+      useActionSheetStore.getState().close()
+    }
   })
 
   it('非 URL 来源渲染等宽文本，不是链接', () => {

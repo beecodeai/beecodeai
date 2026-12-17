@@ -16,8 +16,8 @@ import remarkCjkFriendly from 'remark-cjk-friendly/parseOnly'
 import remarkCjkFriendlyGfmStrikethrough from 'remark-cjk-friendly-gfm-strikethrough/parseOnly'
 import remarkMath from 'remark-math'
 import {
-  type ActionSheetAction,
   type ActionSheetTarget,
+  fileActionSheetActions,
   useActionSheetStore,
 } from '@/components/attachment-preview/action-sheet-store'
 import type { AttachmentPreviewRequestHandler } from '@/components/attachment-preview/types'
@@ -27,10 +27,12 @@ import { cn } from '@/lib/utils'
 import type { ProjectedPullRequestLink } from '@/services/pull-request-projection'
 import {
   buildFileResourceUrl,
+  extractStoredFilename,
   getFileResourceUrl,
   isFileResourceUrl,
   withExtensionFallback,
 } from '@/utils/file-resource-url'
+import { linkActionTarget, openLinkContextMenu } from '@/utils/link-context-menu'
 import { openFileRef } from '@/utils/open-file-ref'
 import { needsDownload } from '@/utils/open-link'
 import { CodeBlock } from './code-block'
@@ -220,19 +222,6 @@ function markdownLinkLabel(node: React.ReactNode): string | undefined {
 export { transformMarkdownUrl } from './markdown-url'
 
 /**
- * 普通外链按协议给出 Sheet 动作。
- *
- * 指向下载类文件的地址（APK / 安装包 / 压缩包等，判据与附件下载同一份扩展名清单）
- * 给「下载」：这类文件在任何 WebView 里都渲染不了，留在 iframe 只会是空白。
- */
-function linkActions(href: string): ActionSheetAction[] {
-  if (/^mailto:/i.test(href)) return ['copy-email']
-  if (/^tel:/i.test(href)) return ['copy-phone']
-  if (needsDownload(href)) return ['download', 'copy-link']
-  return ['copy-link', 'open-in-browser']
-}
-
-/**
  * 正文 raw HTML 的产品契约（v10）：只认 MARKDOWN_RAW_HTML_TAGS 里的 21 个标签，
  * 非 void 必须配对，br/hr 单个生效，img 必须有允许协议的 src；其余一律文字。
  * 这里只负责安全过滤；哪些标签允许渲染由 remarkHtmlTagPolicy 判断。
@@ -341,6 +330,14 @@ function createMarkdownComponents(read: () => MarkdownRenderContext) {
                 event.currentTarget,
               )
             }}
+            onContextMenu={(event) =>
+              openLinkContextMenu(event, {
+                kind: 'link',
+                href,
+                label: markdownLinkLabel(props.children),
+                actions: ['copy-link'],
+              })
+            }
             className="text-primary underline hover:opacity-80 cursor-pointer"
           >
             {props.children}
@@ -392,6 +389,7 @@ function createMarkdownComponents(read: () => MarkdownRenderContext) {
       if (isFileResourceUrl(href)) {
         const linkText = markdownLinkText(props.children)
         const filename = withExtensionFallback(linkText, href)
+        const typeFilename = extractStoredFilename(href)
         const url = buildFileResourceUrl(href, { filename }, fileAccessPaths)
         // 分流逻辑与输入区里的内联文件条共用一处实现
         const handleClick = (event: React.MouseEvent<HTMLAnchorElement>) => {
@@ -409,6 +407,15 @@ function createMarkdownComponents(read: () => MarkdownRenderContext) {
           <a
             href={url}
             onClick={handleClick}
+            onContextMenu={(event) =>
+              openLinkContextMenu(event, {
+                kind: 'file',
+                attachmentSrc: href,
+                filename,
+                typeFilename,
+                actions: fileActionSheetActions(),
+              })
+            }
             className="text-primary underline hover:opacity-80 cursor-pointer"
           >
             {props.children}
@@ -472,15 +479,13 @@ function createMarkdownComponents(read: () => MarkdownRenderContext) {
               return
             }
             requestActionSheet(
-              {
-                kind: 'link',
-                href,
-                label: markdownLinkLabel(props.children),
-                actions: linkActions(href),
-              },
+              linkActionTarget(href, markdownLinkLabel(props.children)),
               event.currentTarget,
             )
           }}
+          onContextMenu={(event) =>
+            openLinkContextMenu(event, linkActionTarget(href, markdownLinkLabel(props.children)))
+          }
           className="text-primary underline hover:opacity-80 cursor-pointer"
         >
           {props.children}

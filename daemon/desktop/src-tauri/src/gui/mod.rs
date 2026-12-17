@@ -47,7 +47,8 @@ use daemon_commands::start_configured_daemon;
 #[cfg(windows)]
 use window::additional_browser_args;
 use window::{
-    clamp_window_to_work_area, quit_daemon, show_main_window, MIN_INNER_HEIGHT, MIN_INNER_WIDTH,
+    clamp_window_to_work_area, handle_new_window_request, quit_daemon, show_main_window,
+    MIN_INNER_HEIGHT, MIN_INNER_WIDTH,
 };
 
 static STARTUP_ERROR: OnceLock<Mutex<Option<String>>> = OnceLock::new();
@@ -196,7 +197,7 @@ pub fn run(start_hidden: bool) {
         }))
         .setup(move |app| {
             // 窗口在 Rust 侧创建（config windows 为空）。WebView2 要求共享同一 data directory
-            // 的实例使用相同浏览器参数，所以 main/link/print 统一经 additional_browser_args()
+            // 的实例使用相同浏览器参数，所以 main/print 统一经 additional_browser_args()
             // 应用 WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS；生产不设该 env，行为与默认一致。
             let app_name = app.package_info().name.clone();
             #[allow(unused_mut)]
@@ -212,6 +213,12 @@ pub fn run(start_hidden: bool) {
             if let Some(extra) = additional_browser_args() {
                 window_builder = window_builder.additional_browser_args(&extra);
             }
+            // 新窗口请求（target=_blank / window.open / iframe 原生新窗）不在应用内开窗：
+            // http(s) 交系统默认浏览器，其它协议拒绝。
+            window_builder = window_builder.on_new_window(|url, _features| {
+                handle_new_window_request(&url);
+                tauri::webview::NewWindowResponse::Deny
+            });
             // 仅 devtools/harness 构建：注入初始路由便于真机截图；
             // 生产构建该分支不编译（且生产不设该 env），绝不注入。
             #[cfg(any(debug_assertions, feature = "devtools"))]
@@ -319,7 +326,6 @@ pub fn run(start_hidden: bool) {
             diagnostic_logs::export_diagnostic_log,
             desktop_io::save_file,
             desktop_io::download_file,
-            window::open_webview,
             window::open_external,
             desktop_io::print_export_html,
             desktop_io::print_ready,

@@ -1271,7 +1271,7 @@ def run_t5(r, args):
         step(r, "t5-export-pdf", export_pdf_file)
         r.record("t5-export-dialog", "skip", detail="harness mode: file gate only")
 
-    def external_embedded():
+    def external_link():
         try:
             ensure_detail(r)
         except Exception as ex:
@@ -1281,33 +1281,41 @@ def run_t5(r, args):
         if not expected_url.startswith(("http://", "https://")):
             raise Fail("t5-link has no readable http(s) href: %r" % expected_url)
         host = host_of(expected_url)
+        expected_netloc = urlparse(expected_url).netloc
+        before_urls = edge_urls()
         link.raw.invoke()
         time.sleep(2)
         sheet = r.try_find(name="访问网页", control_type="Button", timeout=4) or r.find_button_containing("访问网页", timeout=6)
         r.invoke_element(sheet, "访问网页")
-        win = find_owned_window(r.app_pid, host, timeout=15)
-        # 窗口先建、页面后加载/渲染；等 Document 出现真实内容（不是初始的 URL 文本）再判。
+        # 系统默认浏览器（Edge）：地址栏 active tab URL 命中链接 netloc 且不同于点击前。
         deadline = time.time() + 20
-        text = ""
+        matched = None
         while time.time() < deadline:
-            text = read_page_text(win)
-            if (
-                text
-                and text != expected_url
-                and (any(m in text for m in RENDER_MARKERS) or looks_like_error_page(text))
-            ):
+            for w in edge_windows():
+                url = read_edge_address_bar(w)
+                if not url or not url.startswith(("http://", "https://")):
+                    continue
+                if urlparse(url).netloc != expected_netloc:
+                    continue
+                if before_urls.get(w.handle) == url or url in before_urls.values():
+                    continue
+                matched = (w, url)
+                break
+            if matched:
                 break
             time.sleep(0.5)
-        hit = [m for m in RENDER_MARKERS if m in text]
-        bad = looks_like_error_page(text)
-        win32 = [w for w in windows_by_pid(r.app_pid) if (w.get("title") or "") == host]
-        if bad or not hit:
-            raise Fail("link window not a rendered page: expected=%r hit=%r error=%s text=%r"
-                       % (expected_url, hit, bad, text[:200]))
-        r.shot("t5-link-window", win=win)
-        return {"host": host, "expectedUrl": expected_url, "renderHit": hit, "docText": text[:200], "win32": win32}
+        if not matched:
+            raise Fail("no Edge window opened for external link: expected=%r before=%r after=%r"
+                       % (expected_url, before_urls, edge_urls()))
+        win, url = matched
+        app_link = [w for w in windows_by_pid(r.app_pid) if (w.get("title") or "") == host]
+        if app_link:
+            raise Fail("unexpected in-app link window: %r" % app_link)
+        r.shot("t5-link-browser", win=win)
+        return {"host": host, "expectedUrl": expected_url, "url": url,
+                "beforeUrls": before_urls, "afterUrls": edge_urls()}
 
-    step(r, "t5-external-embedded", external_embedded)
+    step(r, "t5-external-link", external_link)
 
     step(r, "t5-external-browser", lambda: external_browser(r, args))
 
