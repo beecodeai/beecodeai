@@ -1,4 +1,5 @@
 import { randomInt } from 'node:crypto'
+import { readFileSync } from 'node:fs'
 import { writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import process from 'node:process'
@@ -77,11 +78,24 @@ function createEnvironmentId() {
   return `run-${Date.now()}-${process.pid}-${randomInt(1000, 10_000)}`
 }
 
-function childFailure(name, child, isStopping) {
+const CHILD_LOG_TAIL_CHARS = 2000
+
+function readLogTail(logPath) {
+  try {
+    return readFileSync(logPath, 'utf8').trimEnd().slice(-CHILD_LOG_TAIL_CHARS)
+  } catch {
+    return ''
+  }
+}
+
+function childFailure(name, child, isStopping, logPath) {
   return new Promise((_, reject) => {
     child.once('exit', (code, signal) => {
       if (!isStopping()) {
-        reject(new Error(`${name} exited unexpectedly (${code === null ? signal : code})`))
+        const reason = `${name} exited unexpectedly (${code === null ? signal : code})`
+        // 失败后环境现场会被清理，把子进程日志尾部带进错误里，否则夜间只看到一句退出码。
+        const tail = logPath ? readLogTail(logPath) : ''
+        reject(new Error(tail ? `${reason}\n${tail}` : reason))
       }
     })
   })
@@ -157,7 +171,12 @@ export async function startLocalAcceptanceEnvironment(
       env: serverRuntime.env,
       logPath: join(layout.reportRoot, 'server.log'),
     })
-    const serverFailure = childFailure('Server', server, () => stopping)
+    const serverFailure = childFailure(
+      'Server',
+      server,
+      () => stopping,
+      join(layout.reportRoot, 'server.log'),
+    )
     await waitForServer(network)
 
     webapp = startProduct(['run', 'preview', '--', ...serverRuntime.viteArgs.slice(1)], {
@@ -165,7 +184,12 @@ export async function startLocalAcceptanceEnvironment(
       env: serverRuntime.viteEnv,
       logPath: join(layout.reportRoot, 'webapp.log'),
     })
-    const webappFailure = childFailure('Webapp', webapp, () => stopping)
+    const webappFailure = childFailure(
+      'Webapp',
+      webapp,
+      () => stopping,
+      join(layout.reportRoot, 'webapp.log'),
+    )
     await waitForWebapp(network)
     await onWebSetupReady?.({ network, root: layout.environmentRoot, databaseName })
 
