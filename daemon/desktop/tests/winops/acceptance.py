@@ -1094,6 +1094,12 @@ def external_browser(r, args):
     判据 = Edge 地址栏(active tab) URL host 命中 CodeBuddy 国内站登录 host，而不是
     「新顶层窗口差集」：Edge 已在运行时 open_external 复用窗口、只开新标签。
     """
+    # 上一步用系统浏览器打开外链后 Edge 抢了前台；先激活 App，避免 UIA 枚举到的是非前台窗口。
+    try:
+        r.window.activate()
+        time.sleep(1)
+    except Exception:
+        pass
     click_containing_any(r, "我的"); time.sleep(1)
     click_containing_any(r, "智能体"); time.sleep(2)
     r.shot("t5-browser-agents")
@@ -1220,8 +1226,28 @@ def run_t5(r, args):
             raise Fail("导出 PDF button not found in popover")
         r.invoke_element(export_btn, "导出 PDF")
 
+    def find_preview_close(timeout=3):
+        deadline = time.time() + timeout
+        while time.time() < deadline:
+            btn = r.try_find(name="关闭预览", control_type="Button", timeout=1)
+            if btn is not None:
+                return btn
+            # WebView2 UIA 有时把预览右上角关闭图标暴露为『关闭』；按窄宽度避开对话框的大按钮。
+            for i in range(8):
+                btn = r.try_find(name="关闭", control_type="Button", found_index=i, timeout=1)
+                if btn is None:
+                    break
+                try:
+                    left, _top, right, _bottom = btn.rect
+                    if right - left <= 160:
+                        return btn
+                except Exception:
+                    pass
+            time.sleep(0.3)
+        return None
+
     def close_preview():
-        btn = r.try_find(name="关闭预览", control_type="Button", timeout=3)
+        btn = find_preview_close(3)
         if btn is not None:
             try:
                 r.invoke_element(btn, "关闭预览")
@@ -1236,6 +1262,32 @@ def run_t5(r, args):
         except Exception:
             pass
 
+    def dismiss_export_notice():
+        # 导出完成后应用会弹「已打开打印对话框」提示（webPrinted 分支），挡住任务页和后续外链步骤。
+        # 该提示的关闭按钮占满对话框宽度；预览右上角关闭图标同样暴露为『关闭』，按宽度区分。
+        deadline = time.time() + 3
+        btn = None
+        while time.time() < deadline and btn is None:
+            for i in range(8):
+                candidate = r.try_find(name="关闭", control_type="Button", found_index=i, timeout=1)
+                if candidate is None:
+                    break
+                try:
+                    left, _top, right, _bottom = candidate.rect
+                    if right - left > 200:
+                        btn = candidate
+                        break
+                except Exception:
+                    pass
+            if btn is None:
+                time.sleep(0.2)
+        if btn is not None:
+            try:
+                r.invoke_element(btn, "关闭导出提示")
+            except Exception:
+                pass
+            time.sleep(0.5)
+
     def export_dialog():
         try:
             trigger_export()
@@ -1245,6 +1297,7 @@ def run_t5(r, args):
             return {"window": PRINT_WINDOW_TITLE, "variance": stat.get("variance")}
         finally:
             close_print_window()
+            dismiss_export_notice()
             close_preview()
 
     def export_pdf_file():
@@ -1262,6 +1315,7 @@ def run_t5(r, args):
             return assert_pdf_file(target)
         finally:
             close_print_window()
+            dismiss_export_notice()
             close_preview()
 
     if args.pdf_mode == "entry":
@@ -1284,14 +1338,13 @@ def run_t5(r, args):
         expected_netloc = urlparse(expected_url).netloc
         # 左键回归：任务详情里的外链仍进 iframe 预览，不直接跳浏览器。
         link.click(real=True)
-        preview = r.try_find(name="关闭预览", control_type="Button", timeout=8)
+        preview = find_preview_close(8)
         if preview is None:
             raise Fail("left-click t5-link did not open the in-app iframe preview")
         r.shot("t5-link-preview")
         r.invoke_element(preview, "关闭预览")
         time.sleep(0.8)
         link = r.find(name="t5-link", control_type="Hyperlink", timeout=8)
-        before_urls = edge_urls()
         r.window.activate()
         time.sleep(0.4)
         x, y = link.center()
@@ -1306,20 +1359,31 @@ def run_t5(r, args):
         if r.try_find(name="复制链接", control_type="Button", timeout=2) is None:
             raise Fail("right-click t5-link panel is missing 复制链接")
         r.shot("t5-link-context-menu")
+        # 系统默认浏览器（Edge）：点击前不能已停在目标 URL，点击后地址栏必须命中目标，证明是本次点击导致导航。
+        # WebView/Edge UIA 的地址栏值可能省略 http:// 与尾部斜杠，按 netloc+path+query 归一化比对。
+        def normalized_url(value):
+            parsed = urlparse(value if '://' in value else 'http://' + value)
+            return (parsed.netloc.lower(), parsed.path.rstrip('/'), parsed.query, parsed.fragment)
+
+        target_key = normalized_url(expected_url)
+        before_urls = edge_urls()
+        preexisting = [
+            (w.handle, url)
+            for w in edge_windows()
+            for url in [read_edge_address_bar(w)]
+            if url and normalized_url(url) == target_key
+        ]
+        if preexisting:
+            raise Fail("Edge already shows the target URL before click: %r; close stale Edge tabs and rerun" % preexisting)
         r.invoke_element(menu, "访问网页")
-        # 系统默认浏览器（Edge）：地址栏 active tab URL 必须精确等于被点链接的 href。
         deadline = time.time() + 20
         matched = None
         while time.time() < deadline:
             for w in edge_windows():
                 url = read_edge_address_bar(w)
-                if not url or not url.startswith(("http://", "https://")):
+                if not url or normalized_url(url) != target_key:
                     continue
-                if urlparse(url).netloc != expected_netloc:
-                    continue
-                if before_urls.get(w.handle) == url or url in before_urls.values():
-                    continue
-                if url.rstrip("/") != expected_url.rstrip("/"):
+                if before_urls.get(w.handle) == url:
                     continue
                 matched = (w, url)
                 break
@@ -1327,7 +1391,7 @@ def run_t5(r, args):
                 break
             time.sleep(0.5)
         if not matched:
-            raise Fail("no Edge window loaded the exact external link: expected=%r before=%r after=%r"
+            raise Fail("no Edge window loaded the exact external link after click: expected=%r before=%r after=%r"
                        % (expected_url, before_urls, edge_urls()))
         win, url = matched
         app_link = [w for w in windows_by_pid(r.app_pid) if (w.get("title") or "") in (host, expected_url)]
