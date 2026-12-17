@@ -81,7 +81,7 @@ node daemon/desktop/tests/gui/run.mjs
   ① 剪贴板：About 点击复制 build id → `xclip` 读回一致；
   ② 诊断导出：真实点击 → 真实文件含注入标记；
   ③ 附件下载：seed 的 `.zip` 附件链接 → action sheet「下载」→ 等固定最终路径 `t5-download.zip`，内容与 fixture 一致且无 `.part` 残留（走 `download_file`）；
-  ④ 外链访问网页：seed 指向本地 webapp 的 markdown 链接 → action sheet「访问网页」→ 拉起系统浏览器新窗口（不再开应用内 link 窗口）；
+  ④ 外链访问网页：seed 指向本地 webapp 的 markdown 链接右键应用内面板（访问网页/复制链接）→「访问网页」拉起系统浏览器新窗口（不再开应用内 link 窗口）；左键仍打开内容区 iframe 预览；文件链接右键面板显示下载/复制链接/复制引用且可关闭；
   ⑤ 图片附件预览：seed 为 64×64 可见图，断言 `img[alt=t5-preview].naturalWidth > 1`；
   ⑥ PDF 导出：点 `.md` 附件 → 预览 → 导出 PDF → 断言原生 GTK 打印对话框出现（锚定 `^打印$`/`^Print$`）→ Escape 关闭后无未处理错误；
   ⑦ 生命周期：`xdotool windowclose` 关主窗口 → 进程存活 + 窗口隐藏，再次启动触发单实例恢复，断言恢复后 webview 有渲染内容。
@@ -101,7 +101,7 @@ node daemon/desktop/tests/gui/run.mjs
 | 层 | 环境 | 覆盖 | 状态 |
 |---|---|---|---|
 | Linux 快速层 | 真实 acceptance Server seed + xvfb + tauri-driver + WebKitWebDriver + WebdriverIO | 唯一 `desktop-nav`（Setup/登录/业务）；gate 态导航可点、从本机回 Setup；`/desktop` 与任务详情 last-route reload；缩到系统最小（四档 inner 命中 min / `lg` 断点 / 无双滚动条）；**控制面 5 态**（B3 preflight / 运行中·已连接 / 点「重新配置」后有效配置码保存并重启 / 停止 / 启动 / 重启 / 停止服务并退出，buildId 一致） | **自动断言通过**（只代表 Linux 层） |
-| Linux 快速层（T5） | 同上 + `xdotool`/`import` 共享同一 Xvfb DISPLAY | 剪贴板读回；诊断导出真实文件；附件下载字节一致且无 `.part`；外链访问网页拉起系统浏览器；图片预览 naturalWidth；原生打印对话框 + 取消；关闭=托盘 + 单实例恢复且恢复后有内容 | **自动断言通过**（只代表 Linux 层） |
+| Linux 快速层（T5） | 同上 + `xdotool`/`import` 共享同一 Xvfb DISPLAY | 剪贴板读回；诊断导出真实文件；附件下载字节一致且无 `.part`；外链右键面板访问网页拉起系统浏览器、左键打开 iframe 预览；文件右键面板；图片预览 naturalWidth；原生打印对话框 + 取消；关闭=托盘 + 单实例恢复且恢复后有内容 | **自动断言通过**（只代表 Linux 层） |
 | Windows 真实层 | session 1 真机 + **devtools harness 构建**（非生产包） | 控制面「运行中/已连接」、buildId 一致 | **真机截图通过**；WebDriver attach 未跑通 |
 
 **Windows WebDriver attach：未跑通，另立工具任务，T4 不 claim Windows 自动化层通过。**

@@ -174,6 +174,27 @@ try {
       target.click()
       return true
     }, text)
+  const rightClickLinkByText = (text) =>
+    browser.execute((t) => {
+      const target = Array.from(document.querySelectorAll('a')).find(
+        (anchor) => (anchor.textContent ?? '').trim() === t,
+      )
+      if (!target) return false
+      target.scrollIntoView({ block: 'center' })
+      const rect = target.getBoundingClientRect()
+      target.dispatchEvent(
+        new MouseEvent('contextmenu', {
+          bubbles: true,
+          cancelable: true,
+          view: window,
+          button: 2,
+          buttons: 2,
+          clientX: rect.left + rect.width / 2,
+          clientY: rect.top + rect.height / 2,
+        }),
+      )
+      return true
+    }, text)
   const clickButtonByText = (text) =>
     browser.execute((t) => {
       const target = Array.from(document.querySelectorAll('button')).find(
@@ -197,6 +218,44 @@ try {
       await sleep(300)
     }
     throw new Error('button not found: ' + text)
+  }
+  const waitButtonGone = async (text, timeout = 5000) => {
+    const deadline = Date.now() + timeout
+    while (Date.now() < deadline) {
+      const exists = await browser.execute(
+        (t) =>
+          Array.from(document.querySelectorAll('button')).some(
+            (button) => (button.textContent ?? '').trim() === t,
+          ),
+        text,
+      )
+      if (!exists) return true
+      await sleep(200)
+    }
+    return false
+  }
+  const dismissActionSheet = async () => {
+    await browser.execute(() => {
+      const target = document.elementFromPoint(5, 500) || document.body
+      target.dispatchEvent(
+        new PointerEvent('pointerdown', {
+          bubbles: true,
+          cancelable: true,
+          clientX: 5,
+          clientY: 500,
+          pointerId: 1,
+          pointerType: 'mouse',
+          isPrimary: true,
+        }),
+      )
+      target.dispatchEvent(
+        new MouseEvent('mousedown', { bubbles: true, cancelable: true, clientX: 5, clientY: 500 }),
+      )
+      target.dispatchEvent(
+        new MouseEvent('click', { bubbles: true, cancelable: true, clientX: 5, clientY: 500 }),
+      )
+    })
+    await sleep(600)
   }
   const waitForFile = async (dir, name, timeout = 25000) => {
     const target = join(dir, name)
@@ -619,8 +678,10 @@ try {
         return target instanceof HTMLAnchorElement ? new URL(target.href).hostname : ''
       })
       const windowsBeforeLink = await allWindows()
-      check('T5 外链链接存在', await clickLinkByText('t5-link'))
+      check('T5 外链链接存在（右键面板）', await rightClickLinkByText('t5-link'))
       await waitButtonText('访问网页')
+      await waitButtonText('复制链接')
+      await art.screenshot(browser, '20b-t5-link-context-menu')
       check('T5 点击访问网页', await clickButtonByText('访问网页'))
       await sleep(7000)
       const windowsAfterLink = await allWindows()
@@ -652,6 +713,39 @@ try {
           // 截图失败不影响断言
         }
       }
+      for (const id of newLinkWindows) {
+        try {
+          await sh('xdotool', ['windowclose', id])
+        } catch {
+          // 浏览器窗口可能已关闭
+        }
+      }
+      await sleep(800)
+
+      // 左键仍进内容区 iframe 预览（不弹面板、不开应用内 link 窗口）。
+      check('T5 左键点击外链', await clickLinkByText('t5-link'))
+      let linkPreviewReady = false
+      for (let i = 0; i < 30 && !linkPreviewReady; i += 1) {
+        linkPreviewReady = await browser.execute(() => {
+          const iframe = document.querySelector('iframe')
+          return Boolean(iframe && document.querySelector('button[aria-label="关闭预览"]'))
+        })
+        if (!linkPreviewReady) await sleep(300)
+      }
+      check('T5 左键外链打开内容区预览', linkPreviewReady)
+      await art.screenshot(browser, '21b-t5-link-preview')
+      const closeLinkPreview = await browser.$('button[aria-label="关闭预览"]')
+      if (await closeLinkPreview.isExisting()) await closeLinkPreview.click()
+      await sleep(800)
+
+      // 文件链接右键只弹应用内文件面板（下载/复制链接/复制引用）。
+      check('T5 文件链接存在（右键面板）', await rightClickLinkByText('t5-export'))
+      await waitButtonText('下载')
+      await waitButtonText('复制链接')
+      await waitButtonText('复制引用')
+      await art.screenshot(browser, '21c-t5-file-context-menu')
+      await dismissActionSheet()
+      check('T5 文件右键面板可关闭', await waitButtonGone('复制引用'))
 
       // 图片附件预览（应用内预览面板）
       const imageClicked = await browser.execute(() => {
