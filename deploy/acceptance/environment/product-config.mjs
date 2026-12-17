@@ -34,6 +34,9 @@ export function buildServerRuntimeConfiguration(network, layout, databaseUrl) {
       '--port',
       String(network.webappPort),
       '--strictPort',
+      // 每个验收环境是同一 webapp 项目的独立实例（独立端口、数据目录），允许并发启动；
+      // Vite 8.4.4 起同项目第二个 preview 会被 command lock 拒绝，这里显式绕过。
+      '--bypass-lock',
     ],
   }
 }

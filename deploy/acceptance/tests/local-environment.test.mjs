@@ -116,6 +116,7 @@ test('runtime configuration and ready marker use one network value set', () => {
         '--port',
         '20003',
         '--strictPort',
+        '--bypass-lock',
       ],
     },
   )
