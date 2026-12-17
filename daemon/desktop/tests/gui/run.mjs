@@ -490,7 +490,7 @@ try {
   // 干净态：清掉上一轮 WebView 持久化，重载得到真正的 SetupScreen。
   await browser.execute(() => localStorage.clear())
   await browser.refresh()
-  await waitClickable('input[placeholder="http://server.example.com:9630"]', 25000)
+  await waitClickable("//h1[contains(., '开始使用')]", 25000)
   check('唯一 desktop-nav（Setup 态）', (await navCount()) === 1)
   check('gate 态任务/我的可点', await browser.execute(() => {
     const clickable = (label) => {
@@ -513,7 +513,7 @@ try {
 
     const tasksButton = await browser.$('[data-testid="desktop-nav"] button[aria-label="任务"]')
     await tasksButton.click()
-    await waitClickable('input[placeholder="http://server.example.com:9630"]', 15000)
+    await waitClickable("//h1[contains(., '开始使用')]", 15000)
     check('从「本机」点「任务」回到 Setup', true)
   }
   await assertNavAlign('Setup')
@@ -528,7 +528,7 @@ try {
 
     if (account && password) {
       await setReactInput('input[placeholder="填写用户名或邮箱"]', account)
-      await setReactInput('input[placeholder="密码"]', password)
+      await setReactInput('input[placeholder="填写登录密码"]', password)
       const loginButton = await browser.$("//button[contains(., '登录')]")
       await loginButton.click()
       await waitClickable('[data-testid="list-column"]', 30000)
@@ -759,7 +759,7 @@ try {
       await sleep(1500)
       check(
         'T5 图片预览面板打开',
-        await browser.execute(() => Boolean(document.querySelector('[role="dialog"]'))),
+        await browser.execute(() => Boolean(document.querySelector('[aria-label="附件预览"]'))),
       )
       let imageLoaded = false
       for (let i = 0; i < 25 && !imageLoaded; i += 1) {
@@ -779,7 +779,7 @@ try {
       await sleep(1500)
       check(
         'T5 .md 预览面板打开',
-        await browser.execute(() => Boolean(document.querySelector('[role="dialog"]'))),
+        await browser.execute(() => Boolean(document.querySelector('[aria-label="附件预览"]'))),
       )
       const moreButton = await browser.$('button[aria-label="更多操作"]')
       await moreButton.click()
@@ -942,7 +942,10 @@ try {
         const api = window.__APP_DIAGNOSTICS__
         return api ? api.getErrors().map((entry) => entry.message) : []
       })
-      check('T5 无未处理错误', t5Errors.length === 0, JSON.stringify(t5Errors).slice(0, 300))
+      // 只读目录那次保存失败是本用例故意注入的；它必须被业务捕获并只弹 toast，
+      // 这里只排除这条预期错误，其余任何记录都算未处理错误。
+      const unexpectedT5Errors = t5Errors.filter((message) => !message.includes('保存失败：Permission denied'))
+      check('T5 无未处理错误', unexpectedT5Errors.length === 0, JSON.stringify(t5Errors).slice(0, 300))
       }
 
       // BEECODEAI_GUI_DIALOG_PROBE=1：不设 HARNESS_SAVE_DIR，让 rfd 弹真实 GTK 保存对话框，
