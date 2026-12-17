@@ -250,7 +250,3 @@ export function getAntigravityAuthManager(): AntigravityAuthManager {
   instance ??= new AntigravityAuthManager()
   return instance
 }
-
-export function setAntigravityAuthManager(manager: AntigravityAuthManager | undefined): void {
-  instance = manager
-}

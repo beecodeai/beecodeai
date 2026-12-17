@@ -91,22 +91,3 @@ export async function terminateAntigravityProcess(
     await signalAndWait(proc, 'SIGKILL', Math.max(graceMs, 1_000))
   }
 }
-
-export function waitForAntigravityExit(proc: ChildProcess, timeoutMs: number): Promise<boolean> {
-  return new Promise((resolve) => {
-    if (proc.exitCode !== null || proc.signalCode != null) {
-      resolve(true)
-      return
-    }
-    let timer: ReturnType<typeof setTimeout> | undefined
-    const onExit = (): void => {
-      if (timer) clearTimeout(timer)
-      resolve(true)
-    }
-    proc.once('exit', onExit)
-    timer = setTimeout(() => {
-      proc.off('exit', onExit)
-      resolve(false)
-    }, timeoutMs)
-  })
-}
