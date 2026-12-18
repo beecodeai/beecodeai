@@ -15,7 +15,7 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { useActionSheetStore } from '@/components/attachment-preview/action-sheet-store'
-import { MarkdownContent } from '@/components/markdown/markdown-content'
+import { ImageSizeContext, MarkdownContent } from '@/components/markdown/markdown-content'
 import { MarkdownRenderer } from '@/components/markdown/markdown-renderer'
 import { MermaidCacheContext } from '@/components/markdown/mermaid-block'
 import { pullRequestProjectionKey } from '@/services/pull-request-projection'
@@ -276,6 +276,28 @@ describe('MarkdownRenderer', () => {
       render(<MarkdownRenderer content="使用 `console.log()` 调试" />)
       expect(screen.getByText('console.log()')).toHaveClass('font-mono', 'not-prose')
     })
+  })
+
+  it('附件图片重挂时用已加载的尺寸占位，仍重新解析访问地址', async () => {
+    const sizes = new Map()
+    const mount = () =>
+      render(
+        <ImageSizeContext.Provider value={sizes}>
+          <MarkdownRenderer content="![图片](mention://attachment/5.png)" />
+        </ImageSizeContext.Provider>,
+      )
+    const first = mount()
+    const image = await screen.findByRole('img', { name: '图片' })
+    Object.defineProperties(image, { naturalWidth: { value: 1080 }, naturalHeight: { value: 720 } })
+    fireEvent.load(image)
+    first.unmount()
+    mockCreateAccessUrl.mockImplementationOnce(() => new Promise(() => {}))
+    mount()
+    const placeholder = screen.getByRole('img')
+    expect(placeholder).toHaveAttribute('width', '1080')
+    expect(placeholder).toHaveAttribute('height', '720')
+    expect(placeholder).not.toHaveAttribute('src')
+    expect(mockCreateAccessUrl).toHaveBeenCalledTimes(2)
   })
 
   describe('Mermaid 图表', () => {

@@ -6,7 +6,7 @@
  */
 
 import { GitPullRequest, Loader2 } from 'lucide-react'
-import { isValidElement, memo, useEffect, useRef, useState } from 'react'
+import { createContext, isValidElement, memo, useContext, useEffect, useRef, useState } from 'react'
 import ReactMarkdown, { type ExtraProps } from 'react-markdown'
 import rehypeKatex from 'rehype-katex'
 import rehypeRaw from 'rehype-raw'
@@ -85,6 +85,12 @@ interface MarkdownContentProps {
   enableSvg?: boolean
 }
 
+// 虚拟行重挂时按原图尺寸占位。只记尺寸，不复用可能失效的签名地址。
+export const ImageSizeContext = createContext<Map<
+  string,
+  { width: number; height: number }
+> | null>(null)
+
 function MarkdownImage({
   src,
   fileRef,
@@ -107,6 +113,8 @@ function MarkdownImage({
   fileAccessPaths?: Record<string, string>
   onResolvedClick?: (url: string) => void
 }) {
+  const sizes = useContext(ImageSizeContext)
+  const size = fileRef ? sizes?.get(fileRef) : undefined
   const [unavailable, setUnavailable] = useState(false)
   // 同一次挂载只重签一次；失败才落到“无法预览”。
   const retried = useRef(false)
@@ -182,17 +190,28 @@ function MarkdownImage({
     )
   }
 
-  if (!resolvedSrc) return <span className="text-sm text-muted-foreground">文件加载中…</span>
+  if (!resolvedSrc && !size)
+    return <span className="text-sm text-muted-foreground">文件加载中…</span>
   const image = (
     <img
       src={resolvedSrc}
-      alt={alt}
+      width={size?.width}
+      height={size?.height}
+      onLoad={
+        fileRef && sizes
+          ? (event) => {
+              const { naturalWidth: width, naturalHeight: height } = event.currentTarget
+              if (width && height) sizes.set(fileRef, { width, height })
+            }
+          : undefined
+      }
+      alt={resolvedSrc ? alt : '文件加载中…'}
       className={className}
       style={style}
       onError={unavailableOnError ? handleError : undefined}
     />
   )
-  if (!onResolvedClick) return image
+  if (!onResolvedClick || !resolvedSrc) return image
   return (
     <button
       type="button"

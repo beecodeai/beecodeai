@@ -118,7 +118,8 @@ export function TaskVirtualList({ ref, data, heightEstimates, itemContent }: Pro
       0,
       Math.max(el.clientHeight - el.scrollHeight, el.clientHeight - row.end - top),
     )
-    if (Math.abs(el.scrollTop - next) > 0.5) el.scrollTop = next
+    // 忽略行高取整带来的 1px 差异，写回会中断 WebKit 正在进行的滚动。
+    if (Math.abs(el.scrollTop - next) > 1) el.scrollTop = next
     point.scrollTop = el.scrollTop
   }
   useImperativeHandle(ref, () => ({
