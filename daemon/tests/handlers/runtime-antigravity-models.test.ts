@@ -16,7 +16,8 @@ vi.mock('../../src/runtime/antigravity/login-state', () => ({
 vi.mock('../../src/runtime/antigravity/cli', () => ({
   resolveAntigravityCliContext: mocks.resolveContext,
 }))
-vi.mock('../../src/runtime/antigravity/model-catalog', () => ({
+vi.mock('../../src/runtime/antigravity/model-catalog', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../src/runtime/antigravity/model-catalog')>()),
   probeAntigravityModelCatalog: mocks.probeCatalog,
 }))
 vi.mock('../../src/runtime/presence', async (importOriginal) => ({
@@ -119,20 +120,92 @@ describe('handleAgentModelOptions — Google Antigravity builtin models', () => 
     expect(mocks.probeCatalog).toHaveBeenCalledTimes(1)
   })
 
-  it('reports protocol structure failures as read-failed with the default model and does not cache', async () => {
-    mocks.probeCatalog.mockRejectedValue(new Error('ACP configOptions 缺少 model 配置项'))
-    const first = await handleAgentModelOptions(makeCtx(), { runtimeType: 'antigravity' })
-    expect(first.builtinModels).toMatchObject({
-      supported: true,
-      loggedIn: true,
-      status: 'read-failed',
-      account: { email: 'tester@example.com' },
-      items: [DEFAULT_MODEL],
-      emptyMessage: '读取 Google Antigravity 模型列表失败：ACP configOptions 缺少 model 配置项',
-    })
+  it('reports protocol structure failures as read-failed with the default model, user-facing message, raw log and no cache', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    try {
+      mocks.probeCatalog.mockRejectedValue(new Error('ACP configOptions 缺少 model 配置项'))
+      const first = await handleAgentModelOptions(makeCtx(), { runtimeType: 'antigravity' })
+      expect(first.builtinModels).toMatchObject({
+        supported: true,
+        loggedIn: true,
+        status: 'read-failed',
+        account: { email: 'tester@example.com' },
+        items: [DEFAULT_MODEL],
+        emptyMessage: 'Google Antigravity 返回的模型信息异常，请重试',
+      })
+      const logged = warn.mock.calls.flat().map(String).join(' ')
+      expect(logged).toContain('ACP configOptions 缺少 model 配置项')
+      expect(first.builtinModels.emptyMessage).not.toMatch(
+        /ACP|configOptions|读取 Google Antigravity 模型列表失败：/u,
+      )
 
-    await handleAgentModelOptions(makeCtx(), { runtimeType: 'antigravity' })
-    expect(mocks.probeCatalog).toHaveBeenCalledTimes(2)
+      await handleAgentModelOptions(makeCtx(), { runtimeType: 'antigravity' })
+      expect(mocks.probeCatalog).toHaveBeenCalledTimes(2)
+    } finally {
+      warn.mockRestore()
+    }
+  })
+
+  it('maps timeout/connect/missing-executable failures to short Chinese and logs raw detail', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    try {
+      mocks.probeCatalog.mockRejectedValueOnce(
+        new Error('读取 Google Antigravity 模型列表超时（20000 毫秒）'),
+      )
+      const timeout = await handleAgentModelOptions(makeCtx(), { runtimeType: 'antigravity' })
+      expect(timeout.builtinModels).toMatchObject({
+        status: 'read-failed',
+        items: [DEFAULT_MODEL],
+        emptyMessage: '读取模型列表超时，请重试',
+      })
+
+      mocks.probeCatalog.mockRejectedValueOnce(
+        new Error('AntigravityRuntime: failed to connect: ACP connection closed'),
+      )
+      const failed = await handleAgentModelOptions(makeCtx(), { runtimeType: 'antigravity' })
+      expect(failed.builtinModels).toMatchObject({
+        status: 'read-failed',
+        items: [DEFAULT_MODEL],
+        emptyMessage: '暂时无法连接 Google Antigravity，请重试',
+      })
+
+      mocks.resolveContext.mockResolvedValueOnce(undefined)
+      const missing = await handleAgentModelOptions(makeCtx(), { runtimeType: 'antigravity' })
+      expect(missing.builtinModels).toMatchObject({
+        status: 'read-failed',
+        items: [DEFAULT_MODEL],
+        emptyMessage: '未找到 Google Antigravity，请检查安装',
+      })
+
+      const logged = warn.mock.calls.flat().map(String).join(' ')
+      expect(logged).toContain('20000 毫秒')
+      expect(logged).toContain('ACP connection closed')
+      expect(logged).toContain('无法定位 agy 可执行文件')
+      for (const result of [timeout, failed, missing])
+        expect(result.builtinModels.emptyMessage).not.toMatch(
+          /ACP|configOptions|毫秒|AntigravityRuntime|读取 Google Antigravity 模型列表失败：/u,
+        )
+    } finally {
+      warn.mockRestore()
+    }
+  })
+
+  it('keeps an unknown external error verbatim without internal wrapping prefix', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    try {
+      mocks.probeCatalog.mockRejectedValue(new Error('Google 服务暂时不可用，请稍后再试'))
+      const result = await handleAgentModelOptions(makeCtx(), { runtimeType: 'antigravity' })
+      expect(result.builtinModels).toMatchObject({
+        status: 'read-failed',
+        items: [DEFAULT_MODEL],
+        emptyMessage: 'Google 服务暂时不可用，请稍后再试',
+      })
+      expect(warn.mock.calls.flat().map(String).join(' ')).toContain(
+        'Google 服务暂时不可用，请稍后再试',
+      )
+    } finally {
+      warn.mockRestore()
+    }
   })
 
   it('keeps existing not-installed and logged-out empty states without probing ACP', async () => {

@@ -529,7 +529,7 @@ describe('Agent 表单 — Google Antigravity', () => {
         ...loggedInOptions.builtinModels,
         status: 'read-failed',
         items: [loggedInOptions.builtinModels.items[0]!],
-        emptyMessage: '读取 Google Antigravity 模型列表失败：连接 Google 服务超时',
+        emptyMessage: '暂时无法连接 Google Antigravity，请重试',
       },
     })
     setupClient(modelOptions)
@@ -555,9 +555,7 @@ describe('Agent 表单 — Google Antigravity', () => {
       </MemoryRouter>,
     )
 
-    expect(
-      await screen.findByText('读取 Google Antigravity 模型列表失败：连接 Google 服务超时'),
-    ).toBeInTheDocument()
+    expect(await screen.findByText('暂时无法连接 Google Antigravity，请重试')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /内置.*gemini-4-carbon/ })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'medium' })).toBeInTheDocument()
     expect(screen.queryByText(/已不在可用列表/)).toBeNull()

@@ -196,7 +196,7 @@ describe('ModelSelectField — 模型列表', () => {
       ...baseModels,
       status: 'read-failed',
       items: [baseModels.items[0]!],
-      emptyMessage: '读取 Google Antigravity 模型列表失败：连接超时',
+      emptyMessage: '暂时无法连接 Google Antigravity，请重试',
     }
     render(
       <MemoryRouter>
@@ -211,9 +211,7 @@ describe('ModelSelectField — 模型列表', () => {
     )
     fireEvent.click(screen.getByRole('button', { name: /内置.*默认模型/ }))
     const drawer = screen.getByRole('dialog')
-    expect(
-      within(drawer).getByText('读取 Google Antigravity 模型列表失败：连接超时'),
-    ).toBeInTheDocument()
+    expect(within(drawer).getByText('暂时无法连接 Google Antigravity，请重试')).toBeInTheDocument()
     expect(within(drawer).getByText('默认模型')).toBeInTheDocument()
     fireEvent.click(within(drawer).getByRole('button', { name: '重试' }))
     expect(onRetry).toHaveBeenCalledTimes(1)
@@ -224,7 +222,7 @@ describe('ModelSelectField — 模型列表', () => {
       ...baseModels,
       status: 'read-failed',
       items: [baseModels.items[0]!],
-      emptyMessage: '读取 Google Antigravity 模型列表失败：连接超时',
+      emptyMessage: '暂时无法连接 Google Antigravity，请重试',
     }
     render(
       <MemoryRouter>

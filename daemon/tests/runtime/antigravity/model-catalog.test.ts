@@ -1,6 +1,8 @@
 import { describe, expect, it, vi } from 'vitest'
 import {
   type AntigravityCatalogConnection,
+  antigravityCatalogFailureDetail,
+  antigravityCatalogFailureMessage,
   readAntigravityModelCatalogFromSession,
 } from '../../../src/runtime/antigravity/model-catalog'
 
@@ -153,6 +155,54 @@ describe('readAntigravityModelCatalogFromSession', () => {
         { id: 'thought_level', currentValue: 'low', options: 'bad' },
       ]),
     ).rejects.toThrow(/thought_level 配置项缺少 options/u)
+  })
+
+  it('maps internal catalog failures to short user-facing Chinese without implementation terms', () => {
+    const cases: Array<[Error, string]> = [
+      [new Error('读取 Google Antigravity 模型列表超时（20000 毫秒）'), '读取模型列表超时，请重试'],
+      [
+        new Error('Google Antigravity 账号认证失败，请重新登录：ACP connection closed'),
+        'Google Antigravity 登录状态异常，请重新登录',
+      ],
+      [new Error('无法定位 agy 可执行文件'), '未找到 Google Antigravity，请检查安装'],
+      [
+        new Error('ACP session/new 缺少 configOptions'),
+        'Google Antigravity 返回的模型信息异常，请重试',
+      ],
+      [
+        new Error('ACP configOptions 缺少 model 配置项'),
+        'Google Antigravity 返回的模型信息异常，请重试',
+      ],
+      [
+        new Error('ACP session/new 未返回 sessionId'),
+        'Google Antigravity 返回的模型信息异常，请重试',
+      ],
+      [
+        new Error('AntigravityRuntime: failed to connect: ACP connection closed'),
+        '暂时无法连接 Google Antigravity，请重试',
+      ],
+      [
+        new Error('读取 Google Antigravity 模型列表失败：读取 Google Antigravity 模型列表失败'),
+        '暂时无法读取模型列表，请重试',
+      ],
+    ]
+    for (const [error, expected] of cases) {
+      expect(antigravityCatalogFailureMessage(error)).toBe(expected)
+      expect(antigravityCatalogFailureMessage(error)).not.toMatch(
+        /ACP|configOptions|session\/new|model\.options|20000 毫秒|读取 Google Antigravity 模型列表失败：/u,
+      )
+    }
+  })
+
+  it('preserves an unknown external error verbatim and keeps full cause detail for logs', () => {
+    expect(antigravityCatalogFailureMessage(new Error('Google 服务暂时不可用，请稍后再试'))).toBe(
+      'Google 服务暂时不可用，请稍后再试',
+    )
+    expect(antigravityCatalogFailureMessage(new Error('  '))).toBe('暂时无法读取模型列表，请重试')
+    const error = new Error('外层超时', { cause: new Error('底层 ACP 原始错误') })
+    const detail = antigravityCatalogFailureDetail(error)
+    expect(detail).toContain('外层超时')
+    expect(detail).toContain('底层 ACP 原始错误')
   })
 
   it('rejects set_config_option response missing configOptions', async () => {

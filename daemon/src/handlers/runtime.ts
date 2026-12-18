@@ -17,7 +17,11 @@ import {
   readAntigravityModelCache,
   writeAntigravityModelCache,
 } from '../runtime/antigravity/model-cache'
-import { probeAntigravityModelCatalog } from '../runtime/antigravity/model-catalog'
+import {
+  antigravityCatalogFailureDetail,
+  antigravityCatalogFailureMessage,
+  probeAntigravityModelCatalog,
+} from '../runtime/antigravity/model-catalog'
 import { createCodeBuddySdkLaunch, resolveCodeBuddyIdentity } from '../runtime/codebuddy/context'
 import { readCodeBuddyLoginState } from '../runtime/codebuddy/login-state'
 import {
@@ -301,7 +305,11 @@ const buildAgentModelOptions: RpcHandler<
       writeAntigravityModelCache(cacheKey, builtinModels)
       return { ...base, builtinModels }
     } catch (error) {
-      const message = error instanceof Error ? error.message : String(error)
+      // 原始错误/堆栈/cause 留在 daemon 日志供诊断；对外只给用户能看懂的简短中文。
+      console.warn(
+        '[antigravity-model-options] failed to read model catalog: %s',
+        antigravityCatalogFailureDetail(error),
+      )
       return {
         ...base,
         builtinModels: {
@@ -310,7 +318,7 @@ const buildAgentModelOptions: RpcHandler<
           status: 'read-failed',
           account,
           items: [{ ...DEFAULT_BUILTIN_MODEL }],
-          emptyMessage: `读取 Google Antigravity 模型列表失败：${message}`,
+          emptyMessage: antigravityCatalogFailureMessage(error),
         },
       }
     }
