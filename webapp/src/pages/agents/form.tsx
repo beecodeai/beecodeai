@@ -201,7 +201,7 @@ export function AgentForm() {
       ? model.modelValue.providerId !== null &&
         model.modelValue.modelId !== null &&
         !model.protocolInvalid
-      : !model.builtinSelectionInvalid) &&
+      : !model.builtinSelectionInvalid && !model.builtinEffortInvalid) &&
     !persistence.saving
 
   const orderDisabled = isEdit && (persistence.saving || persistence.deleting)

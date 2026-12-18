@@ -222,9 +222,16 @@ export function useAgentModelValues({
     setBuiltinModel(v.builtinModel)
     setModelId(v.modelId)
     if (v.type === 'builtin') {
-      // Builtin mode configures neither model API nor reasoning effort.
+      // Builtin mode has no model API. Keep the selected reasoning effort only if
+      // the newly selected model has it as an option; otherwise it means default.
       setModelApi(null)
-      setReasoningEffort(null)
+      const nextItem = modelOptions?.builtinModels.items.find(
+        (item) => item.value === v.builtinModel,
+      )
+      const allowed = nextItem?.reasoningEffortOptions ?? []
+      setReasoningEffort((current) =>
+        current !== null && !allowed.includes(current) ? null : current,
+      )
       return
     }
     if (v.providerId === null) {
@@ -318,6 +325,8 @@ export function useAgentModelValues({
   const builtinSelectionInvalid =
     modelOptions !== null &&
     modelValue.type === 'builtin' &&
+    // 只有读取成功（status=ok）才做失效判定；read-failed 时保留已保存值，错误由读取失败提示承担。
+    modelOptions.builtinModels.status !== 'read-failed' &&
     !(
       modelOptions.builtinModels.supported &&
       modelOptions.builtinModels.items.some((item) => item.value === modelValue.builtinModel)
@@ -327,13 +336,26 @@ export function useAgentModelValues({
   // 因此提示改选、不拦截保存（负责人 297602 选 A）。
   const savedBuiltinStale =
     modelOptions !== null &&
+    modelOptions.builtinModels.status === 'ok' &&
     modelValue.type === 'builtin' &&
     modelValue.builtinModel !== '' &&
     modelOptions.builtinModels.items.length > 0 &&
     !modelOptions.builtinModels.items.some((item) => item.value === modelValue.builtinModel)
+  const selectedBuiltinModelItem =
+    modelValue.type === 'builtin'
+      ? modelOptions?.builtinModels.items.find((item) => item.value === modelValue.builtinModel)
+      : undefined
+  const availableBuiltinReasoningEfforts = selectedBuiltinModelItem?.reasoningEffortOptions ?? []
+  const builtinEffortInvalid =
+    modelOptions !== null &&
+    modelOptions.builtinModels.status === 'ok' &&
+    modelValue.type === 'builtin' &&
+    selectedBuiltinModelItem !== undefined &&
+    reasoningEffort !== null &&
+    !availableBuiltinReasoningEfforts.includes(reasoningEffort)
   const canSaveEdit =
     !modelSelectionChanged ||
-    (modelValue.type === 'builtin' && !builtinSelectionInvalid) ||
+    (modelValue.type === 'builtin' && !builtinSelectionInvalid && !builtinEffortInvalid) ||
     (modelValue.providerId !== null && modelValue.modelId !== null && !protocolInvalid)
 
   // 只列目标 Computer owner 的模型：非超管且 Computer 不是自己的 → 不列任何自配模型（只留内置）。
@@ -439,6 +461,8 @@ export function useAgentModelValues({
     canSaveEdit,
     builtinSelectionInvalid,
     savedBuiltinStale,
+    availableBuiltinReasoningEfforts,
+    builtinEffortInvalid,
     compatibleProviders,
     modelOptionsPending,
     refreshModelOptions,

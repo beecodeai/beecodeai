@@ -68,6 +68,11 @@ interface ModelSelection {
   reasoningEffort: string | null
 }
 
+/** Antigravity 内置模式：空串/纯空白归一为默认 null；其他值保留。 */
+function normalizeAntigravityReasoningEffort(value: string | null | undefined): string | null {
+  return value === null || value === undefined || value.trim() === '' ? null : value
+}
+
 async function validateModelSelection(
   orm: ServerDbHandle,
   selection: ModelSelection,
@@ -75,9 +80,11 @@ async function validateModelSelection(
   runtimeType: string,
 ): Promise<void> {
   if (selection.providerId === null) {
-    // Builtin default model only. CodeBuddy is the single runtime that exposes a
-    // concrete builtin model list; every other engine only has the default entry.
-    if (runtimeType !== 'codebuddy' && selection.builtinModel !== '')
+    // Builtin concrete model is supported by CodeBuddy and Google Antigravity;
+    // every other engine only has the default entry.
+    const supportsConcreteBuiltinModel =
+      runtimeType === 'codebuddy' || runtimeType === 'antigravity'
+    if (!supportsConcreteBuiltinModel && selection.builtinModel !== '')
       throw new RpcError('InvalidParams', '该编程引擎只支持默认模型')
     if (selection.modelId !== null || selection.modelApi !== null)
       throw new RpcError('InvalidParams', '填写模型字段时必须选择模型')
@@ -155,12 +162,20 @@ async function createAgent(ctx: Parameters<RpcHandler>[0], raw: unknown) {
   const orm = db(ctx)
   const time = now()
   const actor = await requireResourceActor(ctx)
+  const providerId = p.providerId ?? null
+  const builtinModel = providerId === null ? (p.builtinModel ?? '') : ''
+  const isAntigravityBuiltin = providerId === null && p.runtimeType === 'antigravity'
   const selection: ModelSelection = {
-    providerId: p.providerId ?? null,
-    builtinModel: p.providerId ? '' : (p.builtinModel ?? ''),
-    modelId: p.providerId ? (p.modelId ?? null) : null,
-    modelApi: p.providerId ? (p.modelApi ?? null) : null,
-    reasoningEffort: p.reasoningEffort ?? null,
+    providerId,
+    builtinModel,
+    modelId: providerId !== null ? (p.modelId ?? null) : null,
+    modelApi: providerId !== null ? (p.modelApi ?? null) : null,
+    reasoningEffort:
+      providerId !== null
+        ? (p.reasoningEffort ?? null)
+        : isAntigravityBuiltin && builtinModel !== ''
+          ? normalizeAntigravityReasoningEffort(p.reasoningEffort)
+          : null,
   }
   const ownAgent = ctx.agentPrincipal
     ? await ordinaryAgent(orm, ctx.agentPrincipal.agentId)
@@ -184,8 +199,8 @@ async function createAgent(ctx: Parameters<RpcHandler>[0], raw: unknown) {
           builtinModel: selection.builtinModel,
           modelId: selection.modelId,
           modelApi: selection.modelApi,
-          // Builtin mode never stores reasoning effort (no per-agent knob there).
-          reasoningEffort: selection.providerId === null ? null : selection.reasoningEffort,
+          // 内置默认模型 / 非 Antigravity 内置模式归属为 null；Antigravity 具体模型保留用户选择。
+          reasoningEffort: selection.reasoningEffort,
           toolsMode: p.toolsMode ?? null,
           contextCompactionPercent: p.contextCompactionPercent ?? null,
           order: p.order ?? null,
@@ -380,18 +395,32 @@ const agentUpdate: RpcHandler = async (ctx, raw) => {
     const providerId = p.providerId === undefined ? current.providerId : p.providerId
     const currentModelApi =
       current.modelApi === null ? null : ModelApiSchema.parse(current.modelApi)
+    const builtinModel = providerId === null ? (p.builtinModel ?? current.builtinModel) : ''
+    const isAntigravityBuiltin = providerId === null && current.runtimeType === 'antigravity'
+    let reasoningEffort: string | null
+    if (providerId !== null) {
+      reasoningEffort =
+        p.reasoningEffort === undefined ? current.reasoningEffort : p.reasoningEffort
+    } else if (isAntigravityBuiltin) {
+      const modelChanged =
+        p.builtinModel !== undefined && p.builtinModel !== (current.builtinModel ?? '')
+      const rawEffort =
+        p.reasoningEffort === undefined
+          ? modelChanged
+            ? null
+            : current.reasoningEffort
+          : p.reasoningEffort
+      reasoningEffort = builtinModel === '' ? null : normalizeAntigravityReasoningEffort(rawEffort)
+    } else {
+      reasoningEffort = null
+    }
     modelSelection = {
       providerId,
-      builtinModel: providerId === null ? (p.builtinModel ?? current.builtinModel) : '',
+      builtinModel,
       modelId: providerId === null ? null : p.modelId === undefined ? current.modelId : p.modelId,
       modelApi:
         providerId === null ? null : p.modelApi === undefined ? currentModelApi : p.modelApi,
-      reasoningEffort:
-        providerId === null
-          ? null
-          : p.reasoningEffort === undefined
-            ? current.reasoningEffort
-            : p.reasoningEffort,
+      reasoningEffort,
     }
     const computer = await assertComputer(orm, current.computerId)
     await validateModelSelection(

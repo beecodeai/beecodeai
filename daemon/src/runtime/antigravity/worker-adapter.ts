@@ -31,8 +31,27 @@ export interface AntigravityConfigControl {
 }
 
 export interface AntigravityRequestedModel {
+  /** Provider 路径：用户选的模型（可能是 family 或 family-effort slug）。 */
   modelId?: string
+  /** 内置路径：ACP model 家族原值，不做 variant slug 解析。 */
+  builtinModel?: string
   reasoningEffort?: string
+}
+
+/** provider 路径沿用 plan.modelId；内置模型使用 Worker 下传的 builtinModel（原值）。 */
+export function resolveAntigravityRequestedModel(
+  planModelId: string | undefined,
+  builtinModel: string | undefined,
+  reasoningEffort: string | undefined,
+): AntigravityRequestedModel {
+  const providerModel = planModelId?.trim()
+  const builtin = builtinModel?.trim()
+  if (!providerModel && !builtin) return {}
+  const effort = reasoningEffort?.trim()
+  return {
+    ...(providerModel ? { modelId: providerModel } : { builtinModel: builtin }),
+    ...(effort ? { reasoningEffort: effort } : {}),
+  }
 }
 
 function asConfigOptions(value: unknown): ConfigOptions {
@@ -72,11 +91,17 @@ export async function applyAntigravityModelConfig(
 ): Promise<AntigravityModelSelection | undefined> {
   let configOptions = initialConfigOptions
   const rawModelId = requested.modelId?.trim()
+  const rawBuiltinModel = requested.builtinModel?.trim()
   const explicitEffort = requested.reasoningEffort?.trim() || undefined
   let selection: AntigravityModelSelection | undefined
 
   if (rawModelId) {
     selection = parseAntigravityModelSelection(rawModelId, explicitEffort)
+  } else if (rawBuiltinModel) {
+    // 内置模型是 ACP model 家族原值，不走 provider 的 variant slug 解析。
+    selection = { family: rawBuiltinModel, ...(explicitEffort ? { effort: explicitEffort } : {}) }
+  }
+  if (selection) {
     const modelOption = findConfigOption(configOptions, 'model')
     if (!modelOption) throw new Error('Google Antigravity 会话未返回模型配置项，无法设置模型')
     const models = optionValues(modelOption)
@@ -226,10 +251,7 @@ export async function createAntigravityWorkerSession(
       connection.conn as unknown as AntigravityConfigControl,
       runtimeSessionId,
       configOptions,
-      {
-        ...(plan.modelId ? { modelId: plan.modelId } : {}),
-        ...(config.reasoningEffort ? { reasoningEffort: config.reasoningEffort } : {}),
-      },
+      resolveAntigravityRequestedModel(plan.modelId, config.builtinModel, config.reasoningEffort),
     )
     return new AntigravityRuntimeSession({
       sessionId: config.sessionId,

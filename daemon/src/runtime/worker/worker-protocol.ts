@@ -32,6 +32,8 @@ export const WorkerStartConfigSchema = z
     deepseekHarnessPatch: z.string().min(1).optional(),
     provider: z.string().min(1).optional(),
     modelId: z.string().min(1).optional(),
+    /** Antigravity 内置模型家族；缺省/空表示默认模型。 */
+    builtinModel: z.string().optional(),
     /** 本会话模型声明的上下文窗口（tokens）；缺省表示未声明，由 Runtime 自身默认值决定。 */
     contextWindow: z.number().int().positive().safe().optional(),
     /** daemon 解析后的上下文压缩阈值（百分比）；仅显式/默认生效时存在。 */

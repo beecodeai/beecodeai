@@ -42,6 +42,8 @@ export function AgentModelFields({ model, isEdit }: AgentModelFieldsProps) {
     loginEligibleRuntime,
     builtinSelectionInvalid,
     savedBuiltinStale,
+    availableBuiltinReasoningEfforts,
+    builtinEffortInvalid,
     protocolStale,
     availableModelApis,
     modelApi,
@@ -70,6 +72,11 @@ export function AgentModelFields({ model, isEdit }: AgentModelFieldsProps) {
   const [thresholdDraft, setThresholdDraft] = useState(60)
   const [thresholdTouched, setThresholdTouched] = useState(false)
   const runtimeLabel = getRuntimeLabel(runtimeType)
+  const builtinFetchFailed =
+    !modelOptionsError &&
+    !builtinNeedsLogin &&
+    modelOptions?.builtinModels.status === 'read-failed' &&
+    Boolean(modelOptions.builtinModels.emptyMessage)
 
   function openThresholdSheet() {
     if (!compactionBounds) return
@@ -133,8 +140,25 @@ export function AgentModelFields({ model, isEdit }: AgentModelFieldsProps) {
           </Button>
         </div>
       )}
+      {builtinFetchFailed && (
+        <div className="mt-2 flex items-center justify-between gap-3 px-4">
+          <p className="min-w-0 flex-1 text-xs leading-5 text-muted-foreground">
+            {modelOptions?.builtinModels.emptyMessage}
+          </p>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className="shrink-0"
+            onClick={refreshModelOptions}
+          >
+            重试
+          </Button>
+        </div>
+      )}
       {!modelOptionsError &&
         !builtinNeedsLogin &&
+        !builtinFetchFailed &&
         builtinSelectionInvalid &&
         (savedBuiltinStale ? (
           <div className="mt-2 flex items-center justify-between gap-3 px-4">
@@ -171,6 +195,38 @@ export function AgentModelFields({ model, isEdit }: AgentModelFieldsProps) {
             这个引擎没有可用的内置模型，请选择自配模型
           </p>
         ))}
+      {modelValue.type === 'builtin' &&
+        (availableBuiltinReasoningEfforts.length > 0 ||
+          (modelOptions?.builtinModels.status === 'read-failed' && reasoningEffort !== null)) && (
+          <div className="px-4 py-3">
+            <span className="mb-2 block text-xs text-muted-foreground">推理强度</span>
+            <button
+              type="button"
+              className="flex h-11 w-full items-center justify-between rounded-[var(--radius)] border border-input px-3 text-sm disabled:opacity-50"
+              disabled={!modelOptions}
+              onClick={() => setReasoningPickerOpen(true)}
+            >
+              <span className="truncate">{reasoningEffort ?? '默认'}</span>
+              <span aria-hidden="true">›</span>
+            </button>
+          </div>
+        )}
+      {builtinEffortInvalid && (
+        <div className="mt-2 flex items-center justify-between gap-3 px-4">
+          <p className="min-w-0 flex-1 text-xs leading-5 text-muted-foreground">
+            当前保存的推理强度（{reasoningEffort}）已不在可用选项中，请重新选择
+          </p>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className="shrink-0"
+            onClick={() => setReasoningPickerOpen(true)}
+          >
+            重新选择
+          </Button>
+        </div>
+      )}
       {modelValue.type === 'provider' && (
         <div className="flex gap-3 px-4 py-3">
           <div className="min-w-0 flex-1">
@@ -281,7 +337,10 @@ export function AgentModelFields({ model, isEdit }: AgentModelFieldsProps) {
       <PickerModal
         visible={reasoningPickerOpen}
         title="选择推理强度"
-        items={availableReasoningEfforts.map((effort) => ({
+        items={(modelValue.type === 'builtin'
+          ? [null, ...availableBuiltinReasoningEfforts]
+          : availableReasoningEfforts
+        ).map((effort) => ({
           id: effort ?? 'default',
           label: effort ?? '默认',
         }))}

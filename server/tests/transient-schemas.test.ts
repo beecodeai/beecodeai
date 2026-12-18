@@ -256,6 +256,39 @@ describe('runtimeInfo login field', () => {
     })
   })
 
+  it('passes optional reasoningEffortOptions through builtin model items', () => {
+    const baseOptions = {
+      modelApis: ['google.generative-ai'],
+      builtinModels: {
+        supported: true,
+        loggedIn: true,
+        status: 'ok',
+        account: null,
+        items: [
+          { value: '', displayName: '默认模型', description: '使用该编程引擎自身登录与默认模型' },
+          {
+            value: 'gemini-4-carbon',
+            displayName: 'Gemini 4 Carbon',
+            description: '',
+            reasoningEffortOptions: ['low', 'medium', 'high'],
+          },
+          {
+            value: 'gemini-pro-orchestrator-neon',
+            displayName: 'Orchestrator (Neon)',
+            description: '',
+            reasoningEffortOptions: [],
+          },
+        ],
+        emptyMessage: '',
+      },
+      reasoningEfforts: [null, 'low', 'medium', 'high'],
+    }
+    const parsed = agentModelOptionsResponse.parse(baseOptions)
+    expect(parsed.builtinModels.items[1]?.reasoningEffortOptions).toEqual(['low', 'medium', 'high'])
+    expect(parsed.builtinModels.items[2]?.reasoningEffortOptions).toEqual([])
+    expect(parsed.builtinModels.items[0]).not.toHaveProperty('reasoningEffortOptions')
+  })
+
   it('accepts a null account name and rejects unknown login fields on the way out', () => {
     expect(
       runtimeInfoResponse.parse({

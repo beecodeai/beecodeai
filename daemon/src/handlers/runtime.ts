@@ -10,7 +10,14 @@ import { parseInbound } from '../api-helpers'
 import { getBeecodeaiDir } from '../env-config'
 import type { RpcHandler } from '../rpc'
 import { RpcError } from '../rpc'
+import { resolveAntigravityCliContext } from '../runtime/antigravity/cli'
 import { probeAntigravityLoginState } from '../runtime/antigravity/login-state'
+import {
+  antigravityModelCacheKey,
+  readAntigravityModelCache,
+  writeAntigravityModelCache,
+} from '../runtime/antigravity/model-cache'
+import { probeAntigravityModelCatalog } from '../runtime/antigravity/model-catalog'
 import { createCodeBuddySdkLaunch, resolveCodeBuddyIdentity } from '../runtime/codebuddy/context'
 import { readCodeBuddyLoginState } from '../runtime/codebuddy/login-state'
 import {
@@ -263,16 +270,49 @@ const buildAgentModelOptions: RpcHandler<
         },
       }
     }
-    return {
-      ...base,
-      builtinModels: {
+    const account = login.accountName?.includes('@') ? { email: login.accountName } : null
+    try {
+      const context = await resolveAntigravityCliContext()
+      if (!context) throw new Error('无法定位 agy 可执行文件')
+      const cacheKey = antigravityModelCacheKey(context.executable, login.accountName)
+      const cached = readAntigravityModelCache(cacheKey)
+      if (cached) return { ...base, builtinModels: { ...cached, account } }
+
+      const families = await probeAntigravityModelCatalog({
+        executable: context.executable,
+        env: context.env,
+      })
+      const builtinModels: BuiltinModels = {
         supported: true,
         loggedIn: true,
         status: 'ok',
-        account: login.accountName?.includes('@') ? { email: login.accountName } : null,
-        items: [DEFAULT_BUILTIN_MODEL],
+        account,
+        items: [
+          { ...DEFAULT_BUILTIN_MODEL },
+          ...families.map((family) => ({
+            value: family.value,
+            displayName: family.displayName,
+            description: '',
+            reasoningEffortOptions: family.reasoningEffortOptions,
+          })),
+        ],
         emptyMessage: '',
-      },
+      }
+      writeAntigravityModelCache(cacheKey, builtinModels)
+      return { ...base, builtinModels }
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error)
+      return {
+        ...base,
+        builtinModels: {
+          supported: true,
+          loggedIn: true,
+          status: 'read-failed',
+          account,
+          items: [{ ...DEFAULT_BUILTIN_MODEL }],
+          emptyMessage: `读取 Google Antigravity 模型列表失败：${message}`,
+        },
+      }
     }
   }
 

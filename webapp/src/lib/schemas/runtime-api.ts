@@ -10,6 +10,8 @@ export interface RuntimeModelInfo {
   displayName: string
   /** 描述信息 */
   description: string
+  /** 仅具体内置模型：可选推理强度值（不含默认；缺省/空数组表示无强度选项） */
+  reasoningEffortOptions?: string[]
 }
 
 /** Runtime 内置模型选项 */

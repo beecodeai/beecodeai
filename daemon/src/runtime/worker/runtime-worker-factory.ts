@@ -44,6 +44,8 @@ export interface CreateRuntimeWorkerSessionOptions {
   modelProviderId?: number
   /** 改写前的原始 Base URL；host/path 敏感判定使用。 */
   originalBaseUrl?: string
+  /** Antigravity 内置模型家族；空/缺省表示默认模型。 */
+  builtinModel?: string
   reasoningEffort?: string
   toolsMode?: 'native' | 'ptc' | 'codemode'
   /** 所有 runtime 的上下文压缩阈值；null/缺省按 daemon 默认。 */

@@ -11,6 +11,8 @@ export const RuntimeModelInfoSchema = z.object({
   displayName: z.string(),
   /** 描述信息 */
   description: z.string(),
+  /** 仅具体内置模型：可选推理强度值（不含默认；缺省/空数组表示没有强度选项） */
+  reasoningEffortOptions: z.array(z.string()).optional(),
 })
 export type RuntimeModelInfo = z.infer<typeof RuntimeModelInfoSchema>
 

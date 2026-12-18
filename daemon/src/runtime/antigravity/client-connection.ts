@@ -22,6 +22,10 @@ export interface AntigravityConnectionConfig {
   env: Record<string, string>
   workdir: string
   authMethod: AntigravityEnvironmentPlan['authMethod']
+  /** 仅模型目录探针使用：隔离的 CLI 配置目录，不影响已有登录/会话。 */
+  geminiDir?: string
+  /** 进程创建后回调（模型目录探针用它统一做总超时回收）。 */
+  onSpawn?: (proc: ChildProcess) => void
 }
 
 /**
@@ -31,11 +35,15 @@ export interface AntigravityConnectionConfig {
 export async function createAntigravityConnection(
   config: AntigravityConnectionConfig,
 ): Promise<AntigravityConnection> {
-  const proc = spawn(config.executable, [...ANTIGRAVITY_CLI_ARGS], {
+  const args = config.geminiDir
+    ? [...ANTIGRAVITY_CLI_ARGS, '--gemini-dir', config.geminiDir]
+    : [...ANTIGRAVITY_CLI_ARGS]
+  const proc = spawn(config.executable, args, {
     stdio: ['pipe', 'pipe', 'inherit'],
     env: config.env,
     cwd: config.workdir,
   })
+  config.onSpawn?.(proc)
 
   const spawnErrors: Error[] = []
   let rejectSpawnFailure!: (error: Error) => void

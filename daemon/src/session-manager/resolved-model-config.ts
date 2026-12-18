@@ -4,6 +4,8 @@ export interface RuntimeModelConfig {
   providerEnv: Record<string, string>
   modelApi?: 'anthropic.messages' | 'openai.chat' | 'openai.responses' | 'google.generative-ai'
   modelProviderId?: number
+  /** Antigravity 内置模式选中的具体模型家族；空/缺省表示默认模型。 */
+  builtinModel?: string
   /** 改写为观测网关前的原始 Base URL；host/path 敏感判定必须用它。 */
   originalBaseUrl?: string
   reasoningEffort?: string
@@ -17,12 +19,22 @@ export function resolveRuntimeModelConfig(
   const toolsMode = materialization.context.agent.toolsMode ?? undefined
   if (!provider) {
     // Builtin mode: the engine uses its own login/default model. Provider overrides
-    // stay empty, reasoning effort is not configured (builtin only exposes the
-    // engine default), but toolsMode still applies (DeepSeek Harness ptc/native).
+    // stay empty; CodeBuddy passes its concrete model via env, Antigravity passes
+    // builtinModel + reasoningEffort to the Worker. toolsMode still applies.
     const builtinModel = materialization.context.agent.builtinModel
-    const isCodeBuddy = materialization.context.agent.runtimeType === 'codebuddy'
+    const runtimeType = materialization.context.agent.runtimeType
+    const isCodeBuddy = runtimeType === 'codebuddy'
+    const isAntigravity = runtimeType === 'antigravity'
+    const selectedBuiltinModel = builtinModel?.trim() ?? ''
+    const reasoningEffort = materialization.context.agent.reasoningEffort?.trim() || undefined
     return {
       providerEnv: isCodeBuddy && builtinModel ? { CODEBUDDY_MODEL: builtinModel } : {},
+      ...(isAntigravity && selectedBuiltinModel
+        ? {
+            builtinModel: selectedBuiltinModel,
+            ...(reasoningEffort ? { reasoningEffort } : {}),
+          }
+        : {}),
       ...(toolsMode === undefined ? {} : { toolsMode }),
     }
   }

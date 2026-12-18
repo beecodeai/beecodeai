@@ -129,6 +129,8 @@ export function ModelSelectField({
           : builtin.displayName
       }
       if (!value.builtinModel) return ''
+      // 读取失败时无法判断候选清单，保留已保存值，不提示失效。
+      if (builtinStatus === 'read-failed') return value.builtinModel
       // 清单非空但没有当前 ID：只说明它不在候选列表，不代表运行时不可用；提示改选即可。
       if (builtinModels && builtinModels.items.length > 0) {
         return `内置模型已不在可用列表（${value.builtinModel}）· 请重新选择`
@@ -260,6 +262,18 @@ export function ModelSelectField({
                 )
               ) : builtinModels && builtinModels.items.length > 0 ? (
                 <div>
+                  {builtinStatus === 'read-failed' && builtinModels.emptyMessage && (
+                    <div className="flex items-center justify-between gap-3 px-4 py-3">
+                      <p className="min-w-0 flex-1 text-[13px] leading-5 text-muted-foreground">
+                        {builtinModels.emptyMessage}
+                      </p>
+                      {onRetry && (
+                        <Button variant="outline" size="sm" className="shrink-0" onClick={onRetry}>
+                          重试
+                        </Button>
+                      )}
+                    </div>
+                  )}
                   {builtinModels.items.map((item) => (
                     <OptionRow
                       key={item.value}

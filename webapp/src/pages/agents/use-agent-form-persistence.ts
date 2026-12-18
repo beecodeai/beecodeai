@@ -60,6 +60,7 @@ export function useAgentFormPersistence({
     protocolInvalid,
     modelSelectionChanged,
     normalizedCompactionPercent,
+    runtimeType,
   } = model
   const { createComputerId, createRuntimeType } = target
 
@@ -100,7 +101,12 @@ export function useAgentFormPersistence({
                 builtinModel: modelValue.type === 'builtin' ? modelValue.builtinModel : '',
                 modelId: modelValue.type === 'provider' ? modelValue.modelId : null,
                 modelApi: modelValue.type === 'provider' ? modelApi : null,
-                reasoningEffort: modelValue.type === 'builtin' ? null : reasoningEffort,
+                reasoningEffort:
+                  modelValue.type === 'builtin'
+                    ? runtimeType === 'antigravity'
+                      ? reasoningEffort
+                      : null
+                    : reasoningEffort,
               }
             : {}),
           // 工具模式独立于模型选择：null 与 runtime 默认一致，归一化后比较，避免多发字段。
@@ -139,7 +145,12 @@ export function useAgentFormPersistence({
         builtinModel: modelValue.type === 'builtin' ? modelValue.builtinModel : '',
         modelId: modelValue.type === 'provider' ? modelValue.modelId : null,
         modelApi: modelValue.type === 'provider' ? modelApi : null,
-        reasoningEffort: modelValue.type === 'builtin' ? null : reasoningEffort,
+        reasoningEffort:
+          modelValue.type === 'builtin'
+            ? createRuntimeType === 'antigravity'
+              ? reasoningEffort
+              : null
+            : reasoningEffort,
         toolsMode: effectiveToolsMode,
         contextCompactionPercent: normalizedCompactionPercent,
         runtimeType: createRuntimeType,

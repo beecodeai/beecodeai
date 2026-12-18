@@ -404,4 +404,248 @@ describe('Agent 表单 — Google Antigravity', () => {
     expect(await screen.findByText('未登录请先登录')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '登录 Google Antigravity' })).toBeInTheDocument()
   })
+  it('创建态可从账号模型列表选择具体模型与推理强度，切换模型时按该模型选项重置/保留强度', async () => {
+    const models = [
+      {
+        value: 'gemini-4-neon',
+        displayName: 'Gemini 4 Neon',
+        description: '',
+        reasoningEffortOptions: ['low', 'medium', 'high', 'xhigh'],
+      },
+      {
+        value: 'gemini-4-carbon',
+        displayName: 'Gemini 4 Carbon',
+        description: '',
+        reasoningEffortOptions: ['low', 'medium', 'high'],
+      },
+      {
+        value: 'gemini-pro-orchestrator-neon',
+        displayName: 'Orchestrator (Neon)',
+        description: '',
+        reasoningEffortOptions: [],
+      },
+    ]
+    const modelOptions = vi.fn().mockResolvedValue({
+      ...loggedInOptions,
+      builtinModels: {
+        ...loggedInOptions.builtinModels,
+        items: [loggedInOptions.builtinModels.items[0]!, ...models],
+      },
+    })
+    setupClient(modelOptions)
+    const { addAgent } = seedStores()
+    render(
+      <MemoryRouter initialEntries={['/agents/create']}>
+        <Routes>
+          <Route path="/agents/create" element={<AgentCreate />} />
+        </Routes>
+      </MemoryRouter>,
+    )
+
+    await chooseComputerAndAntigravity()
+    await waitFor(() => expect(modelOptions).toHaveBeenCalled())
+    expect(screen.getByRole('button', { name: /内置.*默认模型/ })).toBeInTheDocument()
+    expect(screen.queryByText('推理强度')).toBeNull()
+
+    // 默认模型无强度选项；切到 Neon 展示默认强度并可选择 xhigh
+    fireEvent.click(screen.getByRole('button', { name: /内置.*默认模型/ }))
+    fireEvent.click(
+      within(screen.getByRole('dialog')).getByRole('button', { name: /Gemini 4 Neon/ }),
+    )
+    expect(screen.getByRole('button', { name: '默认' })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: '默认' }))
+    const neonPicker = await screen.findByRole('dialog')
+    fireEvent.click(within(neonPicker).getByRole('button', { name: 'xhigh' }))
+    expect(screen.getByRole('button', { name: 'xhigh' })).toBeInTheDocument()
+
+    // 切到 Carbon：xhigh 不在其选项内 → 重置为默认
+    fireEvent.click(screen.getByRole('button', { name: /内置.*Gemini 4 Neon/ }))
+    fireEvent.click(
+      within(screen.getByRole('dialog')).getByRole('button', { name: /Gemini 4 Carbon/ }),
+    )
+    expect(screen.queryByRole('button', { name: 'xhigh' })).toBeNull()
+    expect(screen.getByRole('button', { name: '默认' })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: '默认' }))
+    fireEvent.click(
+      within(await screen.findByRole('dialog')).getByRole('button', { name: 'medium' }),
+    )
+    expect(screen.getByRole('button', { name: 'medium' })).toBeInTheDocument()
+
+    // Orchestrator 无推理强度字段，值归一为默认
+    fireEvent.click(screen.getByRole('button', { name: /内置.*Gemini 4 Carbon/ }))
+    fireEvent.click(
+      within(screen.getByRole('dialog')).getByRole('button', { name: /Orchestrator \(Neon\)/ }),
+    )
+    expect(screen.queryByText('推理强度')).toBeNull()
+    expect(screen.queryByRole('button', { name: 'medium' })).toBeNull()
+
+    // 回到 Carbon 重新选 medium 并创建
+    fireEvent.click(screen.getByRole('button', { name: /内置.*Orchestrator \(Neon\)/ }))
+    fireEvent.click(
+      within(screen.getByRole('dialog')).getByRole('button', { name: /Gemini 4 Carbon/ }),
+    )
+    fireEvent.click(screen.getByRole('button', { name: '默认' }))
+    fireEvent.click(
+      within(await screen.findByRole('dialog')).getByRole('button', { name: 'medium' }),
+    )
+    fireEvent.change(screen.getByPlaceholderText('例如：代码助手'), {
+      target: { value: 'Antigravity Models Agent' },
+    })
+    const createButton = screen.getByRole('button', { name: '创建' })
+    await waitFor(() => expect(createButton).toBeEnabled())
+    fireEvent.click(createButton)
+    await waitFor(() =>
+      expect(addAgent).toHaveBeenCalledWith(
+        expect.objectContaining({
+          runtimeType: 'antigravity',
+          builtinModel: 'gemini-4-carbon',
+          reasoningEffort: 'medium',
+        }),
+      ),
+    )
+  })
+
+  it('编辑态已保存具体模型/强度遇到读取失败：保留已保存值、只显示读取失败 + 重试，不提示失效', async () => {
+    const agent = {
+      id: 1,
+      computerId: 11,
+      name: 'AGY',
+      providerId: null,
+      builtinModel: 'gemini-4-carbon',
+      modelId: null,
+      modelApi: null,
+      reasoningEffort: 'medium',
+      toolsMode: null,
+      contextCompactionPercent: null,
+      description: '',
+      runtimeType: 'antigravity',
+      order: null,
+      createdAt: 1,
+      updatedAt: 1,
+    }
+    const modelOptions = vi.fn().mockResolvedValue({
+      ...loggedInOptions,
+      builtinModels: {
+        ...loggedInOptions.builtinModels,
+        status: 'read-failed',
+        items: [loggedInOptions.builtinModels.items[0]!],
+        emptyMessage: '读取 Google Antigravity 模型列表失败：连接 Google 服务超时',
+      },
+    })
+    setupClient(modelOptions)
+    seedStores()
+    useAgentStore.setState({
+      agents: [agent],
+      addAgent: vi.fn(),
+      updateAgent: vi.fn().mockResolvedValue(undefined),
+      fetchAgents: vi.fn().mockResolvedValue(undefined),
+      loaded: true,
+      error: null,
+    })
+    useRuntimeInfoStore.setState({
+      statusItemsByComputerId: { 11: [antigravityRuntime as never] },
+      statusLoadingByComputerId: {},
+      statusErrorByComputerId: {},
+    })
+    render(
+      <MemoryRouter initialEntries={['/agents/1']}>
+        <Routes>
+          <Route path="/agents/:id" element={<AgentDetail />} />
+        </Routes>
+      </MemoryRouter>,
+    )
+
+    expect(
+      await screen.findByText('读取 Google Antigravity 模型列表失败：连接 Google 服务超时'),
+    ).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /内置.*gemini-4-carbon/ })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'medium' })).toBeInTheDocument()
+    expect(screen.queryByText(/已不在可用列表/)).toBeNull()
+    expect(screen.queryByText(/当前保存的/)).toBeNull()
+    expect(screen.queryByRole('button', { name: '重新选择' })).toBeNull()
+
+    fireEvent.click(screen.getByRole('button', { name: '重试' }))
+    await waitFor(() => expect(modelOptions.mock.calls.length).toBeGreaterThanOrEqual(2))
+  })
+
+  it('编辑态已保存强度失效（status ok）：提示重新选择，改选默认后可保存', async () => {
+    const agent = {
+      id: 1,
+      computerId: 11,
+      name: 'AGY',
+      providerId: null,
+      builtinModel: 'gemini-4-carbon',
+      modelId: null,
+      modelApi: null,
+      reasoningEffort: 'xhigh',
+      toolsMode: null,
+      contextCompactionPercent: null,
+      description: '',
+      runtimeType: 'antigravity',
+      order: null,
+      createdAt: 1,
+      updatedAt: 1,
+    }
+    const modelOptions = vi.fn().mockResolvedValue({
+      ...loggedInOptions,
+      builtinModels: {
+        ...loggedInOptions.builtinModels,
+        items: [
+          loggedInOptions.builtinModels.items[0]!,
+          {
+            value: 'gemini-4-carbon',
+            displayName: 'Gemini 4 Carbon',
+            description: '',
+            reasoningEffortOptions: ['low', 'medium', 'high'],
+          },
+        ],
+      },
+    })
+    setupClient(modelOptions)
+    const { updateAgent } = seedStores()
+    useAgentStore.setState({
+      agents: [agent],
+      addAgent: vi.fn(),
+      updateAgent,
+      fetchAgents: vi.fn().mockResolvedValue(undefined),
+      loaded: true,
+      error: null,
+    })
+    useRuntimeInfoStore.setState({
+      statusItemsByComputerId: { 11: [antigravityRuntime as never] },
+      statusLoadingByComputerId: {},
+      statusErrorByComputerId: {},
+    })
+    render(
+      <MemoryRouter initialEntries={['/agents/1']}>
+        <Routes>
+          <Route path="/agents/:id" element={<AgentDetail />} />
+        </Routes>
+      </MemoryRouter>,
+    )
+
+    expect(
+      await screen.findByText('当前保存的推理强度（xhigh）已不在可用选项中，请重新选择'),
+    ).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'xhigh' })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: '重新选择' }))
+    const picker = await screen.findByRole('dialog')
+    expect(within(picker).queryByRole('button', { name: 'xhigh' })).toBeNull()
+    fireEvent.click(within(picker).getByRole('button', { name: '默认' }))
+    expect(screen.queryByText(/当前保存的推理强度/)).toBeNull()
+    expect(screen.getByRole('button', { name: '默认' })).toBeInTheDocument()
+
+    const saveButton = screen.getByRole('button', { name: '保存' })
+    await waitFor(() => expect(saveButton).toBeEnabled())
+    fireEvent.click(saveButton)
+    await waitFor(() =>
+      expect(updateAgent).toHaveBeenCalledWith(
+        1,
+        expect.objectContaining({
+          builtinModel: 'gemini-4-carbon',
+          reasoningEffort: null,
+        }),
+      ),
+    )
+  })
 })
