@@ -17,8 +17,8 @@ import { useTaskDraftStore } from '@/services/task-draft-store'
 
 const addComment = vi.fn()
 
-vi.mock('react-virtuoso', () => ({
-  Virtuoso: () => <div data-testid="virtuoso" />,
+vi.mock('@/pages/tasks/task-virtual-list', () => ({
+  TaskVirtualList: () => <div data-testid="taskList" />,
 }))
 vi.mock('@/components/markdown/markdown-renderer.js', () => ({
   MarkdownRenderer: () => <div />,

@@ -3,7 +3,8 @@ import { MemoryRouter, Route, Routes, useNavigate } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { TaskConfig, TaskEvent } from '@/lib/schemas/task-events'
 
-const virtuoso = vi.hoisted(() => ({
+const taskList = vi.hoisted(() => ({
+  prepareResize: vi.fn(),
   scrollToIndex: vi.fn(),
   mountCount: 0,
 }))
@@ -12,25 +13,28 @@ const attachmentContent = vi.hoisted(() => ({
   markdown: '# 父文档\n\n![子图](https://example.com/nested.png)',
 }))
 
-vi.mock('react-virtuoso', async () => {
+vi.mock('@/pages/tasks/task-virtual-list', async () => {
   const { forwardRef, useEffect, useImperativeHandle } = await import('react')
-  const MockVirtuoso = forwardRef<
+  const MockTaskList = forwardRef<
     unknown,
     { data?: unknown[]; itemContent?: (index: number, item: unknown) => React.ReactNode }
   >(({ data = [], itemContent }, ref) => {
-    useImperativeHandle(ref, () => ({ scrollToIndex: virtuoso.scrollToIndex }))
+    useImperativeHandle(ref, () => ({
+      prepareResize: taskList.prepareResize,
+      scrollToIndex: taskList.scrollToIndex,
+    }))
     useEffect(() => {
-      virtuoso.mountCount += 1
+      taskList.mountCount += 1
     }, [])
     return (
-      <div data-testid="virtuoso">
+      <div data-testid="taskList">
         {data.map((item, index) => (
           <div key={(item as { id: string | number }).id}>{itemContent?.(index, item)}</div>
         ))}
       </div>
     )
   })
-  return { Virtuoso: MockVirtuoso }
+  return { TaskVirtualList: MockTaskList }
 })
 
 vi.mock('@/components/markdown/markdown-renderer.js', async (importOriginal) => {
@@ -253,8 +257,8 @@ function TaskDetailRoute() {
 
 describe('TaskDetail initial scroll', () => {
   beforeEach(() => {
-    virtuoso.scrollToIndex.mockReset()
-    virtuoso.mountCount = 0
+    taskList.scrollToIndex.mockReset()
+    taskList.mountCount = 0
     attachmentContent.markdown = '# 父文档\n\n![子图](https://example.com/nested.png)'
     taskStore.taskById = {}
     taskStore.eventLogs = {}
@@ -274,16 +278,16 @@ describe('TaskDetail initial scroll', () => {
     }
 
     render(<TaskDetailRoute />)
-    await waitFor(() => expect(virtuoso.scrollToIndex).toHaveBeenCalledTimes(1))
+    await waitFor(() => expect(taskList.scrollToIndex).toHaveBeenCalledTimes(1))
 
     fireEvent.click(document.querySelector('button:nth-of-type(2)')!)
-    await waitFor(() => expect(virtuoso.scrollToIndex).toHaveBeenCalledTimes(2))
+    await waitFor(() => expect(taskList.scrollToIndex).toHaveBeenCalledTimes(2))
 
     fireEvent.click(document.querySelector('button:nth-of-type(1)')!)
-    await waitFor(() => expect(virtuoso.scrollToIndex).toHaveBeenCalledTimes(3))
+    await waitFor(() => expect(taskList.scrollToIndex).toHaveBeenCalledTimes(3))
 
-    expect(virtuoso.mountCount).toBe(1)
-    expect(virtuoso.scrollToIndex).toHaveBeenLastCalledWith({ index: 'LAST', align: 'end' })
+    expect(taskList.mountCount).toBe(1)
+    expect(taskList.scrollToIndex).toHaveBeenLastCalledWith({ index: 'LAST', align: 'end' })
   })
 
   it('positions A again after visiting a task with no display items', async () => {
@@ -294,20 +298,20 @@ describe('TaskDetail initial scroll', () => {
     }
 
     render(<TaskDetailRoute />)
-    await waitFor(() => expect(virtuoso.scrollToIndex).toHaveBeenCalledTimes(1))
+    await waitFor(() => expect(taskList.scrollToIndex).toHaveBeenCalledTimes(1))
 
     fireEvent.click(document.querySelector('button:nth-of-type(2)')!)
-    expect(virtuoso.scrollToIndex).toHaveBeenCalledTimes(1)
+    expect(taskList.scrollToIndex).toHaveBeenCalledTimes(1)
 
     fireEvent.click(document.querySelector('button:nth-of-type(1)')!)
-    await waitFor(() => expect(virtuoso.scrollToIndex).toHaveBeenCalledTimes(2))
+    await waitFor(() => expect(taskList.scrollToIndex).toHaveBeenCalledTimes(2))
   })
 
   it('waits for the current task event cache instead of a cached description', async () => {
     taskStore.taskById = { 101: createTask(101, 'already cached description') }
 
     const { rerender } = render(<TaskDetailRoute />)
-    expect(virtuoso.scrollToIndex).not.toHaveBeenCalled()
+    expect(taskList.scrollToIndex).not.toHaveBeenCalled()
     expect(screen.queryByText('already cached description')).not.toBeInTheDocument()
 
     taskStore.eventLogs = {
@@ -315,7 +319,7 @@ describe('TaskDetail initial scroll', () => {
     }
     rerender(<TaskDetailRoute />)
 
-    await waitFor(() => expect(virtuoso.scrollToIndex).toHaveBeenCalledTimes(1))
+    await waitFor(() => expect(taskList.scrollToIndex).toHaveBeenCalledTimes(1))
     expect(screen.getByRole('button', { name: '打开预览' })).toBeInTheDocument()
   })
 
@@ -502,11 +506,11 @@ describe('TaskDetail initial scroll', () => {
     taskStore.eventLogs = { 101: [createComment(101, 1)] }
 
     const { rerender } = render(<TaskDetailRoute />)
-    await waitFor(() => expect(virtuoso.scrollToIndex).toHaveBeenCalledTimes(1))
+    await waitFor(() => expect(taskList.scrollToIndex).toHaveBeenCalledTimes(1))
 
     taskStore.eventLogs = { 101: [createComment(101, 1), createComment(101, 2)] }
     rerender(<TaskDetailRoute />)
 
-    await waitFor(() => expect(virtuoso.scrollToIndex).toHaveBeenCalledTimes(1))
+    await waitFor(() => expect(taskList.scrollToIndex).toHaveBeenCalledTimes(1))
   })
 })

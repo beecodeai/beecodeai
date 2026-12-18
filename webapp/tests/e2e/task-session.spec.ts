@@ -13,12 +13,12 @@ test('Task converges from the central HTTP cursor snapshot after a lost notifica
   await page.goto('/')
   await page.evaluate(() => history.pushState({}, '', '/home/tasks/31'))
   await page.evaluate(() => window.dispatchEvent(new PopStateEvent('popstate')))
-  await expect(page.getByTestId('virtuoso-item-list').getByText('central event one')).toBeVisible()
+  await expect(page.getByTestId('task-event-list').getByText('central event one')).toBeVisible()
   await page.request.post(`${serverUrl}/__test/advance-task`)
   await page.goto('/')
   await page.evaluate(() => history.pushState({}, '', '/home/tasks/31'))
   await page.evaluate(() => window.dispatchEvent(new PopStateEvent('popstate')))
-  await expect(page.getByTestId('virtuoso-item-list').getByText('central event two')).toBeVisible()
+  await expect(page.getByTestId('task-event-list').getByText('central event two')).toBeVisible()
   await expect(page.getByText('untrusted notification body')).toHaveCount(0)
 
   const requests = (await (
@@ -69,7 +69,7 @@ test('Workfile preview reads live text, images, and unavailable state through Se
   await page.goto('/')
   await page.evaluate(() => history.pushState({}, '', '/home/tasks/31'))
   await page.evaluate(() => window.dispatchEvent(new PopStateEvent('popstate')))
-  const eventList = page.getByTestId('virtuoso-item-list')
+  const eventList = page.getByTestId('task-event-list')
   const preview = page.getByRole('region', { name: '附件预览' })
   await imageResponsePromise
   await expect(eventList.getByRole('button', { name: '实时截图' })).toBeVisible()
@@ -145,7 +145,7 @@ test('cross-task source tag on a folded process row expands first, then navigate
   await page.evaluate(() => history.pushState({}, '', '/home/tasks/31'))
   await page.evaluate(() => window.dispatchEvent(new PopStateEvent('popstate')))
 
-  const eventList = page.getByTestId('virtuoso-item-list')
+  const eventList = page.getByTestId('task-event-list')
   // 跨任务评论是倒数第二条：折成两行，来源标签在元数据行上。
   const foldedRow = eventList
     .locator('button[aria-label^="展开 "]')
@@ -164,4 +164,42 @@ test('cross-task source tag on a folded process row expands first, then navigate
   // 必须落在来源任务详情页，而不是被 catch-all 重定向回首页
   await expect(page).toHaveURL(/\/home\/tasks\/32$/)
   await expect(eventList.getByText('central event one')).toBeVisible()
+})
+
+test('展开末条多屏评论保留阅读位置，从末尾收起后仍可见同一张卡片', async ({ page }) => {
+  await page.route('**/api/task/getEvents', async (route) => {
+    const response = await route.fetch()
+    const body = await response.json()
+    const last = body.items.at(-1)
+    Object.assign(last, {
+      authorType: 'agent',
+      authorId: 12,
+      authorTaskId: 31,
+      content: Array.from(
+        { length: 120 },
+        (_, i) => `第 ${i + 1} 段。检查展开前后的阅读位置。`,
+      ).join('\n\n'),
+    })
+    await route.fulfill({ response, json: body })
+  })
+  await page.goto('/')
+  await page.evaluate(() => {
+    history.pushState({}, '', '/home/tasks/31')
+    window.dispatchEvent(new PopStateEvent('popstate'))
+  })
+  const list = page.getByTestId('task-event-list')
+  const expand = list.getByRole('button', { name: '展开全文' })
+  const collapse = list.getByRole('button', { name: '收起' })
+  const start = list.getByText('第 1 段。检查展开前后的阅读位置。', { exact: true })
+  await expect(expand).toBeInViewport()
+  const top = await start.evaluate((el) => el.getBoundingClientRect().top)
+  await expand.click()
+  await expect(collapse).toBeAttached()
+  await expect
+    .poll(async () =>
+      Math.abs((await start.evaluate((el) => el.getBoundingClientRect().top)) - top),
+    )
+    .toBeLessThan(2)
+  await collapse.click()
+  await expect(expand).toBeInViewport()
 })

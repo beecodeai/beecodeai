@@ -53,6 +53,19 @@ test('searches explicitly, loads more, changes scope and returns from Task detai
   await results.getByRole('button', { name: '打开任务 搜索结果任务 8', exact: true }).click()
   // 命中事件正文：进任务对话页并带上事件锚点。
   await expect(page).toHaveURL(/\/home\/tasks\/7108\?focus=event:8007$/)
+  const list = page.getByTestId('task-event-list')
+  const target = list.locator('[data-index]').filter({ hasText: '包含中文的事件正文' })
+  await expect(target.getByText('包含中文的事件正文', { exact: true })).toBeInViewport()
+  const highlight = target.locator('[class*="shadow-"][class*="191,36,0.6"]')
+  await expect(highlight).toBeVisible()
+  const top = () =>
+    target.evaluate((row) => {
+      const scroller = row.closest('[data-testid="task-event-list"]')!
+      return row.getBoundingClientRect().top - scroller.getBoundingClientRect().top
+    })
+  await expect.poll(async () => Math.abs((await top()) - 8)).toBeLessThanOrEqual(1)
+  await expect(highlight).toHaveCount(0)
+  expect(Math.abs((await top()) - 8)).toBeLessThanOrEqual(1)
   await page.getByRole('button', { name: '返回任务列表' }).click()
   await expect(page).toHaveURL(/\/home\/search$/)
   await expect.poll(() => results.evaluate((element) => element.scrollTop)).toBeGreaterThan(300)

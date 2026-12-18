@@ -6,8 +6,8 @@
  */
 
 import { GitPullRequest, Loader2 } from 'lucide-react'
-import { isValidElement, memo, useEffect, useRef, useState } from 'react'
-import ReactMarkdown from 'react-markdown'
+import { createContext, isValidElement, memo, useContext, useEffect, useRef, useState } from 'react'
+import ReactMarkdown, { type ExtraProps } from 'react-markdown'
 import rehypeKatex from 'rehype-katex'
 import rehypeRaw from 'rehype-raw'
 import rehypeSanitize, { defaultSchema } from 'rehype-sanitize'
@@ -85,12 +85,19 @@ interface MarkdownContentProps {
   enableSvg?: boolean
 }
 
+// 虚拟行重挂时按原图尺寸占位。只记尺寸，不复用可能失效的签名地址。
+export const ImageSizeContext = createContext<Map<
+  string,
+  { width: number; height: number }
+> | null>(null)
+
+const IMAGE_MAX_HEIGHT = 200
+
 function MarkdownImage({
   src,
   fileRef,
   alt,
   className,
-  style,
   unavailableOnError,
   filename,
   fileAccessPaths,
@@ -101,12 +108,13 @@ function MarkdownImage({
   fileRef?: string
   alt?: string
   className: string
-  style: React.CSSProperties
   unavailableOnError: boolean
   filename?: string
   fileAccessPaths?: Record<string, string>
   onResolvedClick?: (url: string) => void
 }) {
+  const sizes = useContext(ImageSizeContext)
+  const size = fileRef ? sizes?.get(fileRef) : undefined
   const [unavailable, setUnavailable] = useState(false)
   // 同一次挂载只重签一次；失败才落到“无法预览”。
   const retried = useRef(false)
@@ -182,17 +190,31 @@ function MarkdownImage({
     )
   }
 
-  if (!resolvedSrc) return <span className="text-sm text-muted-foreground">文件加载中…</span>
+  if (!resolvedSrc && !size)
+    return <span className="text-sm text-muted-foreground">文件加载中…</span>
   const image = (
     <img
       src={resolvedSrc}
-      alt={alt}
+      onLoad={
+        fileRef && sizes
+          ? (event) => {
+              const { naturalWidth: width, naturalHeight: height } = event.currentTarget
+              if (width && height) sizes.set(fileRef, { width, height })
+            }
+          : undefined
+      }
+      alt={resolvedSrc ? alt : '文件加载中…'}
       className={className}
-      style={style}
+      // 高度受限时宽度也要等比收缩。窄屏再由 max-w-full 和 h-auto 一起缩放。
+      style={{
+        maxHeight: IMAGE_MAX_HEIGHT,
+        width: size && size.width * Math.min(1, IMAGE_MAX_HEIGHT / size.height),
+        aspectRatio: size && `auto ${size.width} / ${size.height}`,
+      }}
       onError={unavailableOnError ? handleError : undefined}
     />
   )
-  if (!onResolvedClick) return image
+  if (!onResolvedClick || !resolvedSrc) return image
   return (
     <button
       type="button"
@@ -270,7 +292,7 @@ interface MarkdownRenderContext {
  */
 function createMarkdownComponents(read: () => MarkdownRenderContext) {
   return {
-    code(props: React.HTMLAttributes<HTMLElement> & { children?: React.ReactNode }) {
+    code(props: React.HTMLAttributes<HTMLElement> & ExtraProps) {
       const { readonly, enableMermaid, enableSvg, onPreviewRequest } = read()
       const { children, className: codeClassName, ...rest } = props
       const match = /language-([\w-]+)/.exec(codeClassName || '')
@@ -283,7 +305,16 @@ function createMarkdownComponents(read: () => MarkdownRenderContext) {
           return <DiffBlock source={rawCode} />
         }
         if (!readonly && enableMermaid && lang.toLowerCase() === 'mermaid') {
-          return <MermaidBlock definition={rawCode} onPreviewRequest={onPreviewRequest} />
+          const prefix = read().imagePreviewKeyPrefix
+          const offset = props.node?.position?.start?.offset
+          const cacheKey = prefix && offset !== undefined ? `${prefix}:${offset}` : undefined
+          return (
+            <MermaidBlock
+              cacheKey={cacheKey}
+              definition={rawCode}
+              onPreviewRequest={onPreviewRequest}
+            />
+          )
         }
         if (!readonly && enableSvg && lang.toLowerCase() === 'svg') {
           return <SvgBlock source={rawCode} onPreviewRequest={onPreviewRequest} />
@@ -551,7 +582,6 @@ function createMarkdownComponents(read: () => MarkdownRenderContext) {
               onPreviewRequest &&
               'cursor-pointer hover:opacity-80 transition-opacity',
           )}
-          style={{ maxHeight: '200px' }}
           unavailableOnError={isFileResourceUrl(props.src)}
           onResolvedClick={
             enableImagePreview && onPreviewRequest

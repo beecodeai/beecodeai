@@ -116,7 +116,7 @@ const REACTION_LINE_HEIGHT = 24
 const REACTION_ROW_WIDTH = 360
 const REACTION_CHIP_GAP = 4
 
-/** 按每个 chip 的估算宽度累加，除以可用宽度得到行数；Virtuoso 渲染后会以真实高度修正。 */
+/** 按每个 chip 的估算宽度累加，除以可用宽度得到行数；虚拟列表渲染后会以真实高度修正。 */
 function estimateReactionExtra(
   chips: ReactionChip[] | undefined,
   getAgentName?: (agentId: number) => string,

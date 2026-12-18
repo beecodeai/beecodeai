@@ -7,20 +7,30 @@
  * - 渲染态点图形进全屏预览（和图片预览同一套界面），不再单独放放大按钮
  */
 
-import { useCallback, useEffect, useId, useRef, useState } from 'react'
+import { createContext, useContext, useEffect, useId, useRef, useState } from 'react'
 import type { AttachmentPreviewRequestHandler } from '@/components/attachment-preview/types'
 import { renderMermaid } from '@/lib/mermaid'
+import { errorText } from '@/lib/sdk'
 import { CopyButton } from './copy-button'
 import { SvgPreviewModal } from './svg-preview-modal'
 import { ViewToggle } from './view-toggle'
 
+// 仅任务列表在虚拟行重挂时复用已生成的图，避免先显示源码再缩短。
+export type MermaidCache = Map<string, { definition: string; svg: string }>
+export const MermaidCacheContext = createContext<MermaidCache | null>(null)
+
 interface MermaidBlockProps {
+  cacheKey?: string
   definition: string
   onPreviewRequest?: AttachmentPreviewRequestHandler
 }
 
-export function MermaidBlock({ definition, onPreviewRequest }: MermaidBlockProps) {
-  const [svg, setSvg] = useState<string | null>(null)
+export function MermaidBlock({ cacheKey, definition, onPreviewRequest }: MermaidBlockProps) {
+  const cache = useContext(MermaidCacheContext)
+  const cached = cacheKey ? cache?.get(cacheKey) : undefined
+  const [svg, setSvg] = useState<string | null>(() =>
+    cached?.definition === definition ? cached.svg : null,
+  )
   const [error, setError] = useState<string | null>(null)
   const [loading, setLoading] = useState(false)
   const [mode, setMode] = useState<'rendered' | 'source'>('rendered')
@@ -28,25 +38,35 @@ export function MermaidBlock({ definition, onPreviewRequest }: MermaidBlockProps
   const reactId = useId()
   const idRef = useRef(`mermaid-${reactId.replace(/:/g, '')}`)
 
-  const doRender = useCallback(async () => {
-    setLoading(true)
-    setError(null)
-    try {
-      const rendered = await renderMermaid(idRef.current, definition)
-      setSvg(rendered)
-    } catch (err) {
-      setError(err instanceof Error ? err.message : String(err))
-      setSvg(null)
-    } finally {
-      setLoading(false)
-    }
-  }, [definition])
-
-  // 渲染失败：显示代码块
   useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- 需要在 effect 中触发异步渲染
-    doRender()
-  }, [doRender])
+    if (cached?.definition === definition) {
+      setSvg(cached.svg)
+      setError(null)
+      setLoading(false)
+      return
+    }
+    let active = true
+    async function render() {
+      setLoading(true)
+      setError(null)
+      try {
+        const rendered = await renderMermaid(idRef.current, definition)
+        if (!active) return
+        if (cacheKey) cache?.set(cacheKey, { definition, svg: rendered })
+        setSvg(rendered)
+      } catch (err) {
+        if (!active) return
+        setError(errorText(err))
+        setSvg(null)
+      } finally {
+        if (active) setLoading(false)
+      }
+    }
+    void render()
+    return () => {
+      active = false
+    }
+  }, [cache, cacheKey, definition, cached])
 
   const canToggle = svg !== null
   const showSource = !canToggle || mode === 'source'

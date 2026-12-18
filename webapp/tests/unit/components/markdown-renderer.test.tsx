@@ -15,8 +15,9 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { useActionSheetStore } from '@/components/attachment-preview/action-sheet-store'
-import { MarkdownContent } from '@/components/markdown/markdown-content'
+import { ImageSizeContext, MarkdownContent } from '@/components/markdown/markdown-content'
 import { MarkdownRenderer } from '@/components/markdown/markdown-renderer'
+import { MermaidCacheContext } from '@/components/markdown/mermaid-block'
 import { pullRequestProjectionKey } from '@/services/pull-request-projection'
 
 const { mockCreateAccessUrl, mockFileRead, mockReadAccess, mockToastError } = vi.hoisted(() => ({
@@ -277,6 +278,27 @@ describe('MarkdownRenderer', () => {
     })
   })
 
+  it('附件图片重挂时用已加载的尺寸占位，仍重新解析访问地址', async () => {
+    const sizes = new Map()
+    const mount = () =>
+      render(
+        <ImageSizeContext.Provider value={sizes}>
+          <MarkdownRenderer content="![图片](mention://attachment/5.png)" />
+        </ImageSizeContext.Provider>,
+      )
+    const first = mount()
+    const image = await screen.findByRole('img', { name: '图片' })
+    Object.defineProperties(image, { naturalWidth: { value: 1080 }, naturalHeight: { value: 720 } })
+    fireEvent.load(image)
+    first.unmount()
+    mockCreateAccessUrl.mockImplementationOnce(() => new Promise(() => {}))
+    mount()
+    const placeholder = screen.getByRole('img')
+    expect(placeholder).toHaveStyle({ width: '300px', aspectRatio: 'auto 1080 / 720' })
+    expect(placeholder).not.toHaveAttribute('src')
+    expect(mockCreateAccessUrl).toHaveBeenCalledTimes(2)
+  })
+
   describe('Mermaid 图表', () => {
     it('默认渲染 Mermaid 图表 SVG', async () => {
       const content = '```mermaid\ngraph TD\n  A-->B\n```'
@@ -285,6 +307,29 @@ describe('MarkdownRenderer', () => {
       expect(diagram).toBeInTheDocument()
       expect(diagram.closest('.not-prose')).toBeInTheDocument()
       expect(mockRenderMermaid).toHaveBeenCalledOnce()
+    })
+
+    it('虚拟行重挂首帧直接显示图表，区分同文图块并在原文变化后重新渲染', async () => {
+      const cache = new Map()
+      const graph = '```mermaid\ngraph TD\n  A-->B\n```'
+      const mount = (content: string) =>
+        render(
+          <MermaidCacheContext.Provider value={cache}>
+            <MarkdownRenderer content={content} imagePreviewKeyPrefix="event-1" />
+          </MermaidCacheContext.Provider>,
+        )
+      const content = [graph, graph].join('\n\n')
+      const first = mount(content)
+      await waitFor(() => expect(screen.getAllByTestId('mermaid-diagram')).toHaveLength(2))
+      expect(cache.size).toBe(2)
+      first.unmount()
+      const second = mount(content)
+      expect(screen.getAllByTestId('mermaid-diagram')).toHaveLength(2)
+      expect(mockRenderMermaid).toHaveBeenCalledTimes(2)
+      second.unmount()
+      mount(graph.replace('A-->B', 'A-->C'))
+      await screen.findByTestId('mermaid-diagram')
+      expect(mockRenderMermaid).toHaveBeenCalledTimes(3)
     })
 
     it('禁用 Mermaid 时显示代码块', () => {
