@@ -22,7 +22,7 @@ declare -A ENGINE_INSTALL_COMMAND=(
   [claude]='npm install --global --prefix "$HOME/.local" --registry=https://registry.npmmirror.com --dangerously-allow-all-scripts --force @anthropic-ai/claude-code@latest'
   [codex]='npm install --global --prefix "$HOME/.local" --registry=https://registry.npmmirror.com --dangerously-allow-all-scripts --force @openai/codex@latest'
   [codebuddy]='npm install --global --prefix "$HOME/.local" --registry=https://registry.npmmirror.com --dangerously-allow-all-scripts --force @tencent-ai/codebuddy-code@latest'
-  [opencode]='npm install --global --prefix "$HOME/.local" --registry=https://registry.npmmirror.com --dangerously-allow-all-scripts --force opencode-ai@latest'
+  [opencode]='npm install --global --prefix "$HOME/.local" --registry=https://registry.npmmirror.com --dangerously-allow-all-scripts --force @opencode/cli@latest'
   [goose]='npm install --global --prefix "$HOME/.local" --registry=https://mirrors.cloud.tencent.com/npm --dangerously-allow-all-scripts --force @aaif/goose-acp@latest'
   [kimicode]='curl -fsSL --max-time 60 https://code.kimi.com/kimi-code/install.sh | bash'
   [mimocode]='curl -fsSL --max-time 60 https://mimo.xiaomi.com/install | bash'

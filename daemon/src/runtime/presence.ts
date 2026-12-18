@@ -10,6 +10,7 @@
 import which from 'which'
 import { resolveDesktopDeepSeekHarness } from './deepseekharness/version'
 import { MANAGED_RUNTIME_MANIFEST, type ManagedRuntimeType } from './managed-runtime-manifest'
+import { isOpenCodeVersionSupported, resolveDesktopOpenCodeProduct } from './opencode/product'
 
 export interface PresenceLookup {
   /** 登录环境合并产品目录后的 PATH */
@@ -23,7 +24,24 @@ export interface PresenceLookup {
 export function isRuntimeInstalled(type: ManagedRuntimeType, lookup: PresenceLookup): boolean {
   const platform = lookup.platform ?? process.platform
   if (type === 'deepseekharness') return isDeepSeekHarnessInstalled(lookup, platform)
+  if (type === 'opencode') return isOpenCodeInstalled(lookup, platform)
   return findExecutable(MANAGED_RUNTIME_MANIFEST[type].command, lookup.searchPath) !== undefined
+}
+
+/**
+ * OpenCode 的桌面版内置 CLI 不在 PATH；PATH 上的 `opencode` 在 Linux 桌面 deb 里
+ * 还可能是 GUI 主程序（`opencode-rune`）。presence 只做同步文件系统判断：
+ * - 桌面版内置 CLI 存在且版本文件显示 v2+ → 已安装；
+ * - 否则退回 PATH 查找；是否是 GUI 由版本探测/会话启动拦截，避免在这里起进程。
+ */
+function isOpenCodeInstalled(lookup: PresenceLookup, platform: NodeJS.Platform): boolean {
+  const desktop = resolveDesktopOpenCodeProduct({
+    platform,
+    ...(lookup.arch === undefined ? {} : { arch: lookup.arch }),
+    ...(lookup.localAppData === undefined ? {} : { localAppData: lookup.localAppData }),
+  })
+  if (desktop && isOpenCodeVersionSupported(desktop.version)) return true
+  return findExecutable(MANAGED_RUNTIME_MANIFEST.opencode.command, lookup.searchPath) !== undefined
 }
 
 /**

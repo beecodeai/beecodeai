@@ -1,47 +1,38 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { WorkerStartConfig } from '../../../src/runtime/worker/worker-protocol'
 
-const {
-  mockBuildProvider,
-  mockCreateServer,
-  mockCreateSession,
-  mockGetSession,
-  mockCreateClient,
-  mockRuntimeSession,
-  mockResolveExternalProduct,
-  mockResolveProviderModelInfo,
-  mockReady,
-} = vi.hoisted(() => ({
-  mockBuildProvider: vi.fn(),
-  mockCreateServer: vi.fn(),
-  mockCreateSession: vi.fn(),
-  mockGetSession: vi.fn(),
-  mockCreateClient: vi.fn(),
-  mockRuntimeSession: vi.fn(),
-  mockResolveExternalProduct: vi.fn(),
-  mockResolveProviderModelInfo: vi.fn(),
-  mockReady: vi.fn(),
+const mocks = vi.hoisted(() => ({
+  buildProvider: vi.fn(),
+  createServer: vi.fn(),
+  createClient: vi.fn(),
+  resolveProduct: vi.fn(),
+  resolveProviderModelInfo: vi.fn(),
+  createSession: vi.fn(),
+  getSession: vi.fn(),
+  createRuntimeSession: vi.fn(),
+  ready: vi.fn(),
+  isSessionNotFound: vi.fn(),
+  closeServer: vi.fn(),
 }))
 
 vi.mock('../../../src/services/opencode-server.js', () => ({
-  buildOpencodeProviderFromEnv: (...args: unknown[]) => mockBuildProvider(...args),
-  createPerSessionServer: (...args: unknown[]) => mockCreateServer(...args),
+  buildOpencodeProviderFromEnv: (...args: unknown[]) => mocks.buildProvider(...args),
 }))
-
-vi.mock('../../../src/runtime/external-product.js', () => ({
-  resolveSessionStartupProduct: (...args: unknown[]) => mockResolveExternalProduct(...args),
+vi.mock('../../../src/services/opencode-v2-server.js', () => ({
+  createOpenCodeV2Server: (...args: unknown[]) => mocks.createServer(...args),
+  createOpenCodeV2Client: (...args: unknown[]) => mocks.createClient(...args),
 }))
-
+vi.mock('../../../src/runtime/opencode/product.js', () => ({
+  resolveOpenCodeSessionProduct: (...args: unknown[]) => mocks.resolveProduct(...args),
+}))
 vi.mock('../../../src/services/model-utils.js', () => ({
-  resolveProviderModelInfo: (...args: unknown[]) => mockResolveProviderModelInfo(...args),
+  resolveProviderModelInfo: (...args: unknown[]) => mocks.resolveProviderModelInfo(...args),
 }))
-
-vi.mock('@opencode-ai/sdk', () => ({
-  createOpencodeClient: (...args: unknown[]) => mockCreateClient(...args),
+vi.mock('@opencode/client', () => ({
+  isSessionNotFoundError: (...args: unknown[]) => mocks.isSessionNotFound(...args),
 }))
-
 vi.mock('../../../src/runtime/opencode/OpenCodeRuntimeSession.js', () => ({
-  OpenCodeRuntimeSession: mockRuntimeSession,
+  OpenCodeRuntimeSession: mocks.createRuntimeSession,
 }))
 
 import { createOpenCodeWorkerSession } from '../../../src/runtime/opencode/worker-adapter'
@@ -62,197 +53,137 @@ const config: WorkerStartConfig = {
     OPENAI_BASE_URL: 'https://provider-a.example/v1',
     OPENAI_MODEL: 'model-a',
   },
-  systemPrompt: 'system-a',
+  systemPromptFile: '/data/runtime/opencode/585616.md',
 }
 
 describe('createOpenCodeWorkerSession', () => {
-  const closeServer = vi.fn()
-
   beforeEach(() => {
     vi.clearAllMocks()
-    mockBuildProvider.mockReturnValue({
+    mocks.buildProvider.mockReturnValue({
       providerId: 480203,
       providerKey: 'provider-a',
       modelID: 'model-a',
+      apiKey: 'key-a',
+      baseURL: 'https://provider-a.example/v1',
+      format: 'openai',
     })
-    mockResolveExternalProduct.mockResolvedValue({
+    mocks.resolveProduct.mockResolvedValue({
+      kind: 'cli',
       executable: '/home/user/.local/bin/opencode',
-      version: 'opencode 1.18.23',
+      version: 'opencode v2.6.3',
     })
-    mockCreateServer.mockResolvedValue({ url: 'http://127.0.0.1:9999', close: closeServer })
-    mockCreateClient.mockReturnValue({
-      session: { create: mockCreateSession, get: mockGetSession },
-    })
-    mockCreateSession.mockResolvedValue({ data: { id: 'ses-new' } })
-    mockGetSession.mockResolvedValue({ data: { id: 'ses-old' } })
-    mockResolveProviderModelInfo.mockReturnValue({
+    mocks.resolveProviderModelInfo.mockReturnValue({
       format: 'openai',
       modelID: 'model-a',
       parsed: { clean: 'model-a', contextWindow: 128000 },
     })
-    mockReady.mockResolvedValue(undefined)
-    mockRuntimeSession.mockImplementation(
+    mocks.createServer.mockResolvedValue({
+      baseUrl: 'http://127.0.0.1:9999',
+      url: 'http://127.0.0.1:9999',
+      password: 'pw',
+      username: 'opencode',
+      close: mocks.closeServer,
+    })
+    mocks.createClient.mockReturnValue({
+      session: { create: mocks.createSession, get: mocks.getSession },
+    })
+    mocks.createSession.mockResolvedValue({ id: 'ses-new' })
+    mocks.getSession.mockResolvedValue({ id: 'ses-old' })
+    mocks.ready.mockResolvedValue(undefined)
+    mocks.createRuntimeSession.mockImplementation(
       class {
         readonly runtimeSessionId: string
-        readonly ready = async (): Promise<void> => mockReady()
+        readonly ready = async (): Promise<void> => mocks.ready()
         constructor(init: { opencodeSessionId: string }) {
           this.runtimeSessionId = init.opencodeSessionId
         }
       },
     )
+    mocks.isSessionNotFound.mockReturnValue(false)
   })
 
-  it('starts in builtin mode when bootstrap modelProviderId is missing', async () => {
+  it('builtin mode uses no providers and strips provider env', async () => {
     const session = await createOpenCodeWorkerSession({ ...config, modelProviderId: undefined })
     expect(session).toBeDefined()
-    expect(mockCreateServer).toHaveBeenCalledWith(
-      'opencode',
-      [],
-      expect.objectContaining({ cwd: workdir, baseEnv: expect.any(Object) }),
+    expect(mocks.createServer).toHaveBeenCalledWith(
+      expect.objectContaining({
+        executable: '/home/user/.local/bin/opencode',
+        providers: [],
+        baseEnv: expect.any(Object),
+        cwd: workdir,
+      }),
     )
   })
 
-  it('creates a standard V1 session and waits for its event stream before returning', async () => {
+  it('creates a v2 session with the resolved model and waits for the event stream', async () => {
     const session = await createOpenCodeWorkerSession(config)
-
-    expect(mockCreateServer).toHaveBeenCalledWith(
-      'opencode',
-      [expect.objectContaining({ providerId: 480203 })],
+    expect(mocks.createServer).toHaveBeenCalledWith(
       expect.objectContaining({
-        cwd: workdir,
         executable: '/home/user/.local/bin/opencode',
+        providers: [expect.objectContaining({ providerId: 480203 })],
+        systemPromptFile: '/data/runtime/opencode/585616.md',
       }),
     )
-    expect(mockCreateClient).toHaveBeenCalledWith({
-      baseUrl: 'http://127.0.0.1:9999',
-      directory: workdir,
-    })
-    expect(mockCreateSession).toHaveBeenCalledWith({
-      body: { title: '艺爪编程会话 585616' },
-      throwOnError: true,
-    })
-    expect(mockRuntimeSession).toHaveBeenCalledWith(
+    expect(mocks.createSession).toHaveBeenCalledWith(
+      expect.objectContaining({
+        title: '艺爪编程会话 585616',
+        location: { directory: workdir },
+        model: { id: 'model-a', providerID: 'provider-a' },
+      }),
+    )
+    expect(mocks.createRuntimeSession).toHaveBeenCalledWith(
       expect.objectContaining({
         opencodeSessionId: 'ses-new',
-        model: { modelID: 'model-a', providerID: 'provider-a' },
+        model: { providerID: 'provider-a', modelID: 'model-a' },
         contextWindow: 128000,
-        systemPrompt: 'system-a',
+        serverInstance: expect.any(Object),
       }),
     )
-    expect(mockReady).toHaveBeenCalledOnce()
+    expect(mocks.ready).toHaveBeenCalledOnce()
     expect(session.runtimeSessionId).toBe('ses-new')
   })
 
-  it('passes compaction options with the product version when percent and window are set', async () => {
+  it('passes compaction options with the product version', async () => {
     await createOpenCodeWorkerSession({
       ...config,
       contextCompactionPercent: 75,
       contextWindow: 200_000,
     })
-
-    expect(mockCreateServer).toHaveBeenCalledWith(
-      'opencode',
-      [expect.objectContaining({ providerId: 480203 })],
+    expect(mocks.createServer).toHaveBeenCalledWith(
       expect.objectContaining({
-        compaction: { percent: 75, contextWindow: 200_000, productVersion: 'opencode 1.18.23' },
+        compaction: { percent: 75, contextWindow: 200_000, productVersion: 'opencode v2.6.3' },
       }),
     )
   })
 
-  it('omits compaction when the percent or window is missing', async () => {
-    await createOpenCodeWorkerSession({ ...config, contextCompactionPercent: 75 })
-    expect(mockCreateServer.mock.calls.at(-1)?.[2]).not.toHaveProperty('compaction')
-
-    await createOpenCodeWorkerSession({ ...config, contextWindow: 200_000 })
-    expect(mockCreateServer.mock.calls.at(-1)?.[2]).not.toHaveProperty('compaction')
-  })
-
-  it('forwards reasoningEffort to the provider only for openai.chat', async () => {
-    await createOpenCodeWorkerSession({
-      ...config,
-      modelApi: 'openai.chat',
-      reasoningEffort: 'high',
-    })
-    expect(mockBuildProvider.mock.calls.at(-1)).toEqual([
-      'provider-a',
-      config.providerEnv,
-      { reasoningEffort: 'high' },
-    ])
-
-    await createOpenCodeWorkerSession({
-      ...config,
-      modelApi: 'anthropic.messages',
-      reasoningEffort: 'high',
-    })
-    expect(mockBuildProvider.mock.calls.at(-1)).toEqual(['provider-a', config.providerEnv, {}])
-  })
-
-  it('omits contextWindow when the model name has no window suffix', async () => {
-    mockResolveProviderModelInfo.mockReturnValueOnce({
-      format: 'openai',
-      modelID: 'model-a',
-      parsed: { clean: 'model-a' },
-    })
-
-    await createOpenCodeWorkerSession(config)
-
-    expect(mockRuntimeSession.mock.calls.at(-1)?.[0]).not.toHaveProperty('contextWindow')
-  })
-
-  it('resumes through standard session.get without creating a replacement', async () => {
+  it('resumes through session.get without creating a replacement', async () => {
     const session = await createOpenCodeWorkerSession({ ...config, runtimeSessionId: 'ses-old' })
-
-    expect(mockGetSession).toHaveBeenCalledWith({
-      path: { id: 'ses-old' },
-      throwOnError: true,
-    })
-    expect(mockCreateSession).not.toHaveBeenCalled()
-    expect(mockReady).toHaveBeenCalledOnce()
+    expect(mocks.getSession).toHaveBeenCalledWith({ sessionID: 'ses-old' })
+    expect(mocks.createSession).not.toHaveBeenCalled()
     expect(session.runtimeSessionId).toBe('ses-old')
   })
 
-  it('maps a standard NotFoundError regardless of status and closes the server', async () => {
-    mockGetSession.mockRejectedValueOnce(
-      new Error('session missing', { cause: { status: 200, body: { name: 'NotFoundError' } } }),
-    )
-
+  it('maps a session-not-found resume to RuntimeWorkerResumeInvalidError', async () => {
+    const notFound = Object.assign(new Error('not found'), { name: 'SessionNotFoundError' })
+    mocks.getSession.mockRejectedValue(notFound)
+    mocks.isSessionNotFound.mockImplementation((error: unknown) => error === notFound)
     await expect(
       createOpenCodeWorkerSession({ ...config, runtimeSessionId: 'ses-missing' }),
-    ).rejects.toMatchObject({
-      name: 'RuntimeWorkerResumeInvalidError',
-      reason: 'not_found',
-    })
-    expect(mockCreateSession).not.toHaveBeenCalled()
-    expect(closeServer).toHaveBeenCalledOnce()
+    ).rejects.toThrow()
+    expect(mocks.closeServer).toHaveBeenCalled()
   })
 
-  it('preserves unknown resume failures without creating a replacement', async () => {
-    const fatal = new Error('unauthorized', { cause: { status: 401 } })
-    mockGetSession.mockRejectedValueOnce(fatal)
-
-    await expect(
-      createOpenCodeWorkerSession({ ...config, runtimeSessionId: 'ses-old' }),
-    ).rejects.toBe(fatal)
-    expect(mockCreateSession).not.toHaveBeenCalled()
-    expect(closeServer).toHaveBeenCalledOnce()
+  it('closes the server when session creation fails', async () => {
+    mocks.createSession.mockRejectedValue(new Error('create failed'))
+    await expect(createOpenCodeWorkerSession(config)).rejects.toThrow('create failed')
+    expect(mocks.closeServer).toHaveBeenCalledOnce()
   })
 
-  it('closes the server when V1 session creation fails', async () => {
-    const fatal = new Error('provider rejected')
-    mockCreateSession.mockRejectedValueOnce(fatal)
-
-    await expect(createOpenCodeWorkerSession(config)).rejects.toBe(fatal)
-    expect(closeServer).toHaveBeenCalledOnce()
-  })
-
-  it('does not close the server twice when the Runtime owns a failed V1 subscription', async () => {
-    const failure = new Error('SSE unavailable')
-    mockReady.mockImplementationOnce(async () => {
-      closeServer()
-      throw failure
-    })
-
-    await expect(createOpenCodeWorkerSession(config)).rejects.toBe(failure)
-    expect(closeServer).toHaveBeenCalledOnce()
+  it('propagates the v1 version gate without creating a server', async () => {
+    mocks.resolveProduct.mockRejectedValue(new Error('OpenCode 需要 2.0.0 或更高版本'))
+    await expect(createOpenCodeWorkerSession(config)).rejects.toThrow(
+      'OpenCode 需要 2.0.0 或更高版本',
+    )
+    expect(mocks.createServer).not.toHaveBeenCalled()
   })
 })

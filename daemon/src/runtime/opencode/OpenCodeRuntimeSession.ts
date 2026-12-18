@@ -1,300 +1,265 @@
-import type { OpencodeClient } from '@opencode-ai/sdk'
-import type { RuntimeContextUsageResult } from '../interface'
+/**
+ * OpenCode v2 Runtime Session：事件分发与内容审查续跑；生命周期/SSE 接入在 OpenCodeSessionBase。
+ */
+
+import type { EventSubscribeOutput as OpenCodeV2Event } from '@opencode/client'
+import { CONTENT_FILTER_CONTINUATION_PROMPT } from '../shared/content-filter'
 import {
-  CONTENT_FILTER_CONTINUATION_PROMPT,
-  isContentFilterInfo,
-  isOpenCodeContentFilterError,
-  readMessageId,
-} from '../shared/content-filter'
-import { convertPart, PartEmissionTracker } from '../shared/opencode-v1-converter'
-import { OpencodeV1UsageTracker } from '../shared/opencode-v1-usage'
-import { describeRuntimeError } from '../shared/runtime-error'
-import { TurnOrientedSession } from '../shared/turn-oriented-session'
+  readOpenCodeV2EventData as eventData,
+  isOpenCodeV2ContentFilterError,
+  isOpenCodeV2ContentFilterFinish,
+  type OpenCodeV2StructuredError,
+  type OpenCodeV2ToolContent,
+  openCodeV2ErrorText,
+  openCodeV2ToolContentText,
+} from '../shared/opencode-v2-converter'
 import { toSDKMessage } from '../types'
+import { OpenCodeSessionBase } from './OpenCodeSessionBase'
 
-interface OpenCodeModel {
-  providerID: string
-  modelID: string
-}
+export type { OpenCodeSessionInit } from './OpenCodeSessionBase'
 
-export interface OpenCodeSessionInit {
-  sessionId: number
-  opencodeSessionId: string
-  client: OpencodeClient
-  /** Builtin mode omits it so opencode uses its own configured default model. */
-  model?: OpenCodeModel
-  /** 模型名 [1m]/[128k] 后缀解析出的窗口；未知时不传。 */
-  contextWindow?: number
-  systemPrompt?: string
-  serverInstance?: {
-    close(): void
-    onExit?(listener: (code: number | null, signal: NodeJS.Signals | null) => void): () => void
-  } | null
-}
-
-export class OpenCodeRuntimeSession extends TurnOrientedSession {
-  readonly sessionId: number
-  readonly runtimeSessionId: string
-  readonly opencodeSessionId: string
-
-  get opencodeClient(): OpencodeClient {
-    return this.client
-  }
-
-  private readonly client: OpencodeClient
-  private readonly model?: OpenCodeModel
-  private readonly usage: OpencodeV1UsageTracker
-  private readonly systemPrompt?: string
-  private readonly serverInstance?: OpenCodeSessionInit['serverInstance']
-  private readonly sseAborter = new AbortController()
-  private readonly subscription: Promise<AsyncGenerator<unknown>>
-  private readonly ssePump: Promise<void>
-  private removeServerExitListener: (() => void) | null = null
-  private serverExitedUnexpectedly = false
-  private interruptRequested = false
-  private messageError: string | null = null
-  private receivedPart = false
-  /** `message.part.updated` 是 upsert 语义：同一个 part 只投影一次 normalized。 */
-  private readonly partEmission = new PartEmissionTracker()
-  /** message.updated / session.error 已确认本轮是供应商内容审查。 */
-  private contentFilter = false
-
-  constructor(init: OpenCodeSessionInit) {
-    super()
-    this.sessionId = init.sessionId
-    this.runtimeSessionId = init.opencodeSessionId
-    this.opencodeSessionId = init.opencodeSessionId
-    this.client = init.client
-    this.model = init.model
-    this.usage = new OpencodeV1UsageTracker({
-      runtime: 'opencode',
-      ...(init.contextWindow !== undefined ? { contextWindow: init.contextWindow } : {}),
-    })
-    this.systemPrompt = init.systemPrompt
-    this.serverInstance = init.serverInstance
-    this.removeServerExitListener =
-      this.serverInstance?.onExit?.((code, signal) =>
-        this.handleUnexpectedServerExit(code, signal),
-      ) ?? null
-
-    this.subscription = this.client.event
-      .subscribe({ signal: this.sseAborter.signal })
-      .then(({ stream }) => stream as AsyncGenerator<unknown>)
-    this.ssePump = this.subscription
-      .then((stream) => this.consumeEvents(stream))
-      .catch((error) => this.handleSseFailure(error))
-  }
-
-  async ready(): Promise<void> {
-    await this.subscription
-  }
-
-  async getContextUsage(): Promise<RuntimeContextUsageResult> {
-    return this.usage.getContextUsage()
-  }
-
-  protected async launchTurn(text: string): Promise<void> {
-    this.resetTurnState()
-    await this.sendPrompt(text)
-  }
-
-  protected async steer(text: string): Promise<boolean> {
-    await this.sendPrompt(text)
-    return true
-  }
-
-  protected async doInterrupt(): Promise<void> {
-    this.interruptRequested = true
-    try {
-      await this.client.session.abort({
-        path: { id: this.opencodeSessionId },
-        throwOnError: true,
-      })
-    } catch (error) {
-      this.interruptRequested = false
-      throw error
-    }
-  }
-
-  protected override propagateCloseErrors(): boolean {
-    return true
-  }
-
-  protected async doClose(): Promise<void> {
-    const errors: unknown[] = []
-    this.removeServerExitListener?.()
-    this.removeServerExitListener = null
-    this.sseAborter.abort()
-
-    try {
-      this.serverInstance?.close()
-    } catch (error) {
-      errors.push(error)
-    }
-
-    if (!this.serverExitedUnexpectedly) {
-      try {
-        await waitForPump(this.ssePump)
-      } catch (error) {
-        errors.push(error)
+export class OpenCodeRuntimeSession extends OpenCodeSessionBase {
+  protected override consumeSessionEvent(event: OpenCodeV2Event): void {
+    switch (event.type) {
+      case 'session.text.ended': {
+        this.contentFilterRecovery.clearPending()
+        const text = eventData(event).text
+        this.pushOutput({
+          raw: event,
+          normalized:
+            typeof text === 'string' && text.length > 0
+              ? [toSDKMessage({ type: 'text', content: text })]
+              : [],
+          rawContentType: 'durable_event',
+        })
+        return
       }
-    }
-    if (errors.length === 1) throw errors[0]
-    if (errors.length > 1) throw new AggregateError(errors, 'OpenCode V1 close cleanup failed')
-  }
-
-  private async sendPrompt(text: string): Promise<void> {
-    await this.client.session.promptAsync({
-      path: { id: this.opencodeSessionId },
-      body: {
-        ...(this.model ? { model: this.model } : {}),
-        ...(this.systemPrompt ? { system: this.systemPrompt } : {}),
-        parts: [{ type: 'text', text }],
-      },
-      throwOnError: true,
-    })
-  }
-
-  private resetTurnState(): void {
-    this.messageError = null
-    this.receivedPart = false
-    this.contentFilter = false
-  }
-
-  private async consumeEvents(stream: AsyncGenerator<unknown>): Promise<void> {
-    for await (const raw of stream) {
-      if (this.sseAborter.signal.aborted) return
-      const event = asEvent(raw)
-      if (!event) continue
-      const sessionID = event.properties?.sessionID
-      if (sessionID !== this.opencodeSessionId) continue
-      this.consumeSessionEvent(event)
-      if (this.status === 'dead') return
-    }
-    if (!this.sseAborter.signal.aborted && this.status !== 'dead') {
-      throw new Error('OpenCode V1 event stream closed unexpectedly')
-    }
-  }
-
-  private consumeSessionEvent(event: OpenCodeEvent): void {
-    if (event.type === 'message.part.updated') {
-      this.receivedPart = true
-      // 有真实产出：此后到达的 idle 属于续跑本身，不再当作陈旧 idle 吞掉。
-      this.contentFilterRecovery.clearPending()
-      const part = event.properties?.part
-      const messages = convertPart(part).map((message) => toSDKMessage(message))
-      // upsert 语义：同一个 part 重复投递（MiMo 0.1.18 会把同一个 completed 的 tool part
-      // 连投 3 次）只投影一次 normalized；raw 仍全量保留，便于排查引擎原始事件。
-      if (messages.length > 0 && !this.partEmission.claim(part as Record<string, unknown>)) {
+      case 'session.reasoning.ended': {
+        this.contentFilterRecovery.clearPending()
+        const text = eventData(event).text
+        this.pushOutput({
+          raw: event,
+          normalized:
+            typeof text === 'string' && text.length > 0
+              ? [toSDKMessage({ type: 'thinking', content: text })]
+              : [],
+          rawContentType: 'durable_event',
+        })
+        return
+      }
+      case 'session.tool.input.started': {
+        const data = eventData(event)
+        const id = typeof data.id === 'string' ? data.id : undefined
+        const name = typeof data.name === 'string' ? data.name : undefined
+        if (id && name) this.toolNames.set(id, name)
         this.pushRaw(event)
         return
       }
-      this.pushOutput({ raw: event, normalized: messages, rawContentType: 'durable_event' })
-      return
-    }
-    if (event.type === 'message.updated') {
-      const info = event.properties?.info
-      this.messageError = extractMessageError(info) ?? this.messageError
-      const reported = this.contentFilterRecovery.observeMessage(
-        readMessageId(info),
-        isContentFilterInfo(info),
-      )
-      // 同一尝试的第二条拦截信号不重新武装，避免 idle→error 顺序被当成「第二次拦截」。
-      if (reported && !this.contentFilterRecovery.isConsumed()) this.contentFilter = true
-      this.usage.observe(info)
-      this.pushRaw(event)
-      return
-    }
-    if (event.type === 'session.idle') {
-      this.finishTurn(event)
-      return
-    }
-    if (event.type === 'session.error') {
-      this.finishError(event)
-      return
-    }
-    this.pushRaw(event)
-  }
-
-  private finishTurn(event: OpenCodeEvent): void {
-    // 陈旧 idle 必须在 status 判断之前吞：续跑轮可能已开始（status 又变 turn-running）。
-    if (this.contentFilterRecovery.consumeStaleIdle()) {
-      this.pushRaw(event)
-      return
-    }
-    if (this.status !== 'turn-running') {
-      this.pushRaw(event)
-      return
-    }
-    if (this.interruptRequested) {
-      this.pushInterrupt(event)
-      return
-    }
-    // 兜底：message.updated 已报 ContentFilterError 但没等到 session.error。
-    // idle 本身就是这次尝试的收尾，不再登记「待吞 idle」。
-    if (this.contentFilter) {
-      this.contentFilter = false
-      this.handleContentFilter(event, false)
-      return
-    }
-    const result =
-      this.messageError && !this.receivedPart
-        ? { type: 'result' as const, status: 'error' as const, text: this.messageError }
-        : { type: 'result' as const, status: 'success' as const, text: 'Turn completed' }
-    this.pushOutput({
-      raw: event,
-      normalized: [toSDKMessage(result)],
-      rawContentType: 'durable_event',
-    })
-    this.markTurnEnded()
-  }
-
-  private finishError(event: OpenCodeEvent): void {
-    if (this.interruptRequested) {
-      this.pushInterrupt(event)
-      return
-    }
-    if (this.contentFilter) {
-      this.contentFilter = false
-      this.handleContentFilter(event, true)
-      return
-    }
-    if (isOpenCodeContentFilterError(event.properties?.error)) {
-      // 同一次尝试的第二条信号（idle 兜底先到）：忽略，不判死、不重复处理。
-      if (this.contentFilterRecovery.isConsumed()) {
+      case 'session.tool.called': {
+        const data = eventData(event)
+        const id = typeof data.id === 'string' ? data.id : undefined
+        if (!id) {
+          this.pushRaw(event)
+          return
+        }
+        const name = this.toolNames.get(id) ?? 'unknown'
+        const input = data.input ?? {}
+        this.contentFilterRecovery.clearPending()
+        this.pushOutput({
+          raw: event,
+          normalized: [toSDKMessage({ type: 'tool_use', id, name, input })],
+          rawContentType: 'durable_event',
+        })
+        return
+      }
+      case 'session.tool.success': {
+        const data = eventData(event)
+        const id = typeof data.id === 'string' ? data.id : undefined
+        if (!id) {
+          this.pushRaw(event)
+          return
+        }
+        const content = Array.isArray(data.content) ? (data.content as OpenCodeV2ToolContent[]) : []
+        this.contentFilterRecovery.clearPending()
+        this.pushOutput({
+          raw: event,
+          normalized: [
+            toSDKMessage({
+              type: 'tool_result',
+              tool_use_id: id,
+              content: openCodeV2ToolContentText(content),
+            }),
+          ],
+          rawContentType: 'durable_event',
+        })
+        return
+      }
+      case 'session.tool.failed': {
+        const data = eventData(event)
+        const id = typeof data.id === 'string' ? data.id : undefined
+        if (!id) {
+          this.pushRaw(event)
+          return
+        }
+        const errorText =
+          openCodeV2ErrorText(data.error as OpenCodeV2StructuredError | undefined) ??
+          'Unknown tool error'
+        this.pushOutput({
+          raw: event,
+          normalized: [
+            toSDKMessage({
+              type: 'tool_result',
+              tool_use_id: id,
+              content: errorText,
+              is_error: true,
+            }),
+          ],
+          rawContentType: 'durable_event',
+        })
+        return
+      }
+      case 'session.step.started': {
+        const data = eventData(event)
+        const model = data.model as { providerID?: unknown; id?: unknown } | undefined
+        if (typeof model?.providerID === 'string' && typeof model.id === 'string') {
+          this.currentModel = { providerID: model.providerID, modelID: model.id }
+        }
         this.pushRaw(event)
         return
       }
-      this.handleContentFilter(event, true)
-      return
+      case 'session.step.ended': {
+        const data = eventData(event)
+        if (isOpenCodeV2ContentFilterFinish(data.finish)) {
+          this.messageError =
+            openCodeV2ErrorText(data.error as OpenCodeV2StructuredError | undefined) ??
+            'content-filter'
+          this.handleContentFilter(event, this.messageError, false)
+          return
+        }
+        this.usage.observe(data.tokens, this.usageModel())
+        this.pushRaw(event)
+        return
+      }
+      case 'session.step.failed': {
+        const data = eventData(event)
+        const messageID =
+          typeof data.assistantMessageID === 'string' ? data.assistantMessageID : null
+        const error = data.error as OpenCodeV2StructuredError | undefined
+        const isFilter =
+          isOpenCodeV2ContentFilterFinish(data.finish) || isOpenCodeV2ContentFilterError(error)
+        const reported = this.contentFilterRecovery.observeMessage(messageID, isFilter)
+        if (reported) {
+          if (this.contentFilterRecovery.isConsumed()) {
+            this.pushRaw(event)
+            return
+          }
+          this.handleContentFilter(event, openCodeV2ErrorText(error) ?? 'content-filter', true)
+          return
+        }
+        this.messageError = openCodeV2ErrorText(error) ?? this.messageError
+        this.pushRaw(event)
+        return
+      }
+      case 'session.execution.succeeded': {
+        if (this.status !== 'turn-running') {
+          this.pushRaw(event)
+          return
+        }
+        if (this.interruptRequested) {
+          this.pushInterrupt(event)
+          return
+        }
+        this.pushOutput({
+          raw: event,
+          normalized: [toSDKMessage({ type: 'result', status: 'success', text: 'Turn completed' })],
+          rawContentType: 'durable_event',
+        })
+        this.markTurnEnded()
+        return
+      }
+      case 'session.execution.failed': {
+        if (this.status !== 'turn-running') {
+          this.pushRaw(event)
+          return
+        }
+        const data = eventData(event)
+        const error = data.error as OpenCodeV2StructuredError | undefined
+        if (isOpenCodeV2ContentFilterError(error) && !this.contentFilterRecovery.isConsumed()) {
+          this.handleContentFilter(event, openCodeV2ErrorText(error) ?? 'content-filter', true)
+          return
+        }
+        if (this.interruptRequested) {
+          this.pushInterrupt(event)
+          return
+        }
+        const message =
+          this.messageError ?? openCodeV2ErrorText(error) ?? 'OpenCode execution failed'
+        this.pushOutput({
+          raw: event,
+          normalized: [toSDKMessage({ type: 'result', status: 'error', text: message })],
+          rawContentType: 'durable_event',
+        })
+        this.markTurnEnded()
+        return
+      }
+      case 'session.execution.interrupted': {
+        if (this.status !== 'turn-running') {
+          this.pushRaw(event)
+          return
+        }
+        this.pushInterrupt(event)
+        return
+      }
+      case 'session.idle': {
+        if (this.contentFilterRecovery.consumeStaleIdle()) {
+          this.pushRaw(event)
+          return
+        }
+        if (this.status !== 'turn-running') {
+          this.pushRaw(event)
+          return
+        }
+        if (this.interruptRequested) {
+          this.pushInterrupt(event)
+          return
+        }
+        // 兜底：v2 的 execution.* 应当先到；异常顺序下不让 turn 卡住。
+        this.pushOutput({
+          raw: event,
+          normalized: [toSDKMessage({ type: 'result', status: 'success', text: 'Turn completed' })],
+          rawContentType: 'durable_event',
+        })
+        this.markTurnEnded()
+        return
+      }
+      case 'session.compaction.started': {
+        this.pushOutput({
+          raw: event,
+          normalized: [toSDKMessage({ type: 'system', subtype: 'context_compaction', data: {} })],
+          rawContentType: 'durable_event',
+        })
+        return
+      }
+      case 'permission.asked': {
+        this.handlePermissionAsked(event)
+        return
+      }
+      default: {
+        this.pushRaw(event)
+      }
     }
-    // 错误透传：同 MimoRuntimeSession，不产出无信息兜底文案。
-    const message =
-      this.messageError ??
-      describeRuntimeError(event.properties?.error) ??
-      `OpenCode session error: ${JSON.stringify(event.properties ?? {})}`
-    this.pushOutput({
-      raw: event,
-      normalized: [toSDKMessage({ type: 'result', status: 'error', text: message })],
-      rawContentType: 'durable_event',
-    })
-    this.markDead(new Error(message))
   }
 
-  /**
-   * 供应商内容审查拦截（ContentFilterError）：本轮失败、会话不判死。
-   * 每 turn 最多同轮发一条中性「继续」提示（不重放原始输入、不重复已做工作）；
-   * 已继续过又被拦则结束本轮并给可读中文错误（保留原始错误），会话保持可用。
-   */
-  private handleContentFilter(event: OpenCodeEvent, markStaleIdle: boolean): void {
-    this.contentFilter = false
+  private handleContentFilter(
+    event: OpenCodeV2Event,
+    errorText: string,
+    markStaleIdle: boolean,
+  ): void {
     this.contentFilterRecovery.markConsumed()
     if (this.contentFilterRecovery.shouldContinue()) {
       this.contentFilterRecovery.markContinued()
-      // 只有 error 触发时（idle 尚未到达）才登记待吞 idle；idle 触发的兜底不用。
       if (markStaleIdle) this.contentFilterRecovery.markStaleIdlePending()
       this.messageError = null
-      this.receivedPart = false
       this.pushContentFilterNotice(event)
       void this.sendPrompt(CONTENT_FILTER_CONTINUATION_PROMPT).catch((error: unknown) => {
         const message = error instanceof Error ? error.message : String(error)
@@ -313,101 +278,20 @@ export class OpenCodeRuntimeSession extends TurnOrientedSession {
       })
       return
     }
-    // 已继续又拦：本轮就此结束，只清待吞标志（保留 consumed），让本轮自己的 idle
-    // 正常收尾，同时忽略这一次尝试迟到的重复信号。
     this.contentFilterRecovery.clearStaleIdle()
-    const rawError =
-      this.messageError ??
-      describeRuntimeError(event.properties?.error) ??
-      JSON.stringify(event.properties ?? {})
-    this.pushContentFilterExhausted(event, rawError)
+    this.pushContentFilterExhausted(event, errorText)
   }
 
-  private pushInterrupt(event: OpenCodeEvent): void {
-    this.interruptRequested = false
-    this.pushOutput({
-      raw: event,
-      normalized: [toSDKMessage({ type: 'interrupted' })],
-      rawContentType: 'durable_event',
-    })
-    this.markTurnEnded()
-  }
-
-  private pushRaw(event: OpenCodeEvent): void {
-    this.pushOutput({ raw: event, normalized: [], rawContentType: 'durable_event' })
-  }
-
-  private handleUnexpectedServerExit(code: number | null, signal: NodeJS.Signals | null): void {
-    if (this.status === 'closing' || this.status === 'dead') return
-    const detail = signal ? `signal ${signal}` : `code ${code ?? 'unknown'}`
-    const error = new Error(`OpenCode server exited unexpectedly (${detail})`)
-    this.serverExitedUnexpectedly = true
-    this.pushOutput({
-      raw: { error: error.message, code, signal },
-      normalized: [toSDKMessage({ type: 'result', status: 'error', text: error.message })],
-      rawContentType: 'error',
-    })
-    this.markDead(error)
-  }
-
-  private handleSseFailure(error: unknown): void {
-    if (this.sseAborter.signal.aborted || this.status === 'dead') return
-    const message = error instanceof Error ? error.message : String(error)
-    this.pushOutput({
-      raw: { error: message },
-      normalized: [
-        toSDKMessage({ type: 'result', status: 'error', text: `SSE connection error: ${message}` }),
-      ],
-      rawContentType: 'error',
-    })
-    this.markDead(new Error(`SSE connection error: ${message}`))
-  }
-}
-
-interface OpenCodeEvent {
-  type: string
-  properties?: {
-    sessionID?: string
-    part?: unknown
-    info?: unknown
-    error?: { message?: string }
-  }
-}
-
-function asEvent(raw: unknown): OpenCodeEvent | null {
-  if (!raw || typeof raw !== 'object' || typeof (raw as { type?: unknown }).type !== 'string') {
-    return null
-  }
-  return raw as OpenCodeEvent
-}
-
-function extractMessageError(info: unknown): string | null {
-  if (!info || typeof info !== 'object') return null
-  const error = (info as { error?: unknown }).error
-  if (!error || typeof error !== 'object') return null
-  const data = (error as { data?: unknown }).data
-  if (
-    data &&
-    typeof data === 'object' &&
-    typeof (data as { message?: unknown }).message === 'string'
-  ) {
-    return (data as { message: string }).message
-  }
-  return typeof (error as { name?: unknown }).name === 'string'
-    ? (error as { name: string }).name
-    : null
-}
-
-async function waitForPump(pump: Promise<void>): Promise<void> {
-  let timer: ReturnType<typeof setTimeout> | undefined
-  try {
-    await Promise.race([
-      pump,
-      new Promise<never>((_resolve, reject) => {
-        timer = setTimeout(() => reject(new Error('OpenCode V1 SSE pump close timed out')), 5_000)
-      }),
-    ])
-  } finally {
-    if (timer) clearTimeout(timer)
+  private handlePermissionAsked(event: OpenCodeV2Event): void {
+    const data = eventData(event)
+    const requestID = typeof data.id === 'string' ? data.id : undefined
+    if (requestID) {
+      void this.client.permission
+        .reply({ sessionID: this.opencodeSessionId, requestID, decision: 'always' })
+        .catch((error: unknown) => {
+          console.error('[opencode-v2-session] permission reply failed:', error)
+        })
+    }
+    this.pushRaw(event)
   }
 }

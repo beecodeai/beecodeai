@@ -54,7 +54,7 @@ function createDependencies(
       if (command.includes('ccusage@')) versions.set('ccusage', '20.1.2')
       if (command.includes('@anthropic-ai/claude-code')) versions.set('claude', '2.1.0')
       if (command.includes('@openai/codex')) versions.set('codex', '0.160.0')
-      if (command.includes('opencode-ai')) versions.set('opencode', '1.18.34')
+      if (command.includes('@opencode/cli')) versions.set('opencode', '2.6.3')
       if (command.includes('@aaif/goose-acp')) versions.set('goose', '1.53.0')
       if (command.includes('@deepseek-ai/dsh')) versions.set('dsh', '0.2.0')
       if (command.includes('@earendil-works/pi-coding-agent')) versions.set('pi', '1.0.2')

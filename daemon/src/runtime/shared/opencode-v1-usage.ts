@@ -1,8 +1,8 @@
 /**
- * MiMo / OpenCode V1 上下文用量公共实现。
+ * MiMo V1（mimocode）上下文用量公共实现。
  *
- * 两个 session 类（MimoRuntimeSession / OpenCodeRuntimeSession）消费同一 V1 协议，
- * 用量口径只在这里实现一处，避免两份公式漂移。事实来源（本机 MiMo 0.1.15 实测）：
+ * MiMo 的 MimoRuntimeSession 消费 V1 协议；OpenCode v2 使用 opencode-v2-usage.ts。
+ * V1 用量口径在这里实现。事实来源（本机 MiMo 0.1.15 实测）：
  *
  * - 用量取自最后一条"已完成"的 assistant 消息的 tokens：MiMo 自身压缩/裁剪就是
  *   `messages.findLast(m => m.info.role === 'assistant' && !!m.info.finish).info.tokens`。
@@ -68,7 +68,7 @@ export function readAssistantUsage(info: unknown): OpencodeAssistantUsage | null
  * 事件驱动的用量缓存 + 窗口。
  *
  * 与 DeepSeekHarnessRuntimeSession 同构：窗口在构造期给定，事件只更新 used。
- * MiMo/OpenCode 的事件不带窗口，故窗口只用构造值（引擎将来上报再覆盖）。
+ * MiMo V1 的事件不带窗口，故窗口只用构造值（引擎将来上报再覆盖）。
  */
 export class OpencodeV1UsageTracker {
   private usage: OpencodeAssistantUsage | null = null

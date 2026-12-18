@@ -1,9 +1,8 @@
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { RuntimeOutput } from '../../../src/runtime/interface'
 import { OpenCodeRuntimeSession } from '../../../src/runtime/opencode/OpenCodeRuntimeSession'
 import { nextBusinessOutput } from '../../helpers/runtime-signals'
 
-/** 可控 V1 事件流：支持 push/next 阻塞，return 能唤醒挂起的 next。 */
 class MockEventStream implements AsyncGenerator<unknown> {
   private readonly queued: unknown[] = []
   private waiter: ((value: IteratorResult<unknown>) => void) | null = null
@@ -46,364 +45,372 @@ class MockEventStream implements AsyncGenerator<unknown> {
 
 function createFixture(options?: { contextWindow?: number }) {
   const stream = new MockEventStream()
-  const promptAsync = vi.fn().mockResolvedValue(undefined)
-  const abort = vi.fn().mockResolvedValue(undefined)
-  const subscribe = vi.fn((subscribeOptions?: { signal?: AbortSignal }) => {
-    subscribeOptions?.signal?.addEventListener('abort', () => void stream.return(), { once: true })
-    return Promise.resolve({ stream })
+  const prompt = vi.fn().mockResolvedValue({ id: 'inbox-1' })
+  const interrupt = vi.fn().mockResolvedValue(undefined)
+  const permissionReply = vi.fn().mockResolvedValue(undefined)
+  const subscribe = vi.fn((opts?: { signal?: AbortSignal }) => {
+    opts?.signal?.addEventListener('abort', () => void stream.return(), { once: true })
+    return stream
   })
-  const client = { session: { promptAsync, abort }, event: { subscribe } }
+  const client = {
+    session: { prompt, interrupt },
+    permission: { reply: permissionReply },
+    event: { subscribe },
+  }
+  const close = vi.fn()
+  let serverExit: ((code: number | null, signal: NodeJS.Signals | null) => void) | undefined
   const session = new OpenCodeRuntimeSession({
-    sessionId: 698589,
+    sessionId: 43792,
     opencodeSessionId: 'ses-current',
     client: client as never,
-    model: { providerID: 'provider-a', modelID: 'model-a' },
     ...(options?.contextWindow !== undefined ? { contextWindow: options.contextWindow } : {}),
-    serverInstance: { close: vi.fn() },
+    serverInstance: {
+      close,
+      onExit(listener) {
+        serverExit = listener
+        return () => {
+          serverExit = undefined
+        }
+      },
+    },
   })
-  return { session, stream, promptAsync }
+  return {
+    close,
+    interrupt,
+    permissionReply,
+    prompt,
+    serverExit: () => serverExit,
+    session,
+    stream,
+    subscribe,
+  }
 }
 
-function assistantUpdated(info: Record<string, unknown>) {
-  return { type: 'message.updated', properties: { sessionID: 'ses-current', info } }
+async function nextNormalized(iterator: AsyncIterator<RuntimeOutput>): Promise<RuntimeOutput> {
+  for (;;) {
+    const next = await nextBusinessOutput(iterator)
+    if (next.done) throw new Error('message stream ended before normalized output')
+    if (next.value.normalized.length > 0) return next.value
+  }
 }
 
-describe('OpenCodeRuntimeSession - context usage', () => {
-  it('is unavailable before any completed assistant message', async () => {
-    const { session } = createFixture({ contextWindow: 128000 })
-    await session.ready()
+async function nextResult(iterator: AsyncIterator<RuntimeOutput>): Promise<RuntimeOutput> {
+  for (;;) {
+    const next = await nextBusinessOutput(iterator)
+    if (next.done) throw new Error('message stream ended before result')
+    if (next.value.normalized.some((message) => message.type === 'result')) return next.value
+  }
+}
 
-    await expect(session.getContextUsage()).resolves.toMatchObject({
-      status: 'unavailable',
-      reason: 'no_data',
+const openSessions: OpenCodeRuntimeSession[] = []
+async function startedFixture(options?: { contextWindow?: number }) {
+  const fixture = createFixture(options)
+  openSessions.push(fixture.session)
+  fixture.stream.push({ type: 'server.connected', data: {} })
+  await fixture.session.ready()
+  return fixture
+}
+
+afterEach(async () => {
+  for (const session of openSessions.splice(0)) await session.close()
+})
+
+describe('OpenCodeRuntimeSession v2 — 事件到消息', () => {
+  it('text/reasoning/tool 事件映射到 normalized，execution.succeeded 收尾', async () => {
+    const { prompt, session, stream } = await startedFixture()
+    await session.prompt({ inputId: 'evt:1', text: 'hi' })
+    expect(prompt).toHaveBeenCalledWith({
+      sessionID: 'ses-current',
+      text: 'hi',
+      delivery: 'steer',
     })
-    await session.close()
+    const iterator = session.messages()[Symbol.asyncIterator]()
+
+    stream.push({
+      type: 'session.step.started',
+      data: { sessionID: 'ses-current', model: { providerID: 'p', id: 'm' } },
+    })
+    stream.push({
+      type: 'session.reasoning.ended',
+      data: { sessionID: 'ses-current', text: 'think' },
+    })
+    stream.push({ type: 'session.text.ended', data: { sessionID: 'ses-current', text: 'answer' } })
+    stream.push({
+      type: 'session.tool.input.started',
+      data: { sessionID: 'ses-current', id: 't1', name: 'shell' },
+    })
+    stream.push({
+      type: 'session.tool.called',
+      data: { sessionID: 'ses-current', id: 't1', input: { command: 'echo hi' }, executed: false },
+    })
+    stream.push({
+      type: 'session.tool.success',
+      data: { sessionID: 'ses-current', id: 't1', content: [{ type: 'text', text: 'hi' }] },
+    })
+    stream.push({
+      type: 'session.step.ended',
+      data: {
+        sessionID: 'ses-current',
+        finish: 'stop',
+        tokens: { input: 10, output: 2, reasoning: 1, cache: { read: 0, write: 0 } },
+      },
+    })
+    stream.push({ type: 'session.execution.succeeded', data: { sessionID: 'ses-current' } })
+
+    const thinking = await nextNormalized(iterator)
+    expect(thinking.normalized[0]).toMatchObject({
+      type: 'assistant',
+      message: { role: 'assistant', content: [{ type: 'thinking', thinking: 'think' }] },
+    })
+    const text = await nextNormalized(iterator)
+    expect(text.normalized[0]).toMatchObject({
+      type: 'assistant',
+      message: { role: 'assistant', content: [{ type: 'text', text: 'answer' }] },
+    })
+    const toolUse = await nextNormalized(iterator)
+    expect(toolUse.normalized[0]).toMatchObject({
+      type: 'assistant',
+      message: {
+        role: 'assistant',
+        content: [{ type: 'tool_use', id: 't1', name: 'shell', input: { command: 'echo hi' } }],
+      },
+    })
+    const toolResult = await nextNormalized(iterator)
+    expect(toolResult.normalized[0]).toMatchObject({
+      type: 'user',
+      message: {
+        role: 'user',
+        content: [{ type: 'tool_result', tool_use_id: 't1', content: 'hi' }],
+      },
+    })
+    const result = await nextResult(iterator)
+    expect(result.normalized[0]).toMatchObject({
+      type: 'result',
+      subtype: 'success',
+      is_error: false,
+    })
   })
 
-  it('reports basic usage from the last finished assistant message', async () => {
-    const { session, stream } = createFixture({ contextWindow: 128000 })
-    await session.ready()
-
-    stream.push(
-      assistantUpdated({
-        role: 'assistant',
-        finish: 'stop',
-        providerID: 'provider-a',
-        modelID: 'model-a',
-        tokens: { input: 100, output: 20, reasoning: 5, cache: { read: 1000, write: 2 } },
-      }),
-    )
-
-    await vi.waitFor(async () => {
-      await expect(session.getContextUsage()).resolves.toMatchObject({
-        status: 'available',
-        level: 'basic',
-        usage: {
-          totalTokens: 1122,
-          maxTokens: 128000,
-          source: 'opencode.v1.assistant.tokens',
-          model: 'model-a',
-        },
-      })
+  it('策略：只处理当前 sessionID 的事件；tool.failed 产 is_error tool_result', async () => {
+    const { session, stream } = await startedFixture({ contextWindow: 1000 })
+    await session.prompt({ inputId: 'evt:1', text: 'hi' })
+    const iterator = session.messages()[Symbol.asyncIterator]()
+    stream.push({ type: 'session.text.ended', data: { sessionID: 'other', text: 'ignore' } })
+    stream.push({
+      type: 'session.tool.input.started',
+      data: { sessionID: 'ses-current', id: 't2', name: 'read' },
     })
-    await session.close()
-  })
-
-  it('is unavailable when the model window is not declared', async () => {
-    const { session, stream } = createFixture()
-    await session.ready()
-
-    stream.push(
-      assistantUpdated({
-        role: 'assistant',
-        finish: 'stop',
-        providerID: 'provider-a',
-        modelID: 'model-a',
-        tokens: { input: 1, output: 2, reasoning: 0, cache: { read: 3, write: 4 } },
-      }),
-    )
-
-    await vi.waitFor(async () => {
-      await expect(session.getContextUsage()).resolves.toMatchObject({
-        status: 'unavailable',
-        reason: 'no_data',
-      })
+    stream.push({
+      type: 'session.tool.failed',
+      data: { sessionID: 'ses-current', id: 't2', error: { message: 'denied' } },
     })
-    await session.close()
+    stream.push({ type: 'session.execution.succeeded', data: { sessionID: 'ses-current' } })
+    const toolResult = await nextNormalized(iterator)
+    expect(toolResult.normalized[0]).toMatchObject({
+      type: 'user',
+      message: {
+        role: 'user',
+        content: [{ type: 'tool_result', tool_use_id: 't2', content: 'denied', is_error: true }],
+      },
+    })
+    const result = await nextResult(iterator)
+    expect(result.normalized[0]).toMatchObject({ type: 'result', subtype: 'success' })
   })
 })
 
-describe('OpenCodeRuntimeSession - 供应商内容审查', () => {
-  const contentFilterError = {
-    name: 'ContentFilterError',
-    data: { message: "The response was withheld by the model provider's content safety filter." },
-  }
-  const continuePromptFragment = '请基于已有上下文从中断处继续完成当前任务'
-
-  async function nextNormalized(iterator: AsyncIterator<RuntimeOutput>): Promise<RuntimeOutput> {
-    for (;;) {
-      const result = await nextBusinessOutput(iterator)
-      if (result.done) throw new Error('message stream ended before normalized output')
-      if (result.value.normalized.length > 0) return result.value
-    }
-  }
-
-  async function nextResultOutput(iterator: AsyncIterator<RuntimeOutput>): Promise<RuntimeOutput> {
-    for (;;) {
-      const result = await nextBusinessOutput(iterator)
-      if (result.done) throw new Error('message stream ended before result')
-      const first = result.value.normalized[0] as { type?: string } | undefined
-      if (first?.type === 'result') return result.value
-    }
-  }
-
-  it('首次拦截：同轮发「继续」提示（info 含提示词原文）、吞陈旧 idle、会话保持可用', async () => {
-    const { promptAsync, session, stream } = createFixture()
-    await session.ready()
-    await session.prompt({ inputId: crypto.randomUUID(), text: 'run' })
+describe('OpenCodeRuntimeSession v2 — 中断、错误与权限', () => {
+  it('steer 在 turn-running 时继续走 prompt 且不产生新 result', async () => {
+    const { prompt, session, stream } = await startedFixture()
+    await session.prompt({ inputId: 'evt:1', text: 'first' })
+    await session.prompt({ inputId: 'evt:2', text: 'steer' })
+    expect(prompt).toHaveBeenCalledTimes(2)
+    expect(prompt).toHaveBeenLastCalledWith({
+      sessionID: 'ses-current',
+      text: 'steer',
+      delivery: 'steer',
+    })
     const iterator = session.messages()[Symbol.asyncIterator]()
-
-    stream.push({
-      type: 'session.error',
-      properties: { sessionID: 'ses-current', error: contentFilterError },
-    })
-
-    const notification = await nextNormalized(iterator)
-    expect(notification.normalized).toEqual([
-      expect.objectContaining({
-        type: 'system',
-        subtype: 'notification',
-        key: 'content_filter_continue',
-      }),
-    ])
-    expect((notification.normalized[0] as { message?: string }).message).toContain(
-      continuePromptFragment,
-    )
-    expect(promptAsync).toHaveBeenCalledTimes(2)
-    const sentText = (
-      promptAsync.mock.calls[1]?.[0] as { body?: { parts?: Array<{ text?: string }> } }
-    )?.body?.parts?.[0]?.text
-    expect(sentText).toContain(continuePromptFragment)
-
-    stream.push({ type: 'session.idle', properties: { sessionID: 'ses-current' } })
-    const staleIdle = await nextBusinessOutput(iterator)
-    expect(staleIdle.value?.normalized).toEqual([])
-
-    stream.push({
-      type: 'message.part.updated',
-      properties: {
-        sessionID: 'ses-current',
-        part: { id: 'part-ok', type: 'text', text: 'continued', time: { start: 1, end: 2 } },
-      },
-    })
-    stream.push({ type: 'session.idle', properties: { sessionID: 'ses-current' } })
-    const result = await nextResultOutput(iterator)
-    expect(result.normalized).toEqual([
-      expect.objectContaining({ type: 'result', is_error: false }),
-    ])
-
-    await session.close()
+    stream.push({ type: 'session.execution.succeeded', data: { sessionID: 'ses-current' } })
+    const result = await nextResult(iterator)
+    expect(result.normalized[0]).toMatchObject({ type: 'result', subtype: 'success' })
   })
 
-  it('继续后又被拦：终态 result(error) 保留原始错误、无第二次 send、不判死', async () => {
-    const { promptAsync, session, stream } = createFixture()
-    await session.ready()
-    await session.prompt({ inputId: crypto.randomUUID(), text: 'run' })
+  it('interrupt 调 session.interrupt，execution.interrupted 映射为 interrupted result', async () => {
+    const { interrupt, session, stream } = await startedFixture()
+    await session.prompt({ inputId: 'evt:1', text: 'hi' })
     const iterator = session.messages()[Symbol.asyncIterator]()
-
+    await session.interrupt()
+    expect(interrupt).toHaveBeenCalledWith({ sessionID: 'ses-current' })
     stream.push({
-      type: 'session.error',
-      properties: { sessionID: 'ses-current', error: contentFilterError },
+      type: 'session.execution.interrupted',
+      data: { sessionID: 'ses-current', reason: 'user' },
     })
-    await nextNormalized(iterator)
-    stream.push({ type: 'session.idle', properties: { sessionID: 'ses-current' } })
-    await nextBusinessOutput(iterator)
-
-    stream.push({
-      type: 'session.error',
-      properties: { sessionID: 'ses-current', error: contentFilterError },
+    const result = await nextResult(iterator)
+    expect(result.normalized[0]).toMatchObject({
+      type: 'result',
+      subtype: 'success',
+      terminal_reason: 'aborted_streaming',
     })
-    const result = await nextResultOutput(iterator)
-    const text = (result.normalized[0] as { result?: string }).result ?? ''
-    expect(text).toContain('自动继续后仍被拦截')
-    expect(text).toContain('原始错误：')
-    expect(text).toContain('withheld by the model provider')
-    expect(result.normalized[0]).toEqual(
-      expect.objectContaining({ type: 'result', is_error: true }),
-    )
-    expect(promptAsync).toHaveBeenCalledTimes(2)
-
-    await session.close()
   })
 
-  it('非内容拦截的 session.error 仍致命（markDead）', async () => {
-    const { session, stream } = createFixture()
-    await session.ready()
-    await session.prompt({ inputId: crypto.randomUUID(), text: 'run' })
+  it('execution.failed 产 error result 但会话保持可用', async () => {
+    const { prompt, session, stream } = await startedFixture()
+    await session.prompt({ inputId: 'evt:1', text: 'hi' })
     const iterator = session.messages()[Symbol.asyncIterator]()
-
     stream.push({
-      type: 'session.error',
-      properties: {
+      type: 'session.execution.failed',
+      data: {
         sessionID: 'ses-current',
-        error: { name: 'OtherError', data: { message: 'boom' } },
+        error: { type: 'provider.transport', message: 'network down' },
       },
     })
-    const result = await nextResultOutput(iterator)
-    expect(result.normalized).toEqual([expect.objectContaining({ type: 'result', is_error: true })])
-    await expect(session.prompt({ inputId: crypto.randomUUID(), text: 'next' })).resolves.toEqual({
+    const result = await nextResult(iterator)
+    expect(result.normalized[0]).toMatchObject({
+      type: 'result',
+      subtype: 'error_during_execution',
+      is_error: true,
+      result: 'network down',
+    })
+    await session.prompt({ inputId: 'evt:2', text: 'retry' })
+    expect(prompt).toHaveBeenCalledTimes(2)
+  })
+
+  it('failed 事件无 error 文本时给出非空兜底，不被空字符串覆盖', async () => {
+    const { session, stream } = await startedFixture()
+    await session.prompt({ inputId: 'evt:1', text: 'hi' })
+    const iterator = session.messages()[Symbol.asyncIterator]()
+    stream.push({
+      type: 'session.step.failed',
+      data: {
+        sessionID: 'ses-current',
+        assistantMessageID: 'msg-empty',
+        finish: 'stop',
+        error: { message: '   ', type: '' },
+      },
+    })
+    stream.push({
+      type: 'session.execution.failed',
+      data: { sessionID: 'ses-current', error: {} },
+    })
+    const result = await nextResult(iterator)
+    expect(result.normalized[0]).toMatchObject({
+      type: 'result',
+      subtype: 'error_during_execution',
+      is_error: true,
+      result: 'OpenCode execution failed',
+    })
+  })
+
+  it('tool.failed 无 error 文本时给出非空兜底', async () => {
+    const { session, stream } = await startedFixture()
+    await session.prompt({ inputId: 'evt:1', text: 'hi' })
+    const iterator = session.messages()[Symbol.asyncIterator]()
+    stream.push({
+      type: 'session.tool.failed',
+      data: { sessionID: 'ses-current', id: 't-empty', error: { message: '', type: '' } },
+    })
+    stream.push({ type: 'session.execution.succeeded', data: { sessionID: 'ses-current' } })
+    const toolResult = await nextNormalized(iterator)
+    expect(toolResult.normalized[0]).toMatchObject({
+      type: 'user',
+      message: {
+        role: 'user',
+        content: [
+          {
+            type: 'tool_result',
+            tool_use_id: 't-empty',
+            content: 'Unknown tool error',
+            is_error: true,
+          },
+        ],
+      },
+    })
+    await nextResult(iterator)
+  })
+  it('permission.asked 自动回复 always 并保留 raw', async () => {
+    const { permissionReply, session, stream } = await startedFixture()
+    await session.prompt({ inputId: 'evt:1', text: 'hi' })
+    const iterator = session.messages()[Symbol.asyncIterator]()
+    stream.push({
+      type: 'permission.asked',
+      data: { id: 'perm-1', sessionID: 'ses-current', action: 'shell', resources: ['rm x'] },
+    })
+    stream.push({ type: 'session.execution.succeeded', data: { sessionID: 'ses-current' } })
+    await nextResult(iterator)
+    expect(permissionReply).toHaveBeenCalledWith({
+      sessionID: 'ses-current',
+      requestID: 'perm-1',
+      decision: 'always',
+    })
+  })
+
+  it('server 意外退出 → error result + 会话 dead', async () => {
+    const { serverExit, session } = await startedFixture()
+    await session.prompt({ inputId: 'evt:1', text: 'hi' })
+    const iterator = session.messages()[Symbol.asyncIterator]()
+    serverExit()?.(1, null)
+    const result = await nextResult(iterator)
+    expect(result.normalized[0]).toMatchObject({ type: 'result', is_error: true })
+    await expect(session.prompt({ inputId: 'evt:2', text: 'x' })).resolves.toMatchObject({
       disposition: 'dropped',
       reason: 'session-dead',
     })
   })
-
-  function filterMessage(id: string) {
-    return {
-      type: 'message.updated',
-      properties: {
-        sessionID: 'ses-current',
-        info: {
-          id,
-          finish: 'content-filter',
-          error: { name: 'ContentFilterError', data: { message: 'withheld' } },
-        },
-      },
-    }
-  }
-
-  it('兜底：message.updated 报拦截但无 session.error，idle 触发首次继续、第二次收口 turn-error', async () => {
-    const { promptAsync, session, stream } = createFixture()
-    await session.ready()
-    await session.prompt({ inputId: crypto.randomUUID(), text: 'run' })
-    const iterator = session.messages()[Symbol.asyncIterator]()
-
-    stream.push(filterMessage('msg-1'))
-    stream.push({ type: 'session.idle', properties: { sessionID: 'ses-current' } })
-    const notification = await nextNormalized(iterator)
-    expect(notification.normalized).toEqual([
-      expect.objectContaining({
-        type: 'system',
-        subtype: 'notification',
-        key: 'content_filter_continue',
-      }),
-    ])
-    expect(promptAsync).toHaveBeenCalledTimes(2)
-
-    stream.push(filterMessage('msg-2'))
-    stream.push({ type: 'session.idle', properties: { sessionID: 'ses-current' } })
-    const result = await nextResultOutput(iterator)
-    expect((result.normalized[0] as { result?: string }).result ?? '').toContain(
-      '自动继续后仍被拦截',
-    )
-    expect(result.normalized[0]).toEqual(
-      expect.objectContaining({ type: 'result', is_error: true }),
-    )
-    expect(promptAsync).toHaveBeenCalledTimes(2)
-
-    await session.close()
-  })
-
-  it('idle→error 顺序：同一次拦截只处理一次，迟到的 error 不判死', async () => {
-    const { promptAsync, session, stream } = createFixture()
-    await session.ready()
-    await session.prompt({ inputId: crypto.randomUUID(), text: 'run' })
-    const iterator = session.messages()[Symbol.asyncIterator]()
-
-    stream.push(filterMessage('msg-1'))
-    stream.push({ type: 'session.idle', properties: { sessionID: 'ses-current' } })
-    const notification = await nextNormalized(iterator)
-    expect(notification.normalized).toEqual([
-      expect.objectContaining({
-        type: 'system',
-        subtype: 'notification',
-        key: 'content_filter_continue',
-      }),
-    ])
-
-    // 迟到的 session.error 属于同一次尝试：忽略，不触发收口、不 markDead
-    stream.push({
-      type: 'session.error',
-      properties: { sessionID: 'ses-current', error: contentFilterError },
-    })
-    stream.push({
-      type: 'message.part.updated',
-      properties: {
-        sessionID: 'ses-current',
-        part: { id: 'part-ok', type: 'text', text: 'continued', time: { start: 1, end: 2 } },
-      },
-    })
-    stream.push({ type: 'session.idle', properties: { sessionID: 'ses-current' } })
-    const result = await nextResultOutput(iterator)
-    expect(result.normalized).toEqual([
-      expect.objectContaining({ type: 'result', is_error: false }),
-    ])
-    expect(promptAsync).toHaveBeenCalledTimes(2)
-
-    await session.close()
-  })
-  it('二次拦截 idle→error：收口只产一条 error result，迟到的 error 不再产终态', async () => {
-    const { promptAsync, session, stream } = createFixture()
-    await session.ready()
-    await session.prompt({ inputId: crypto.randomUUID(), text: 'run' })
-    const iterator = session.messages()[Symbol.asyncIterator]()
-
-    // 第一次：message.updated + idle → 继续
-    stream.push(filterMessage('msg-1'))
-    stream.push({ type: 'session.idle', properties: { sessionID: 'ses-current' } })
-    await nextNormalized(iterator)
-    // 第二次：message.updated + idle → 收口
-    stream.push(filterMessage('msg-2'))
-    stream.push({ type: 'session.idle', properties: { sessionID: 'ses-current' } })
-    const result = await nextResultOutput(iterator)
-    expect(result.normalized[0]).toEqual(
-      expect.objectContaining({ type: 'result', is_error: true }),
-    )
-    expect(promptAsync).toHaveBeenCalledTimes(2)
-
-    // 同一次（第二次）尝试迟到的 session.error：不得再产第二条 error result
-    stream.push({
-      type: 'session.error',
-      properties: { sessionID: 'ses-current', error: contentFilterError },
-    })
-    const after = await nextBusinessOutput(iterator)
-    expect(after.value?.normalized).toEqual([])
-
-    await session.close()
-  })
 })
 
-describe('OpenCodeRuntimeSession - compaction part 去重', () => {
-  it('同一 compaction part 多次 updated 只产一条 context_compaction，raw 全保留', async () => {
-    const { session, stream } = createFixture()
-    await session.ready()
-    const outputs: RuntimeOutput[] = []
-    const done = (async () => {
-      for await (const output of session.messages()) outputs.push(output)
-    })()
-
-    const part = {
-      id: 'part-c1',
-      sessionID: 'ses-current',
-      messageID: 'msg-c1',
-      type: 'compaction',
-      auto: true,
-    }
-    stream.push({ type: 'message.part.updated', properties: { sessionID: 'ses-current', part } })
-    stream.push({ type: 'message.part.updated', properties: { sessionID: 'ses-current', part } })
-
-    await vi.waitFor(() => {
-      const markers = outputs
-        .flatMap((output) => output.normalized)
-        .filter((message) => (message as { subtype?: string }).subtype === 'context_compaction')
-      expect(markers).toHaveLength(1)
+describe('OpenCodeRuntimeSession v2 — 内容审查与用量', () => {
+  it('首次 content-filter 自动继续一次；第二次拦截收尾报错', async () => {
+    const { prompt, session, stream } = await startedFixture()
+    await session.prompt({ inputId: 'evt:1', text: 'hi' })
+    const iterator = session.messages()[Symbol.asyncIterator]()
+    stream.push({
+      type: 'session.step.failed',
+      data: {
+        sessionID: 'ses-current',
+        assistantMessageID: 'msg-a',
+        finish: 'content-filter',
+        error: { type: 'provider.content-filter', message: 'blocked' },
+      },
     })
-    expect(
-      outputs.filter(
-        (output) => (output.raw as { type?: string })?.type === 'message.part.updated',
-      ),
-    ).toHaveLength(2)
+    // 首次拦截：发续跑提示，不结束 turn
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(prompt).toHaveBeenCalledTimes(2)
+    expect(String(prompt.mock.calls[1][0].text)).toContain('继续完成当前任务')
+    // 第二次拦截（新 assistant message）→ 终止 turn 报错
+    stream.push({
+      type: 'session.step.failed',
+      data: {
+        sessionID: 'ses-current',
+        assistantMessageID: 'msg-b',
+        finish: 'content-filter',
+        error: { type: 'provider.content-filter', message: 'blocked twice' },
+      },
+    })
+    const result = await nextResult(iterator)
+    expect(result.normalized[0]).toMatchObject({ type: 'result', is_error: true })
+  })
 
-    await session.close()
-    await done
+  it('step.ended tokens 进入 context usage', async () => {
+    const { session, stream } = await startedFixture({ contextWindow: 1000 })
+    await session.prompt({ inputId: 'evt:1', text: 'hi' })
+    const iterator = session.messages()[Symbol.asyncIterator]()
+    stream.push({
+      type: 'session.step.started',
+      data: { sessionID: 'ses-current', model: { providerID: 'p', id: 'm' } },
+    })
+    stream.push({
+      type: 'session.step.ended',
+      data: {
+        sessionID: 'ses-current',
+        finish: 'stop',
+        tokens: { input: 100, output: 20, reasoning: 5, cache: { read: 10, write: 0 } },
+      },
+    })
+    stream.push({ type: 'session.execution.succeeded', data: { sessionID: 'ses-current' } })
+    await nextResult(iterator)
+    expect(await session.getContextUsage()).toMatchObject({
+      status: 'available',
+      usage: { totalTokens: 135, maxTokens: 1000, model: 'm', source: 'opencode.v2.step.tokens' },
+    })
   })
 })

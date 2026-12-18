@@ -1,5 +1,5 @@
 /**
- * 内容安全拦截（content filter）共享知识 —— MiMo / OpenCode 共用。
+ * 内容安全拦截（content filter）共享知识 —— MiMo V1 与 OpenCode v2 共用。
  *
  * 上游把一次模型请求判为内容安全时返回 HTTP 200 + finish_reason=content-filter；
  * 两个 runtime 的适配器在错误层识别到后，按「每 turn 最多自动继续一次」在同一 turn 内
@@ -8,7 +8,7 @@
  * 本模块只放协议无关的「知识」：
  * - 续跑提示常量（MiMo/OpenCode 共用同一句，通知里也引用它，避免漂移）；
  * - 每 turn 一次的恢复状态（含「同一尝试只处理一次」的去重）；
- * - OpenCode V1 协议的错误识别。
+ * - MiMo V1 协议的错误识别。
  */
 
 /** 续跑提示：中性、不重放用户原话、不重复已完成工作。 */
@@ -106,7 +106,7 @@ export class ContentFilterRecovery {
   }
 }
 
-/** OpenCode V1 协议（MiMo / OpenCode 共用）的内容拦截错误识别。 */
+/** MiMo V1（mimocode）协议的内容拦截错误识别；OpenCode v2 用 opencode-v2-converter 自己的识别。 */
 export function isOpenCodeContentFilterError(raw: unknown): boolean {
   return (
     raw !== null &&

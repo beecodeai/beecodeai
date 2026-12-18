@@ -240,7 +240,7 @@ describe('Goose daemon-owned session path', () => {
   })
 })
 
-describe('OpenCode V1 Worker config', () => {
+describe('OpenCode v2 Worker config', () => {
   it('passes the provider identity without creating a private V2 config artifact', async () => {
     const dataDir = mkdtempSync(join(tmpdir(), 'opencode-worker-data-'))
     dirs.push(dataDir)

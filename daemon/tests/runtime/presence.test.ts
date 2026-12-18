@@ -55,6 +55,38 @@ describe('isRuntimeInstalled — 普通引擎按 PATH 判存在', () => {
   })
 })
 
+describe('isRuntimeInstalled — OpenCode 桌面版内置 CLI', () => {
+  it('Windows 桌面版目录有 opencode-cli.exe + v2 version 文件即已安装', () => {
+    const localAppData = makeTempDir('opencode-win')
+    const root = join(localAppData, 'Programs', 'ai.opencode.desktop')
+    mkdirSync(root, { recursive: true })
+    writeFileSync(join(root, 'opencode-cli.exe'), '')
+    writeFileSync(join(root, 'opencode-cli.version'), '2.6.3\n')
+    expect(
+      isRuntimeInstalled('opencode', {
+        searchPath: '',
+        platform: 'win32',
+        localAppData,
+      }),
+    ).toBe(true)
+  })
+
+  it('桌面版版本文件是 v1 时不算已安装（无 PATH CLI）', () => {
+    const localAppData = makeTempDir('opencode-win-v1')
+    const root = join(localAppData, 'Programs', 'ai.opencode.desktop')
+    mkdirSync(root, { recursive: true })
+    writeFileSync(join(root, 'opencode-cli.exe'), '')
+    writeFileSync(join(root, 'opencode-cli.version'), '1.19.6\n')
+    expect(
+      isRuntimeInstalled('opencode', {
+        searchPath: '',
+        platform: 'win32',
+        localAppData,
+      }),
+    ).toBe(false)
+  })
+})
+
 describe('isRuntimeInstalled — DeepSeek Harness 按平台看真实来源', () => {
   it('Windows 只认官方桌面版：桌面版齐全时可用', () => {
     const localAppData = makeTempDir('localappdata')

@@ -38,6 +38,7 @@ import {
 } from '../runtime/managed-runtime-manifest'
 import { BUILTIN_MODEL_RUNTIME_TYPES, getRuntimeManager } from '../runtime/manager'
 import { resolveMimoRecommendedModelApi } from '../runtime/mimo/official'
+import { getOpenCodeAvailability } from '../runtime/opencode/product'
 import { isRuntimeInstalled } from '../runtime/presence'
 import { compareSemver, isNewerVersion } from '../runtime/version-utils'
 import {
@@ -439,23 +440,37 @@ async function listInstalledRuntimeInfos(): Promise<RuntimeInfoOut[]> {
   const installer = getToolInstaller()
   const env = await getLoginEnvironment(getBeecodeaiDir())
   const { PATH } = mergeProductPath({ ...env }, process.platform)
-  return getRuntimeManager()
-    .listInstalledInfos(PATH ?? '')
-    .flatMap((info) => {
-      // 平台不支持的引擎不作为选项出现在 Agent 页，只留日志给诊断
-      if (!isInstallableRuntimeType(info.type) || !installer.isSupported(info.type)) {
-        warnFilteredRuntime(info.type)
-        return []
+  const searchPath = PATH ?? ''
+  const infos = getRuntimeManager().listInstalledInfos(searchPath)
+  // OpenCode 的 PATH 可能存在但不可用（Linux 桌面 GUI / 旧 v1），status/engines
+  // 视图必须和真实解析一致，不能先标可再让会话启动失败。
+  const checked = await Promise.all(
+    infos.map(async (info) => {
+      if (info.type !== 'opencode' || info.availability !== 'available') return info
+      const availability = await getOpenCodeAvailability(searchPath)
+      if (availability.available) return info
+      return {
+        ...info,
+        availability: 'unavailable' as const,
+        unavailableReason: availability.reason ?? '未安装',
       }
-      return [
-        RuntimeInfoSchema.parse({
-          ...info,
-          supported: installer.isSupported(info.type),
-          installable: true,
-          installing: installer.getState(info.type).installing,
-        }),
-      ]
-    })
+    }),
+  )
+  return checked.flatMap((info) => {
+    // 平台不支持的引擎不作为选项出现在 Agent 页，只留日志给诊断
+    if (!isInstallableRuntimeType(info.type) || !installer.isSupported(info.type)) {
+      warnFilteredRuntime(info.type)
+      return []
+    }
+    return [
+      RuntimeInfoSchema.parse({
+        ...info,
+        supported: installer.isSupported(info.type),
+        installable: true,
+        installing: installer.getState(info.type).installing,
+      }),
+    ]
+  })
 }
 
 async function scanEngineCredential(type: string): Promise<EngineCredential> {

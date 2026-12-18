@@ -1,6 +1,6 @@
 import { mkdirSync, renameSync, writeFileSync } from 'node:fs'
 import { rm } from 'node:fs/promises'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { getBeecodeaiDir } from '../../env-config'
 import { buildSystemPrompt } from '../../services/system-prompt'
 import { taskPiSessionsDir, taskSessionsDir } from '../../services/task-paths'
@@ -282,9 +282,19 @@ function buildOpenCode(
   path: string,
   context: WorkerDefinitionContext,
 ) {
-  return baseConfig('opencode', options, path, context, {
+  const config = baseConfig('opencode', options, path, context, {
     ...(options.modelProviderId ? { modelProviderId: options.modelProviderId } : {}),
   })
+  if (!config.systemPrompt) return config
+  // v2 prompt 没有 system 字段，系统提示词以 instructions 文件注入；
+  // 每个 session 独立文件名，避免并发会话互相覆盖。
+  return {
+    ...config,
+    systemPromptFile: materializeSystemPromptFile(
+      config.systemPrompt,
+      join('opencode', `${options.sessionId}.md`),
+    ),
+  }
 }
 
 /**
@@ -299,10 +309,11 @@ function buildOpenCode(
  *
  * 返回文件绝对路径：不受 session workdir 影响，也不污染客户代码库。
  */
-function materializeSystemPromptFile(content: string): string {
+function materializeSystemPromptFile(content: string, relativePath = 'system-prompt.md'): string {
   const dir = join(getBeecodeaiDir(), 'runtime')
   mkdirSync(dir, { recursive: true })
-  const file = join(dir, 'system-prompt.md')
+  const file = join(dir, relativePath)
+  mkdirSync(dirname(file), { recursive: true })
   const tmp = `${file}.${process.pid}.${Date.now()}.tmp`
   writeFileSync(tmp, content, 'utf8')
   renameSync(tmp, file)
@@ -340,7 +351,7 @@ export const managedRuntimeWorkerDefinitions = {
   }),
   opencode: define('opencode', buildOpenCode, loadOpenCode, {
     providerEnvLabel: 'OpenCode',
-    cleanPrivateFiles: noPrivateFileCleanup,
+    cleanPrivateFiles: (config) => cleanDirectory(config, 'systemPromptFile'),
   }),
   codebuddy: define('codebuddy', buildCodeBuddy, loadCodeBuddy, {
     providerEnvLabel: 'CodeBuddy',
