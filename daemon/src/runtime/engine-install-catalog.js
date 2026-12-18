@@ -19,7 +19,7 @@ const NPM_REGISTRY = 'https://registry.npmmirror.com'
 const GOOSE_REGISTRY = 'https://mirrors.cloud.tencent.com/npm'
 /**
  * npm 12 起默认拦截依赖包的 install 脚本；引擎自己的 postinstall 负责把本机原生二进制
- * 落地（@anthropic-ai/claude-code、opencode-ai 被拦后 CLI 直接报错退出），所以引擎安装
+ * 落地（@anthropic-ai/claude-code、@opencode/cli 被拦后 CLI 直接报错退出），所以引擎安装
  * 显式放行全部脚本，行为与 npm 11 一致。
  *
  * 不要顺手删掉这个 flag：删了装出来的引擎 --version 会直接失败。
@@ -116,12 +116,12 @@ export const ENGINE_INSTALL_CATALOG = Object.freeze({
   },
   opencode: {
     kind: 'npm',
-    package: 'opencode-ai',
+    package: '@opencode/cli',
     registry: NPM_REGISTRY,
     version: { default: 'latest', replaceable: true },
     posixArgs: `--registry={registry} ${ALLOW_ALL_SCRIPTS}`,
     windowsArgs: `--registry={registry} ${ALLOW_ALL_SCRIPTS}`,
-    // 旧文案是 curl，但产品安装按钮实际走 npm；这里给人话提示，不抄另一条安装路径。
+    // 产品安装按钮走 npm 装官方 v2 CLI（@opencode/cli），不抄另一条安装路径。
     remediation: 'Install OpenCode from the BeeCodeAI Runtime installer',
   },
   goose: {

@@ -127,6 +127,7 @@ const requiredInputs = [
   'node_modules/codex-app-server-client/',
   'node_modules/@agentclientprotocol/sdk/',
   'node_modules/@opencode-ai/sdk/',
+  'node_modules/@opencode/client/',
   'node_modules/@tencent-ai/agent-sdk/',
   'node_modules/@qwen-code/sdk/',
 ]

@@ -25,9 +25,9 @@ cargo metadata --format-version 1 --manifest-path daemon/desktop/protocol/Cargo.
 
 同名同版本的组件只列一次。
 
-## npm 依赖（698 个）
+## npm 依赖（703 个）
 
-### MIT（581）
+### MIT（586）
 
 - `@antfu/install-pkg@1.1.0`
 - `@anthropic-ai/sdk@0.112.5`
@@ -69,6 +69,9 @@ cargo metadata --format-version 1 --manifest-path daemon/desktop/protocol/Cargo.
 - `@napi-rs/canvas-linux-x64-musl@0.1.100`
 - `@napi-rs/canvas@0.1.100`
 - `@opencode-ai/sdk@1.18.21`
+- `@opencode/client@2.6.3`
+- `@opencode/protocol@2.6.3`
+- `@opencode/schema@2.6.3`
 - `@radix-ui/number@1.1.3`
 - `@radix-ui/primitive@1.1.4`
 - `@radix-ui/primitive@1.2.0`
@@ -124,6 +127,7 @@ cargo metadata --format-version 1 --manifest-path daemon/desktop/protocol/Cargo.
 - `@shikijs/types@4.2.0`
 - `@shikijs/vscode-textmate@10.0.2`
 - `@stablelib/base64@1.0.1`
+- `@standard-schema/spec@1.1.0`
 - `@tencent-ai/agent-sdk@0.3.305`
 - `@tiptap/core@3.33.0`
 - `@tiptap/extension-blockquote@3.33.0`
@@ -283,6 +287,7 @@ cargo metadata --format-version 1 --manifest-path daemon/desktop/protocol/Cargo.
 - `document-schema.js@7.16.2`
 - `dunder-proto@1.0.1`
 - `ee-first@1.1.1`
+- `effect@4.1.0`
 - `emoji-regex@8.0.0`
 - `encodeurl@2.0.0`
 - `env-paths@2.2.1`

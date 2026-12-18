@@ -7,24 +7,14 @@ executables.
 Run a script from `daemon/`, for example:
 
 ```bash
-node tests/manual/test-opencode-sdk.mjs
+node tests/manual/test-mimo-runtime-direct.mjs
 ```
-
-## OpenCode
-
-Requires the `opencode` CLI in `PATH`.
-
-- `test-opencode-sdk.mjs`: basic session, prompt, event, and message APIs.
-- `test-opencode-tools.mjs`: tool-part lifecycle.
-- `test-sse-timing.mjs`, `test-sse-reuse2.mjs`, `test-per-turn-sse.mjs`: SSE timing and reuse.
-- `test-text-accumulation.mjs`, `test-text-accumulation2.mjs`: text event accumulation.
-- `test-abort2.mjs`: abort and subsequent prompting.
 
 ## Other runtimes and protocol diagnostics
 
 - `test-codebuddy-daemon-api.mjs`, `test-codebuddy-sdk.mjs`: CodeBuddy API and SDK behavior.
 - `test-mimo-runtime-direct.mjs`: direct Mimo runtime behavior.
-- `verify-message-conversion.ts`: message conversion inspection.
+- `verify-message-conversion.ts`: Codex message conversion inspection (OpenCode v2 does not use this script).
 
 These are diagnostics, not release gates. Add stable regressions to the automated test suite instead of
 expanding this directory.

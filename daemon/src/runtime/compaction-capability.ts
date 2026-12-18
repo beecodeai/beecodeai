@@ -238,8 +238,8 @@ export function resolveCodeBuddyAutoCompactWindow(windowTokens: number, percent:
   )
 }
 
-/** OpenCode/MiMo 的 compact buffer：新版 percentage；当前版本 reserved tokens。 */
-export function resolveOpenCodeCompactionBuffer(
+/** MiMo V1 的 compact buffer：新版 percentage；当前版本 reserved tokens。 */
+export function resolveMimoCompactionBuffer(
   windowTokens: number,
   percent: number,
 ): { bufferPercent: number; reservedTokens: number } {

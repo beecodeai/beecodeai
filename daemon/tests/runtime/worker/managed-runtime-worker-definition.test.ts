@@ -59,6 +59,22 @@ describe('ManagedRuntimeWorkerDefinition registry', () => {
     expect(config).not.toHaveProperty('opencodeConfigDir')
   })
 
+  it('materializes per-session OpenCode system prompt file and cleans it', async () => {
+    const dataDir = `/tmp/beecodeai-opencode-definition-${process.pid}-${Date.now()}`
+    vi.stubEnv('BEECODEAI_DIR', dataDir)
+    const definition = managedRuntimeWorkerDefinitions.opencode
+    const config = await definition.buildStartConfig(
+      { ...buildOptions, runtimeType: 'opencode', context: {} as never },
+      '/stores/session.sqlite',
+      definitionContext,
+    )
+    expect(config.systemPromptFile).toBe(`${dataDir}/runtime/opencode/586789.md`)
+    expect(existsSync(config.systemPromptFile!)).toBe(true)
+    expect(await readFile(config.systemPromptFile!, 'utf8')).toBe(buildSystemPrompt())
+    await definition.cleanPrivateFiles?.(config)
+    expect(existsSync(config.systemPromptFile!)).toBe(false)
+  })
+
   it('materializes the MiMo system prompt file on the daemon side and gates on context', async () => {
     const dataDir = `/tmp/beecodeai-mimo-definition-${process.pid}-${Date.now()}`
     vi.stubEnv('BEECODEAI_DIR', dataDir)

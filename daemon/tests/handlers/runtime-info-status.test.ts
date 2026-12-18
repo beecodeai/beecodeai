@@ -9,6 +9,11 @@ const mocks = vi.hoisted(() => ({
   loginEnvironment: vi.fn(),
   latestVersion: vi.fn(),
   runtimeTarget: vi.fn(),
+  openCodeAvailability: vi.fn(),
+}))
+
+vi.mock('../../src/runtime/opencode/product', () => ({
+  getOpenCodeAvailability: (...args: unknown[]) => mocks.openCodeAvailability(...args),
 }))
 
 vi.mock('../../src/runtime/manager', async (importOriginal) => {
@@ -112,6 +117,25 @@ describe('handleRuntimeInfo — status 视图', () => {
     expect(result.items[0]).toMatchObject({
       availability: 'unavailable',
       unavailableReason: '未安装',
+    })
+  })
+
+  it('opencode 存在但只有 v1 时，status 视图改写为需要升级', async () => {
+    mocks.listInstalledInfos.mockReturnValue([
+      { ...baseItem, type: 'opencode', availability: 'available' },
+    ])
+    mocks.openCodeAvailability.mockResolvedValue({
+      available: false,
+      reason:
+        'OpenCode 需要 2.0.0 或更高版本（当前 1.19.6），请升级或点击「安装」重新安装 OpenCode。',
+    })
+    const result = (await handleRuntimeInfo({} as never, { view: 'status' })) as {
+      items: Array<Record<string, unknown>>
+    }
+    expect(result.items[0]).toMatchObject({
+      type: 'opencode',
+      availability: 'unavailable',
+      unavailableReason: expect.stringContaining('需要 2.0.0 或更高版本'),
     })
   })
 

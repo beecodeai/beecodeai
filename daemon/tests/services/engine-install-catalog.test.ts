@@ -24,7 +24,7 @@ const POSIX_COMMANDS = {
   codebuddy:
     'npm install --global --prefix "$HOME/.local" --registry=https://registry.npmmirror.com --dangerously-allow-all-scripts --force @tencent-ai/codebuddy-code@latest',
   opencode:
-    'npm install --global --prefix "$HOME/.local" --registry=https://registry.npmmirror.com --dangerously-allow-all-scripts --force opencode-ai@latest',
+    'npm install --global --prefix "$HOME/.local" --registry=https://registry.npmmirror.com --dangerously-allow-all-scripts --force @opencode/cli@latest',
   goose:
     'npm install --global --prefix "$HOME/.local" --registry=https://mirrors.cloud.tencent.com/npm --dangerously-allow-all-scripts --force @aaif/goose-acp@latest',
   kimicode: 'curl -fsSL https://code.kimi.com/kimi-code/install.sh | bash',
@@ -48,7 +48,7 @@ const WINDOWS_COMMANDS = {
   codebuddy:
     'npm install -g --prefix "$env:USERPROFILE\\.local" --registry=https://registry.npmmirror.com --dangerously-allow-all-scripts --force @tencent-ai/codebuddy-code@latest',
   opencode:
-    'npm install -g --prefix "$env:USERPROFILE\\.local" --registry=https://registry.npmmirror.com --dangerously-allow-all-scripts --force opencode-ai@latest',
+    'npm install -g --prefix "$env:USERPROFILE\\.local" --registry=https://registry.npmmirror.com --dangerously-allow-all-scripts --force @opencode/cli@latest',
   goose:
     'npm install -g --prefix "$env:USERPROFILE\\.local" --registry=https://mirrors.cloud.tencent.com/npm --dangerously-allow-all-scripts --force @aaif/goose-acp@latest',
   kimicode:

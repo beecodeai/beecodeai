@@ -135,7 +135,7 @@ function isMimoSessionNotFound(error: unknown): boolean {
 /**
  * MiMo server 的运行时权限开关：无人值守时自动允许 permission ask。
  *
- * mimo 不读 opencode 的 `permission` config 键（`opencode-server.ts` 只给 opencode 写该键），
+ * OpenCode v2 的权限走自己的 `permissions` 配置；MiMo V1 不读该键，
  * 无条件 ask 会让请求在无人值守下永久挂起。mimo server 提供两个独立开关：
  * - `skip-all` 自动允许普通 ask（如 `external_directory`）；
  * - `bash_delete` 是 forced-ask，`skip-all` 明确不覆盖；再开 `auto-approve-delete` 放行删除，

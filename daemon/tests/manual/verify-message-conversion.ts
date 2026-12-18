@@ -13,8 +13,8 @@
  *   # 验证特定 task 的所有非 Claude session
  *   npx tsx tests/manual/verify-message-conversion.ts --task-id <id>
  *
- *   # 只验证特定 runtime 类型
- *   npx tsx tests/manual/verify-message-conversion.ts --runtime opencode
+ *   # 只验证特定 runtime 类型（目前仅支持 codex）
+ *   npx tsx tests/manual/verify-message-conversion.ts --runtime codex
  *
  *   # 指定数据库路径（默认生产库）
  *   npx tsx tests/manual/verify-message-conversion.ts --db-path ~/custom.db
@@ -27,7 +27,6 @@
  *
  * 数据获取:
  *   Codex:  读取 ~/.codex/sessions/ 下的 rollout JSONL 文件
- *   OpenCode: 通过 session.messages() REST API 获取
  *   Claude: SDK getSessionMessages()（作为参考基准，无需转换验证）
  *
  * 转换管线 (Codex):
@@ -38,14 +37,7 @@
  *     → RuntimeMessage (text/thinking/tool_use/tool_result/...)
  *     → [toSDKMessage()] 我们的代码
  *     → SDKMessage
- *
- * 转换管线 (OpenCode):
- *   Part (session.messages() API)
- *     → [convertPart()] 我们的代码
- *     → RuntimeMessage
- *     → [toSDKMessage()] 我们的代码
- *     → SDKMessage
- */
+ * */
 
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -224,9 +216,6 @@ function getCodexSessionsDir(): string {
   const home = process.env.HOME || '/home/ubuntu'
   return join(home, '.codex', 'sessions')
 }
-
-/** OpenCode server 默认地址 */
-const OPENCODE_SERVER_URL = 'http://127.0.0.1:4096'
 
 // ============================================================================
 // 数据库查询
@@ -702,37 +691,10 @@ function openaiToThreadItems(items: OpenAIResponseItem[]): {
 }
 
 // ============================================================================
-// OpenCode: Part → RuntimeMessage → SDKMessage
-// ============================================================================
-
-interface OpenCodeMessage {
-  info: { role: string }
-  parts: unknown[]
-}
-
-async function fetchOpenCodeMessages(
-  sessionId: string,
-  workdir: string,
-): Promise<{ messages: OpenCodeMessage[]; error?: string }> {
-  try {
-    const { createOpencodeClient } = await import('@opencode-ai/sdk')
-    const client = createOpencodeClient({
-      baseUrl: OPENCODE_SERVER_URL,
-      directory: workdir,
-    })
-    const res = await client.session.messages({ path: { id: sessionId } })
-    return { messages: res.data as OpenCodeMessage[] }
-  } catch (e) {
-    return { messages: [], error: e instanceof Error ? e.message : String(e) }
-  }
-}
-
-// ============================================================================
 // 转换函数（动态导入 src/runtime 模块）
 // ============================================================================
 
 let _convertThreadItem: ((item: ThreadItem) => RuntimeMessage[]) | null = null
-let _convertPart: ((part: unknown) => RuntimeMessage[]) | null = null
 let _toSDKMessage: ((msg: RuntimeMessage) => SDKMessage) | null = null
 
 async function loadConverters(): Promise<void> {
@@ -740,11 +702,9 @@ async function loadConverters(): Promise<void> {
 
   // 动态导入 TypeScript 源文件
   const codexMapper = await import('../../src/runtime/codex/message-mapper')
-  const opencodeConverter = await import('../../src/runtime/shared/opencode-v1-converter')
   const runtimeTypes = await import('../../src/runtime/types')
 
   _convertThreadItem = codexMapper.convertThreadItem
-  _convertPart = opencodeConverter.convertPart
   _toSDKMessage = runtimeTypes.toSDKMessage
 }
 
@@ -912,155 +872,6 @@ async function verifyCodexSession(session: SessionRow): Promise<VerificationRepo
   }
 }
 
-async function verifyOpenCodeSession(session: SessionRow): Promise<VerificationReport | null> {
-  if (!session.runtimeSessionId) {
-    console.error(`  OpenCode session ${session.id} 没有 runtimeSessionId`)
-    return null
-  }
-
-  console.log(`  获取 OpenCode 消息: ${session.runtimeSessionId}`)
-  const { messages, error } = await fetchOpenCodeMessages(session.runtimeSessionId, session.workdir)
-
-  if (error) {
-    console.error(`  获取消息失败: ${error}`)
-    return null
-  }
-
-  console.log(`  消息数: ${messages.length}`)
-
-  await loadConverters()
-
-  const pipeline: VerificationEntry[] = []
-  const runtimeMsgTypes: Record<string, number> = {}
-  const rawItemTypes: Record<string, number> = {}
-  let partIdx = 0
-
-  for (let mi = 0; mi < messages.length; mi++) {
-    const msg = messages[mi]
-
-    // 用户消息: 与 history.ts 对齐——直接构造 SDKMessage，不经 RuntimeMessage
-    // 注：验证脚本为展示转换全貌，额外记录了 RuntimeMessage 中间态
-    if (msg.info.role === 'user') {
-      for (const part of msg.parts) {
-        const p = part as Record<string, unknown>
-        rawItemTypes[p.type as string] = (rawItemTypes[p.type as string] || 0) + 1
-
-        if (p.type === 'text') {
-          // 模拟 history.ts: 直接构造 user SDKMessage
-          const sdk: SDKMessage = {
-            type: 'user',
-            message: {
-              role: 'user',
-              content: [{ type: 'text', text: p.text as string }],
-            },
-            parent_tool_use_id: null,
-          } as unknown as SDKMessage
-
-          pipeline.push({
-            index: partIdx++,
-            source: `msg[${mi}].parts user text`,
-            raw: [part],
-            runtime_messages: [],
-            sdk_messages: [sdk],
-            warnings: [],
-          })
-        } else {
-          // history.ts 跳过非 text 的 user part，记录为提醒
-          pipeline.push({
-            index: partIdx++,
-            source: `msg[${mi}].parts user ${p.type}`,
-            raw: [part],
-            runtime_messages: [],
-            sdk_messages: [],
-            warnings: [`用户消息中的非文本 Part "${p.type}"（history.ts 跳过此类 Part）`],
-          })
-        }
-      }
-      continue
-    }
-
-    // Assistant 消息: 与 history.ts 一致——convertPart → toSDKMessage
-    for (const part of msg.parts) {
-      const p = part as Record<string, unknown>
-      rawItemTypes[p.type as string] = (rawItemTypes[p.type as string] || 0) + 1
-
-      const rms = _convertPart!(part)
-      const sdks = rms.map((rm) => _toSDKMessage!(rm))
-
-      for (const rm of rms) {
-        runtimeMsgTypes[rm.type] = (runtimeMsgTypes[rm.type] || 0) + 1
-      }
-
-      // 空转换检测：区分预期行为与异常
-      const warnings: string[] = []
-      const toolStatus = (p as { state?: { status?: string } }).state?.status
-      if (rms.length === 0) {
-        if (p.type === 'text') {
-          if (p.synthetic || p.ignored) {
-            // synthetic/ignored 文本被 convertTextPart 过滤，预期行为
-          } else if (!(p as { time?: { end?: number } }).time?.end) {
-            warnings.push(`text part 无 time.end（中间态，convertTextPart 过滤）`)
-          } else if (!p.text) {
-            warnings.push(`text part 内容为空`)
-          } else {
-            warnings.push(
-              `text part 被意外过滤（synthetic=${p.synthetic}, ignored=${p.ignored}, time.end=${!!(p as { time?: { end?: number } }).time?.end}, text="${String(p.text).substring(0, 50)}"）`,
-            )
-          }
-        } else if (p.type === 'tool') {
-          if (toolStatus === 'running' || toolStatus === 'pending') {
-            // pending/running 工具被 convertToolPart 过滤，预期行为
-          } else {
-            warnings.push(`tool part status="${toolStatus}" 未生成消息`)
-          }
-        } else if (p.type === 'reasoning') {
-          if (!(p as { time?: { end?: number } }).time?.end) {
-            // 中间态 reasoning 被 convertReasoningPart 过滤，预期行为
-          } else {
-            warnings.push(
-              `reasoning part 有 time.end 但被过滤（text="${String(p.text).substring(0, 50)}"）`,
-            )
-          }
-        } else if (p.type === 'step-start' || p.type === 'step-finish') {
-          // step 边界不投影 normalized（仅 raw 落库），预期行为
-        } else if (p.type !== undefined) {
-          warnings.push(`未知 part 类型 "${p.type}" — convertPart 返回空数组`)
-        }
-      }
-
-      pipeline.push({
-        index: partIdx++,
-        source: `msg[${mi}].${msg.info.role} part[${p.type}]`,
-        raw: [part],
-        runtime_messages: rms,
-        sdk_messages: sdks,
-        warnings,
-      })
-    }
-  }
-
-  return {
-    generatedAt: new Date().toISOString(),
-    sessionId: session.id,
-    runtimeType: 'opencode',
-    taskId: session.taskId,
-    agentId: session.agentId,
-    workdir: session.workdir,
-    runtimeSessionId: session.runtimeSessionId,
-    credential: `OpenCode API ${OPENCODE_SERVER_URL}`,
-    summary: {
-      total_raw_items: partIdx,
-      total_thread_items: 0, // OpenCode 不使用 ThreadItem
-      total_runtime_messages: pipeline.reduce((sum, e) => sum + e.runtime_messages.length, 0),
-      total_sdk_messages: pipeline.reduce((sum, e) => sum + e.sdk_messages.length, 0),
-      raw_item_types: rawItemTypes,
-      runtime_msg_types: runtimeMsgTypes,
-      warnings: error ? [error] : [],
-    },
-    pipeline,
-  }
-}
-
 // ============================================================================
 // 输出
 // ============================================================================
@@ -1096,14 +907,13 @@ Agent Session 消息转换验证脚本
   --list                 列出所有可验证的 session
   --session-id <id>      验证特定 session
   --task-id <id>         验证某个 task 的所有非 Claude session
-  --runtime <type>       只验证特定 runtime (codex|opencode)
+  --runtime <type>       只验证特定 runtime (codex)
   --db-path <path>       数据库路径（默认跟随 BEECODEAI_ENV，未设则 dev→data/）
   --output-dir <dir>     报告输出目录（默认: tmp/）
   --help                 显示此帮助
 
 示例:
   npx tsx tests/manual/verify-message-conversion.ts --list
-  npx tsx tests/manual/verify-message-conversion.ts --runtime opencode
   npx tsx tests/manual/verify-message-conversion.ts --session-id <id>
 `)
     return
@@ -1136,8 +946,6 @@ Agent Session 消息转换验证脚本
         } else {
           dataInfo = 'rollout: 未找到'
         }
-      } else if (s.runtimeType === 'opencode' && s.runtimeSessionId) {
-        dataInfo = `session: ${s.runtimeSessionId}`
       }
       const status = s.endedAt ? 'ended' : 'active'
       console.log(
@@ -1175,8 +983,6 @@ Agent Session 消息转换验证脚本
 
     if (session.runtimeType === 'codex') {
       report = await verifyCodexSession(session)
-    } else if (session.runtimeType === 'opencode') {
-      report = await verifyOpenCodeSession(session)
     } else {
       console.log(`  跳过不支持的 runtime: ${session.runtimeType}`)
       continue

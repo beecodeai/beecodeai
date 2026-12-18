@@ -16,6 +16,7 @@ import {
   MANAGED_RUNTIME_TYPES,
   type ManagedRuntimeType,
 } from './managed-runtime-manifest'
+import { clearOpenCodeAvailabilityCache } from './opencode/product'
 import { isRuntimeInstalled } from './presence'
 
 // ─── Runtime 元数据（单一真相源）───────────────────────────────────────────
@@ -131,6 +132,7 @@ export class RuntimeManager {
   /** 安装完成后调用，让下一次 runtimeInfo 重新探测版本。 */
   invalidateVersions(): void {
     this.versionCache.clear()
+    clearOpenCodeAvailabilityCache()
   }
 
   /** 带 TTL 缓存地并行加载各 runtime 版本；缓存仅存结果，注册态每次实时计算。 */

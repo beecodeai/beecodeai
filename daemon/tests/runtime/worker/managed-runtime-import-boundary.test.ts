@@ -15,6 +15,7 @@ const forbiddenModules = [
   '@botiverse/kimi-code-sdk',
   '@earendil-works/pi-coding-agent',
   '@opencode-ai/sdk',
+  '@opencode/client',
   '@qwen-code/sdk',
   '@tencent-ai/agent-sdk',
   'codex-app-server-client',

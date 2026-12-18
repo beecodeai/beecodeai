@@ -36,6 +36,7 @@ export function runtimeAvailabilityText(info: RuntimeInfo): string {
   }
   const reason = info.unavailableReason ?? ''
   if (reason.includes('未安装')) return '未安装'
+  if (reason.includes('需要 2.0.0 或更高版本')) return '需要升级'
   if (reason.includes('未包含')) return '此版本未包含'
   return '暂不可用'
 }

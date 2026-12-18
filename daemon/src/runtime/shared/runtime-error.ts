@@ -1,5 +1,5 @@
 /**
- * runtime session.error 事件的 error 对象描述工具，mimo / opencode 共用。
+ * MiMo V1（mimocode）runtime session.error 事件的 error 对象描述工具。
  *
  * 实测（43867 排查）：mimocode 的 session.error 可能只带 `{name}` 而没有 message
  * （如 AI_APICallError: Invalid API Key 场景，真实文案只在 worker 日志里），

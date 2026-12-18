@@ -1,16 +1,19 @@
 /**
- * OpenCode 协议族 Server — per-session server factory
+ * MiMo V1 协议族 Server — per-session server factory
+ * （OpenCode v2 的 server 在 `opencode-v2-server.ts`；本文件保留共享 helpers）
  *
- * 每个 OpenCode / MiMo session 启动独立 server，不再使用共享 server pool。
+ * 每个 MiMo V1 session 启动独立 server，不再使用共享 server pool。
  * Server 生命周期绑定 session：创建时启动，close 时 kill。
  *
- * - opencode 路径：SDK 内联改写，Node.js spawn 启动 + pid 返回（资源管控需求）
- * - mimo / 其他路径：使用自定义 spawn（--port 0 原子分配 + stdout 正则解析
- *   + /global/health 健康检查二次确认）
+ * - `createPerSessionServer` / `buildConfig` / `buildCompactionConfig`：只服务 MiMo V1 自定义 spawn
+ *   （--port 0 原子分配 + stdout 正则解析 + /global/health 健康检查二次确认）。
+ * - `buildOpencodeProviderFromEnv` / `buildRuntimeSpawnInvocation` / `buildOpencodeSpawnEnv` /
+ *   `OpencodeProviderConfig` / `OpencodeCompactionOptions`：MiMo V1 与 OpenCode v2 共用；
+ *   `Opencode` 是协议族前缀，但不代表本文件还存在 OpenCode V1 server 分支。
  */
 
 import { type ChildProcess, spawn } from 'node:child_process'
-import { resolveOpenCodeCompactionBuffer } from '../runtime/compaction-capability'
+import { resolveMimoCompactionBuffer } from '../runtime/compaction-capability'
 import { buildExternalProductSpawnInvocation } from '../runtime/external-product'
 import { extractSemver } from '../runtime/version-utils'
 import {
@@ -25,8 +28,8 @@ export const MIMO_OFFICIAL_PROVIDER_KEY = 'xiaomi'
 export interface OpencodeProviderConfig {
   providerId: number
   /**
-   * OpenCode/MiMo provider key。命中官方 MiMo 时用官方 id（继承官方目录能力），
-   * 否则用 providerId 字符串。
+   * provider key：MiMo V1 与 OpenCode v2 共用该构造结果。命中官方 MiMo 时用官方 id
+   * （继承官方目录能力），否则用 providerId 字符串。
    */
   providerKey: string
   apiKey: string
@@ -37,7 +40,7 @@ export interface OpencodeProviderConfig {
   /**
    * 模型输入/输出模态，向 runtime 声明模型能力（如识图）。
    *
-   * 自配 provider 的裸 {id,name} 条目没有任何能力位，mimocode 的视觉子 Agent 调度
+   * 自配 provider 的裸 {id,name} 条目没有任何能力位，MiMo V1 的视觉子 Agent 调度
    * （actor models --vision，按 capabilities.input.image===true 过滤）会跳过它，
    * 转而去挑内置公共目录里未配置、无凭证的模型（实测 401），因此默认声明 text+image。
    *
@@ -71,7 +74,7 @@ export interface OpencodeCompactionOptions {
 
 export interface ServerInstance {
   url: string
-  /** server 进程 PID（用于 attachPid 到 cgroup）；SDK 启动时可能为 undefined */
+  /** server 进程 PID（用于 attachPid 到 cgroup）；spawn 后 PID 不可用时为 undefined */
   pid?: number
   close(): void
   /** 订阅 server 子进程退出；返回取消订阅函数。 */
@@ -117,7 +120,6 @@ interface CommandConfig {
 }
 
 const COMMAND_CONFIGS: Record<string, CommandConfig> = {
-  opencode: { configEnvVar: 'OPENCODE_CONFIG_CONTENT' },
   mimo: {
     configEnvVar: 'MIMOCODE_CONFIG_CONTENT',
     // 关闭 MiMo 自带的 checkpoint writer / prune / rebuild：不再蒸馏会话写
@@ -127,7 +129,7 @@ const COMMAND_CONFIGS: Record<string, CommandConfig> = {
 }
 
 /**
- * opencode / mimo 引擎的启动 invocation。
+ * MiMo V1 与 OpenCode v2 共用的外部产品启动 invocation。
  *
  * 与 daemon 其它外部产品共用同一份构建器：Windows 走 ComSpec 启动 .cmd/.bat shim，Android 走
  * 兼容层的显式入口 `linux-run`（接入器进程自身不带预载库），其余平台直接 exec 目标。
@@ -152,10 +154,10 @@ function getCommandConfig(serveCommand: string): CommandConfig {
 }
 
 /**
- * 构造 mimo/其他自定义 spawn 的 server 子进程 env。
+ * 构造 MiMo V1 自定义 spawn 的 server 子进程 env。
  *
  * 继承 baseEnv（Worker 已 finalize 的 sessionEnv），再注入 config。
- * OpenCode/MiMo 的 server 子进程因此与同一 session 的其它 Runtime 子进程共享
+ * MiMo V1 的 server 子进程因此与同一 session 的其它 Runtime 子进程共享
  * cwd、用户登录环境、beecodeai CLI 与 command-guard wrapper。
  *
  * @param baseEnv - 基础环境（通常 process.env）
@@ -183,7 +185,7 @@ export function buildOpencodeSpawnEnv(
  * 每个 session 调用一次，返回独立 server 实例。调用方负责在 session 关闭时
  * 调用 server.close() 清理子进程。
  *
- * @param serveCommand — CLI 命令名（'opencode' | 'mimo'）
+ * @param serveCommand — CLI 命令名（当前只支持 'mimo'；'opencode' 由 opencode-v2-server.ts 处理）
  * @param providers — 当前 session 的 provider 配置（通常只有 1 个）
  * @returns { url, close } — server URL 和清理函数
  */
@@ -195,7 +197,7 @@ export interface CreatePerSessionServerOptions {
   onSpawn?: (pid: number) => Promise<void>
   /** 额外注入到 server 进程的 Runtime 专用环境变量。 */
   contextEnv?: Record<string, string>
-  /** V1 server 的访问根目录；MiMo 会拒绝根目录之外的 session directory。 */
+  /** MiMo V1 server 的访问根目录；MiMo 会拒绝根目录之外的 session directory。 */
   cwd?: string
   /** 子进程基础环境；内置模式传入已清理 provider 残留的 session 环境。 */
   baseEnv?: Record<string, string>
@@ -213,180 +215,10 @@ export async function createPerSessionServer(
   // 0 providers = builtin mode: the server keeps the session config (tools /
   // permissions) but omits the provider block, so the engine reads its own
   // configured providers/auth instead.
-  const config = buildConfig(providers, serveCommand === 'opencode', options)
+  const config = buildConfig(providers, options)
 
-  // opencode → SDK 内联改写（保留 SDK 原版语义 + 增加 pid 返回）
-  if (serveCommand === 'opencode') {
-    console.log(`[opencode-server] Starting "${serveCommand}" per-session via inline spawn...`)
-
-    const envVars: Record<string, string> = {
-      ...(options.baseEnv ?? (process.env as Record<string, string>)),
-      ...options.contextEnv,
-      OPENCODE_CONFIG_CONTENT: JSON.stringify(config),
-    }
-
-    const invocation = buildRuntimeSpawnInvocation(
-      options.executable,
-      ['serve', '--hostname=127.0.0.1', '--port=0'],
-      { env: envVars },
-    )
-    const proc: ChildProcess = spawn(invocation.executable, invocation.args, {
-      cwd: options.cwd,
-      env: envVars,
-      stdio: 'pipe',
-    })
-
-    // 提前 attach：spawn 后立即将 PID 挂入 cgroup（消除逃逸窗口）
-    const spawnPid = proc.pid
-    if (options.onSpawn) {
-      if (spawnPid === undefined) {
-        // PID 缺失 → fail-closed：kill 进程、不进入 ready 等待
-        try {
-          proc.kill('SIGKILL')
-        } catch {
-          /* already dead */
-        }
-        throw new Error(
-          `Server opencode spawn succeeded but PID missing (required by resource scope)`,
-        )
-      }
-      // 不 await — attach 与 ready 并行，ready resolve 时 join 结果
-    }
-    const attachPromise =
-      spawnPid !== undefined && options.onSpawn ? options.onSpawn(spawnPid) : Promise.resolve()
-
-    const onStderr = (chunk: Buffer) => {
-      const text = chunk.toString().trim()
-      if (text) {
-        for (const line of text.split('\n')) {
-          console.error(`[opencode-server:stderr] ${line}`)
-        }
-      }
-    }
-    proc.stderr?.on('data', onStderr)
-
-    proc.on('error', (err: Error) => {
-      console.error(`[opencode-server] opencode process error:`, err.message)
-    })
-
-    return new Promise<ServerInstance>((resolve, reject) => {
-      const startupTimeout = 30_000
-      let stdoutBuffer = ''
-      let settled = false
-
-      const cleanup = () => {
-        if (settled) return
-        settled = true
-        clearTimeout(timeoutTimer)
-        proc.stdout?.removeListener('data', onStdout)
-        proc.stderr?.removeListener('data', onStderr)
-        proc.removeListener('exit', onExit)
-        proc.removeListener('error', onError)
-        stdoutBuffer = ''
-      }
-
-      // attach 失败 → fail-closed：杀进程 + 拒绝
-      // （与 exit / timeout / error 共享 settled 互斥保护）
-      attachPromise.catch((err: Error) => {
-        if (settled) return
-        cleanup()
-        try {
-          proc.kill('SIGKILL')
-        } catch {
-          /* already dead */
-        }
-        reject(new Error(`Failed to attach PID ${spawnPid} to resource scope: ${err.message}`))
-      })
-
-      const onStdout = (chunk: Buffer) => {
-        if (settled) return
-        stdoutBuffer += chunk.toString()
-        const lines = stdoutBuffer.split('\n')
-        for (const line of lines) {
-          if (line.startsWith('opencode server listening')) {
-            const m = line.match(/on\s+(https?:\/\/[^\s]+)/)
-            if (m) {
-              const url = m[1]
-              // ready 命中 → 等待 attach 完成（无论成败），收束两条分支
-              attachPromise.then(
-                () => {
-                  if (settled) return
-                  cleanup()
-                  console.log(`[opencode-server] opencode ready at ${url}`)
-                  resolve({
-                    url,
-                    pid: proc.pid,
-                    close() {
-                      try {
-                        proc.kill('SIGTERM')
-                      } catch {
-                        /* already dead */
-                      }
-                    },
-                    onExit(listener) {
-                      return subscribeToServerExit(proc, listener)
-                    },
-                  })
-                },
-                // attach 已失败 → catch 分支已 reject，这里不重复处理
-                () => {
-                  /* attach failure already handled by catch above */
-                },
-              )
-              return
-            }
-          }
-        }
-      }
-      proc.stdout?.on('data', onStdout)
-
-      const onExit = (code: number | null) => {
-        cleanup()
-        try {
-          proc.kill('SIGKILL')
-        } catch {
-          // already dead
-        }
-        const tail = stdoutBuffer.slice(-500)
-        reject(
-          new Error(
-            `Server opencode exited with code ${code} before becoming ready. ` +
-              `stdout tail: ${tail || '(empty)'}`,
-          ),
-        )
-      }
-      proc.on('exit', onExit)
-
-      const onError = (err: Error) => {
-        cleanup()
-        try {
-          proc.kill('SIGKILL')
-        } catch {
-          // already dead
-        }
-        reject(err)
-      }
-      proc.on('error', onError)
-
-      const timeoutTimer = setTimeout(() => {
-        if (settled) return
-        cleanup()
-        try {
-          proc.kill('SIGKILL')
-        } catch {
-          // already dead
-        }
-        const tail = stdoutBuffer.slice(-500)
-        reject(
-          new Error(
-            `Server opencode startup timed out after ${startupTimeout}ms. ` +
-              `stdout tail: ${tail || '(empty)'}`,
-          ),
-        )
-      }, startupTimeout)
-    })
-  }
-
+  // OpenCode v2 使用 createOpenCodeV2Server（opencode-v2-server.ts）；
+  // 本函数只承载 MiMo 的 V1 自定义 spawn（COMMAND_CONFIGS 已移除 opencode）。
   // ─── mimo / 其他：自定义 spawn ───────────────────────────────────
   const cfg = getCommandConfig(serveCommand)
 
@@ -594,7 +426,7 @@ export async function createPerSessionServer(
 /**
  * 从单个 provider 的 env 构建 OpencodeProviderConfig。
  *
- * per-session server 专用：只构造当前 agent 的 provider，不依赖全局 provider 表。
+ * MiMo V1 与 OpenCode v2 共用：只构造当前 agent 的 provider，不依赖全局 provider 表。
  *
  * Fallback 链（使用共享 resolveProviderModelInfo）：
  *   1. ANTHROPIC_AUTH_TOKEN 存在 → anthropic format, modelID 从 ANTHROPIC_MODEL 取
@@ -615,7 +447,7 @@ export function buildOpencodeProviderFromEnv(
   ).trim()
   if (!baseURL) {
     throw new Error(
-      `OpenCode provider ${providerId}: ${isAnthropic ? 'ANTHROPIC_BASE_URL' : 'OPENAI_BASE_URL'} is required`,
+      `Provider ${providerId}: ${isAnthropic ? 'ANTHROPIC_BASE_URL' : 'OPENAI_BASE_URL'} is required`,
     )
   }
   const apiKey = (
@@ -671,9 +503,11 @@ function killCustomServerProcessGroup(proc: ChildProcess, signal: NodeJS.Signals
   process.kill(-proc.pid, signal)
 }
 
+/**
+ * MiMo V1 专用的 server config 构造；OpenCode v2 的 config 形状在 opencode-v2-server.ts。
+ */
 function buildConfig(
   providers: OpencodeProviderConfig[],
-  unattendedPermissions: boolean,
   options: { instructions?: string[]; compaction?: OpencodeCompactionOptions } = {},
 ): Record<string, unknown> {
   const provider: Record<string, unknown> = {}
@@ -708,19 +542,17 @@ function buildConfig(
     ...(options.instructions ? { instructions: options.instructions } : {}),
     ...(options.compaction ? { compaction: buildCompactionConfig(options.compaction) } : {}),
     tools: { question: false },
-    ...(unattendedPermissions ? { permission: { '*': 'allow', question: 'deny' } } : {}),
   }
 }
 
 /**
- * 上下文压缩的引擎字段。
+ * MiMo V1 上下文压缩的引擎字段。
  *
- * opencode 1.20 起 `compaction.buffer` 是百分比字符串；1.19（及 MiMo 0.x）只有
- * `compaction.reserved`（tokens）。两者语义相同（窗口里预留多少给压缩过程），
- * 所以按版本二选一，绝不同时写。
+ * MiMo 0.x 只有 `compaction.reserved`（tokens）；外部产品版本 >=1.20 时使用
+ * `compaction.buffer` 百分比。两者语义相同（窗口里预留多少给压缩过程），按版本二选一。
  */
 function buildCompactionConfig(compaction: OpencodeCompactionOptions): Record<string, unknown> {
-  const { bufferPercent, reservedTokens } = resolveOpenCodeCompactionBuffer(
+  const { bufferPercent, reservedTokens } = resolveMimoCompactionBuffer(
     compaction.contextWindow,
     compaction.percent,
   )
@@ -730,10 +562,10 @@ function buildCompactionConfig(compaction: OpencodeCompactionOptions): Record<st
 }
 
 /**
- * 产品版本是否使用 buffer 百分比（>= 1.20）。
+ * MiMo 产品版本是否使用 buffer 百分比（>= 1.20）。
  *
  * 只比较 major/minor：1.20.0-rc.1 已带新字段，按 semver 全量比较会被判成旧的。
- * 版本无法解析时按当前 1.19 行为处理（reserved），保留压缩能力。
+ * 版本无法解析时按 MiMo 0.x 行为处理（reserved），保留压缩能力。
  */
 function usesCompactionBuffer(productVersion: string): boolean {
   const match = extractSemver(productVersion)?.match(/^(\d+)\.(\d+)/)
