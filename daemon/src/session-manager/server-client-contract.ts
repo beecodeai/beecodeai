@@ -45,7 +45,9 @@ const agentSchema = z.object({
   runtimeType: z.enum(MANAGED_RUNTIME_TYPES),
   builtinModel: z.string().max(1_000),
   modelId: z.string().max(1_000).nullable(),
-  modelApi: z.enum(['anthropic.messages', 'openai.chat', 'openai.responses']).nullable(),
+  modelApi: z
+    .enum(['anthropic.messages', 'openai.chat', 'openai.responses', 'google.generative-ai'])
+    .nullable(),
   reasoningEffort: z.string().max(100).nullable(),
   // additive：老 Server 不投影该字段，缺省即该 runtime 的默认模式（DSH=PTC，Pi=标准）。
   toolsMode: z.enum(['native', 'ptc', 'codemode']).nullable().optional(),
@@ -200,7 +202,12 @@ export const providerSchema = z.object({
     }
   }),
   modelId: z.string().max(1_000).nullable(),
-  modelApi: z.enum(['anthropic.messages', 'openai.chat', 'openai.responses']),
+  modelApi: z.enum([
+    'anthropic.messages',
+    'openai.chat',
+    'openai.responses',
+    'google.generative-ai',
+  ]),
   reasoningEffort: z.string().max(100).nullable(),
 })
 export const reportAcknowledgementSchema = z.object({

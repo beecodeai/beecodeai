@@ -86,7 +86,7 @@ export interface OpenManagedRuntimeOptions {
     workdir: string
     context: AgentContext
     providerEnv: Record<string, string>
-    modelApi?: 'anthropic.messages' | 'openai.chat' | 'openai.responses'
+    modelApi?: 'anthropic.messages' | 'openai.chat' | 'openai.responses' | 'google.generative-ai'
     modelProviderId?: number
     originalBaseUrl?: string
     reasoningEffort?: string

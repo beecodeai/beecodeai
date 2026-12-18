@@ -31,6 +31,8 @@ const POSIX_COMMANDS = {
   mimocode: 'curl -fsSL https://mimo.xiaomi.com/install | bash',
   qwencode:
     'curl -fsSL https://qwen-code-assets.oss-cn-hangzhou.aliyuncs.com/installation/install-qwen-standalone.sh | bash -s -- --method standalone --version latest',
+  antigravity:
+    'rm -f "$HOME/.local/bin/agy"; curl -fsSL https://antigravity.google/cli/install.sh | bash',
   ccusage:
     'npm install --global --prefix "$HOME/.local" --registry=https://registry.npmmirror.com --dangerously-allow-all-scripts --force ccusage@20.1.2',
 } as const
@@ -55,6 +57,8 @@ const WINDOWS_COMMANDS = {
     "$script=Join-Path $env:TEMP 'mimo-install.ps1'; Invoke-WebRequest https://mimo.xiaomi.com/install.ps1 -OutFile $script; & $script; if ($LASTEXITCODE) { exit $LASTEXITCODE }",
   qwencode:
     "$script=Join-Path $env:TEMP 'qwen-install.ps1'; Invoke-WebRequest https://qwen-code-assets.oss-cn-hangzhou.aliyuncs.com/installation/install-qwen-standalone.ps1 -OutFile $script; & $script; if ($LASTEXITCODE) { exit $LASTEXITCODE }",
+  antigravity:
+    "$script=Join-Path $env:TEMP 'antigravity-cli-install.ps1'; Invoke-WebRequest https://antigravity.google/cli/install.ps1 -OutFile $script; Remove-Item (Join-Path $env:LOCALAPPDATA 'agy\\bin\\agy.exe') -Force -ErrorAction SilentlyContinue; & $script; if ($LASTEXITCODE) { exit $LASTEXITCODE }",
   ccusage:
     'npm install -g --prefix "$env:USERPROFILE\\.local" --registry=https://registry.npmmirror.com --dangerously-allow-all-scripts --force ccusage@20.1.2',
 } as const
@@ -101,7 +105,7 @@ describe('engine install catalog', () => {
   })
 
   it('rejects versions for engines that cannot honor them', () => {
-    for (const toolId of ['kimicode', 'mimocode', 'qwencode'] as const) {
+    for (const toolId of ['kimicode', 'mimocode', 'qwencode', 'antigravity'] as const) {
       expect(() => installCommandFor('linux', toolId, '1.2.3')).toThrow()
     }
     // Windows 的 DSH 走官方桌面安装包，不走 npm 命令；传版本必须明确拒绝。
@@ -140,6 +144,11 @@ describe('engine install catalog', () => {
       extract: 'semver',
     })
     expect(latestSourceFor('mimocode')).toMatchObject({ kind: 'text', extract: 'mimo-base' })
+    expect(latestSourceFor('antigravity')).toEqual({
+      kind: 'manifest',
+      urlTemplate:
+        'https://antigravity-cli-auto-updater-974169037036.us-central1.run.app/manifests/{platform}.json',
+    })
   })
 
   it('pins ccusage to the verified 20.1.2 on every platform', () => {

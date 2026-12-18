@@ -103,7 +103,7 @@ export class ComputerModule {
   }
   async runtimeProbe(params: {
     id: number
-    runtimeType: 'codex' | 'claude' | 'codebuddy'
+    runtimeType: 'codex' | 'claude' | 'codebuddy' | 'antigravity'
   }): Promise<
     | { ok: true; latencyMs: number }
     | {

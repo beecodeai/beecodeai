@@ -34,6 +34,7 @@ export interface ProviderSelfTestParams {
   providerId?: number
   anthropicUrl: string | null
   openaiUrl: string | null
+  geminiUrl?: string | null
   isSupportResponsesApi: boolean
   modelId: string
 }

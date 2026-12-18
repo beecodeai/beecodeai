@@ -182,6 +182,23 @@ export const MANAGED_RUNTIME_MANIFEST = /** @type {const} */ ({
       compiledAdapter: 'runtime/qwencode/worker-adapter.js',
     },
   },
+  antigravity: {
+    deliveryLevel: 'required',
+    midTurnInput: 'steer',
+    included: true,
+    execution: 'externalProduct',
+    command: 'agy',
+    supportsBuiltinModels: true,
+    acceptance: {
+      probe: {
+        kind: 'executable',
+        command: 'agy',
+        remediation: remediationFor('antigravity'),
+      },
+      providerProfile: 'gemini',
+      compiledAdapter: 'runtime/antigravity/worker-adapter.js',
+    },
+  },
 })
 
 /** @typedef {keyof typeof MANAGED_RUNTIME_MANIFEST} ManagedRuntimeType */

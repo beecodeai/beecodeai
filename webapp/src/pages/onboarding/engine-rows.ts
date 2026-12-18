@@ -80,7 +80,9 @@ export function subtitle(row: EngineRow): string {
     return row.credential.modelId || '默认模型'
   }
   if (row.login?.state === 'logged-in') return '默认模型'
-  if (row.installed && row.type === 'codebuddy') return '选它后登录或填 Key'
+  if (row.installed && (row.type === 'codebuddy' || row.type === 'antigravity')) {
+    return '选它后登录或填 Key'
+  }
   return row.installed ? '选它后填 Key' : '选它后自动安装'
 }
 

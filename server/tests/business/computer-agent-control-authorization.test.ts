@@ -199,7 +199,7 @@ describe('Computer/Agent 控制类鉴权（owner + 超管）', () => {
   })
 
   it('MANAGED_RUNTIME_TYPES 覆盖全部受管 Runtime', () => {
-    expect(AGENT_RUNTIME_TYPES.length).toBe(10)
+    expect(AGENT_RUNTIME_TYPES.length).toBe(11)
   })
 
   it('runtimeInfo schema：入站容忍老 daemon 的 name，出站不再提供 name', () => {

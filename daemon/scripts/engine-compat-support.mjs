@@ -9,7 +9,7 @@
 //   bun daemon/scripts/engine-compat-support.mjs versions <id> [<id>...]
 //   bun daemon/scripts/engine-compat-support.mjs install <platform> <id> <version>
 import { ENGINE_INSTALL_CATALOG, installCommandFor } from '../src/runtime/engine-install-catalog.js'
-import { resolveLatestEngineVersion } from '../src/runtime/engine-latest-version.ts'
+import { detectMusl, resolveLatestEngineVersion } from '../src/runtime/engine-latest-version.ts'
 import { MANAGED_RUNTIME_MANIFEST } from '../src/runtime/managed-runtime-manifest.js'
 
 /** 引擎集合与产品实际安装的 Runtime 完全一致：多一个少一个都会漏测或白测。 */
@@ -44,7 +44,13 @@ if (command === 'engines') {
   await Promise.all(
     args.map(async (id) => {
       try {
-        versions[id] = { version: await resolveLatestEngineVersion(id, { fetchJson, fetchText }) }
+        versions[id] = {
+          version: await resolveLatestEngineVersion(
+            id,
+            { fetchJson, fetchText },
+            { platform: process.platform, arch: process.arch, musl: detectMusl() },
+          ),
+        }
       } catch (error) {
         versions[id] = { error: error instanceof Error ? error.message : String(error) }
       }

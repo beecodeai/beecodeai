@@ -84,6 +84,7 @@ export const ENDPOINT_LABELS: Record<
   'anthropic.messages': 'Anthropic Messages',
   'openai.chat': 'OpenAI Chat',
   'openai.responses': 'OpenAI Responses',
+  'google.generative-ai': 'Google Gemini',
   other: '其他（非模型）',
 }
 

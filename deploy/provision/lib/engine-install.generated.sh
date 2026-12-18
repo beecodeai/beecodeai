@@ -13,6 +13,7 @@ declare -A ENGINE_INSTALL_KIND=(
   [kimicode]=script
   [mimocode]=script
   [qwencode]=script
+  [antigravity]=script
   [ccusage]=npm
 )
 declare -A ENGINE_INSTALL_COMMAND=(
@@ -26,6 +27,7 @@ declare -A ENGINE_INSTALL_COMMAND=(
   [kimicode]='curl -fsSL --max-time 60 https://code.kimi.com/kimi-code/install.sh | bash'
   [mimocode]='curl -fsSL --max-time 60 https://mimo.xiaomi.com/install | bash'
   [qwencode]='curl -fsSL --max-time 60 https://qwen-code-assets.oss-cn-hangzhou.aliyuncs.com/installation/install-qwen-standalone.sh | bash -s -- --method standalone --version latest'
+  [antigravity]='rm -f "$HOME/.local/bin/agy"; curl -fsSL --max-time 60 https://antigravity.google/cli/install.sh | bash'
   [ccusage]='npm install --global --prefix "$HOME/.local" --registry=https://registry.npmmirror.com --dangerously-allow-all-scripts --force ccusage@20.1.2'
 )
 declare -A ENGINE_COMMAND=(
@@ -39,5 +41,6 @@ declare -A ENGINE_COMMAND=(
   [kimicode]='kimi'
   [mimocode]='mimo'
   [qwencode]='qwen'
+  [antigravity]='agy'
   [ccusage]='ccusage'
 )

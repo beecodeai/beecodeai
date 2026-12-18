@@ -34,7 +34,7 @@ vi.mock('@capacitor/clipboard', () => ({
   },
 }))
 
-// mock copy-to-clipboard 动态导入
+// mock copy-to-clipboard
 vi.mock('copy-to-clipboard', () => ({
   default: (text: string) => mockCopyToClipboard(text),
 }))
@@ -81,7 +81,10 @@ describe('useClipboard', () => {
       const { result } = renderClipboardHook()
 
       await act(async () => {
-        await result.current.copy('hello web')
+        const pending = result.current.copy('hello web')
+        // 点击手势有效时同步发起复制，不等待模块加载。
+        expect(mockCopyToClipboard).toHaveBeenCalledWith('hello web')
+        await pending
       })
 
       expect(result.current.copied).toBe(true)

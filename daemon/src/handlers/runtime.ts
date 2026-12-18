@@ -10,6 +10,7 @@ import { parseInbound } from '../api-helpers'
 import { getBeecodeaiDir } from '../env-config'
 import type { RpcHandler } from '../rpc'
 import { RpcError } from '../rpc'
+import { probeAntigravityLoginState } from '../runtime/antigravity/login-state'
 import { createCodeBuddySdkLaunch, resolveCodeBuddyIdentity } from '../runtime/codebuddy/context'
 import { readCodeBuddyLoginState } from '../runtime/codebuddy/login-state'
 import {
@@ -37,6 +38,7 @@ import {
 } from '../runtime/managed-runtime-manifest'
 import { BUILTIN_MODEL_RUNTIME_TYPES, getRuntimeManager } from '../runtime/manager'
 import { resolveMimoRecommendedModelApi } from '../runtime/mimo/official'
+import { isRuntimeInstalled } from '../runtime/presence'
 import { compareSemver, isNewerVersion } from '../runtime/version-utils'
 import {
   AgentModelOptionsParamsSchema,
@@ -98,12 +100,14 @@ const MODEL_APIS = {
   kimicode: ['openai.chat', 'anthropic.messages'],
   deepseekharness: ['openai.chat', 'anthropic.messages', 'openai.responses'],
   pi: ['openai.chat', 'anthropic.messages'],
+  antigravity: ['google.generative-ai'],
 } as const
 
 const PROFILE_MODEL_API = {
   anthropic: 'anthropic.messages',
   openai: 'openai.chat',
   openaiResponses: 'openai.responses',
+  gemini: 'google.generative-ai',
 } as const
 
 const EMPTY_CREDENTIAL: EngineCredential = {
@@ -130,6 +134,7 @@ const REASONING_EFFORTS = {
   kimicode: [null, 'low', 'medium', 'high'],
   deepseekharness: [null, 'low', 'high', 'max'],
   pi: [null, 'low', 'medium', 'high', 'xhigh', 'max'],
+  antigravity: [null, 'low', 'medium', 'high', 'xhigh', 'max'],
 } as const
 
 // 数组顺序即 Agent 编辑页「模式」候选顺序与默认选中优先级。
@@ -146,6 +151,7 @@ const TOOLS_MODES = {
   kimicode: [],
   deepseekharness: ['ptc', 'native'],
   pi: ['native', 'codemode'],
+  antigravity: [],
 } as const
 
 /**
@@ -157,8 +163,12 @@ const TOOLS_MODES = {
 function resolveRecommendedModelApiForRuntime(
   runtimeType: string,
   supportedModelApis: readonly string[],
-  provider: { anthropicUrl: string | null; openaiUrl: string | null },
-): 'anthropic.messages' | 'openai.chat' | null {
+  provider: { anthropicUrl: string | null; openaiUrl: string | null; geminiUrl?: string | null },
+): 'anthropic.messages' | 'openai.chat' | 'google.generative-ai' | null {
+  if (runtimeType === 'antigravity')
+    return supportedModelApis.includes('google.generative-ai') && provider.geminiUrl
+      ? 'google.generative-ai'
+      : null
   if (runtimeType === 'mimocode') {
     return (
       resolveMimoRecommendedModelApi(supportedModelApis, provider.openaiUrl) ??
@@ -194,7 +204,9 @@ const buildAgentModelOptions: RpcHandler<
     reasoningEfforts: [...REASONING_EFFORTS[params.runtimeType]],
     reasoningEffortModelApis:
       params.runtimeType === 'opencode' || params.runtimeType === 'mimocode'
-        ? (['openai.chat'] as Array<'anthropic.messages' | 'openai.chat' | 'openai.responses'>)
+        ? (['openai.chat'] as Array<
+            'anthropic.messages' | 'openai.chat' | 'openai.responses' | 'google.generative-ai'
+          >)
         : undefined,
     contextCompaction: compaction.supported
       ? {
@@ -215,6 +227,52 @@ const buildAgentModelOptions: RpcHandler<
   // 不支持的 runtime → 直接返回
   if (!BUILTIN_MODEL_RUNTIME_TYPES.has(params.runtimeType)) {
     return { ...base, builtinModels: NOT_SUPPORTED }
+  }
+
+  // Antigravity 的内置模型来自 CLI 自己的 Google 账号登录；状态用官方 login --status 探活，
+  // 未安装/未登录都如实上报，避免给了点了必然失败的登录提示。
+  if (params.runtimeType === 'antigravity') {
+    const env = await getLoginEnvironment(getBeecodeaiDir())
+    const { PATH } = mergeProductPath({ ...env }, process.platform)
+    const installed = isRuntimeInstalled('antigravity', { searchPath: PATH ?? '' })
+    if (!installed) {
+      return {
+        ...base,
+        builtinModels: {
+          supported: true,
+          loggedIn: false,
+          status: 'not-installed',
+          account: null,
+          items: [],
+          emptyMessage: 'Google Antigravity 未安装',
+        },
+      }
+    }
+    const login = await probeAntigravityLoginState()
+    if (login.state !== 'logged-in') {
+      return {
+        ...base,
+        builtinModels: {
+          supported: true,
+          loggedIn: false,
+          status: 'logged-out',
+          account: null,
+          items: [],
+          emptyMessage: '登录后可使用 Google Antigravity 内置模型',
+        },
+      }
+    }
+    return {
+      ...base,
+      builtinModels: {
+        supported: true,
+        loggedIn: true,
+        status: 'ok',
+        account: login.accountName?.includes('@') ? { email: login.accountName } : null,
+        items: [DEFAULT_BUILTIN_MODEL],
+        emptyMessage: '',
+      },
+    }
   }
 
   // 除 CodeBuddy 外的引擎没有官方模型列表查询；内置模型只能用引擎自身默认模型，
@@ -435,6 +493,9 @@ export const handleRuntimeInfo: RpcHandler<Record<string, unknown>, unknown> = a
         ...(item.type === 'codebuddy' && item.availability === 'available'
           ? { login: await readLogin() }
           : {}),
+        ...(item.type === 'antigravity' && item.availability === 'available'
+          ? { login: await probeAntigravityLoginState() }
+          : {}),
       })),
     )
     return { items: policy.order(RuntimeInfoSchema.array().parse(withCredential)) }
@@ -484,6 +545,9 @@ export const handleRuntimeInfo: RpcHandler<Record<string, unknown>, unknown> = a
         ...(status.errorDetail && showInstallError ? { errorDetail: status.errorDetail } : {}),
         ...(info.type === 'codebuddy' && info.availability === 'available'
           ? { login: await readLogin() }
+          : {}),
+        ...(info.type === 'antigravity' && info.availability === 'available'
+          ? { login: await probeAntigravityLoginState() }
           : {}),
         ...(latestVersion ? { latestVersion } : {}),
         ...(latestVersion && info.version && isNewerVersion(latestVersion, info.version)
@@ -567,6 +631,7 @@ export const handleProviderSelfTest: RpcHandler<Record<string, unknown>, unknown
       apiKey: params.apiKey,
       anthropicUrl: params.anthropicUrl,
       openaiUrl: params.openaiUrl,
+      ...(params.geminiUrl ? { geminiUrl: params.geminiUrl } : {}),
       isSupportResponsesApi: params.isSupportResponsesApi,
       modelId: params.modelId,
     },

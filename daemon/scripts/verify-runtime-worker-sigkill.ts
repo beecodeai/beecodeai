@@ -22,7 +22,8 @@
  * 环境变量：
  *   RUNTIME_WORKER_VERIFY_CGROUP_ROOT — cgroup 根路径（/sys/fs/cgroup/... 下）
  *   RUNTIME_WORKER_VERIFY_RUNTIME — `pi`（默认）、`kimicode`、`opencode`、`mimocode`、`goose`、`qwencode`、`codebuddy`、`claude` 或 `codex`
- *   ANTHROPIC_AUTH_TOKEN/BASE_URL/MODEL 或 OPENAI_API_KEY/BASE_URL/MODEL
+ *   ANTHROPIC_AUTH_TOKEN/BASE_URL/MODEL、OPENAI_API_KEY/BASE_URL/MODEL，或 Antigravity 的
+ *   GEMINI_API_KEY/GOOGLE_GEMINI_BASE_URL/GEMINI_MODEL
  *
  * Host（NoopScope）兼容：
  *   guard.fallbackReason !== 'cgroup-ready' 时，跳过 cgroup 路径断言，
@@ -52,7 +53,12 @@ assert(cgroupRoot, 'RUNTIME_WORKER_VERIFY_CGROUP_ROOT is required')
 assert(cgroupRoot.startsWith('/sys/fs/cgroup/'), 'cgroup root must be below /sys/fs/cgroup')
 const runtimeType = (process.env.RUNTIME_WORKER_VERIFY_RUNTIME ?? 'pi') as ManagedRuntimeType
 assertManagedRuntimeType(runtimeType)
-const modelApi = runtimeType === 'deepseekharness' ? ('openai.chat' as const) : undefined
+const modelApi =
+  runtimeType === 'deepseekharness'
+    ? ('openai.chat' as const)
+    : runtimeType === 'antigravity'
+      ? ('google.generative-ai' as const)
+      : undefined
 
 // 从 .env.acceptance 加载（如果还没加载）
 const envAcceptancePath = join(DAEMON_ROOT, '.env.acceptance')
@@ -154,7 +160,11 @@ const providerEnv = Object.fromEntries(
   Object.entries(process.env).filter(
     ([key, value]) =>
       value !== undefined &&
-      (key.startsWith('OPENAI_') || key.startsWith('ANTHROPIC_') || key.startsWith('DEEPSEEK_')) &&
+      (key.startsWith('OPENAI_') ||
+        key.startsWith('ANTHROPIC_') ||
+        key.startsWith('DEEPSEEK_') ||
+        key.startsWith('GEMINI_') ||
+        key.startsWith('GOOGLE_GEMINI_')) &&
       // Claude 适配器明确拒绝 OpenAI 兼容配置；验收环境同时带两套变量时按 Runtime 取用。
       !(runtimeType === 'claude' && key.startsWith('OPENAI_')),
   ),
@@ -166,8 +176,9 @@ assert(
   runtimeType === 'codebuddy' ||
     runtimeType === 'claude' ||
     providerEnv.OPENAI_API_KEY ||
-    providerEnv.ANTHROPIC_AUTH_TOKEN,
-  'OPENAI_API_KEY or ANTHROPIC_AUTH_TOKEN is required unless the runtime supports builtin login',
+    providerEnv.ANTHROPIC_AUTH_TOKEN ||
+    (runtimeType === 'antigravity' && providerEnv.GEMINI_API_KEY),
+  'OPENAI_API_KEY, ANTHROPIC_AUTH_TOKEN or Antigravity GEMINI_API_KEY is required unless the runtime supports builtin login',
 )
 
 // ─── 共享 setup ──────────────────────────────────────────────────────────

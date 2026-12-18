@@ -27,6 +27,12 @@ const { mockClient, hostState, navigateMock } = vi.hoisted(() => ({
       runtimeCredential: vi.fn(),
       runtimeProbe: vi.fn(),
     },
+    antigravity: {
+      authStart: vi.fn(),
+      authSubmitCode: vi.fn(),
+      authCancel: vi.fn(),
+      authLogout: vi.fn(),
+    },
     agent: {
       modelOptions: vi.fn(),
       create: vi.fn(),
@@ -51,6 +57,7 @@ const { mockClient, hostState, navigateMock } = vi.hoisted(() => ({
   },
 }))
 
+vi.mock('@/utils/open-link', () => ({ openLinkInBrowser: vi.fn() }))
 vi.mock('react-router', async (importOriginal) => ({
   ...(await importOriginal<typeof import('react-router')>()),
   useNavigate: () => navigateMock,
@@ -60,6 +67,8 @@ vi.mock('@/services/local-runtime', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/services/local-runtime')>()),
   hasLocalRuntime: () => hostState.enabled,
 }))
+// 桌面 1280 是验收目标：Modal 走 Radix 对话框，关闭即卸载；vaul 抽屉的退出动画在 jsdom 不结束。
+vi.mock('@/hooks/use-media-query', () => ({ useIsDesktop: () => true }))
 
 type State = 'configured' | 'logged-in' | 'none'
 
@@ -267,6 +276,187 @@ describe('OnboardingPage', () => {
     expect(screen.getByRole('button', { name: '配置 API Key' })).toBeTruthy()
   })
 
+  it('未登录的 Google Antigravity 走登录入口，成功后显示账号并可开始使用', async () => {
+    const notLoggedIn = {
+      ...runtimeItem('antigravity'),
+      login: { state: 'none', accountName: null },
+    }
+    const loggedIn = {
+      ...runtimeItem('antigravity'),
+      login: { state: 'logged-in', accountName: 'tester@example.com' },
+    }
+    mockClient.computer.runtimeInfo
+      .mockResolvedValueOnce({ items: [notLoggedIn] })
+      .mockResolvedValue({ items: [loggedIn] })
+    mockClient.computer.runtimeProbe.mockResolvedValue({ ok: true, latencyMs: 12 })
+    mockClient.modelProvider.list.mockResolvedValue([])
+    mockClient.agent.create.mockResolvedValue({ id: 7 })
+    mockClient.agent.list.mockResolvedValue([{ id: 7, name: '小爪' }])
+    mockClient.task.listPage.mockResolvedValue({ items: [], total: 1 })
+    mockClient.antigravity.authStart.mockImplementation(
+      async ({ attemptId }: { attemptId: string }) => ({
+        attemptId,
+        url: `https://accounts.google.com/o/oauth2/auth?attempt=${attemptId}`,
+        expiresAt: Date.now() + 600_000,
+      }),
+    )
+    mockClient.antigravity.authSubmitCode.mockResolvedValue({ status: 'succeeded' })
+    mockClient.antigravity.authCancel.mockResolvedValue({ cancelled: true })
+    renderPage()
+
+    const row = await screen.findByTestId('onboarding-row-antigravity')
+    expect(row).toHaveTextContent('Google Antigravity')
+    expect(row).toHaveTextContent('已安装')
+    expect(row).toHaveTextContent('选它后登录或填 Key')
+
+    fireEvent.click(row)
+    expect(await screen.findByText('未登录')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: '登录 Google Antigravity' }))
+
+    await waitFor(() =>
+      expect(mockClient.antigravity.authStart).toHaveBeenCalledWith({
+        computerId: 1,
+        attemptId: expect.any(String),
+      }),
+    )
+    const attemptId = mockClient.antigravity.authStart.mock.calls[0][0].attemptId
+    expect(
+      await screen.findByText(`https://accounts.google.com/o/oauth2/auth?attempt=${attemptId}`),
+    ).toBeInTheDocument()
+    fireEvent.change(screen.getByLabelText('授权码'), {
+      target: { value: 'code-1' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: '完成登录' }))
+
+    await waitFor(() =>
+      expect(mockClient.antigravity.authSubmitCode).toHaveBeenCalledWith({
+        computerId: 1,
+        attemptId,
+        code: 'code-1',
+      }),
+    )
+    expect(await screen.findByText(/已登录 · tester@example.com/)).toBeInTheDocument()
+    expect(screen.getByText('Google Gemini')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: '开始使用' }))
+
+    await waitFor(() =>
+      expect(mockClient.computer.runtimeProbe).toHaveBeenCalledWith({
+        id: 1,
+        runtimeType: 'antigravity',
+      }),
+    )
+    await waitFor(
+      () =>
+        expect(mockClient.agent.create).toHaveBeenCalledWith(
+          expect.objectContaining({ runtimeType: 'antigravity', builtinModel: '' }),
+        ),
+      { timeout: 3000 },
+    )
+  })
+
+  it('Google Antigravity 登录弹层取消后回到详情，不留在引擎列表', async () => {
+    const notLoggedIn = {
+      ...runtimeItem('antigravity'),
+      login: { state: 'none', accountName: null },
+    }
+    mockClient.computer.runtimeInfo.mockResolvedValue({ items: [notLoggedIn] })
+    mockClient.antigravity.authStart.mockResolvedValue({
+      attemptId: '11111111-1111-4111-8111-111111111111',
+      url: 'https://accounts.google.com/o/oauth2/auth?x=1',
+      expiresAt: Date.now() + 600_000,
+    })
+    mockClient.antigravity.authCancel.mockResolvedValue({ cancelled: true })
+    renderPage()
+
+    fireEvent.click(await screen.findByTestId('onboarding-row-antigravity'))
+    fireEvent.click(await screen.findByRole('button', { name: '登录 Google Antigravity' }))
+    await waitFor(() => expect(mockClient.antigravity.authStart).toHaveBeenCalled())
+    expect(
+      await screen.findByText('https://accounts.google.com/o/oauth2/auth?x=1'),
+    ).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: '取消' }))
+
+    await waitFor(() =>
+      expect(mockClient.antigravity.authCancel).toHaveBeenCalledWith({
+        computerId: 1,
+        attemptId: expect.any(String),
+      }),
+    )
+    expect(
+      await screen.findByRole('button', { name: '登录 Google Antigravity' }),
+    ).toBeInTheDocument()
+  })
+
+  it('Google Antigravity 详情可改为配置 Gemini API Key，并带 geminiUrl 创建', async () => {
+    mockClient.computer.runtimeInfo.mockResolvedValue({
+      items: [{ ...runtimeItem('antigravity'), login: { state: 'none', accountName: null } }],
+    })
+    mockClient.agent.modelOptions.mockResolvedValue({
+      modelApis: ['google.generative-ai'],
+      defaultModelApi: 'google.generative-ai',
+      providerRecommendations: [],
+      builtinModels: {
+        supported: true,
+        loggedIn: false,
+        status: 'logged-out',
+        account: null,
+        items: [],
+        emptyMessage: '登录后可使用 Google Antigravity 内置模型',
+      },
+      reasoningEfforts: [null, 'low', 'medium', 'high', 'xhigh', 'max'],
+    })
+    mockClient.modelProvider.list.mockResolvedValue([])
+    mockClient.modelProvider.create.mockResolvedValue({ id: 1 })
+    mockClient.modelProvider.selfTest.mockResolvedValue({
+      results: [{ modelApi: 'google.generative-ai', status: 'success' }],
+    })
+    mockClient.agent.create.mockResolvedValue({ id: 7 })
+    mockClient.agent.list.mockResolvedValue([{ id: 7, name: '小爪' }])
+    mockClient.task.listPage.mockResolvedValue({ items: [], total: 1 })
+    renderPage()
+
+    fireEvent.click(await screen.findByTestId('onboarding-row-antigravity'))
+    fireEvent.click(await screen.findByRole('button', { name: '配置 Gemini API Key' }))
+    expect(await screen.findByText('配置 Google Antigravity')).toBeInTheDocument()
+    expect(await screen.findByText('Google Gemini 接口地址')).toBeInTheDocument()
+    fireEvent.change(screen.getByLabelText('API Key'), { target: { value: 'sk-gemini' } })
+    fireEvent.change(screen.getByLabelText('Google Gemini 接口地址'), {
+      target: { value: 'https://gemini.example.test' },
+    })
+    fireEvent.change(screen.getByLabelText('模型 ID'), { target: { value: 'gemini-4-neon' } })
+    fireEvent.click(screen.getByRole('button', { name: '开始使用' }))
+
+    await waitFor(() =>
+      expect(mockClient.modelProvider.selfTest).toHaveBeenCalledWith(
+        expect.objectContaining({
+          geminiUrl: 'https://gemini.example.test',
+          modelId: 'gemini-4-neon',
+        }),
+      ),
+    )
+    await waitFor(() =>
+      expect(mockClient.modelProvider.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          apiKey: 'sk-gemini',
+          geminiUrl: 'https://gemini.example.test',
+          models: [{ id: 'gemini-4-neon' }],
+        }),
+      ),
+    )
+    await waitFor(
+      () =>
+        expect(mockClient.agent.create).toHaveBeenCalledWith(
+          expect.objectContaining({
+            runtimeType: 'antigravity',
+            providerId: 1,
+            modelId: 'gemini-4-neon',
+            modelApi: 'google.generative-ai',
+          }),
+        ),
+      { timeout: 3000 },
+    )
+  })
+
   it('点已安装引擎进配置页，其他协议来自 defaultModelApi', async () => {
     mockClient.computer.runtimeInfo.mockResolvedValue({ items: [runtimeItem('deepseekharness')] })
     renderPage()
@@ -435,6 +625,57 @@ describe('OnboardingPage', () => {
 
     await waitFor(() => expect(mockClient.agent.create).toHaveBeenCalledTimes(1))
     expect(mockClient.agent.create.mock.calls[0][0]).toMatchObject({ modelApi: 'openai.chat' })
+  })
+
+  it('选 Google Gemini 时自检与创建都带 geminiUrl', async () => {
+    hostState.enabled = true
+    mockClient.computer.runtimeInfo.mockResolvedValue({ items: [runtimeItem('pi')] })
+    mockClient.computer.runtimeInstall.mockResolvedValue({})
+    mockClient.agent.modelOptions.mockResolvedValue({
+      modelApis: ['anthropic.messages', 'openai.chat', 'google.generative-ai'],
+      defaultModelApi: 'anthropic.messages',
+      providerRecommendations: [],
+      builtinModels: {
+        supported: false,
+        loggedIn: false,
+        account: null,
+        items: [],
+        emptyMessage: '',
+      },
+      reasoningEfforts: [null],
+    })
+    mockClient.modelProvider.list.mockResolvedValue([])
+    mockClient.modelProvider.create.mockResolvedValue({ id: 1 })
+    mockClient.modelProvider.selfTest.mockResolvedValue({
+      results: [{ modelApi: 'google.generative-ai', status: 'success' }],
+    })
+    mockClient.agent.create.mockResolvedValue({ id: 7 })
+    mockClient.agent.fetchAll.mockResolvedValue([])
+    mockClient.task.listPage.mockResolvedValue({ items: [], total: 1 })
+    renderPage()
+
+    fireEvent.click(await screen.findByRole('button', { name: '其他' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Google Gemini' }))
+    fireEvent.change(screen.getByLabelText('API Key'), { target: { value: 'sk-test' } })
+    fireEvent.change(screen.getByLabelText('Gemini API 地址'), {
+      target: { value: 'https://gemini.example.test' },
+    })
+    fireEvent.change(screen.getByLabelText('模型 ID'), { target: { value: 'gemini-2.5-flash' } })
+    fireEvent.click(screen.getByRole('button', { name: '开始使用' }))
+
+    await waitFor(() => expect(mockClient.agent.create).toHaveBeenCalledTimes(1))
+    expect(mockClient.modelProvider.selfTest).toHaveBeenCalledWith(
+      expect.objectContaining({
+        geminiUrl: 'https://gemini.example.test',
+        modelId: 'gemini-2.5-flash',
+      }),
+    )
+    expect(mockClient.modelProvider.create).toHaveBeenCalledWith(
+      expect.objectContaining({ geminiUrl: 'https://gemini.example.test' }),
+    )
+    expect(mockClient.agent.create.mock.calls[0][0]).toMatchObject({
+      modelApi: 'google.generative-ai',
+    })
   })
 
   it('Other 只填另一个协议地址时不能开始，补当前协议后才可以', async () => {

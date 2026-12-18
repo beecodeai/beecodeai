@@ -15,6 +15,7 @@ export const RUNTIME_NAMES: Record<string, string> = {
   kimicode: 'Kimi Code',
   mimocode: 'MiMo Code',
   qwencode: 'Qwen Code',
+  antigravity: 'Google Antigravity',
 }
 
 /** 获取 runtime 显示名称，未知类型返回原值。 */

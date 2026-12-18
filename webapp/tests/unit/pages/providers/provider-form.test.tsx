@@ -30,6 +30,7 @@ const values: ProviderFormValues = {
   apiKey: 'draft-key',
   anthropicUrl: '',
   openaiUrl: 'https://api.example.test/v1',
+  geminiUrl: '',
   isSupportResponsesApi: true,
   modelsText: 'model-a\nmodel-b',
   order: '',
@@ -69,6 +70,7 @@ describe('Provider form', () => {
     expect(screen.getByLabelText(/名称/)).not.toHaveAttribute('placeholder')
     expect(screen.getByRole('spinbutton', { name: '排序', exact: true })).toBeInTheDocument()
     expect(screen.getByText('OpenAI API 地址')).toBeInTheDocument()
+    expect(screen.getByText('Gemini API 地址')).toBeInTheDocument()
     expect(screen.queryByText('Responses API', { exact: true })).not.toBeInTheDocument()
     expect(screen.getByLabelText(/模型 ID/)).toHaveClass('min-h-40')
 
@@ -78,13 +80,58 @@ describe('Provider form', () => {
     expect(onChange).toHaveBeenCalledWith('order', '-1')
   })
 
-  it('orders protocol fields OpenAI first, then Anthropic, then OpenAI Responses', () => {
+  it('orders protocol fields OpenAI first, then Anthropic, then Gemini, then OpenAI Responses', () => {
     render(<ProviderFormFields values={values} onChange={vi.fn()} />)
 
     const labels = screen
       .getAllByText(/API 地址|支持 OpenAI Responses API/)
       .map((element) => element.textContent)
-    expect(labels).toEqual(['OpenAI API 地址', 'Anthropic API 地址', '支持 OpenAI Responses API'])
+    expect(labels).toEqual([
+      'OpenAI API 地址',
+      'Anthropic API 地址',
+      'Gemini API 地址',
+      '支持 OpenAI Responses API',
+    ])
+  })
+
+  it('self-tests with geminiUrl and shows the Google Gemini result', async () => {
+    setComputers([ONE_ONLINE])
+    const selfTest = vi.fn().mockResolvedValue({
+      results: [
+        {
+          modelApi: 'google.generative-ai',
+          modelId: 'gemini-2.5-flash',
+          status: 'success',
+          latencyMs: 12,
+          reply: 'ok',
+        },
+      ],
+    })
+    vi.mocked(getClient).mockReturnValue({ modelProvider: { selfTest } } as never)
+
+    renderSheet({
+      config: {
+        apiKey: 'draft-key',
+        anthropicUrl: null,
+        openaiUrl: null,
+        geminiUrl: 'https://generativelanguage.googleapis.com',
+        isSupportResponsesApi: false,
+      },
+      modelIds: ['gemini-2.5-flash'],
+    })
+
+    await waitFor(() =>
+      expect(selfTest).toHaveBeenCalledWith({
+        computerId: 1,
+        apiKey: 'draft-key',
+        anthropicUrl: null,
+        openaiUrl: null,
+        geminiUrl: 'https://generativelanguage.googleapis.com',
+        isSupportResponsesApi: false,
+        modelId: 'gemini-2.5-flash',
+      }),
+    )
+    expect(await screen.findByText('Google Gemini')).toBeInTheDocument()
   })
 
   it('self-tests a selected unsaved model on the auto-selected computer and shows the raw response', async () => {
@@ -112,6 +159,7 @@ describe('Provider form', () => {
         apiKey: 'draft-key',
         anthropicUrl: null,
         openaiUrl: 'https://draft.example.test/v1',
+        geminiUrl: null,
         isSupportResponsesApi: true,
       },
       modelIds: ['model-a', 'model-b'],
@@ -126,6 +174,7 @@ describe('Provider form', () => {
         apiKey: 'draft-key',
         anthropicUrl: null,
         openaiUrl: 'https://draft.example.test/v1',
+        geminiUrl: null,
         isSupportResponsesApi: true,
         modelId: 'model-b',
       }),
@@ -203,6 +252,7 @@ describe('Provider form', () => {
         providerId: 31,
         anthropicUrl: null,
         openaiUrl: 'https://draft.example.test/v1',
+        geminiUrl: null,
         isSupportResponsesApi: false,
       },
       modelIds: ['only-model'],
@@ -214,6 +264,7 @@ describe('Provider form', () => {
         providerId: 31,
         anthropicUrl: null,
         openaiUrl: 'https://draft.example.test/v1',
+        geminiUrl: null,
         isSupportResponsesApi: false,
         modelId: 'only-model',
       }),

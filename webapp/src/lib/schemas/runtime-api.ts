@@ -68,6 +68,23 @@ export interface CodeBuddyAuthLogoutResult {
   loggedOut: boolean
 }
 
+export type AntigravityAuthSubmitStatus = 'succeeded' | 'failed' | 'expired' | 'cancelled'
+
+export interface AntigravityAuthStartResult {
+  attemptId: string
+  /** Google 授权页链接。 */
+  url: string
+  expiresAt: number
+}
+
+export interface AntigravityAuthSubmitCodeResult {
+  status: AntigravityAuthSubmitStatus
+  /** 中文人话，界面直接显示。 */
+  error?: string
+  /** CLI 原始错误，进详情与复制。 */
+  errorDetail?: string
+}
+
 export type ContextCompactionCapability =
   | {
       supported: true

@@ -24,6 +24,8 @@ interface ModelSelectFieldProps {
   loading?: boolean
   /** 未登录空态里的登录入口；只在 status=logged-out 时渲染。 */
   builtinEmptyAction?: { label: string; onClick: () => void }
+  /** 空态兜底文案里的引擎名；不传按 CodeBuddy 保持旧文案。 */
+  runtimeLabel?: string
   /** 读取失败 / 列表为空空态里的重试；点它重新拉 agent/modelOptions。 */
   onRetry?: () => void
   /** 登录成功后自动打开选择器（递增触发：0 → 1）。 */
@@ -96,6 +98,7 @@ export function ModelSelectField({
   builtinModels,
   loading,
   builtinEmptyAction,
+  runtimeLabel = 'CodeBuddy',
   onRetry,
   openSignal,
 }: ModelSelectFieldProps) {
@@ -286,7 +289,7 @@ export function ModelSelectField({
                       ? '正在加载…'
                       : builtinModels?.emptyMessage ||
                         (builtinStatus === 'logged-out'
-                          ? '登录后可使用 CodeBuddy 内置模型'
+                          ? `登录后可使用 ${runtimeLabel} 内置模型`
                           : '暂无可用的内置模型')}
                   </p>
                   {/* 登录入口只在「已安装 + 确认未登录」时出现；未安装 / 读取失败 / 列表为空都不放登录按钮。 */}

@@ -38,13 +38,14 @@ const ProviderFieldsBaseSchema = z.object({
   apiKey: z.string().trim().min(1),
   anthropicUrl: NullableHttpUrlSchema.optional(),
   openaiUrl: NullableHttpUrlSchema.optional(),
+  geminiUrl: NullableHttpUrlSchema.optional(),
   isSupportResponsesApi: z.boolean().optional(),
   models: ModelsSchema,
   order: z.number().int().nullable().optional(),
 })
 
 const ProviderFieldsSchema = ProviderFieldsBaseSchema.superRefine((value, ctx) => {
-  if (!value.anthropicUrl && !value.openaiUrl)
+  if (!value.anthropicUrl && !value.openaiUrl && !value.geminiUrl)
     ctx.addIssue({
       code: 'custom',
       path: ['anthropicUrl'],
@@ -88,6 +89,7 @@ function detailRow(provider: ProviderWithOwner, box: SecretBox) {
     ...listRow(provider),
     anthropicUrl: provider.anthropicUrl,
     openaiUrl: provider.openaiUrl,
+    geminiUrl: provider.geminiUrl,
     isSupportResponsesApi: provider.isSupportResponsesApi,
     hasApiKey: box.open(SECRET_AAD.modelProvidersApiKey, provider.apiKey).length > 0,
   }
@@ -120,6 +122,7 @@ const providerCreate: RpcHandler = async (ctx, raw) => {
           apiKey: box.seal(SECRET_AAD.modelProvidersApiKey, p.apiKey),
           anthropicUrl: p.anthropicUrl ?? null,
           openaiUrl: p.openaiUrl ?? null,
+          geminiUrl: p.geminiUrl ?? null,
           isSupportResponsesApi: p.isSupportResponsesApi ?? false,
           models: p.models,
           order: p.order ?? null,
@@ -140,6 +143,7 @@ const providerCreate: RpcHandler = async (ctx, raw) => {
           modelIds: (row.models ?? []).map((m) => m.id),
           anthropicUrl: row.anthropicUrl,
           openaiUrl: row.openaiUrl,
+          geminiUrl: row.geminiUrl,
           isSupportResponsesApi: row.isSupportResponsesApi,
           order: row.order,
         },
@@ -223,8 +227,9 @@ const providerUpdate: RpcHandler = async (ctx, raw) => {
         const anthropicUrl =
           value.anthropicUrl === undefined ? current.anthropicUrl : value.anthropicUrl
         const openaiUrl = value.openaiUrl === undefined ? current.openaiUrl : value.openaiUrl
+        const geminiUrl = value.geminiUrl === undefined ? current.geminiUrl : value.geminiUrl
         const responses = value.isSupportResponsesApi ?? current.isSupportResponsesApi
-        if (!anthropicUrl && !openaiUrl)
+        if (!anthropicUrl && !openaiUrl && !geminiUrl)
           ctx.addIssue({
             code: 'custom',
             path: ['anthropicUrl'],
@@ -246,6 +251,7 @@ const providerUpdate: RpcHandler = async (ctx, raw) => {
     p.apiKey === undefined &&
     p.anthropicUrl === undefined &&
     p.openaiUrl === undefined &&
+    p.geminiUrl === undefined &&
     p.isSupportResponsesApi === undefined &&
     p.models === undefined &&
     p.order === undefined
@@ -265,6 +271,7 @@ const providerUpdate: RpcHandler = async (ctx, raw) => {
           ...(sealedApiKey === undefined ? {} : { apiKey: sealedApiKey }),
           ...(p.anthropicUrl !== undefined ? { anthropicUrl: p.anthropicUrl } : {}),
           ...(p.openaiUrl !== undefined ? { openaiUrl: p.openaiUrl } : {}),
+          ...(p.geminiUrl !== undefined ? { geminiUrl: p.geminiUrl } : {}),
           ...(p.isSupportResponsesApi !== undefined
             ? { isSupportResponsesApi: p.isSupportResponsesApi }
             : {}),
@@ -280,6 +287,7 @@ const providerUpdate: RpcHandler = async (ctx, raw) => {
       putChanged(before, after, 'name', current.name, p.name)
       putChanged(before, after, 'anthropicUrl', current.anthropicUrl, p.anthropicUrl)
       putChanged(before, after, 'openaiUrl', current.openaiUrl, p.openaiUrl)
+      putChanged(before, after, 'geminiUrl', current.geminiUrl, p.geminiUrl)
       putChanged(
         before,
         after,

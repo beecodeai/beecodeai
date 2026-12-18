@@ -42,6 +42,40 @@ describe('daemon handleProviderSelfTest', () => {
     expect(result.results[0]!.modelApi).toBe('openai.chat')
   })
 
+  it('passes geminiUrl through and accepts google.generative-ai results', async () => {
+    mocks.selfTest.mockResolvedValue({
+      results: [
+        {
+          modelApi: 'google.generative-ai',
+          modelId: 'gemini-4-hydrogen',
+          status: 'success',
+          latencyMs: 2,
+          reply: '收到',
+        },
+      ],
+    })
+    const result = (await handleProviderSelfTest(ctx, {
+      apiKey: 'k',
+      anthropicUrl: null,
+      openaiUrl: null,
+      geminiUrl: 'https://generativelanguage.googleapis.com',
+      isSupportResponsesApi: false,
+      modelId: 'gemini-4-hydrogen',
+    })) as { results: Array<{ modelApi: string }> }
+    expect(mocks.selfTest).toHaveBeenCalledWith(
+      {
+        apiKey: 'k',
+        anthropicUrl: null,
+        openaiUrl: null,
+        geminiUrl: 'https://generativelanguage.googleapis.com',
+        isSupportResponsesApi: false,
+        modelId: 'gemini-4-hydrogen',
+      },
+      { requestId: 'req-1' },
+    )
+    expect(result.results[0]!.modelApi).toBe('google.generative-ai')
+  })
+
   it('rejects invalid inbound params with InvalidParams', async () => {
     await expect(handleProviderSelfTest(ctx, { apiKey: '' })).rejects.toBeInstanceOf(RpcError)
   })

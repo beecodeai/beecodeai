@@ -17,6 +17,7 @@ import { useLocation, useNavigate, useParams } from 'react-router'
 import { useOptionalAppRuntime } from '@/app/app-controller'
 import { AgentDetailActions } from '@/components/agents/agent-detail-actions'
 import { AgentTestResultDrawer } from '@/components/agents/agent-test-result-drawer'
+import { AntigravityLoginModal } from '@/components/antigravity-login-modal'
 import { CodeBuddyLoginModal } from '@/components/codebuddy-login-modal'
 import { DeletionImpactList } from '@/components/deletion-impact-list'
 import { PageFooter } from '@/components/page-footer'
@@ -34,7 +35,32 @@ import { AgentModelFields } from './form-model-fields'
 import { AgentCreateTargetFields, AgentEditTargetFields } from './form-target-fields'
 import { useAgentFormPersistence } from './use-agent-form-persistence'
 import { useAgentFormTarget } from './use-agent-form-target'
-import { useAgentModelValues } from './use-agent-model-values'
+import { type AgentModelValues, useAgentModelValues } from './use-agent-model-values'
+
+/** 内置模型未登录时的登录弹层：按引擎选 CodeBuddy 或 Google Antigravity。 */
+function BuiltinLoginModal({ model }: { model: AgentModelValues }) {
+  if (model.loginComputerId === null) return null
+  if (model.runtimeType !== 'antigravity' && model.runtimeType !== 'codebuddy') return null
+  if (model.runtimeType === 'antigravity') {
+    return (
+      <AntigravityLoginModal
+        open={model.builtinLoginOpen}
+        onOpenChange={model.setBuiltinLoginOpen}
+        computerId={model.loginComputerId}
+        onSucceeded={model.handleBuiltinLoggedIn}
+      />
+    )
+  }
+  return (
+    <CodeBuddyLoginModal
+      open={model.builtinLoginOpen}
+      onOpenChange={model.setBuiltinLoginOpen}
+      computerId={model.loginComputerId}
+      onVerify={model.verifyRuntimeLogin}
+      onSucceeded={model.handleBuiltinLoggedIn}
+    />
+  )
+}
 
 export function AgentForm() {
   const { id: idParam } = useParams<{ id: string }>()
@@ -300,15 +326,7 @@ export function AgentForm() {
           result={persistence.testResult}
         />
 
-        {model.codeBuddyComputerId !== null && (
-          <CodeBuddyLoginModal
-            open={model.codeBuddyLoginOpen}
-            onOpenChange={model.setCodeBuddyLoginOpen}
-            computerId={model.codeBuddyComputerId}
-            onVerify={model.verifyCodeBuddyLogin}
-            onSucceeded={model.handleCodeBuddyLoggedIn}
-          />
-        )}
+        <BuiltinLoginModal model={model} />
       </PageLayout>
     )
   }
@@ -382,15 +400,7 @@ export function AgentForm() {
         onClose={() => target.setShowRuntimePicker(false)}
       />
 
-      {model.codeBuddyComputerId !== null && (
-        <CodeBuddyLoginModal
-          open={model.codeBuddyLoginOpen}
-          onOpenChange={model.setCodeBuddyLoginOpen}
-          computerId={model.codeBuddyComputerId}
-          onVerify={model.verifyCodeBuddyLogin}
-          onSucceeded={model.handleCodeBuddyLoggedIn}
-        />
-      )}
+      <BuiltinLoginModal model={model} />
     </PageLayout>
   )
 }

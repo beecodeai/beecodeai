@@ -9,6 +9,7 @@ import type { getClient } from '@/services/agent-client'
 
 export const DEEPSEEK_ANTHROPIC_URL = 'https://api.deepseek.com/anthropic'
 export const DEEPSEEK_OPENAI_URL = 'https://api.deepseek.com'
+export const GEMINI_API_URL = 'https://generativelanguage.googleapis.com'
 /** DeepSeek 官方模型上下文 1M；[1m] 是产品对窗口的声明，各引擎据此统一使用。 */
 export const DEEPSEEK_MODEL = 'deepseek-flash[1m]'
 
@@ -16,6 +17,7 @@ export const PROTOCOL_LABEL: Record<ModelApi, string> = {
   'anthropic.messages': 'Anthropic Messages',
   'openai.chat': 'OpenAI Chat Completions',
   'openai.responses': 'OpenAI Responses',
+  'google.generative-ai': 'Google Gemini',
 }
 
 type SelfTestResult = {
@@ -64,6 +66,7 @@ export function probeFailureReason(label: string, code: string): string {
 type ProviderUrls = {
   anthropicUrl: string | null
   openaiUrl: string | null
+  geminiUrl: string | null
   isSupportResponsesApi: boolean
 }
 
@@ -72,12 +75,22 @@ export function urlsFor(api: ModelApi, baseUrl: string | null): ProviderUrls {
     return {
       anthropicUrl: baseUrl ?? 'https://api.anthropic.com',
       openaiUrl: null,
+      geminiUrl: null,
+      isSupportResponsesApi: false,
+    }
+  }
+  if (api === 'google.generative-ai') {
+    return {
+      anthropicUrl: null,
+      openaiUrl: null,
+      geminiUrl: baseUrl ?? GEMINI_API_URL,
       isSupportResponsesApi: false,
     }
   }
   return {
     anthropicUrl: null,
     openaiUrl: baseUrl ?? 'https://api.openai.com/v1',
+    geminiUrl: null,
     isSupportResponsesApi: api === 'openai.responses',
   }
 }
@@ -106,6 +119,7 @@ export async function upsertProvider(
     apiKey: key,
     anthropicUrl: urls.anthropicUrl,
     openaiUrl: urls.openaiUrl,
+    geminiUrl: urls.geminiUrl,
     isSupportResponsesApi: urls.isSupportResponsesApi,
     models: [{ id: model }],
   }

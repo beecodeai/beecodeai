@@ -67,17 +67,18 @@ export function EngineDetailSheet({
               </div>
             ) : (
               <>
-                {sheet.row.type === 'codebuddy' && sheet.row.login && (
-                  <div className="flex items-baseline justify-between gap-4 py-3">
-                    <span className="shrink-0 text-xs text-muted-foreground">账号</span>
-                    <span className="min-w-0 text-scroll text-right text-sm text-foreground">
-                      {sheet.row.login.state === 'logged-in'
-                        ? '已登录' +
-                          (sheet.row.login.accountName ? ' · ' + sheet.row.login.accountName : '')
-                        : '未登录'}
-                    </span>
-                  </div>
-                )}
+                {(sheet.row.type === 'codebuddy' || sheet.row.type === 'antigravity') &&
+                  sheet.row.login && (
+                    <div className="flex items-baseline justify-between gap-4 py-3">
+                      <span className="shrink-0 text-xs text-muted-foreground">账号</span>
+                      <span className="min-w-0 text-scroll text-right text-sm text-foreground">
+                        {sheet.row.login.state === 'logged-in'
+                          ? '已登录' +
+                            (sheet.row.login.accountName ? ' · ' + sheet.row.login.accountName : '')
+                          : '未登录'}
+                      </span>
+                    </div>
+                  )}
                 <div className="flex items-baseline justify-between gap-4 py-3">
                   <span className="shrink-0 text-xs text-muted-foreground">模型</span>
                   <span className="min-w-0 text-scroll text-right text-sm text-foreground">
@@ -110,9 +111,13 @@ export function EngineDetailSheet({
 
           {sheet.loginMode && (
             <p className="mt-3 text-sm leading-6 text-muted-foreground">
-              {sheet.row.installed
-                ? '登录后可以使用 CodeBuddy 的内置模型；也可以配置 API Key 用自己的模型。'
-                : 'CodeBuddy 还没有安装，安装后登录即可使用内置模型；也可以配置 API Key 用自己的模型。'}
+              {sheet.row.type === 'antigravity'
+                ? sheet.row.installed
+                  ? '登录 Google 账号后可以使用 Google Antigravity 的内置模型；也可以配置 Gemini API Key 用自己的模型。'
+                  : 'Google Antigravity 还没有安装，安装后登录 Google 账号即可使用内置模型；也可以配置 Gemini API Key 用自己的模型。'
+                : sheet.row.installed
+                  ? '登录后可以使用 CodeBuddy 的内置模型；也可以配置 API Key 用自己的模型。'
+                  : 'CodeBuddy 还没有安装，安装后登录即可使用内置模型；也可以配置 API Key 用自己的模型。'}
             </p>
           )}
 
@@ -133,7 +138,9 @@ export function EngineDetailSheet({
                 : phase === 'installing'
                   ? '正在安装…'
                   : sheet.row.installed
-                    ? '登录 CodeBuddy'
+                    ? sheet.row.type === 'antigravity'
+                      ? '登录 Google Antigravity'
+                      : '登录 CodeBuddy'
                     : '安装并登录'
               : phase === 'error' &&
                   sheet.row.type === 'codebuddy' &&
@@ -160,7 +167,7 @@ export function EngineDetailSheet({
           {((phase === 'detail' || phase === 'error') && !sheet.fromConfig) ||
           (sheet.loginMode && phase !== 'installing') ? (
             <Button variant="outline" size="lg" className="mt-3 w-full" onClick={onConfigure}>
-              配置 API Key
+              {sheet.row.type === 'antigravity' ? '配置 Gemini API Key' : '配置 API Key'}
             </Button>
           ) : null}
         </>

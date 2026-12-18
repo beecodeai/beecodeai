@@ -7,6 +7,7 @@ export interface ProviderFormValues {
   apiKey: string
   anthropicUrl: string
   openaiUrl: string
+  geminiUrl: string
   isSupportResponsesApi: boolean
   modelsText: string
   order: string
@@ -152,6 +153,20 @@ export function ProviderFormFields({
           autoCapitalize="none"
           placeholder="https://..."
         />
+      </label>
+      <label htmlFor="provider-gemini-url" className="block px-4 py-3">
+        <span className="mb-2 block text-xs text-muted-foreground">Gemini API 地址</span>
+        <Input
+          id="provider-gemini-url"
+          value={values.geminiUrl}
+          onChange={(event) => onChange('geminiUrl', event.target.value)}
+          autoCapitalize="none"
+          placeholder="https://..."
+        />
+        <p className="mt-1 text-xs text-muted-foreground">
+          Gemini API Key 可在 Google AI Studio 创建；配额按 Gemini API 自己的免费/付费档位计，与
+          Google AI Pro 订阅额度不共享。
+        </p>
       </label>
       <div className="px-4 py-3">
         <label htmlFor="provider-responses-api" className="flex items-center gap-3 text-sm">

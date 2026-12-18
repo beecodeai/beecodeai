@@ -1,6 +1,6 @@
 {
-  "id": "bd0c6574-6c76-4cd7-92c7-23d3767cd750",
-  "prevId": "c7a6b8a1-cd48-49fa-973d-497e94bcf94c",
+  "id": "f1e1b28b-4b17-4649-b057-c1a39590796c",
+  "prevId": "bd0c6574-6c76-4cd7-92c7-23d3767cd750",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -338,7 +338,7 @@
         },
         "agents_modelApi": {
           "name": "agents_modelApi",
-          "value": "\"agents\".\"modelApi\" IS NULL OR \"agents\".\"modelApi\" IN ('anthropic.messages', 'openai.chat', 'openai.responses')"
+          "value": "\"agents\".\"modelApi\" IS NULL OR \"agents\".\"modelApi\" IN ('anthropic.messages', 'openai.chat', 'google.generative-ai', 'openai.responses')"
         },
         "agents_toolsMode": {
           "name": "agents_toolsMode",
@@ -1974,6 +1974,12 @@
         },
         "openaiUrl": {
           "name": "openaiUrl",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "geminiUrl": {
+          "name": "geminiUrl",
           "type": "text",
           "primaryKey": false,
           "notNull": false

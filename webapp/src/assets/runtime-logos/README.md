@@ -4,6 +4,7 @@
 
 | 文件 | 对应运行时 |
 |---|---|
+| `antigravity-mark.png` | Google Antigravity |
 | `claude-color.svg` | Claude |
 | `codebuddy-color.svg` | CodeBuddy |
 | `deepseek-color.svg` | DeepSeek |
@@ -21,4 +22,4 @@
 
 ## 来源与许可
 
-其中 7 个文件来自 [lobehub/lobe-icons](https://github.com/lobehub/lobe-icons)（MIT），完整的版权与许可文本见同目录的 [`LICENSE-lobe-icons.md`](./LICENSE-lobe-icons.md)。MIT 授予的是复制与分发权，**不涉及商标**；其余 3 个文件来源未确认，不在该许可覆盖范围内，详见该文件。
+其中 7 个文件来自 [lobehub/lobe-icons](https://github.com/lobehub/lobe-icons)（MIT），完整的版权与许可文本见同目录的 [`LICENSE-lobe-icons.md`](./LICENSE-lobe-icons.md)。MIT 授予的是复制与分发权，**不涉及商标**；`antigravity-mark.png` 取自 antigravity.google 官方站点（`/assets/image/antigravity-logo.png`，未改绘），同样仅用于指称该运行时；其余 3 个文件来源未确认，不在该许可覆盖范围内，详见该文件。

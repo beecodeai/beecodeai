@@ -33,6 +33,7 @@ const EMPTY_FORM: ProviderFormValues = {
   apiKey: '',
   anthropicUrl: '',
   openaiUrl: '',
+  geminiUrl: '',
   isSupportResponsesApi: false,
   modelsText: '',
   order: '',
@@ -44,6 +45,7 @@ function formSnapshot(values: ProviderFormValues): string {
     name: values.name.trim(),
     anthropicUrl: values.anthropicUrl.trim(),
     openaiUrl: values.openaiUrl.trim(),
+    geminiUrl: values.geminiUrl.trim(),
     isSupportResponsesApi: values.isSupportResponsesApi,
     modelsText: values.modelsText.trim(),
     order: values.order.trim(),
@@ -57,6 +59,7 @@ function formValues(provider: ProviderDetailResponse): ProviderFormValues {
     apiKey: '',
     anthropicUrl: provider.anthropicUrl ?? '',
     openaiUrl: provider.openaiUrl ?? '',
+    geminiUrl: provider.geminiUrl ?? '',
     isSupportResponsesApi: provider.isSupportResponsesApi,
     modelsText: provider.models.map((model) => model.id).join('\n'),
     order: provider.order === null ? '' : String(provider.order),
@@ -158,6 +161,7 @@ export function ProviderForm() {
           name: normalizedName,
           anthropicUrl: form.anthropicUrl.trim() || null,
           openaiUrl: form.openaiUrl.trim() || null,
+          geminiUrl: form.geminiUrl.trim() || null,
           isSupportResponsesApi: form.openaiUrl.trim() ? form.isSupportResponsesApi : false,
           models,
           order: form.order.trim() ? Number(form.order) : null,
@@ -177,6 +181,7 @@ export function ProviderForm() {
           apiKey: form.apiKey.trim(),
           anthropicUrl: form.anthropicUrl.trim() || null,
           openaiUrl: form.openaiUrl.trim() || null,
+          geminiUrl: form.geminiUrl.trim() || null,
           isSupportResponsesApi: form.openaiUrl.trim() ? form.isSupportResponsesApi : false,
           models,
           order: form.order.trim() ? Number(form.order) : null,
@@ -198,7 +203,7 @@ export function ProviderForm() {
     if (!isEdit || replaceApiKey || apiKeyTouched) {
       if (!form.apiKey.trim()) return setError('请输入 API Key')
     }
-    if (!form.anthropicUrl.trim() && !form.openaiUrl.trim())
+    if (!form.anthropicUrl.trim() && !form.openaiUrl.trim() && !form.geminiUrl.trim())
       return setError('请至少填写一个 API 地址')
     if (models.length === 0) return setError('请至少填写一个模型 ID')
 
@@ -362,6 +367,7 @@ export function ProviderForm() {
             : { apiKey: form.apiKey.trim() }),
           anthropicUrl: form.anthropicUrl.trim() || null,
           openaiUrl: form.openaiUrl.trim() || null,
+          geminiUrl: form.geminiUrl.trim() || null,
           isSupportResponsesApi: form.isSupportResponsesApi,
         }}
         modelIds={models.map((model) => model.id)}

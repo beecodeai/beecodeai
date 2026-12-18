@@ -8,6 +8,7 @@ export type PerformanceEndpointClass =
   | 'anthropic.messages'
   | 'openai.chat'
   | 'openai.responses'
+  | 'google.generative-ai'
   | 'other'
 export type PerformanceOutcome =
   | 'completed'

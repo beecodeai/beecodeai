@@ -47,11 +47,14 @@ export const GENERATED_PATH = join(REPO_ROOT, 'deploy/provision/lib/engine-insta
 function provisionCommand(toolId) {
   const command = installCommandFor('linux', toolId)
   if (ENGINE_INSTALL_CATALOG[toolId].kind !== 'script') return command
-  const withTimeout = command.replace(/^curl -fsSL /, 'curl -fsSL --max-time 60 ')
-  if (!withTimeout.includes('--max-time 60')) {
-    throw new Error(`脚本安装命令缺少 curl --max-time 注入点: ${toolId}`)
-  }
-  return withTimeout
+  const marker = 'curl -fsSL '
+  const index = command.indexOf(marker)
+  if (index < 0) throw new Error(`脚本安装命令缺少 curl --max-time 注入点: ${toolId}`)
+  return (
+    command.slice(0, index) +
+    'curl -fsSL --max-time 60 ' +
+    command.slice(index + marker.length)
+  )
 }
 
 /** @param {string} value */

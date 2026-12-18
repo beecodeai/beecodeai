@@ -119,6 +119,17 @@ const CAPS: Record<ManagedRuntimeType, ContextCompactionCapability> = {
     maxPercentWithoutWindow: null,
     requiresContextWindow: true,
   },
+  antigravity: {
+    supported: false,
+    defaultPercent: 0,
+    minPercent: 30,
+    maxPercent: 90,
+    maxEffectivePercent: 90,
+    maxEffectiveReserveTokens: null,
+    effectiveWindowLimitTokens: null,
+    maxPercentWithoutWindow: null,
+    requiresContextWindow: false,
+  },
   kimicode: {
     supported: false,
     defaultPercent: 0,

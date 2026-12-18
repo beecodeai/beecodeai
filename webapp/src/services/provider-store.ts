@@ -46,6 +46,7 @@ interface ProviderActions {
     apiKey: CreateProviderParams['apiKey']
     anthropicUrl?: CreateProviderParams['anthropicUrl']
     openaiUrl?: CreateProviderParams['openaiUrl']
+    geminiUrl?: CreateProviderParams['geminiUrl']
     isSupportResponsesApi?: CreateProviderParams['isSupportResponsesApi']
     models: CreateProviderParams['models']
     order?: CreateProviderParams['order']
@@ -123,6 +124,7 @@ export const useProviderStore = create<ProviderStore>()((set, get) => ({
       apiKey: data.apiKey,
       anthropicUrl: data.anthropicUrl,
       openaiUrl: data.openaiUrl,
+      geminiUrl: data.geminiUrl,
       isSupportResponsesApi: data.isSupportResponsesApi,
       models: data.models,
       order: data.order,

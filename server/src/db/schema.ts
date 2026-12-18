@@ -192,6 +192,7 @@ export const modelProviders = pgTable(
     apiKey: text('apiKey').notNull().default(''),
     anthropicUrl: text('anthropicUrl'),
     openaiUrl: text('openaiUrl'),
+    geminiUrl: text('geminiUrl'),
     isSupportResponsesApi: boolean('isSupportResponsesApi').notNull().default(false),
     models: jsonb('models').$type<Array<{ id: string }>>().notNull().default([]),
     order: integer('order'),
@@ -292,7 +293,7 @@ export const agents = pgTable(
     check('agents_name_nonempty', sql`length(trim(${table.name})) > 0`),
     check(
       'agents_modelApi',
-      sql`${table.modelApi} IS NULL OR ${table.modelApi} IN ('anthropic.messages', 'openai.chat', 'openai.responses')`,
+      sql`${table.modelApi} IS NULL OR ${table.modelApi} IN ('anthropic.messages', 'openai.chat', 'google.generative-ai', 'openai.responses')`,
     ),
     check(
       'agents_toolsMode',

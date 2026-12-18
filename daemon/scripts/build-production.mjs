@@ -122,6 +122,7 @@ const requiredInputs = [
   'src/runtime/kimicode/worker-adapter.ts',
   'src/runtime/deepseekharness/worker-adapter.ts',
   'src/runtime/pi/worker-adapter.ts',
+  'src/runtime/antigravity/worker-adapter.ts',
   'node_modules/@anthropic-ai/claude-agent-sdk/',
   'node_modules/codex-app-server-client/',
   'node_modules/@agentclientprotocol/sdk/',

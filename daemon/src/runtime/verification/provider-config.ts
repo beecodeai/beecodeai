@@ -5,7 +5,9 @@ const RuntimeVerificationProviderConfigSchema = z
   .object({
     label: z.string().min(1),
     model: z.string().min(1).nullable(),
-    modelApi: z.enum(['anthropic.messages', 'openai.chat', 'openai.responses']).optional(),
+    modelApi: z
+      .enum(['anthropic.messages', 'openai.chat', 'openai.responses', 'google.generative-ai'])
+      .optional(),
     modelProviderId: z.number().int().positive().safe().optional(),
     env: z.record(z.string(), z.string()),
   })

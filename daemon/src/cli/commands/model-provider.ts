@@ -11,6 +11,7 @@ const PROVIDER_DETAIL_FIELDS = [
   'name',
   'anthropicUrl',
   'openaiUrl',
+  'geminiUrl',
   'isSupportResponsesApi',
   'models',
   'hasApiKey',
@@ -90,6 +91,7 @@ export function registerModelProviderCommands(
     .requiredOption('--api-key-file <path>', '从文件读取 API Key')
     .option('--anthropic-url <url>', 'Anthropic 兼容 API 地址')
     .option('--openai-url <url>', 'OpenAI API 地址')
+    .option('--gemini-url <url>', 'Gemini API 地址')
     .option('--support-responses-api', '支持 OpenAI Responses API')
     .requiredOption('--models <json>', '模型 ID 的 JSON 字符串数组')
     .option('--order <n>', '排序序号')
@@ -100,6 +102,7 @@ export function registerModelProviderCommands(
           apiKeyFile: string
           anthropicUrl?: string
           openaiUrl?: string
+          geminiUrl?: string
           supportResponsesApi?: boolean
           models: string
           order?: string
@@ -109,6 +112,7 @@ export function registerModelProviderCommands(
             apiKey: await readApiKey(opts.apiKeyFile),
             anthropicUrl: opts.anthropicUrl,
             openaiUrl: opts.openaiUrl,
+            geminiUrl: opts.geminiUrl,
             isSupportResponsesApi: opts.supportResponsesApi ?? false,
             models: parseModels(opts.models),
           }
@@ -129,6 +133,7 @@ export function registerModelProviderCommands(
     .option('--api-key-file <path>', '从文件读取 API Key')
     .option('--anthropic-url <url>', 'Anthropic 兼容 API 地址')
     .option('--openai-url <url>', 'OpenAI API 地址')
+    .option('--gemini-url <url>', 'Gemini API 地址')
     .option('--support-responses-api <boolean>', '是否支持 OpenAI Responses API')
     .option('--models <json>', '模型 ID 的 JSON 字符串数组（完整替换）')
     .option('--order <n>', '排序序号')
@@ -140,6 +145,7 @@ export function registerModelProviderCommands(
           apiKeyFile?: string
           anthropicUrl?: string
           openaiUrl?: string
+          geminiUrl?: string
           supportResponsesApi?: string
           models?: string
           order?: string
@@ -149,6 +155,7 @@ export function registerModelProviderCommands(
           if (opts.apiKeyFile !== undefined) params.apiKey = await readApiKey(opts.apiKeyFile)
           if (opts.anthropicUrl !== undefined) params.anthropicUrl = opts.anthropicUrl
           if (opts.openaiUrl !== undefined) params.openaiUrl = opts.openaiUrl
+          if (opts.geminiUrl !== undefined) params.geminiUrl = opts.geminiUrl
           if (opts.supportResponsesApi !== undefined) {
             if (!['true', 'false'].includes(opts.supportResponsesApi))
               throw invalidParams('--support-responses-api 只能是 true 或 false')

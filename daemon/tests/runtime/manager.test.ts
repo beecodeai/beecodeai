@@ -89,6 +89,7 @@ describe('RuntimeManager', () => {
       'kimicode',
       'mimocode',
       'qwencode',
+      'antigravity',
     ])
   })
 

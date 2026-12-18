@@ -276,6 +276,62 @@ describe('REVEAL-01 provider reveal and selfTest by providerId', () => {
     expect(error?.code).toBe('InvalidParams')
   })
 
+  it('Gemini 协议：geminiUrl 落库与返回，支持仅用 Gemini URL 创建和自检', async () => {
+    const created = await rpc('modelProvider/create', {
+      name: 'Gemini',
+      apiKey: 'gemini-secret',
+      geminiUrl: `${PROVIDER_URL}/v1beta`,
+      models: [{ id: 'gemini-4-hydrogen' }],
+    })
+    expect(created).toMatchObject({
+      anthropicUrl: null,
+      openaiUrl: null,
+      geminiUrl: `${PROVIDER_URL}/v1beta`,
+      modelApis: ['google.generative-ai'],
+    })
+    const listed = await rpc('modelProvider/list', {})
+    const row = (listed.items as Array<{ id: number; modelApis: string[] }>).find(
+      (item) => item.id === created.id,
+    )
+    expect(row?.modelApis).toEqual(['google.generative-ai'])
+
+    selfTestResult = {
+      results: [
+        {
+          modelApi: 'google.generative-ai',
+          modelId: 'gemini-4-hydrogen',
+          status: 'success',
+          latencyMs: 1,
+          reply: '收到',
+        },
+      ],
+    }
+    const result = await rpc('modelProvider/selfTest', {
+      computerId: 1,
+      providerId: created.id,
+      anthropicUrl: null,
+      openaiUrl: null,
+      geminiUrl: `${PROVIDER_URL}/v1beta`,
+      isSupportResponsesApi: false,
+      modelId: 'gemini-4-hydrogen',
+    })
+    expect(transientCalls[0]!.body).toMatchObject({
+      geminiUrl: `${PROVIDER_URL}/v1beta`,
+      anthropicUrl: null,
+      openaiUrl: null,
+    })
+    expect((result.results as Array<{ modelApi: string }>)[0]!.modelApi).toBe(
+      'google.generative-ai',
+    )
+
+    const updated = await rpc('modelProvider/update', {
+      id: created.id,
+      geminiUrl: null,
+      openaiUrl: `${PROVIDER_URL}/v1`,
+    })
+    expect(updated).toMatchObject({ geminiUrl: null, modelApis: ['openai.chat'] })
+  })
+
   it('selfTest 非法 URL 返回 InvalidParams', async () => {
     const error = await failure(
       rpc('modelProvider/selfTest', {

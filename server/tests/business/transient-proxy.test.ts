@@ -86,6 +86,17 @@ beforeEach(async () => {
       }
     if (path === '/api/daemon/codebuddy/authStatus') return { body: { status: 'pending' } }
     if (path === '/api/daemon/codebuddy/authCancel') return { body: { cancelled: true } }
+    if (path === '/api/daemon/antigravity/authStart')
+      return {
+        body: {
+          attemptId: '22222222-2222-4222-8222-222222222222',
+          url: 'https://accounts.google.com/o/oauth2/auth?client_id=x',
+          expiresAt: Date.now() + 300_000,
+        },
+      }
+    if (path === '/api/daemon/antigravity/authSubmitCode') return { body: { status: 'succeeded' } }
+    if (path === '/api/daemon/antigravity/authCancel') return { body: { cancelled: true } }
+    if (path === '/api/daemon/antigravity/authLogout') return { body: { loggedOut: true } }
     if (path === '/api/daemon/runtime/install') return { body: { installing: true } }
     if (path === '/api/daemon/usage/ccusageInstall') return { body: { installing: true } }
     if (path === '/api/daemon/usage/ccusageStatus')
@@ -329,6 +340,29 @@ it('validates canonical relations then routes transient calls with exact bodies 
         providers: [{ id: 1, anthropicUrl: 'https://provider.test', openaiUrl: null }],
       },
     ],
+    [
+      'antigravity/authStart',
+      { computerId: 1, attemptId: '22222222-2222-4222-8222-222222222222' },
+      '/api/daemon/antigravity/authStart',
+      { attemptId: '22222222-2222-4222-8222-222222222222' },
+    ],
+    [
+      'antigravity/authSubmitCode',
+      {
+        computerId: 1,
+        attemptId: '22222222-2222-4222-8222-222222222222',
+        code: 'auth-code',
+      },
+      '/api/daemon/antigravity/authSubmitCode',
+      { attemptId: '22222222-2222-4222-8222-222222222222', code: 'auth-code' },
+    ],
+    [
+      'antigravity/authCancel',
+      { computerId: 1, attemptId: '22222222-2222-4222-8222-222222222222' },
+      '/api/daemon/antigravity/authCancel',
+      { attemptId: '22222222-2222-4222-8222-222222222222' },
+    ],
+    ['antigravity/authLogout', { computerId: 1 }, '/api/daemon/antigravity/authLogout', {}],
     [
       'codebuddy/authStart',
       {

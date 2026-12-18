@@ -68,7 +68,11 @@ interface WorkerFactoryOptions {
   readonly agentId: number
   readonly workdir: string
   readonly providerEnv: Record<string, string>
-  readonly modelApi?: 'anthropic.messages' | 'openai.chat' | 'openai.responses'
+  readonly modelApi?:
+    | 'anthropic.messages'
+    | 'openai.chat'
+    | 'openai.responses'
+    | 'google.generative-ai'
   readonly modelProviderId: number | undefined
   readonly runtimeSessionId: string | undefined
   readonly runtimeType: ManagedRuntimeType

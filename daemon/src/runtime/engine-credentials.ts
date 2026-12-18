@@ -18,10 +18,17 @@ import {
   resolveExternalProductPath,
 } from '../runtime/external-product'
 import { parseModelWithContextWindow } from '../services/model-utils'
+import { resolveAntigravityCliContext, runAntigravityCommand } from './antigravity/cli'
+import { createAntigravityConnection } from './antigravity/client-connection'
+import { terminateAntigravityProcess } from './antigravity/process-cleanup'
 import type { ManagedRuntimeType } from './managed-runtime-manifest'
 import { stripRuntimeProviderEnv } from './provider-env'
 
-export type ModelApi = 'anthropic.messages' | 'openai.chat' | 'openai.responses'
+export type ModelApi =
+  | 'anthropic.messages'
+  | 'openai.chat'
+  | 'openai.responses'
+  | 'google.generative-ai'
 export type EngineCredentialState = 'configured' | 'logged-in' | 'none'
 export type EngineCredentialOrigin = 'config' | 'login' | 'none'
 
@@ -597,12 +604,60 @@ async function probeCodeBuddyLogin(timeoutMs: number): Promise<ProbeResult> {
   }
 }
 
+/**
+ * Antigravity 登录探测：先用官方 `agy login --status` 确认 Google 账号登录态，
+ * 再启动一次 ACP 握手确认 CLI 能跑；不发送对话请求、不消耗 token。
+ */
+async function probeAntigravityLogin(timeoutMs: number): Promise<ProbeResult> {
+  const started = Date.now()
+  const latency = () => Date.now() - started
+  let cwd: string | undefined
+  try {
+    const context = await resolveAntigravityCliContext()
+    if (!context) return { ok: false, code: 'AuthFailed', latencyMs: latency() }
+    const status = await runAntigravityCommand(
+      context.executable,
+      ['login', '--status'],
+      context.env,
+      Math.min(5_000, timeoutMs),
+    )
+    if (status.timedOut) return { ok: false, code: 'Timeout', latencyMs: latency() }
+    if (status.exitCode !== 0) return { ok: false, code: 'LoginExpired', latencyMs: latency() }
+    cwd = await mkdtemp(join(tmpdir(), 'beecodeai-probe-'))
+    const connection = await createAntigravityConnection({
+      authMethod: 'oauth-personal',
+      executable: context.executable,
+      env: context.env,
+      workdir: cwd,
+    })
+    try {
+      return { ok: true, latencyMs: latency() }
+    } finally {
+      await terminateAntigravityProcess(connection.proc).catch(() => undefined)
+    }
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error)
+    return {
+      ok: false,
+      code: /timeout/i.test(message) ? 'Timeout' : classifyProbeFailure(message),
+      latencyMs: latency(),
+    }
+  } finally {
+    if (cwd) {
+      await rm(cwd, { recursive: true, force: true }).catch(() => {
+        // best-effort cleanup; probe 结果不因临时目录清理失败而变
+      })
+    }
+  }
+}
+
 export async function probeEngineLogin(
-  type: 'codex' | 'claude' | 'codebuddy',
+  type: 'codex' | 'claude' | 'codebuddy' | 'antigravity',
   opts: { timeoutMs?: number } = {},
 ): Promise<ProbeResult> {
   const timeoutMs = opts.timeoutMs ?? PROBE_TIMEOUT_MS
   if (type === 'codebuddy') return probeCodeBuddyLogin(timeoutMs)
+  if (type === 'antigravity') return probeAntigravityLogin(timeoutMs)
   if (type === 'codex') {
     return runProbe(
       'codex',

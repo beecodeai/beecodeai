@@ -4,6 +4,9 @@ import { assertRuntimeType, runtimeProviderProfiles } from './runtime-catalog.mj
 
 const acceptanceModelProviderId = 1
 const runtimesRequiringModelProviderId = new Set(['codex', 'opencode', 'mimocode'])
+// 验收固定模型：gemini-3.8-flash 是 Antigravity CLI 内置可选模型，且免费 key 配额可用。
+const antigravityAcceptanceModel = 'gemini-3.8-flash'
+const antigravityOfficialBaseUrl = 'https://generativelanguage.googleapis.com'
 
 const profileFields = Object.freeze({
   anthropic: {
@@ -69,6 +72,17 @@ const profileFields = Object.freeze({
       OPENAI_API_KEY: values.dskey,
       OPENAI_BASE_URL: deepseekOpenAiUrl(values),
       OPENAI_MODEL: values.dsmodel,
+    }),
+  },
+  // antigravity 的验收凭据来自 credential 134（gemini_apikey），与其它 runtime 共用一份验收 env。
+  gemini: {
+    source: ['gemini_apikey'],
+    modelKey: 'GEMINI_MODEL',
+    modelId: antigravityAcceptanceModel,
+    build: (values) => ({
+      GEMINI_API_KEY: values.gemini_apikey,
+      GOOGLE_GEMINI_BASE_URL: antigravityOfficialBaseUrl,
+      GEMINI_MODEL: antigravityAcceptanceModel,
     }),
   },
 })
@@ -164,14 +178,18 @@ function buildProviderConfig(values, runtimeType) {
         ? { openaiUrl: values[profile === 'openai' ? 'ACCEPTANCE_OPENAI_BASE_URL' : 'ACCEPTANCE_OPENAI_RESPONSE_BASE_URL'] }
         : profile === 'deepseek' || profile === 'deepseekResponses'
           ? { openaiUrl: deepseekOpenAiUrl(values) }
-        : {}),
-    modelId: values[definition.source[2]],
+          : profile === 'gemini'
+            ? { geminiUrl: antigravityOfficialBaseUrl }
+            : {}),
+    modelId: definition.modelId ?? values[definition.source[2]],
     modelApi:
       profile === 'anthropic'
         ? 'anthropic.messages'
-        : profile === 'openaiResponses' || profile === 'deepseekResponses'
-          ? 'openai.responses'
-          : 'openai.chat',
+        : profile === 'gemini'
+          ? 'google.generative-ai'
+          : profile === 'openaiResponses' || profile === 'deepseekResponses'
+            ? 'openai.responses'
+            : 'openai.chat',
     env: definition.build(values),
   }
 }
@@ -193,7 +211,9 @@ export async function generateRuntimeProviderConfigs({ envFile, outputDir }) {
     const config = {
       label: `acceptance-${runtimeType}`,
       model: provider.env[definition.modelKey],
-      ...(runtimeType === 'deepseekharness' ? { modelApi: provider.modelApi } : {}),
+      ...(runtimeType === 'deepseekharness' || runtimeType === 'antigravity'
+        ? { modelApi: provider.modelApi }
+        : {}),
       ...(runtimesRequiringModelProviderId.has(runtimeType)
         ? { modelProviderId: acceptanceModelProviderId }
         : {}),

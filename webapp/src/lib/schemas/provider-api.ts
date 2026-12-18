@@ -15,11 +15,16 @@ export interface ProviderResponse {
   updatedAt: number
 }
 
-export type ModelApi = 'anthropic.messages' | 'openai.chat' | 'openai.responses'
+export type ModelApi =
+  | 'anthropic.messages'
+  | 'openai.chat'
+  | 'openai.responses'
+  | 'google.generative-ai'
 
 export interface ProviderDetailResponse extends ProviderResponse {
   anthropicUrl: string | null
   openaiUrl: string | null
+  geminiUrl: string | null
   isSupportResponsesApi: boolean
   hasApiKey: boolean
 }
@@ -37,6 +42,7 @@ export interface CreateProviderParams {
   apiKey: string
   anthropicUrl?: string | null
   openaiUrl?: string | null
+  geminiUrl?: string | null
   isSupportResponsesApi?: boolean
   models: Array<{ id: string }>
   order?: number | null
@@ -48,6 +54,7 @@ export interface UpdateProviderParams {
   apiKey?: string
   anthropicUrl?: string | null
   openaiUrl?: string | null
+  geminiUrl?: string | null
   isSupportResponsesApi?: boolean
   models?: Array<{ id: string }>
   order?: number | null

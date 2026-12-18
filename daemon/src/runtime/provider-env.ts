@@ -36,6 +36,9 @@ const PRODUCT_PROVIDER_ENV_KEYS = new Set([
   'GOOSE_PROVIDER',
   'GOOSE_MODEL',
   'DSH_BEECODEAI_API_KEY',
+  'GEMINI_API_KEY',
+  'GOOGLE_GEMINI_BASE_URL',
+  'GEMINI_MODEL',
 ])
 
 /** Removes product provider variables from an inherited environment. */
@@ -43,6 +46,8 @@ export function stripRuntimeProviderEnv(
   env: Readonly<Record<string, string>>,
 ): Record<string, string> {
   return Object.fromEntries(
-    Object.entries(env).filter(([key]) => !PRODUCT_PROVIDER_ENV_KEYS.has(key)),
+    Object.entries(env).filter(
+      ([key]) => !PRODUCT_PROVIDER_ENV_KEYS.has(key) && !key.startsWith('AGY_LLM_GATEWAY_'),
+    ),
   )
 }

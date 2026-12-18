@@ -6,6 +6,7 @@ import { Input } from '@/components/ui/input'
 import { PasswordInput } from '@/components/ui/password-input'
 import { cn } from '@/lib/utils'
 import type { HostOnboardingTab, HostProtocol } from './host-onboarding-draft'
+import { GEMINI_API_URL } from './model-config'
 
 export type HostPhase =
   | 'idle'
@@ -51,6 +52,7 @@ const sourceTabs: { value: HostOnboardingTab; label: string }[] = [
 const protocolTabs: { value: HostProtocol; label: string }[] = [
   { value: 'anthropic.messages', label: 'Anthropic' },
   { value: 'openai.chat', label: 'OpenAI' },
+  { value: 'google.generative-ai', label: 'Google Gemini' },
 ]
 
 interface HostConfigPageProps {
@@ -59,6 +61,7 @@ interface HostConfigPageProps {
   apiKey: string
   anthropicUrl: string
   openaiUrl: string
+  geminiUrl: string
   modelId: string
   phase: HostPhase
   failure: string
@@ -71,6 +74,7 @@ interface HostConfigPageProps {
   onApiKey: (value: string) => void
   onAnthropicUrl: (value: string) => void
   onOpenaiUrl: (value: string) => void
+  onGeminiUrl: (value: string) => void
   onModelId: (value: string) => void
   onStart: () => void
 }
@@ -81,6 +85,7 @@ export function HostConfigPage({
   apiKey,
   anthropicUrl,
   openaiUrl,
+  geminiUrl,
   modelId,
   phase,
   failure,
@@ -92,15 +97,30 @@ export function HostConfigPage({
   onApiKey,
   onAnthropicUrl,
   onOpenaiUrl,
+  onGeminiUrl,
   onModelId,
   onStart,
 }: HostConfigPageProps) {
   const busy = BUSY_PHASES.includes(phase)
   const deepseek = tab === 'deepseek'
-  const address = protocol === 'anthropic.messages' ? anthropicUrl : openaiUrl
-  const addressLabel = protocol === 'anthropic.messages' ? 'Anthropic API 地址' : 'OpenAI API 地址'
+  const address =
+    protocol === 'anthropic.messages'
+      ? anthropicUrl
+      : protocol === 'google.generative-ai'
+        ? geminiUrl
+        : openaiUrl
+  const addressLabel =
+    protocol === 'anthropic.messages'
+      ? 'Anthropic API 地址'
+      : protocol === 'google.generative-ai'
+        ? 'Gemini API 地址'
+        : 'OpenAI API 地址'
   const addressPlaceholder =
-    protocol === 'anthropic.messages' ? 'https://api.anthropic.com' : 'https://api.openai.com/v1'
+    protocol === 'anthropic.messages'
+      ? 'https://api.anthropic.com'
+      : protocol === 'google.generative-ai'
+        ? GEMINI_API_URL
+        : 'https://api.openai.com/v1'
   const actionLabel = busy ? busyLabel(phase) : phase === 'error' ? '重试' : '开始使用'
 
   return (
@@ -143,7 +163,7 @@ export function HostConfigPage({
           <>
             <div className="mt-5">
               <p className="mb-2 text-xs text-muted-foreground">接口协议</p>
-              <div className="flex w-[190px] rounded-[var(--radius)] bg-muted p-0.5">
+              <div className="flex w-full max-w-[285px] rounded-[var(--radius)] bg-muted p-0.5">
                 {protocolTabs.map((item) => (
                   <button
                     key={item.value}
@@ -177,7 +197,9 @@ export function HostConfigPage({
                 onChange={(event) =>
                   protocol === 'anthropic.messages'
                     ? onAnthropicUrl(event.target.value)
-                    : onOpenaiUrl(event.target.value)
+                    : protocol === 'google.generative-ai'
+                      ? onGeminiUrl(event.target.value)
+                      : onOpenaiUrl(event.target.value)
                 }
                 placeholder={addressPlaceholder}
                 disabled={busy}

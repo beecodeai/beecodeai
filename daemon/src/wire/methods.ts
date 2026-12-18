@@ -22,6 +22,12 @@ export const Methods = {
     authCancel: 'daemon/codebuddy/authCancel',
     authLogout: 'daemon/codebuddy/authLogout',
   },
+  antigravity: {
+    authStart: 'daemon/antigravity/authStart',
+    authSubmitCode: 'daemon/antigravity/authSubmitCode',
+    authCancel: 'daemon/antigravity/authCancel',
+    authLogout: 'daemon/antigravity/authLogout',
+  },
   acceptance: {
     terminateWorker: 'daemon/acceptance/terminateWorker',
     terminateSelf: 'daemon/acceptance/terminateSelf',

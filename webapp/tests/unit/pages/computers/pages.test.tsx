@@ -71,6 +71,7 @@ import { ComputerResourcesPage } from '@/pages/computers/resources'
 import { useAgentStore } from '@/services/agent-store'
 import { useComputerStore } from '@/services/computer-store'
 import { useRepoStore } from '@/services/repo-store'
+import { useRuntimeInfoStore } from '@/services/runtime-info-store'
 import { useTaskStore } from '@/services/task-store'
 
 let navigateRef: ((to: string, options?: { replace?: boolean }) => void) | null = null
@@ -203,6 +204,30 @@ describe('Computer pages', () => {
     renderAt('/resources/1')
     expect(await screen.findByText('系统压力')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '刷新实时资源' })).toBeInTheDocument()
+  })
+
+  it('shows the Google Antigravity account row when daemon provides login state', async () => {
+    useRuntimeInfoStore.getState().reset()
+    api.runtimeInfo.mockResolvedValue({
+      items: [
+        {
+          type: 'antigravity',
+          supportsBuiltinModels: true,
+          included: true,
+          execution: 'externalProduct',
+          deliveryLevel: 'required',
+          registered: true,
+          availability: 'available',
+          installable: true,
+          installing: false,
+          login: { state: 'logged-in', accountName: 'google@example.com' },
+        },
+      ],
+    })
+    renderAt('/computers/1')
+
+    const row = await screen.findByRole('button', { name: 'Google Antigravity 账号' })
+    expect(row).toHaveTextContent('已登录 · google@example.com')
   })
 
   it('redirects the retired resources home to the unified Computers list', async () => {

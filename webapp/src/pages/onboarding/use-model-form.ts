@@ -52,6 +52,7 @@ export function useModelForm(input: UseModelFormInput) {
   const [apiUrl, setApiUrl] = useState('')
   const [anthropicUrl, setAnthropicUrl] = useState(host ? hostOnboardingDraft.anthropicUrl : '')
   const [openaiUrl, setOpenaiUrl] = useState(host ? hostOnboardingDraft.openaiUrl : '')
+  const [geminiUrl, setGeminiUrl] = useState(host ? hostOnboardingDraft.geminiUrl : '')
   const [modelId, setModelId] = useState(host ? hostOnboardingDraft.modelId : '')
   const [protocol, setProtocol] = useState<ModelApi>(
     host ? hostOnboardingDraft.protocol : 'anthropic.messages',
@@ -64,10 +65,11 @@ export function useModelForm(input: UseModelFormInput) {
     hostOnboardingDraft.apiKey = apiKey
     hostOnboardingDraft.anthropicUrl = anthropicUrl
     hostOnboardingDraft.openaiUrl = openaiUrl
+    hostOnboardingDraft.geminiUrl = geminiUrl
     hostOnboardingDraft.modelId = modelId
     hostOnboardingDraft.protocol = isHostProtocol(protocol) ? protocol : 'anthropic.messages'
     hostOnboardingDraft.rowType = configRow?.type ?? hostOnboardingDraft.rowType
-  }, [host, tab, apiKey, anthropicUrl, openaiUrl, modelId, protocol, configRow?.type])
+  }, [host, tab, apiKey, anthropicUrl, openaiUrl, geminiUrl, modelId, protocol, configRow?.type])
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: configRetry 只是手动「重试」的触发键，不参与 effect 逻辑
   useEffect(() => {
@@ -140,6 +142,7 @@ export function useModelForm(input: UseModelFormInput) {
         setApiKey(draft.apiKey)
         setAnthropicUrl(draft.anthropicUrl)
         setOpenaiUrl(draft.openaiUrl)
+        setGeminiUrl(draft.geminiUrl)
         setModelId(draft.tab === 'deepseek' ? draft.modelId || DEEPSEEK_MODEL : draft.modelId)
         setProtocol(isHostProtocol(draft.protocol) ? draft.protocol : 'anthropic.messages')
         return
@@ -151,6 +154,7 @@ export function useModelForm(input: UseModelFormInput) {
       setApiKey('')
       setAnthropicUrl('')
       setOpenaiUrl('')
+      setGeminiUrl('')
       setModelId(DEEPSEEK_MODEL)
       setProtocol('anthropic.messages')
     },
@@ -165,7 +169,9 @@ export function useModelForm(input: UseModelFormInput) {
           detail: {
             modelId: row.credential?.modelId ?? '',
             source: sheetSource(row),
-            modelApi: row.credential?.modelApi ?? 'openai.chat',
+            modelApi:
+              row.credential?.modelApi ??
+              (row.type === 'antigravity' ? 'google.generative-ai' : 'openai.chat'),
             baseUrl: row.credential?.baseUrl ?? null,
           },
           fromConfig: false,
@@ -175,10 +181,15 @@ export function useModelForm(input: UseModelFormInput) {
         setFailureCode(null)
         return
       }
-      if (row.type === 'codebuddy') {
+      if (row.type === 'codebuddy' || row.type === 'antigravity') {
         setSheet({
           row,
-          detail: { modelId: '', source: 'CodeBuddy 登录', modelApi: 'openai.chat', baseUrl: null },
+          detail: {
+            modelId: '',
+            source: row.label + ' 登录',
+            modelApi: row.type === 'antigravity' ? 'google.generative-ai' : 'openai.chat',
+            baseUrl: null,
+          },
           fromConfig: false,
           loginMode: true,
         })
@@ -199,7 +210,7 @@ export function useModelForm(input: UseModelFormInput) {
     const deepseek = tab === 'deepseek'
     const nextModel = modelId.trim()
     if (!nextModel) throw new Error('请填写模型 ID')
-    if (host && !deepseek && !anthropicUrl.trim() && !openaiUrl.trim()) {
+    if (host && !deepseek && !anthropicUrl.trim() && !openaiUrl.trim() && !geminiUrl.trim()) {
       throw new Error('至少填写一个 API 地址')
     }
     if (host) {
@@ -217,11 +228,13 @@ export function useModelForm(input: UseModelFormInput) {
         ? {
             anthropicUrl: DEEPSEEK_ANTHROPIC_URL,
             openaiUrl: DEEPSEEK_OPENAI_URL,
+            geminiUrl: null,
             isSupportResponsesApi: true,
           }
         : {
             anthropicUrl: anthropicUrl.trim() || null,
             openaiUrl: openaiUrl.trim() || null,
+            geminiUrl: geminiUrl.trim() || null,
             isSupportResponsesApi: false,
           }
       : urlsFor(
@@ -232,7 +245,7 @@ export function useModelForm(input: UseModelFormInput) {
               : DEEPSEEK_OPENAI_URL
             : apiUrl.trim(),
         )
-    const nextUrl = urls.anthropicUrl ?? urls.openaiUrl
+    const nextUrl = urls.anthropicUrl ?? urls.openaiUrl ?? urls.geminiUrl
     if (!host) {
       setSheet({
         row: configRow,
@@ -255,6 +268,7 @@ export function useModelForm(input: UseModelFormInput) {
         apiKey: apiKey.trim(),
         anthropicUrl: urls.anthropicUrl,
         openaiUrl: urls.openaiUrl,
+        geminiUrl: urls.geminiUrl,
         isSupportResponsesApi: urls.isSupportResponsesApi,
         modelId: nextModel,
       })
@@ -295,6 +309,7 @@ export function useModelForm(input: UseModelFormInput) {
     configRow,
     fail,
     finish,
+    geminiUrl,
     host,
     install,
     modelId,
@@ -337,7 +352,9 @@ export function useModelForm(input: UseModelFormInput) {
           : isHostProtocol(protocol) &&
             (protocol === 'anthropic.messages'
               ? anthropicUrl.trim().length > 0
-              : openaiUrl.trim().length > 0))
+              : protocol === 'google.generative-ai'
+                ? geminiUrl.trim().length > 0
+                : openaiUrl.trim().length > 0))
       : tab === 'deepseek' || apiUrl.trim().length > 0)
 
   const retryOptions = useCallback(() => {
@@ -362,6 +379,8 @@ export function useModelForm(input: UseModelFormInput) {
     setAnthropicUrl,
     openaiUrl,
     setOpenaiUrl,
+    geminiUrl,
+    setGeminiUrl,
     modelId,
     setModelId,
     protocol,

@@ -10,6 +10,7 @@ describe('ModelProviderModule.selfTest', () => {
       apiKey: 'key',
       anthropicUrl: null,
       openaiUrl: 'https://api.example.test/v1',
+      geminiUrl: 'https://generativelanguage.googleapis.com',
       isSupportResponsesApi: true,
       modelId: 'reasoning-model',
     }

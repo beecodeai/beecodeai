@@ -33,6 +33,10 @@ import { taskRepoNotDeleted } from './task-visibility.js'
 import {
   agentModelOptionsResponse,
   agentSelfTestResponse,
+  antigravityAuthCancelResponse,
+  antigravityAuthLogoutResponse,
+  antigravityAuthStartResponse,
+  antigravityAuthSubmitCodeResponse,
   ccusageStatusResponse,
   codeBuddyAuthCancelResponse,
   codeBuddyAuthLogoutResponse,
@@ -294,7 +298,10 @@ const computerRuntimeCredential: RpcHandler = async (ctx, raw) => {
 }
 const computerRuntimeProbe: RpcHandler = async (ctx, raw) => {
   const p = parse(
-    z.object({ id: IdSchema, runtimeType: z.enum(['codex', 'claude', 'codebuddy']) }),
+    z.object({
+      id: IdSchema,
+      runtimeType: z.enum(['codex', 'claude', 'codebuddy', 'antigravity']),
+    }),
     raw,
   )
   const target = await controlComputerTarget(ctx, p.id)
@@ -424,6 +431,7 @@ export const agentModelOptions: RpcHandler = async (ctx, raw) => {
       id: modelProviders.id,
       anthropicUrl: modelProviders.anthropicUrl,
       openaiUrl: modelProviders.openaiUrl,
+      geminiUrl: modelProviders.geminiUrl,
     })
     .from(modelProviders)
     .where(
@@ -436,6 +444,7 @@ export const agentModelOptions: RpcHandler = async (ctx, raw) => {
     id: Number(row.id),
     anthropicUrl: row.anthropicUrl,
     openaiUrl: row.openaiUrl,
+    geminiUrl: row.geminiUrl,
   }))
   return call(
     ctx,
@@ -481,6 +490,63 @@ const codeBuddyAuthCancel: RpcHandler = async (ctx, raw) => {
     'codebuddy/authCancel',
     { attemptId: p.attemptId },
     codeBuddyAuthCancelResponse,
+  )
+}
+const antigravityAuthStart: RpcHandler = async (ctx, raw) => {
+  const p = parse(
+    z.object({
+      computerId: IdSchema,
+      attemptId: z.string().uuid().optional(),
+    }),
+    raw,
+  )
+  const attemptId = p.attemptId ?? crypto.randomUUID()
+  return call(
+    ctx,
+    await controlComputerTarget(ctx, p.computerId),
+    'antigravity/authStart',
+    { attemptId },
+    antigravityAuthStartResponse,
+    25_000,
+  )
+}
+const antigravityAuthSubmitCode: RpcHandler = async (ctx, raw) => {
+  const p = parse(
+    z.object({
+      computerId: IdSchema,
+      attemptId: z.string().uuid(),
+      code: z.string().trim().min(1),
+    }),
+    raw,
+  )
+  return call(
+    ctx,
+    await controlComputerTarget(ctx, p.computerId),
+    'antigravity/authSubmitCode',
+    { attemptId: p.attemptId, code: p.code },
+    antigravityAuthSubmitCodeResponse,
+    100_000,
+  )
+}
+const antigravityAuthCancel: RpcHandler = async (ctx, raw) => {
+  const p = parse(z.object({ computerId: IdSchema, attemptId: z.string().uuid() }), raw)
+  return call(
+    ctx,
+    await controlComputerTarget(ctx, p.computerId),
+    'antigravity/authCancel',
+    { attemptId: p.attemptId },
+    antigravityAuthCancelResponse,
+  )
+}
+const antigravityAuthLogout: RpcHandler = async (ctx, raw) => {
+  const p = parse(z.object({ computerId: IdSchema }), raw)
+  return call(
+    ctx,
+    await controlComputerTarget(ctx, p.computerId),
+    'antigravity/authLogout',
+    {},
+    antigravityAuthLogoutResponse,
+    25_000,
   )
 }
 /** 退出登录要真的起一次 CLI 并等它清会话，和 authStart 同一档预算。 */
@@ -585,6 +651,7 @@ const providerSelfTest: RpcHandler = async (ctx, raw) => {
   const common = {
     anthropicUrl: NullableHttpUrlSchema,
     openaiUrl: NullableHttpUrlSchema,
+    geminiUrl: NullableHttpUrlSchema.optional(),
     isSupportResponsesApi: z.boolean(),
     modelId: z.string().trim().min(1),
   }
@@ -599,7 +666,7 @@ const providerSelfTest: RpcHandler = async (ctx, raw) => {
       .superRefine((value, issue) => {
         if ((value.apiKey === undefined) === (value.providerId === undefined))
           issue.addIssue({ code: 'custom', message: 'apiKey 与 providerId 必须恰好一个' })
-        if (!value.anthropicUrl && !value.openaiUrl)
+        if (!value.anthropicUrl && !value.openaiUrl && !value.geminiUrl)
           issue.addIssue({
             code: 'custom',
             path: ['anthropicUrl'],
@@ -626,6 +693,7 @@ const providerSelfTest: RpcHandler = async (ctx, raw) => {
         apiKey,
         anthropicUrl: p.anthropicUrl,
         openaiUrl: p.openaiUrl,
+        ...(p.geminiUrl !== undefined ? { geminiUrl: p.geminiUrl } : {}),
         isSupportResponsesApi: p.isSupportResponsesApi,
         modelId: p.modelId,
       },
@@ -707,6 +775,10 @@ export function registerTransientRoutes(register: Register) {
     'session/contextUsage': sessionRoute('session/contextUsage', contextUsageResponse),
     'session/runtimeInfo': sessionRoute('session/runtimeInfo', sessionRuntimeInfoResponse),
     'agent/modelOptions': agentModelOptions,
+    'antigravity/authStart': antigravityAuthStart,
+    'antigravity/authSubmitCode': antigravityAuthSubmitCode,
+    'antigravity/authCancel': antigravityAuthCancel,
+    'antigravity/authLogout': antigravityAuthLogout,
     'codebuddy/authStart': codeBuddyAuthStart,
     'codebuddy/authStatus': codeBuddyAuthStatus,
     'codebuddy/authCancel': codeBuddyAuthCancel,

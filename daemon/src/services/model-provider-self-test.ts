@@ -9,12 +9,13 @@ const MAX_RAW_RESPONSE_LENGTH = 4_000
 const MAX_UPSTREAM_BODY_BYTES = 1024 * 1024
 const SELF_TEST_PROMPT = '请只回复：收到'
 
-type ModelApi = 'anthropic.messages' | 'openai.chat' | 'openai.responses'
+type ModelApi = 'anthropic.messages' | 'openai.chat' | 'openai.responses' | 'google.generative-ai'
 
 export interface ProviderSelfTestConfig {
   apiKey: string
   anthropicUrl: string | null
   openaiUrl: string | null
+  geminiUrl?: string | null
   isSupportResponsesApi: boolean
   modelId: string
 }
@@ -127,6 +128,66 @@ function observingFetch(onResponse: (rawResponse: string) => void): typeof fetch
   return guarded as typeof fetch
 }
 
+function geminiGenerateContentUrl(baseUrl: string, modelId: string): string {
+  const base = baseUrl.replace(/\/+$/u, '')
+  const versioned = /\/v1(?:beta)?$/u.test(base) ? base : `${base}/v1beta`
+  return `${versioned}/models/${encodeURIComponent(modelId)}:generateContent`
+}
+
+function geminiErrorMessage(body: string): string {
+  try {
+    const parsed = JSON.parse(body) as { error?: { message?: unknown } }
+    if (typeof parsed.error?.message === 'string') return parsed.error.message
+  } catch {
+    // Non-JSON error body: fall back to the raw text below.
+  }
+  return truncate(body, 300)
+}
+
+async function requestGeminiReply(
+  baseUrl: string,
+  apiKey: string,
+  modelId: string,
+  signal: AbortSignal,
+  onResponse: (rawResponse: string) => void,
+): Promise<string | undefined> {
+  const requestFetch = observingFetch(onResponse)
+  const response = await requestFetch(geminiGenerateContentUrl(baseUrl, modelId), {
+    method: 'POST',
+    headers: {
+      'content-type': 'application/json',
+      'x-goog-api-key': apiKey,
+    },
+    body: JSON.stringify({
+      contents: [{ role: 'user', parts: [{ text: SELF_TEST_PROMPT }] }],
+      generationConfig: { maxOutputTokens: 4000 },
+    }),
+    signal,
+  })
+  const body = await response.text()
+  if (!response.ok) {
+    const error = new Error(
+      `Gemini API 返回 HTTP ${response.status}: ${geminiErrorMessage(body)}`,
+    ) as Error & { status: number }
+    error.status = response.status
+    throw error
+  }
+  const parsed = JSON.parse(body) as {
+    candidates?: Array<{
+      content?: { parts?: Array<{ text?: unknown; thought?: unknown }> }
+    }>
+  }
+  const parts = parsed.candidates?.[0]?.content?.parts
+  if (!Array.isArray(parts)) return undefined
+  return parts
+    .filter(
+      (part): part is { text: string; thought?: unknown } =>
+        part?.thought !== true && typeof part?.text === 'string',
+    )
+    .map((part) => part.text)
+    .join('')
+}
+
 async function requestReply(
   modelApi: ModelApi,
   baseUrl: string,
@@ -136,6 +197,9 @@ async function requestReply(
   timeoutMs: number,
   onResponse: (rawResponse: string) => void,
 ): Promise<string | undefined> {
+  if (modelApi === 'google.generative-ai') {
+    return requestGeminiReply(baseUrl, apiKey, modelId, signal, onResponse)
+  }
   if (modelApi === 'anthropic.messages') {
     const client = new Anthropic({
       apiKey,
@@ -201,6 +265,8 @@ export async function selfTestModelProvider(
   if (config.openaiUrl) targets.push({ modelApi: 'openai.chat', baseUrl: config.openaiUrl })
   if (config.openaiUrl && config.isSupportResponsesApi)
     targets.push({ modelApi: 'openai.responses', baseUrl: config.openaiUrl })
+  if (config.geminiUrl)
+    targets.push({ modelApi: 'google.generative-ai', baseUrl: config.geminiUrl })
 
   const timeoutMs = options.timeoutMs ?? SELF_TEST_TIMEOUT_MS
   const deadline = Date.now() + timeoutMs

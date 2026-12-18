@@ -91,7 +91,7 @@ export function useAgentModelValues({
   const effectiveToolsMode = toolsMode ?? defaultToolsMode
   const [loadingBuiltinModels, setLoadingBuiltinModels] = useState(false)
   const [modelOptionsError, setModelOptionsError] = useState('')
-  const [codeBuddyLoginOpen, setCodeBuddyLoginOpen] = useState(false)
+  const [builtinLoginOpen, setBuiltinLoginOpen] = useState(false)
   const [modelPickerSignal, setModelPickerSignal] = useState(0)
   const modelRequestGeneration = useRef(0)
   const createModelRequestGeneration = useRef(0)
@@ -202,11 +202,11 @@ export function useAgentModelValues({
     )
   }, [])
 
-  /** 换编程引擎：CodeBuddy 主路径是内置模型，其余引擎回到自配模型。 */
+  /** 换编程引擎：CodeBuddy / Google Antigravity 主路径是内置模型，其余引擎回到自配模型。 */
   const handleRuntimeTypeChange = useCallback((rt: string) => {
     setModelValue((current) => {
-      // CodeBuddy 的主路径是内置模型；未登录时模型字段要直接显示登录入口。
-      if (rt === 'codebuddy') {
+      // CodeBuddy / Antigravity 的主路径是内置模型；未登录时模型字段要直接显示登录入口。
+      if (rt === 'codebuddy' || rt === 'antigravity') {
         return { type: 'builtin', providerId: null, modelId: null, builtinModel: '' }
       }
       return current.type === 'builtin'
@@ -362,24 +362,25 @@ export function useAgentModelValues({
     if (computerId !== undefined) void fetchCreateBuiltinModels(computerId, runtimeType, false)
   }
 
-  const codeBuddyComputerId = isEdit ? (agent?.computerId ?? null) : (computerId ?? null)
+  const loginComputerId = isEdit ? (agent?.computerId ?? null) : (computerId ?? null)
   // 空态按 daemon 的 status 分动作：只有「已安装 + 确认未登录」才是登录场景；
   // 未安装 / 读取失败 / 列表为空走字段行内的引导与重试。
-  const codeBuddyLoginStatus =
+  const builtinLoginStatus =
     modelOptions?.builtinModels.status ??
     (modelOptions?.builtinModels.loggedIn === false ? 'logged-out' : 'empty')
-  const codeBuddyNeedsLogin = runtimeType === 'codebuddy' && codeBuddyLoginStatus === 'logged-out'
+  const loginEligibleRuntime = runtimeType === 'codebuddy' || runtimeType === 'antigravity'
+  const builtinNeedsLogin = loginEligibleRuntime && builtinLoginStatus === 'logged-out'
 
-  const verifyCodeBuddyLogin = async (): Promise<boolean> => {
-    if (codeBuddyComputerId === null) return false
+  const verifyRuntimeLogin = async (): Promise<boolean> => {
+    if (loginComputerId === null) return false
     const client = getClient()
     if (!client) return false
-    const info = await client.computer.runtimeInfo({ id: codeBuddyComputerId, view: 'engines' })
-    return info.items.find((item) => item.type === 'codebuddy')?.login?.state === 'logged-in'
+    const info = await client.computer.runtimeInfo({ id: loginComputerId, view: 'engines' })
+    return info.items.find((item) => item.type === runtimeType)?.login?.state === 'logged-in'
   }
 
-  const handleCodeBuddyLoggedIn = () => {
-    setCodeBuddyLoginOpen(false)
+  const handleBuiltinLoggedIn = () => {
+    setBuiltinLoginOpen(false)
     // 编辑态不能因为登录就静默改掉用户已有的模型：刷新后当前模型仍在列表里就保留；
     // 只有列表拿得到且确实没有当前模型时，才回落到「默认模型」。
     if (isEdit && computerId !== undefined) {
@@ -454,13 +455,14 @@ export function useAgentModelValues({
     compactionAdjustedFromCopy,
     copyCompactionPercent,
     normalizedCompactionPercent,
-    codeBuddyComputerId,
-    codeBuddyLoginStatus,
-    codeBuddyNeedsLogin,
-    codeBuddyLoginOpen,
-    setCodeBuddyLoginOpen,
-    verifyCodeBuddyLogin,
-    handleCodeBuddyLoggedIn,
+    loginComputerId,
+    builtinLoginStatus,
+    builtinNeedsLogin,
+    loginEligibleRuntime,
+    builtinLoginOpen,
+    setBuiltinLoginOpen,
+    verifyRuntimeLogin,
+    handleBuiltinLoggedIn,
     handleModelChange,
     handleRuntimeTypeChange,
     hydrate,

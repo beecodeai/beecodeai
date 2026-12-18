@@ -13,6 +13,10 @@ daemon/acceptance/terminateSelf
 daemon/acceptance/terminateSelfGracefully
 daemon/acceptance/terminateWorker
 daemon/agent/modelOptions
+daemon/antigravity/authCancel
+daemon/antigravity/authLogout
+daemon/antigravity/authStart
+daemon/antigravity/authSubmitCode
 daemon/codebuddy/authCancel
 daemon/codebuddy/authLogout
 daemon/codebuddy/authStart

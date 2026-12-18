@@ -14,7 +14,12 @@ export const RuntimeModelInfoSchema = z.object({
 })
 export type RuntimeModelInfo = z.infer<typeof RuntimeModelInfoSchema>
 
-export const ModelApiSchema = z.enum(['anthropic.messages', 'openai.chat', 'openai.responses'])
+export const ModelApiSchema = z.enum([
+  'anthropic.messages',
+  'openai.chat',
+  'openai.responses',
+  'google.generative-ai',
+])
 
 export const ContextCompactionCapabilitySchema = z.discriminatedUnion('supported', [
   z.object({
@@ -65,7 +70,13 @@ export const AgentModelOptionsResponseSchema = z.object({
     z.object({
       providerId: z.number().int().positive(),
       modelApi: ModelApiSchema.nullable(),
-      defaultContextWindows: z.record(ModelApiSchema, z.number().int().positive()).nullable(),
+      // DSH 的 defaultContextWindows 只按它实际支持的三种协议回填；与 ModelApi 全集分开。
+      defaultContextWindows: z
+        .record(
+          z.enum(['anthropic.messages', 'openai.chat', 'openai.responses']),
+          z.number().int().positive(),
+        )
+        .nullable(),
     }),
   ),
   builtinModels: BuiltinModelsSchema,
@@ -141,6 +152,32 @@ export type CodeBuddyAuthCancelResponse = z.infer<typeof CodeBuddyAuthCancelResp
 /** true = 退出后确认已无会话；false = 会话仍在（界面按失败处理）。 */
 export const CodeBuddyAuthLogoutResponseSchema = z.object({ loggedOut: z.boolean() }).strict()
 export type CodeBuddyAuthLogoutResponse = z.infer<typeof CodeBuddyAuthLogoutResponseSchema>
+
+export const AntigravityAuthStartResponseSchema = z
+  .object({
+    attemptId: z.string().uuid(),
+    url: z.url(),
+    expiresAt: z.number().int().positive(),
+  })
+  .strict()
+export type AntigravityAuthStartResponse = z.infer<typeof AntigravityAuthStartResponseSchema>
+
+export const AntigravityAuthSubmitCodeResponseSchema = z
+  .object({
+    status: z.enum(['succeeded', 'failed', 'expired', 'cancelled']),
+    error: z.string().optional(),
+    errorDetail: z.string().optional(),
+  })
+  .strict()
+export type AntigravityAuthSubmitCodeResponse = z.infer<
+  typeof AntigravityAuthSubmitCodeResponseSchema
+>
+
+export const AntigravityAuthCancelResponseSchema = z.object({ cancelled: z.boolean() }).strict()
+export type AntigravityAuthCancelResponse = z.infer<typeof AntigravityAuthCancelResponseSchema>
+
+export const AntigravityAuthLogoutResponseSchema = z.object({ loggedOut: z.boolean() }).strict()
+export type AntigravityAuthLogoutResponse = z.infer<typeof AntigravityAuthLogoutResponseSchema>
 
 /** 出站严格：只回 code/message/httpStatus/rawResponse；stack 只进日志。 */
 export const ProviderSelfTestErrorSchema = z

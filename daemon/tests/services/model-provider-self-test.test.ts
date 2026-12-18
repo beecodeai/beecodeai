@@ -36,6 +36,8 @@ beforeEach(async () => {
           content: [{ type: 'text', text: '收到' }],
         },
       }
+    if (path === '/v1beta/models/gemini-4-hydrogen:generateContent')
+      return { body: { candidates: [{ content: { parts: [{ text: '收到' }] } }] } }
     if (path === '/v1/responses')
       return {
         body: {
@@ -107,6 +109,30 @@ describe('daemon Provider self-test', () => {
     ])
     expect(calls[0]!.headers['x-api-key']).toBe('shared-secret')
     expect(calls[1]!.headers.authorization).toBe('Bearer shared-secret')
+  })
+
+  it('calls the Gemini generateContent endpoint with the standard Gemini API key header', async () => {
+    const result = await selfTestModelProvider({
+      apiKey: 'gemini-secret',
+      anthropicUrl: null,
+      openaiUrl: null,
+      geminiUrl: baseUrl,
+      isSupportResponsesApi: false,
+      modelId: 'gemini-4-hydrogen',
+    })
+    expect(result.results).toEqual([
+      {
+        modelApi: 'google.generative-ai',
+        modelId: 'gemini-4-hydrogen',
+        status: 'success',
+        latencyMs: expect.any(Number),
+        reply: '收到',
+      },
+    ])
+    expect(calls.map(({ path }) => path)).toEqual([
+      '/v1beta/models/gemini-4-hydrogen:generateContent',
+    ])
+    expect(calls[0]!.headers['x-goog-api-key']).toBe('gemini-secret')
   })
 
   it('applies one total deadline, performs no retry, and redacts the api key', async () => {

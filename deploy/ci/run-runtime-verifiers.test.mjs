@@ -39,6 +39,7 @@ test('selectVerifiers：未知 id 直接报错，不静默跳过', () => {
     ['pi-resume'],
   )
   assert.ok(VERIFIERS.some((verifier) => verifier.id === 'mimocode-sigkill'))
+  assert.ok(VERIFIERS.some((verifier) => verifier.id === 'antigravity-sigkill'))
   assert.ok(VERIFIERS.some((verifier) => verifier.id === 'claude-worker-isolation'))
   // 已知失败项不在矩阵里：显式 --only 时必须报错，不能输出 0/0 passed
   assert.throws(() => selectVerifiers(['goose-terminal-sigkill']), /KNOWN_FAILING/)
@@ -54,6 +55,11 @@ test('mapCredentials：只映射存在的 ACCEPTANCE_* 值', () => {
     ANTHROPIC_AUTH_TOKEN: 'a',
     ANTHROPIC_BASE_URL: 'https://example.test',
     ANTHROPIC_MODEL: 'm',
+  })
+  assert.deepEqual(mapCredentials({ gemini_apikey: 'g' }), {
+    GEMINI_API_KEY: 'g',
+    GOOGLE_GEMINI_BASE_URL: 'https://generativelanguage.googleapis.com',
+    GEMINI_MODEL: 'gemini-3.8-flash',
   })
 })
 
@@ -102,12 +108,21 @@ test('missingCredentials：按 Runtime / 模型协议判断，不把缺密钥当
   assert.deepEqual(missingCredentials({ env: { RUNTIME_WORKER_VERIFY_RUNTIME: 'pi' } }, {}), [
     'ACCEPTANCE_ANTHROPIC_API_KEY/ACCEPTANCE_OPENAI_API_KEY',
   ])
+  assert.deepEqual(
+    missingCredentials({ env: { RUNTIME_WORKER_VERIFY_RUNTIME: 'antigravity' } }, {}),
+    ['gemini_apikey'],
+  )
+  assert.deepEqual(
+    missingCredentials({ env: { RUNTIME_WORKER_VERIFY_RUNTIME: 'antigravity' } }, { gemini_apikey: 'g' }),
+    [],
+  )
 })
 
 test('runtimeBinary：sigkill 按 Runtime 取命令，goose loopback 走 goose，dsh/bootstrap 不需要', () => {
   assert.equal(runtimeBinary({ env: { RUNTIME_WORKER_VERIFY_RUNTIME: 'mimocode' }, script: '' }), 'mimo')
   assert.equal(runtimeBinary({ env: { RUNTIME_WORKER_VERIFY_RUNTIME: 'qwencode' }, script: '' }), 'qwen')
   assert.equal(runtimeBinary({ env: { RUNTIME_WORKER_VERIFY_RUNTIME: 'kimicode' }, script: '' }), 'kimi')
+  assert.equal(runtimeBinary({ env: { RUNTIME_WORKER_VERIFY_RUNTIME: 'antigravity' }, script: '' }), 'agy')
   assert.equal(runtimeBinary({ env: {}, script: 'scripts/verify-goose-loopback.ts' }), 'goose')
   assert.equal(runtimeBinary({ env: {}, script: 'scripts/verify-worker-gate-concurrency.ts' }), null)
   assert.equal(runtimeBinary({ env: {}, script: 'scripts/verify-deepseekharness.ts' }), null)

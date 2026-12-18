@@ -5,6 +5,7 @@
  * 按来源类型取版本，不保存任何引擎事实。安装器（ToolInstaller）与升级兼容性检测
  * 脚本共用同一份判定——两边各写一份，registry 或 tag 改了就会有一边悄悄测错版本。
  */
+import { existsSync } from 'node:fs'
 import { latestSourceFor } from './engine-install-catalog'
 import { extractSemver } from './version-utils'
 
@@ -18,11 +19,41 @@ type LatestSource =
       pinnedVersion?: string
     }
   | { kind: 'text'; url: string; extract: 'semver' | 'mimo-base' }
+  | { kind: 'manifest'; urlTemplate: string }
 
 export interface LatestVersionDependencies {
-  /** 取 JSON（npm registry 的 dist-tag）。 */
+  /** 取 JSON（npm registry 的 dist-tag / 官方引擎 manifest）。 */
   fetchJson(url: string, timeoutMs: number): Promise<unknown>
   fetchText(url: string): Promise<string>
+}
+
+export interface LatestVersionTarget {
+  platform?: NodeJS.Platform
+  arch?: string
+  musl?: boolean
+}
+
+/** Linux musl 判定（与官方安装脚本一致，只读文件系统，不额外起进程）。 */
+export function detectMusl(
+  platform: NodeJS.Platform = process.platform,
+  arch: string = process.arch,
+): boolean {
+  if (platform !== 'linux') return false
+  const suffix = arch === 'arm64' ? 'aarch64' : arch === 'x64' ? 'x86_64' : undefined
+  if (!suffix) return false
+  return existsSync(`/lib/ld-musl-${suffix}.so.1`) || existsSync(`/lib/libc.musl-${suffix}.so.1`)
+}
+
+/** 官方 Antigravity manifest 的平台键（见 install.sh 的平台检测）。 */
+export function antigravityManifestPlatform(target: LatestVersionTarget = {}): string | undefined {
+  const platform = target.platform ?? process.platform
+  const arch = (target.arch ?? process.arch) === 'arm64' ? 'arm64' : 'amd64'
+  if (platform === 'linux')
+    return `linux_${arch}${(target.musl ?? detectMusl(platform, target.arch ?? process.arch)) ? '_musl' : ''}`
+  if (platform === 'darwin') return `darwin_${arch}`
+  if (platform === 'win32') return `windows_${arch}`
+  if (platform === 'android') return `android_${arch}`
+  return undefined
 }
 
 /**
@@ -34,6 +65,7 @@ export interface LatestVersionDependencies {
 export async function resolveLatestEngineVersion(
   toolId: string,
   dependencies: LatestVersionDependencies,
+  target: LatestVersionTarget = {},
 ): Promise<string | undefined> {
   const source = latestSourceFor(toolId) as LatestSource | undefined
   if (!source) return undefined
@@ -41,6 +73,7 @@ export async function resolveLatestEngineVersion(
     if (source.pinnedVersion) return source.pinnedVersion
     return fetchNpmVersion(source, dependencies)
   }
+  if (source.kind === 'manifest') return fetchManifestVersion(source, dependencies, target)
   const text = await dependencies.fetchText(source.url)
   if (source.extract === 'semver') return extractSemver(text)
   const base = text.match(/MIMO_FDS_BASE:-([^}"'\s]+)/)?.[1]
@@ -52,6 +85,22 @@ export async function resolveLatestEngineVersion(
  * 读 npm 的 dist-tag 版本：直接请求 registry，不再起 PowerShell + npm
  * （Windows 上一条 `npm view` 要 2 秒以上）。
  */
+async function fetchManifestVersion(
+  source: Extract<LatestSource, { kind: 'manifest' }>,
+  dependencies: LatestVersionDependencies,
+  target: LatestVersionTarget,
+): Promise<string | undefined> {
+  const platform = antigravityManifestPlatform(target)
+  if (!platform) return undefined
+  const url = source.urlTemplate.replace('{platform}', platform)
+  try {
+    const body = (await dependencies.fetchJson(url, 5_000)) as { version?: unknown }
+    return typeof body.version === 'string' ? extractSemver(body.version) : undefined
+  } catch {
+    return undefined
+  }
+}
+
 async function fetchNpmVersion(
   source: Extract<LatestSource, { kind: 'npm' }>,
   dependencies: LatestVersionDependencies,

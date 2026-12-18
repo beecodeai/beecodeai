@@ -28,6 +28,8 @@ export async function createDeepSeekHarnessWorkerSession(
     throw new Error('DeepSeek Harness Worker 配置缺少 launch patch')
   }
   // Builtin mode (no modelApi): keep DSH's own LLM adapters and credentials.
+  if (config.modelApi === 'google.generative-ai')
+    throw new Error('DeepSeek Harness does not support the google.generative-ai protocol')
   const provider =
     config.modelApi === undefined
       ? undefined

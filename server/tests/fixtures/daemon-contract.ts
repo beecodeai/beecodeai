@@ -143,6 +143,45 @@ export const DAEMON_CONTRACT_FIXTURES: readonly DaemonContractFixture[] = [
     invalidResponse: { loggedOut: 'yes' },
   },
   {
+    method: 'antigravity/authStart',
+    validRequest: { attemptId: '11111111-1111-4111-8111-111111111111' },
+    invalidRequest: { attemptId: 'invalid' },
+    validResponse: {
+      attemptId: '11111111-1111-4111-8111-111111111111',
+      url: 'https://accounts.google.com/o/oauth2/v2/auth?client_id=x',
+      expiresAt: 1,
+    },
+    invalidResponse: {
+      attemptId: 'invalid',
+      url: 'not-a-url',
+      expiresAt: 0,
+    },
+  },
+  {
+    method: 'antigravity/authSubmitCode',
+    validRequest: {
+      attemptId: '11111111-1111-4111-8111-111111111111',
+      code: 'auth-code',
+    },
+    invalidRequest: { attemptId: 'invalid', code: '' },
+    validResponse: { status: 'succeeded' },
+    invalidResponse: { status: 'unknown' },
+  },
+  {
+    method: 'antigravity/authCancel',
+    validRequest: { attemptId: '11111111-1111-4111-8111-111111111111' },
+    invalidRequest: { attemptId: 'invalid' },
+    validResponse: { cancelled: true },
+    invalidResponse: { cancelled: 'yes' },
+  },
+  {
+    method: 'antigravity/authLogout',
+    validRequest: {},
+    invalidRequest: { attemptId: 'unexpected' },
+    validResponse: { loggedOut: true },
+    invalidResponse: { loggedOut: 'yes' },
+  },
+  {
     method: 'runtime/resource',
     validRequest: {},
     invalidRequest: { cached: true },

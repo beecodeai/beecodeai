@@ -27,6 +27,7 @@ const provider = {
   anthropicUrl: 'https://api.example.test',
   hasApiKey: true,
   openaiUrl: 'https://api.example.test/v1',
+  geminiUrl: null,
   isSupportResponsesApi: false,
   models: [{ id: 'm1' }, { id: 'm2' }],
   order: null,
@@ -209,5 +210,24 @@ describe('ProviderEdit 未保存修改时离开确认', () => {
     fireEvent.click(await screen.findByRole('button', { name: '仍然离开' }))
 
     expect(await screen.findByText('电脑页')).toBeInTheDocument()
+  })
+})
+
+describe('ProviderEdit Gemini URL', () => {
+  it('保存 Gemini API 地址', async () => {
+    const { updateProvider } = setup({ agentModelId: 'm1' })
+    renderEdit()
+
+    fireEvent.change(await screen.findByLabelText(/Gemini API 地址/), {
+      target: { value: 'https://gemini.example.test' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: '保存', exact: true }))
+
+    await waitFor(() =>
+      expect(updateProvider).toHaveBeenCalledWith(
+        31,
+        expect.objectContaining({ geminiUrl: 'https://gemini.example.test' }),
+      ),
+    )
   })
 })

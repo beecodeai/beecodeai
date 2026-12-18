@@ -4,7 +4,9 @@ export const EngineCredentialSchema = z.object({
   state: z.enum(['configured', 'logged-in', 'none']),
   origin: z.enum(['config', 'login', 'none']),
   modelId: z.string().nullable(),
-  modelApi: z.enum(['anthropic.messages', 'openai.chat', 'openai.responses']).nullable(),
+  modelApi: z
+    .enum(['anthropic.messages', 'openai.chat', 'openai.responses', 'google.generative-ai'])
+    .nullable(),
   baseUrl: z.string().nullable(),
   canFetchKey: z.boolean(),
 })
