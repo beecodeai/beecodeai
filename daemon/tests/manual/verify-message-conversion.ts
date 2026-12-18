@@ -1,7 +1,7 @@
 /**
  * Agent Session 消息转换验证脚本
  *
- * 从各 Runtime 获取原始消息数据，经过转换逻辑，输出多层数据供人工比对。
+ * 从 Codex 获取原始消息数据，经过转换逻辑，输出多层数据供人工比对。
  *
  * 用法:
  *   # 列出所有可验证的 session（按 item 数排序）
@@ -37,7 +37,7 @@
  *     → RuntimeMessage (text/thinking/tool_use/tool_result/...)
  *     → [toSDKMessage()] 我们的代码
  *     → SDKMessage
- * */
+ */
 
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
