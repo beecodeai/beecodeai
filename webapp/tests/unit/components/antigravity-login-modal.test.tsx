@@ -54,17 +54,27 @@ describe('AntigravityLoginModal', () => {
     const attemptId = sdk.authStart.mock.calls[0][0].attemptId
     const url = `https://accounts.google.com/o/oauth2/auth?attempt=${attemptId}`
     expect(await screen.findByText(url)).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '打开授权页面' })).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: '打开 Google 授权页' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '复制链接' })).toBeInTheDocument()
-    expect(screen.getByLabelText(/授权码或回调 URL/)).toBeInTheDocument()
+    expect(screen.getByLabelText('授权码')).toBeInTheDocument()
 
-    fireEvent.click(screen.getByRole('button', { name: '打开授权页面' }))
+    expect(mockOpenLinkInBrowser).toHaveBeenCalledTimes(1)
+    expect(screen.getByRole('button', { name: '完成登录' })).toBeDisabled()
+    fireEvent.click(screen.getByRole('link', { name: '打开 Google 授权页' }))
     expect(mockOpenLinkInBrowser).toHaveBeenCalledWith(url)
 
-    const dialog = screen.getByRole('dialog')
-    expect(dialog).toHaveTextContent(/需要 Google 账号/)
-    expect(dialog).toHaveTextContent(/Google AI Studio/)
-    expect(dialog).toHaveTextContent(/其它引擎/)
+    expect(mockOpenLinkInBrowser).toHaveBeenCalledTimes(2)
+    expect(screen.getByRole('dialog')).not.toHaveTextContent(/Google AI Studio/)
+  })
+
+  it('关闭后迟到的授权链接不会打开浏览器', async () => {
+    const pending = Promise.withResolvers<{ url: string }>()
+    sdk.authStart.mockReturnValueOnce(pending.promise)
+    renderModal()
+    fireEvent.click(screen.getByRole('button', { name: '取消' }))
+    pending.resolve({ url: 'https://accounts.google.com/' })
+    await waitFor(() => expect(sdk.authCancel).toHaveBeenCalledTimes(2))
+    expect(mockOpenLinkInBrowser).not.toHaveBeenCalled()
   })
 
   it('提交授权码成功：调 authSubmitCode（去首尾空白），成功后回调并关闭', async () => {
@@ -74,10 +84,10 @@ describe('AntigravityLoginModal', () => {
 
     await screen.findByText(/accounts.google.com/)
     const attemptId = sdk.authStart.mock.calls[0][0].attemptId
-    fireEvent.change(screen.getByLabelText(/授权码或回调 URL/), {
+    fireEvent.change(screen.getByLabelText('授权码'), {
       target: { value: '  auth-code-001  ' },
     })
-    fireEvent.click(screen.getByRole('button', { name: '完成登录' }))
+    fireEvent.keyDown(screen.getByLabelText('授权码'), { key: 'Enter' })
 
     await waitFor(() =>
       expect(sdk.authSubmitCode).toHaveBeenCalledWith({
@@ -102,7 +112,7 @@ describe('AntigravityLoginModal', () => {
 
     await screen.findByText(/accounts.google.com/)
     const firstAttemptId = sdk.authStart.mock.calls[0][0].attemptId
-    fireEvent.change(screen.getByLabelText(/授权码或回调 URL/), { target: { value: 'bad-code' } })
+    fireEvent.change(screen.getByLabelText('授权码'), { target: { value: 'bad-code' } })
     fireEvent.click(screen.getByRole('button', { name: '完成登录' }))
 
     const dialog = await screen.findByRole('dialog')
@@ -120,7 +130,7 @@ describe('AntigravityLoginModal', () => {
         `https://accounts.google.com/o/oauth2/auth?attempt=${secondAttemptId}`,
       ),
     ).toBeInTheDocument()
-    expect((screen.getByLabelText(/授权码或回调 URL/) as HTMLInputElement).value).toBe('')
+    expect((screen.getByLabelText('授权码') as HTMLInputElement).value).toBe('')
     expect(dialog).not.toHaveTextContent('授权码无效，请重试')
   })
 
@@ -130,11 +140,11 @@ describe('AntigravityLoginModal', () => {
     renderModal({ onOpenChange })
 
     await screen.findByText(/accounts.google.com/)
-    fireEvent.change(screen.getByLabelText(/授权码或回调 URL/), { target: { value: 'code' } })
+    fireEvent.change(screen.getByLabelText('授权码'), { target: { value: 'code' } })
     fireEvent.click(screen.getByRole('button', { name: '完成登录' }))
 
     const dialog = await screen.findByRole('dialog')
-    await waitFor(() => expect(dialog).toHaveTextContent('登录链接已过期，请重新获取授权链接'))
+    await waitFor(() => expect(dialog).toHaveTextContent('登录链接已过期，请重试'))
     expect(onOpenChange).not.toHaveBeenCalled()
     expect(screen.getByRole('button', { name: '重试' })).toBeInTheDocument()
   })
@@ -179,7 +189,7 @@ describe('AntigravityLoginModal', () => {
     renderModal()
 
     await screen.findByText(/accounts.google.com/)
-    fireEvent.change(screen.getByLabelText(/授权码或回调 URL/), { target: { value: 'code' } })
+    fireEvent.change(screen.getByLabelText('授权码'), { target: { value: 'code' } })
     const submit = screen.getByRole('button', { name: '完成登录' })
     fireEvent.click(submit)
 

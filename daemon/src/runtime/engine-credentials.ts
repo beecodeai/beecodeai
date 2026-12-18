@@ -625,6 +625,7 @@ async function probeAntigravityLogin(timeoutMs: number): Promise<ProbeResult> {
     if (status.exitCode !== 0) return { ok: false, code: 'LoginExpired', latencyMs: latency() }
     cwd = await mkdtemp(join(tmpdir(), 'beecodeai-probe-'))
     const connection = await createAntigravityConnection({
+      authMethod: 'oauth-personal',
       executable: context.executable,
       env: context.env,
       workdir: cwd,

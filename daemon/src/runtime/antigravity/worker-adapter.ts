@@ -217,25 +217,10 @@ export async function createAntigravityWorkerSession(
   const connection = await createAntigravityConnection({
     executable: product.executable,
     env: plan.env,
+    authMethod: plan.authMethod,
     workdir: config.workdir,
   })
   try {
-    if (plan.authMethod === 'gemini-api-key') {
-      if (!connection.authMethods.includes('gemini-api-key'))
-        throw new Error('Google Antigravity ACP 未声明 gemini-api-key 认证方式')
-      try {
-        await withAntigravityTimeout(
-          connection.conn.authenticate({ methodId: 'gemini-api-key' }),
-          'authenticate',
-          ANTIGRAVITY_ACP_STARTUP_TIMEOUT_MS,
-        )
-      } catch (error) {
-        throw new Error(
-          `Google Antigravity 使用 Gemini API Key 认证失败，请检查 Key 与地址：${errorMessage(error)}`,
-          { cause: error },
-        )
-      }
-    }
     const { runtimeSessionId, configOptions } = await createOrResumeSession(connection.conn, config)
     const modelSelection = await applyAntigravityModelConfig(
       connection.conn as unknown as AntigravityConfigControl,

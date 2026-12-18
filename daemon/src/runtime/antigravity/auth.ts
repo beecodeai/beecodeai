@@ -28,7 +28,7 @@ interface AuthAttempt {
   stderr: string
   error?: string
   errorDetail?: string
-  exitPromise: Promise<{ exitCode: number | null; signal: NodeJS.Signals | null }>
+  exitPromise: Promise<void>
   expiryTimer?: ReturnType<typeof setTimeout>
   cleanupTimer?: ReturnType<typeof setTimeout>
   urlReady: Promise<string>
@@ -55,7 +55,8 @@ function stripAnsi(value: string): string {
 }
 
 function errorText(attempt: AuthAttempt): string {
-  const text = stripAnsi(`${attempt.stderr}\n${attempt.stdout}`).trim()
+  // stdout 包含授权链接与输入提示，错误详情只取诊断输出。
+  const text = stripAnsi(attempt.stderr).trim()
   if (!text) return 'Google 账号登录失败'
   return text.length > 2_000 ? `${text.slice(0, 2_000)}…（已截断）` : text
 }
@@ -102,12 +103,10 @@ export class AntigravityAuthManager {
     })
     void urlReady.catch(() => undefined)
 
-    let resolveExit!: (value: { exitCode: number | null; signal: NodeJS.Signals | null }) => void
-    const exitPromise = new Promise<{ exitCode: number | null; signal: NodeJS.Signals | null }>(
-      (resolve) => {
-        resolveExit = resolve
-      },
-    )
+    let resolveExit!: () => void
+    const exitPromise = new Promise<void>((resolve) => {
+      resolveExit = resolve
+    })
     const attempt: AuthAttempt = {
       attemptId,
       proc,
@@ -137,15 +136,28 @@ export class AntigravityAuthManager {
         attempt.error = error.message
         attempt.rejectUrl(error)
       }
-      resolveExit({ exitCode: null, signal: null })
+      resolveExit()
     })
-    proc.once('exit', (exitCode, signal) => {
+    proc.once('close', (exitCode) => {
       if (attempt.status === 'pending') {
-        attempt.status = 'failed'
-        attempt.error = errorText(attempt)
-        attempt.rejectUrl(new Error(attempt.error))
+        if (exitCode === 0) {
+          attempt.status = 'succeeded'
+        } else {
+          attempt.errorDetail = errorText(attempt)
+          if (/login timed out/i.test(attempt.errorDetail)) {
+            attempt.status = 'expired'
+            attempt.error = '登录链接已过期，请重试'
+          } else {
+            attempt.status = 'failed'
+            attempt.error = /invalid_grant|invalid authorization code/i.test(attempt.errorDetail)
+              ? '授权码无效或已过期，请重试'
+              : 'Google 账号登录失败，请重试'
+          }
+        }
+        attempt.rejectUrl(new Error(attempt.errorDetail ?? '未获取到 Google 授权链接'))
       }
-      resolveExit({ exitCode, signal })
+      this.#scheduleCleanup(attempt)
+      resolveExit()
     })
 
     const urlTimer = setTimeout(() => {
@@ -157,7 +169,7 @@ export class AntigravityAuthManager {
       attempt.expiryTimer = setTimeout(() => {
         if (attempt.status !== 'pending') return
         attempt.status = 'expired'
-        attempt.error = '登录已超时，请重新发起'
+        attempt.error = '登录链接已过期，请重试'
         killProcess(proc)
       }, AUTH_TIMEOUT_MS)
       return { attemptId, url, expiresAt: attempt.expiresAt }
@@ -174,43 +186,37 @@ export class AntigravityAuthManager {
   async submitCode(attemptId: string, rawCode: string): Promise<AntigravityAuthSubmitResult> {
     const attempt = this.#attempts.get(attemptId)
     if (!attempt) throw new Error('登录已结束或已过期，请重新发起')
-    if (attempt.status !== 'pending')
-      return {
-        status: attempt.status,
-        ...(attempt.error ? { error: attempt.error } : {}),
-        ...(attempt.errorDetail ? { errorDetail: attempt.errorDetail } : {}),
-      }
+    if (attempt.status !== 'pending') return this.#result(attempt)
     const code = rawCode.trim()
     if (!code) throw new Error('授权码不能为空')
     if (!attempt.proc.stdin) throw new Error('登录进程 stdin 不可写')
     attempt.proc.stdin.write(`${code}\n`)
 
-    const result = await Promise.race([
-      attempt.exitPromise,
-      new Promise<null>((resolve) => setTimeout(() => resolve(null), AUTH_SUBMIT_TIMEOUT_MS)),
-    ])
-    if (result === null) {
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const timeout = new Promise<void>((resolve) => {
+      timer = setTimeout(resolve, AUTH_SUBMIT_TIMEOUT_MS)
+    })
+    try {
+      await Promise.race([attempt.exitPromise, timeout])
       if (attempt.status === 'pending') {
         attempt.status = 'failed'
         attempt.error = '登录超时，请重试'
+        killProcess(attempt.proc)
+        this.#scheduleCleanup(attempt)
       }
-      killProcess(attempt.proc)
-      this.#scheduleCleanup(attempt)
-      return { status: 'failed', error: attempt.error ?? '登录超时，请重试' }
+      return this.#result(attempt)
+    } finally {
+      clearTimeout(timer)
     }
-    const finalStatus = attempt.status as AntigravityAuthStatus
-    if (finalStatus === 'cancelled') return { status: 'cancelled' }
-    if (finalStatus === 'expired')
-      return { status: 'expired', error: attempt.error ?? '登录已超时，请重新发起' }
-    if (result.exitCode === 0) {
-      attempt.status = 'succeeded'
-      this.#scheduleCleanup(attempt)
-      return { status: 'succeeded' }
+  }
+
+  #result(attempt: AuthAttempt): AntigravityAuthSubmitResult {
+    if (attempt.status === 'pending') throw new Error('登录尚未结束')
+    return {
+      status: attempt.status,
+      ...(attempt.error ? { error: attempt.error } : {}),
+      ...(attempt.errorDetail ? { errorDetail: attempt.errorDetail } : {}),
     }
-    attempt.status = 'failed'
-    attempt.error = errorText(attempt)
-    this.#scheduleCleanup(attempt)
-    return { status: 'failed', error: attempt.error, errorDetail: attempt.error }
   }
 
   cancel(attemptId: string): boolean {

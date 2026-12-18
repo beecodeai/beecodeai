@@ -85,7 +85,7 @@ describe('Google Antigravity 账号行', () => {
       }),
     )
     expect(await screen.findByText(/accounts.google.com/)).toBeInTheDocument()
-    expect(screen.getByLabelText(/授权码或回调 URL/)).toBeInTheDocument()
+    expect(screen.getByLabelText('授权码')).toBeInTheDocument()
   })
 
   it('已登录：状态带账号名，点行打开退出确认，退出成功刷新 runtimeInfo', async () => {
@@ -127,7 +127,7 @@ describe('Google Antigravity 账号行', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Google Antigravity 账号' }))
     await screen.findByText(/accounts.google.com/)
-    fireEvent.change(screen.getByLabelText(/授权码或回调 URL/), { target: { value: 'code-1' } })
+    fireEvent.change(screen.getByLabelText('授权码'), { target: { value: 'code-1' } })
     fireEvent.click(screen.getByRole('button', { name: '完成登录' }))
 
     await waitFor(() =>

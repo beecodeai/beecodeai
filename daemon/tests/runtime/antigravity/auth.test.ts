@@ -68,7 +68,8 @@ describe('AntigravityAuthManager', () => {
     await manager.start(first)
     const failed = await manager.submitCode(first, 'bad-code')
     expect(failed.status).toBe('failed')
-    expect(failed.error).toContain('Invalid authorization code')
+    expect(failed.error).toBe('授权码无效或已过期，请重试')
+    expect(failed.errorDetail).toBe('Invalid authorization code')
     const second = '33333333-3333-4333-8333-333333333333'
     const started = await manager.start(second)
     expect(started.attemptId).toBe(second)

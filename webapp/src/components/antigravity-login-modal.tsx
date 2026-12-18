@@ -4,7 +4,7 @@
  * 打开即发起 agy login --no-browser 拿到 Google 授权链接；用户打开链接完成授权后
  * 把授权码或完整回调 URL 粘回输入框提交给 CLI。关闭/取消必须取消服务端尝试。
  */
-import { Loader2 } from 'lucide-react'
+import { Check, Copy, ExternalLink, Loader2 } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { v4 as uuidv4 } from 'uuid'
 import { LoginErrorBlock } from '@/components/login-error-block'
@@ -15,8 +15,6 @@ import { useClipboard } from '@/hooks/use-clipboard'
 import { errorText } from '@/lib/sdk'
 import { getClient } from '@/services/agent-client'
 import { openLinkInBrowser } from '@/utils/open-link'
-
-const GOOGLE_AI_STUDIO_URL = 'https://aistudio.google.com/apikey'
 
 type Phase = 'starting' | 'ready' | 'submitting' | 'failed'
 
@@ -37,7 +35,6 @@ export function AntigravityLoginModal({
   const [error, setError] = useState('')
   const [errorDetail, setErrorDetail] = useState('')
   const attemptRef = useRef<string | null>(null)
-  const startedForOpenRef = useRef(false)
   const onSucceededRef = useRef(onSucceeded)
   const onOpenChangeRef = useRef(onOpenChange)
   onSucceededRef.current = onSucceeded
@@ -75,11 +72,7 @@ export function AntigravityLoginModal({
     cancelAttempt()
     const attemptId = uuidv4()
     attemptRef.current = attemptId
-    setPhase('starting')
-    setAuthUrl('')
-    setCode('')
-    setError('')
-    setErrorDetail('')
+    reset()
     try {
       const result = await client.antigravity.authStart({ computerId, attemptId })
       if (attemptRef.current !== attemptId) {
@@ -92,6 +85,7 @@ export function AntigravityLoginModal({
       }
       setAuthUrl(result.url)
       setPhase('ready')
+      void openLinkInBrowser(result.url)
     } catch (cause) {
       if (attemptRef.current !== attemptId) return
       attemptRef.current = null
@@ -99,22 +93,16 @@ export function AntigravityLoginModal({
       setErrorDetail('')
       setPhase('failed')
     }
-  }, [cancelAttempt, computerId])
+  }, [cancelAttempt, computerId, reset])
 
   useEffect(() => {
-    if (open) {
-      if (!startedForOpenRef.current) {
-        startedForOpenRef.current = true
-        void start()
-      }
+    if (!open) {
+      reset()
       return
     }
-    startedForOpenRef.current = false
-    cancelAttempt()
-    reset()
+    void start()
+    return () => cancelAttempt()
   }, [cancelAttempt, open, reset, start])
-
-  useEffect(() => () => cancelAttempt(), [cancelAttempt])
 
   const close = useCallback(() => {
     cancelAttempt()
@@ -145,9 +133,9 @@ export function AntigravityLoginModal({
       attemptRef.current = null
       const message =
         result.status === 'expired'
-          ? result.error || '登录链接已过期，请重新获取授权链接'
+          ? '登录链接已过期，请重试'
           : result.status === 'cancelled'
-            ? result.error || '登录已取消，请重新获取授权链接'
+            ? 'Google 授权已取消，请重试'
             : result.error || 'Google 账号登录失败，请重试'
       setError(message)
       setErrorDetail(result.errorDetail ?? '')
@@ -163,115 +151,103 @@ export function AntigravityLoginModal({
   }, [cancelAttempt, code, computerId])
 
   const submitting = phase === 'submitting'
-  const showSteps = phase === 'ready' || phase === 'submitting'
-
-  const footer = (
-    <>
-      <Button variant="outline" size="lg" onClick={close}>
-        取消
-      </Button>
-      {phase === 'failed' ? (
-        <Button variant="primary" size="lg" onClick={() => void start()}>
-          重试
-        </Button>
-      ) : showSteps ? (
-        <Button
-          variant="primary"
-          size="lg"
-          disabled={submitting || code.trim().length === 0}
-          onClick={() => void submitCode()}
-        >
-          {submitting && <Loader2 size={16} className="mr-1.5 animate-spin" />}
-          完成登录
-        </Button>
-      ) : null}
-    </>
-  )
-
+  const failed = phase === 'failed'
+  const starting = phase === 'starting'
   return (
     <Modal
       open={open}
-      onOpenChange={(next) => (next ? undefined : close())}
-      variant="content"
-      className="max-w-lg"
+      onOpenChange={(next) => {
+        if (!next) close()
+      }}
+      busy={submitting}
+      variant="edit"
+      bodyClassName="pt-2 pb-2"
+      className="max-md:[&>footer]:pb-4 max-md:top-[clamp(8px,calc((var(--app-height,100vh)_-_344px)_/_2),8vh)] max-md:max-h-[calc(var(--app-height,100vh)_-_16px)]"
+      description={
+        failed ? (
+          <span role="alert" className="text-red-600">
+            {error}
+          </span>
+        ) : starting ? (
+          '正在获取授权链接…'
+        ) : (
+          '可通过下方链接获取授权码。'
+        )
+      }
       title="登录 Google Antigravity"
-      description="用 Google 账号登录后，可以在这台电脑上使用 Antigravity 的内置模型。"
-      footer={footer}
+      footer={
+        <div className="flex w-full flex-col gap-2">
+          {!starting && (
+            <Button
+              size="lg"
+              disabled={submitting || (!failed && !code.trim())}
+              onClick={failed ? start : submitCode}
+            >
+              {submitting && <Loader2 className="mr-2 animate-spin" size={16} />}
+              {failed ? '重试' : submitting ? '登录中' : '完成登录'}
+            </Button>
+          )}
+          <Button variant="outline" size="lg" disabled={submitting} onClick={close}>
+            取消
+          </Button>
+        </div>
+      }
     >
-      {phase === 'starting' && (
-        <p className="flex items-center gap-2 text-sm leading-6 text-foreground">
-          <Loader2 size={16} className="animate-spin" />
-          正在获取 Google 授权链接…
-        </p>
-      )}
-      {showSteps && (
+      {starting ? null : failed ? (
+        <LoginErrorBlock
+          error={error}
+          errorDetail={errorDetail}
+          runtimeLabel="Google Antigravity"
+          runtimeType="antigravity"
+        />
+      ) : (
         <>
-          <p className="text-sm font-medium text-foreground">1. 打开 Google 授权页面</p>
-          <div className="mt-2 rounded-[var(--radius)] border border-border bg-muted/40 p-3">
-            <p className="break-all font-mono text-xs leading-5 text-muted-foreground">{authUrl}</p>
-            <div className="mt-2 flex gap-2">
-              <Button
-                variant="outline"
-                size="sm"
-                disabled={submitting}
-                onClick={() => void openLinkInBrowser(authUrl)}
-              >
-                打开授权页面
-              </Button>
-              <Button
-                variant="outline"
-                size="sm"
-                disabled={submitting}
-                onClick={() => void copy(authUrl)}
-              >
-                {copied ? '已复制' : '复制链接'}
-              </Button>
-            </div>
+          <div className="flex items-center gap-2 rounded-[var(--radius)] bg-muted pl-3 pr-1">
+            <a
+              aria-label="打开 Google 授权页"
+              className="flex min-w-0 flex-1 items-center gap-2 text-sm text-accent-foreground leading-6 h-11"
+              href={authUrl}
+              onClick={(e) => {
+                e.preventDefault()
+                if (!submitting) void openLinkInBrowser(authUrl)
+              }}
+            >
+              <span className="text-scroll flex-1">{authUrl}</span>
+              <ExternalLink className="shrink-0" size={16} />
+            </a>
+            <Button
+              size="icon"
+              variant="ghost"
+              disabled={submitting}
+              aria-label={copied ? '已复制' : '复制链接'}
+              title="复制链接"
+              onClick={() => copy(authUrl)}
+            >
+              {copied ? <Check size={17} /> : <Copy size={17} />}
+            </Button>
           </div>
-
           <label
-            className="mt-4 block text-sm font-medium text-foreground"
             htmlFor="antigravity-auth-code"
+            className="mt-4 mb-2 block text-xs text-muted-foreground"
           >
-            2. 登录后将授权码或回调 URL 粘贴到下面
+            授权码
           </label>
           <Input
-            className="mt-2"
             id="antigravity-auth-code"
-            value={code}
-            onChange={(event) => setCode(event.target.value)}
-            placeholder="粘贴授权码或完整回调 URL"
-            disabled={submitting}
+            placeholder="粘贴从 Google 复制的授权码"
+            autoComplete="off"
             autoCapitalize="none"
             autoCorrect="off"
             spellCheck={false}
+            disabled={submitting}
+            value={code}
+            onChange={(e) => setCode(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' && !e.nativeEvent.isComposing && !submitting) void submitCode()
+            }}
           />
         </>
       )}
-      {phase === 'failed' && (
-        <>
-          <p className="text-sm leading-6 text-destructive" role="alert">
-            ⚠ {error || 'Google Antigravity 登录未完成，请重试'}
-          </p>
-          <LoginErrorBlock
-            error={error}
-            errorDetail={errorDetail}
-            runtimeLabel="Google Antigravity"
-            runtimeType="antigravity"
-          />
-        </>
-      )}
-      <p className="mt-4 text-xs leading-5 text-muted-foreground">
-        需要 Google 账号。没有 Google 账号可改用 Gemini API Key（在{' '}
-        <button
-          type="button"
-          className="underline underline-offset-2 hover:text-foreground"
-          onClick={() => void openLinkInBrowser(GOOGLE_AI_STUDIO_URL)}
-        >
-          Google AI Studio
-        </button>{' '}
-        申请）或选择其它引擎。
-      </p>
     </Modal>
   )
 }

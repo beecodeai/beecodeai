@@ -2,7 +2,7 @@
  * useClipboard — 统一剪贴板复制 Hook
  *
  * 封装跨平台的可靠剪贴板写操作：
- * - Web 桌面端：copy-to-clipboard（Clipboard API → execCommand 降级 → prompt 兜底）
+ * - Web 桌面端：copy-to-clipboard（Clipboard API → execCommand 降级）
  * - Android 端：@capacitor/clipboard（原生系统剪贴板）
  *
  * 使用方式：
@@ -11,6 +11,7 @@
  *   // copied 自动变为 true，1.5s 后重置
  */
 
+import clipboardCopy from 'copy-to-clipboard'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { isCapacitor } from '@/utils/platform'
@@ -48,7 +49,6 @@ export function useClipboard(): {
         } catch (nativeErr) {
           console.warn('[useClipboard] Capacitor clipboard failed, falling back to web:', nativeErr)
           // 原生失败降级到 Web copy-to-clipboard
-          const clipboardCopy = (await import('copy-to-clipboard')).default
           const success = await clipboardCopy(text)
           if (!success) {
             throw new Error('复制失败：所有方案均不可用')
@@ -56,7 +56,6 @@ export function useClipboard(): {
         }
       } else {
         // Web 桌面端：使用 copy-to-clipboard（含 execCommand 降级）
-        const clipboardCopy = (await import('copy-to-clipboard')).default
         const success = await clipboardCopy(text)
         if (!success) {
           throw new Error('复制失败：所有方案均不可用')

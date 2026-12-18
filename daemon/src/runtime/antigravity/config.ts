@@ -20,8 +20,7 @@ export function antigravityBaseEnv(
 
 export interface AntigravityEnvironmentPlan {
   env: Record<string, string>
-  /** 仅自配 Gemini Provider 模式使用；内置模式由 CLI 自己的 Google 账号登录态决定。 */
-  authMethod: 'gemini-api-key' | null
+  authMethod: 'gemini-api-key' | 'oauth-personal'
   /** 仅自配 Provider 模式：用户选的模型（可能是 family 或 family-effort slug）。 */
   modelId?: string
 }
@@ -45,7 +44,7 @@ export function resolveAntigravityEnvironment(config: {
   if (config.contextCompactionPercent != null)
     env.AGY_CLI_AUTO_COMPACT_OVERRIDE = `${config.contextCompactionPercent}%`
   const providerEnv = config.providerEnv ?? {}
-  if (Object.keys(providerEnv).length === 0) return { env, authMethod: null }
+  if (Object.keys(providerEnv).length === 0) return { env, authMethod: 'oauth-personal' }
   const apiKey = providerEnv.GEMINI_API_KEY?.trim()
   if (!apiKey) throw new Error('AntigravityRuntime: 自配 Gemini 模型缺少 GEMINI_API_KEY')
   env.GEMINI_API_KEY = apiKey

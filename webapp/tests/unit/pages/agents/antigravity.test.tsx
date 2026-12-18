@@ -9,6 +9,7 @@ import { useComputerStore } from '@/services/computer-store'
 import { useProviderStore } from '@/services/provider-store'
 import { useRuntimeInfoStore } from '@/services/runtime-info-store'
 
+vi.mock('@/utils/open-link', () => ({ openLinkInBrowser: vi.fn() }))
 vi.mock('@/services/agent-client', () => ({ getClient: vi.fn() }))
 vi.mock('@/hooks/use-media-query', () => ({ useIsDesktop: () => true }))
 vi.mock('@/app/app-controller', async (importOriginal) => {
@@ -189,7 +190,7 @@ describe('Agent 表单 — Google Antigravity', () => {
     expect(
       await screen.findByText(`https://accounts.google.com/o/oauth2/auth?attempt=${attemptId}`),
     ).toBeInTheDocument()
-    fireEvent.change(screen.getByLabelText(/授权码或回调 URL/), {
+    fireEvent.change(screen.getByLabelText('授权码'), {
       target: { value: 'auth-code-001' },
     })
     fireEvent.click(screen.getByRole('button', { name: '完成登录' }))

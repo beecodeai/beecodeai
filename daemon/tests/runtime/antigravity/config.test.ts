@@ -25,7 +25,7 @@ describe('antigravity config', () => {
         HOME: '/home/u',
       },
     })
-    expect(plan.authMethod).toBeNull()
+    expect(plan.authMethod).toBe('oauth-personal')
     expect(plan.env).toEqual({
       PATH: '/bin',
       HOME: '/home/u',

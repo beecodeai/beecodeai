@@ -57,6 +57,7 @@ const { mockClient, hostState, navigateMock } = vi.hoisted(() => ({
   },
 }))
 
+vi.mock('@/utils/open-link', () => ({ openLinkInBrowser: vi.fn() }))
 vi.mock('react-router', async (importOriginal) => ({
   ...(await importOriginal<typeof import('react-router')>()),
   useNavigate: () => navigateMock,
@@ -322,7 +323,7 @@ describe('OnboardingPage', () => {
     expect(
       await screen.findByText(`https://accounts.google.com/o/oauth2/auth?attempt=${attemptId}`),
     ).toBeInTheDocument()
-    fireEvent.change(screen.getByLabelText(/授权码或回调 URL/), {
+    fireEvent.change(screen.getByLabelText('授权码'), {
       target: { value: 'code-1' },
     })
     fireEvent.click(screen.getByRole('button', { name: '完成登录' }))

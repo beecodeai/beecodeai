@@ -2,7 +2,7 @@ import type { ChildProcess } from 'node:child_process'
 import { spawn } from 'node:child_process'
 import { Readable, Writable } from 'node:stream'
 import * as acp from '@agentclientprotocol/sdk'
-import { ANTIGRAVITY_CLI_ARGS } from './config'
+import { ANTIGRAVITY_CLI_ARGS, type AntigravityEnvironmentPlan } from './config'
 import {
   ANTIGRAVITY_ACP_STARTUP_TIMEOUT_MS,
   terminateAntigravityProcess,
@@ -14,8 +14,6 @@ export type SessionUpdateHandler = (update: Record<string, unknown>) => void
 export interface AntigravityConnection {
   conn: acp.ClientSideConnection
   proc: ChildProcess
-  /** initialize 声明的认证方式（oauth-personal / gemini-api-key / agent-platform）。 */
-  authMethods: string[]
   onUpdate(handler: SessionUpdateHandler): void
 }
 
@@ -23,6 +21,7 @@ export interface AntigravityConnectionConfig {
   executable: string
   env: Record<string, string>
   workdir: string
+  authMethod: AntigravityEnvironmentPlan['authMethod']
 }
 
 /**
@@ -104,13 +103,32 @@ export async function createAntigravityConnection(
         `agy acp exited during initialize: code=${proc.exitCode ?? 'null'} signal=${proc.signalCode ?? 'null'}`,
       )
 
+    // CLI 已登录时 ACP 仍可能静默登录失败。探测、新建和恢复都要显式认证。
+    const methodId = config.authMethod
+    if (!initialized.authMethods?.some((method) => method.id === methodId))
+      throw new Error(`Google Antigravity ACP 未声明 ${methodId} 认证方式`)
+    try {
+      await withAntigravityTimeout(
+        conn.authenticate({ methodId }),
+        'authenticate',
+        ANTIGRAVITY_ACP_STARTUP_TIMEOUT_MS,
+      )
+    } catch (error) {
+      const reason =
+        methodId === 'gemini-api-key'
+          ? 'Google Antigravity 使用 Gemini API Key 认证失败，请检查 Key 与地址'
+          : 'Google Antigravity 账号认证失败，请重新登录'
+      throw new Error(`${reason}：${error instanceof Error ? error.message : String(error)}`, {
+        cause: error,
+      })
+    }
+
     proc.off('error', onSpawnError)
     proc.off('exit', onSpawnExit)
 
     return {
       conn,
       proc,
-      authMethods: (initialized.authMethods ?? []).map((method) => method.id),
       onUpdate(handler: SessionUpdateHandler) {
         updateHandler = handler
       },
