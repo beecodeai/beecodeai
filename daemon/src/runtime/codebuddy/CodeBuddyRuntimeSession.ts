@@ -15,6 +15,7 @@ import {
   unstable_v2_resumeSession as resumeSdkSession,
 } from '@tencent-ai/agent-sdk'
 import type { InterruptOptions, InterruptOutcome, RuntimeContextUsageResult } from '../interface'
+import { mergeAssistantMessage } from '../shared/assistant-message-merge'
 import { TurnOrientedSession } from '../shared/turn-oriented-session'
 import { toSDKMessage } from '../types'
 import { RuntimeInterruptFailedError } from '../worker/worker-protocol'
@@ -224,7 +225,9 @@ export class CodeBuddyRuntimeSession extends TurnOrientedSession {
   }
 
   private async drainTurn(turn: number): Promise<void> {
-    let pendingAssistant: Message | null = null
+    // Same assistant message id may be reused for cumulative snapshots or consecutive
+    // content blocks; keep the merged message for display and the last raw message for storage.
+    let pendingAssistant: { merged: Message; raw: Message } | null = null
     let pendingResult: Message | null = null
     let terminalError: string | null = null
     const isInterrupted = (): boolean => this.interruptedTurn === turn
@@ -239,7 +242,12 @@ export class CodeBuddyRuntimeSession extends TurnOrientedSession {
     }
     const flushPendingAssistant = (): void => {
       if (!pendingAssistant) return
-      emitNormalized(pendingAssistant)
+      const normalized = convertCodeBuddyMessage(pendingAssistant.merged)
+      this.pushOutput({
+        raw: pendingAssistant.raw,
+        normalized: normalized ? [normalized] : [],
+        rawContentType: normalized ? 'sdk_message' : 'durable_event',
+      })
       pendingAssistant = null
     }
     const emitInterrupted = (): void => {
@@ -276,18 +284,26 @@ export class CodeBuddyRuntimeSession extends TurnOrientedSession {
         }
 
         if (meta.type === 'assistant' && meta.message?.id) {
-          const pendingId = (pendingAssistant as unknown as { message?: { id?: string } } | null)
-            ?.message?.id
-          if (pendingAssistant && pendingId === meta.message.id) {
-            this.pushOutput({
-              raw: pendingAssistant,
-              normalized: [],
-              rawContentType: 'delta_chunk',
-            })
+          if (pendingAssistant) {
+            const pendingId = (pendingAssistant.raw as unknown as { message?: { id?: string } })
+              .message?.id
+            if (pendingId === meta.message.id) {
+              this.pushOutput({
+                raw: pendingAssistant.raw,
+                normalized: [],
+                rawContentType: 'delta_chunk',
+              })
+              pendingAssistant = {
+                merged: mergeAssistantMessage(pendingAssistant.merged, message),
+                raw: message,
+              }
+            } else {
+              flushPendingAssistant()
+              pendingAssistant = { merged: message, raw: message }
+            }
           } else {
-            flushPendingAssistant()
+            pendingAssistant = { merged: message, raw: message }
           }
-          pendingAssistant = message
           continue
         }
 

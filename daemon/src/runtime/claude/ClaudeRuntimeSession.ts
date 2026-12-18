@@ -16,6 +16,7 @@ import type {
   RuntimeContextUsageResult,
   RuntimeInput,
 } from '../interface'
+import { mergeAssistantMessage } from '../shared/assistant-message-merge'
 import type { InputInbox } from '../shared/input-inbox'
 import { inputConsumedOutput, turnStartedOutput } from '../shared/turn-started'
 import { toSDKMessage } from '../types'
@@ -35,49 +36,6 @@ export interface ClaudeSessionInit {
   query: Query
   inbox: InputInbox<SDKUserMessage>
   recreateQuery?: () => Promise<ClaudeQueryBinding>
-}
-
-type AssistantMessage = SDKMessage & {
-  type: 'assistant'
-  message: {
-    id?: string
-    content?: unknown[]
-    [key: string]: unknown
-  }
-}
-
-function blockIdentityMatches(left: unknown, right: unknown): boolean {
-  if (!left || !right || typeof left !== 'object' || typeof right !== 'object') return false
-  const leftBlock = left as { type?: unknown; id?: unknown }
-  const rightBlock = right as { type?: unknown; id?: unknown }
-  if (leftBlock.type !== rightBlock.type) return false
-  if (leftBlock.type === 'tool_use') return leftBlock.id === rightBlock.id
-  return true
-}
-
-/**
- * Claude SDK may reuse one assistant message id for either cumulative snapshots or
- * consecutive content blocks. Keep the newest snapshot when it covers the prior
- * blocks; otherwise append the newly delivered blocks in their original order.
- */
-function mergeAssistantMessage(previous: SDKMessage, next: SDKMessage): SDKMessage {
-  const previousAssistant = previous as AssistantMessage
-  const nextAssistant = next as AssistantMessage
-  const previousContent = previousAssistant.message.content ?? []
-  const nextContent = nextAssistant.message.content ?? []
-
-  const nextCoversPrevious =
-    nextContent.length >= previousContent.length &&
-    previousContent.every((block, index) => blockIdentityMatches(block, nextContent[index]))
-  if (nextCoversPrevious) return next
-
-  return {
-    ...nextAssistant,
-    message: {
-      ...nextAssistant.message,
-      content: [...previousContent, ...nextContent],
-    },
-  } as SDKMessage
 }
 
 export class ClaudeRuntimeSession implements IRuntimeSession {
