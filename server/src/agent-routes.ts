@@ -2,6 +2,11 @@ import { and, asc, eq, isNull } from 'drizzle-orm'
 import { z } from 'zod'
 import { softDeleteAgents } from './agent-deletion.js'
 import { assertOrdinaryAgentMayUseModelSelection } from './agent-model-guard.js'
+import {
+  buildCreateModelSelection,
+  buildUpdateModelSelection,
+  type ModelSelection,
+} from './agent-model-selection.js'
 import { type AuditFields, type AuditScalar, recordAudit, requireAuditActor } from './audit.js'
 import {
   assertComputer,
@@ -15,7 +20,7 @@ import {
 } from './business-shared.js'
 import type { ServerDbHandle } from './db/database.js'
 import { agents, computers, modelProviders, users } from './db/schema.js'
-import { type ModelApi, ModelApiSchema, providerModelApis } from './model-config.js'
+import { ModelApiSchema, providerModelApis } from './model-config.js'
 import { mapPostgresError } from './postgres-errors.js'
 import {
   assertAgentControl,
@@ -58,19 +63,6 @@ function assertToolsModeRuntime(
   const allowed = TOOLS_MODES_BY_RUNTIME[runtimeType]
   if (!allowed?.includes(toolsMode))
     throw new RpcError('InvalidParams', '当前编程引擎不支持该工具模式')
-}
-
-interface ModelSelection {
-  providerId: number | null
-  builtinModel: string
-  modelId: string | null
-  modelApi: ModelApi | null
-  reasoningEffort: string | null
-}
-
-/** Antigravity 内置模式：空串/纯空白归一为默认 null；其他值保留。 */
-function normalizeAntigravityReasoningEffort(value: string | null | undefined): string | null {
-  return value === null || value === undefined || value.trim() === '' ? null : value
 }
 
 async function validateModelSelection(
@@ -162,21 +154,14 @@ async function createAgent(ctx: Parameters<RpcHandler>[0], raw: unknown) {
   const orm = db(ctx)
   const time = now()
   const actor = await requireResourceActor(ctx)
-  const providerId = p.providerId ?? null
-  const builtinModel = providerId === null ? (p.builtinModel ?? '') : ''
-  const isAntigravityBuiltin = providerId === null && p.runtimeType === 'antigravity'
-  const selection: ModelSelection = {
-    providerId,
-    builtinModel,
-    modelId: providerId !== null ? (p.modelId ?? null) : null,
-    modelApi: providerId !== null ? (p.modelApi ?? null) : null,
-    reasoningEffort:
-      providerId !== null
-        ? (p.reasoningEffort ?? null)
-        : isAntigravityBuiltin && builtinModel !== ''
-          ? normalizeAntigravityReasoningEffort(p.reasoningEffort)
-          : null,
-  }
+  const selection: ModelSelection = buildCreateModelSelection({
+    providerId: p.providerId,
+    runtimeType: p.runtimeType,
+    builtinModel: p.builtinModel,
+    modelId: p.modelId,
+    modelApi: p.modelApi,
+    reasoningEffort: p.reasoningEffort,
+  })
   const ownAgent = ctx.agentPrincipal
     ? await ordinaryAgent(orm, ctx.agentPrincipal.agentId)
     : undefined
@@ -392,36 +377,13 @@ const agentUpdate: RpcHandler = async (ctx, raw) => {
     p.modelApi !== undefined ||
     p.reasoningEffort !== undefined
   ) {
-    const providerId = p.providerId === undefined ? current.providerId : p.providerId
-    const currentModelApi =
-      current.modelApi === null ? null : ModelApiSchema.parse(current.modelApi)
-    const builtinModel = providerId === null ? (p.builtinModel ?? current.builtinModel) : ''
-    const isAntigravityBuiltin = providerId === null && current.runtimeType === 'antigravity'
-    let reasoningEffort: string | null
-    if (providerId !== null) {
-      reasoningEffort =
-        p.reasoningEffort === undefined ? current.reasoningEffort : p.reasoningEffort
-    } else if (isAntigravityBuiltin) {
-      const modelChanged =
-        p.builtinModel !== undefined && p.builtinModel !== (current.builtinModel ?? '')
-      const rawEffort =
-        p.reasoningEffort === undefined
-          ? modelChanged
-            ? null
-            : current.reasoningEffort
-          : p.reasoningEffort
-      reasoningEffort = builtinModel === '' ? null : normalizeAntigravityReasoningEffort(rawEffort)
-    } else {
-      reasoningEffort = null
-    }
-    modelSelection = {
-      providerId,
-      builtinModel,
-      modelId: providerId === null ? null : p.modelId === undefined ? current.modelId : p.modelId,
-      modelApi:
-        providerId === null ? null : p.modelApi === undefined ? currentModelApi : p.modelApi,
-      reasoningEffort,
-    }
+    modelSelection = buildUpdateModelSelection(current, {
+      providerId: p.providerId,
+      builtinModel: p.builtinModel,
+      modelId: p.modelId,
+      modelApi: p.modelApi,
+      reasoningEffort: p.reasoningEffort,
+    })
     const computer = await assertComputer(orm, current.computerId)
     await validateModelSelection(
       orm,
