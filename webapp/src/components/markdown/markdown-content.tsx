@@ -7,7 +7,7 @@
 
 import { GitPullRequest, Loader2 } from 'lucide-react'
 import { isValidElement, memo, useEffect, useRef, useState } from 'react'
-import ReactMarkdown from 'react-markdown'
+import ReactMarkdown, { type ExtraProps } from 'react-markdown'
 import rehypeKatex from 'rehype-katex'
 import rehypeRaw from 'rehype-raw'
 import rehypeSanitize, { defaultSchema } from 'rehype-sanitize'
@@ -270,7 +270,7 @@ interface MarkdownRenderContext {
  */
 function createMarkdownComponents(read: () => MarkdownRenderContext) {
   return {
-    code(props: React.HTMLAttributes<HTMLElement> & { children?: React.ReactNode }) {
+    code(props: React.HTMLAttributes<HTMLElement> & ExtraProps) {
       const { readonly, enableMermaid, enableSvg, onPreviewRequest } = read()
       const { children, className: codeClassName, ...rest } = props
       const match = /language-([\w-]+)/.exec(codeClassName || '')
@@ -283,7 +283,16 @@ function createMarkdownComponents(read: () => MarkdownRenderContext) {
           return <DiffBlock source={rawCode} />
         }
         if (!readonly && enableMermaid && lang.toLowerCase() === 'mermaid') {
-          return <MermaidBlock definition={rawCode} onPreviewRequest={onPreviewRequest} />
+          const prefix = read().imagePreviewKeyPrefix
+          const offset = props.node?.position?.start?.offset
+          const cacheKey = prefix && offset !== undefined ? `${prefix}:${offset}` : undefined
+          return (
+            <MermaidBlock
+              cacheKey={cacheKey}
+              definition={rawCode}
+              onPreviewRequest={onPreviewRequest}
+            />
+          )
         }
         if (!readonly && enableSvg && lang.toLowerCase() === 'svg') {
           return <SvgBlock source={rawCode} onPreviewRequest={onPreviewRequest} />

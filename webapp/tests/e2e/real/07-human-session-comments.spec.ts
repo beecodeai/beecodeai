@@ -355,7 +355,7 @@ test('two Humans see canonical display names and per-Session file URLs in the re
     [adminPage, 'ST5 Member'],
     [memberPage, adminName],
   ] as const) {
-    const timeline = page.getByTestId('virtuoso-item-list')
+    const timeline = page.getByTestId('task-event-list')
     // 本人评论显示「我」，对方显示规范 displayName。
     await expect(timeline.getByText('我', { exact: true })).toBeVisible()
     await expect(timeline.getByText(otherName, { exact: true })).toBeVisible()

@@ -3,11 +3,11 @@ import { MemoryRouter, Route, Routes, useNavigate } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { TaskConfig, TaskEvent } from '@/lib/schemas/task-events'
 
-const virtuoso = vi.hoisted(() => ({ scrollToIndex: vi.fn(), estimates: [] as unknown[] }))
+const taskList = vi.hoisted(() => ({ scrollToIndex: vi.fn(), estimates: [] as unknown[] }))
 
-vi.mock('react-virtuoso', async () => {
+vi.mock('@/pages/tasks/task-virtual-list', async () => {
   const { forwardRef, useImperativeHandle } = await import('react')
-  const MockVirtuoso = forwardRef<
+  const MockTaskList = forwardRef<
     unknown,
     {
       data?: unknown[]
@@ -15,17 +15,17 @@ vi.mock('react-virtuoso', async () => {
       itemContent?: (index: number, item: unknown) => React.ReactNode
     }
   >(({ data = [], heightEstimates, itemContent }, ref) => {
-    virtuoso.estimates.push(heightEstimates)
-    useImperativeHandle(ref, () => ({ scrollToIndex: virtuoso.scrollToIndex }))
+    taskList.estimates.push(heightEstimates)
+    useImperativeHandle(ref, () => ({ scrollToIndex: taskList.scrollToIndex }))
     return (
-      <div data-testid="virtuoso">
+      <div data-testid="taskList">
         {data.map((item, index) => (
           <div key={(item as { id: number }).id}>{itemContent?.(index, item)}</div>
         ))}
       </div>
     )
   })
-  return { Virtuoso: MockVirtuoso }
+  return { TaskVirtualList: MockTaskList }
 })
 vi.mock('@/components/page-layout', () => ({
   PageLayout: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
@@ -162,8 +162,8 @@ function FocusLink({ eventId }: { eventId: number }) {
 describe('过程行与最后一条', () => {
   beforeEach(() => {
     nextId = 0
-    virtuoso.scrollToIndex.mockReset()
-    virtuoso.estimates = []
+    taskList.scrollToIndex.mockReset()
+    taskList.estimates = []
   })
   afterEach(() => {
     cleanup()
@@ -300,11 +300,11 @@ describe('过程行与最后一条', () => {
 
     renderTask('/home/tasks/101')
     fireEvent.click(await screen.findByRole('button', { name: '展开 产品架构师 的消息' }))
-    virtuoso.scrollToIndex.mockClear()
+    taskList.scrollToIndex.mockClear()
     fireEvent.click(await screen.findByRole('button', { name: '收起' }))
     // 收起后定位到这条（index 0），对到视口顶部。
     await waitFor(() =>
-      expect(virtuoso.scrollToIndex).toHaveBeenCalledWith({ index: 0, align: 'start', offset: -8 }),
+      expect(taskList.scrollToIndex).toHaveBeenCalledWith({ index: 0, align: 'start', offset: -8 }),
     )
   })
 
@@ -316,16 +316,16 @@ describe('过程行与最后一条', () => {
 
     renderTask('/home/tasks/101')
     const row = await screen.findByRole('button', { name: '展开 产品架构师 的消息' })
-    const beforeExpand = virtuoso.estimates.at(-1)
+    const beforeExpand = taskList.estimates.at(-1)
     fireEvent.click(row)
     await screen.findByRole('button', { name: '收起' })
     // 展开后再渲染多次，数组引用保持不变。
-    expect(virtuoso.estimates.at(-1)).toBe(beforeExpand)
+    expect(taskList.estimates.at(-1)).toBe(beforeExpand)
     fireEvent.click(screen.getByRole('button', { name: '收起' }))
     await waitFor(() =>
       expect(screen.getByRole('button', { name: '展开 产品架构师 的消息' })).toBeInTheDocument(),
     )
-    expect(virtuoso.estimates.at(-1)).toBe(beforeExpand)
+    expect(taskList.estimates.at(-1)).toBe(beforeExpand)
   })
 
   it('未审呈报不在最后：折成两行', async () => {

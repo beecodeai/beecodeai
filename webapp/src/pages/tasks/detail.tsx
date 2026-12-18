@@ -1,7 +1,6 @@
 import { Loader2 } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useLocation, useNavigate, useParams } from 'react-router'
-import type { VirtuosoHandle } from 'react-virtuoso'
 import { useOptionalAppRuntime } from '@/app/app-controller'
 import { TaskAttachmentPreview } from '@/components/attachment-preview/task-attachment-preview'
 import type {
@@ -40,6 +39,7 @@ import {
 import { TaskEventList } from './task-event-list'
 import { parseTaskFocus, resolveTaskFocusIndex } from './task-focus'
 import { buildTaskImageGallery } from './task-image-gallery'
+import type { TaskListHandle } from './task-virtual-list'
 import { useTaskDetailActions } from './use-task-detail-actions'
 
 const EMPTY_SESSION_IDS: number[] = []
@@ -93,7 +93,7 @@ export function TaskDetail() {
   } | null>(null)
   const nextPreviewIdRef = useRef(1)
   const inputBarRef = useRef<TaskInputBarHandle>(null)
-  const virtuosoRef = useRef<VirtuosoHandle>(null)
+  const listRef = useRef<TaskListHandle>(null)
   // 仅当用户自己发送评论时，才在乐观事件插入后滚动到底部一次。
   // 用于替代 followOutput：避免展开最后一条评论 / Agent 回复 / 图片加载触发自动贴底。
   const scrollAfterLocalSendRef = useRef(false)
@@ -312,10 +312,10 @@ export function TaskDetail() {
       eventsLoaded &&
       !hasInitiallyScrolledRef.current &&
       !skipInitialBottomScroll &&
-      virtuosoRef.current
+      listRef.current
     ) {
       hasInitiallyScrolledRef.current = true
-      virtuosoRef.current.scrollToIndex({ index: 'LAST', align: 'end' })
+      listRef.current.scrollToIndex({ index: 'LAST', align: 'end' })
     }
   }, [hasData, id, eventsLoaded, skipInitialBottomScroll])
 
@@ -338,7 +338,7 @@ export function TaskDetail() {
     setPreview(null)
     if (isProcessItem(item) && item.id !== lastItemId)
       setExpandedProcess((prev) => new Set(prev).add(item.id))
-    virtuosoRef.current?.scrollToIndex({ index: focusIndex, align: 'start', offset: -8 })
+    listRef.current?.scrollToIndex({ index: focusIndex, align: 'start', offset: -8 })
     setFocusedKey(taskDisplayItemKey(item))
     window.clearTimeout(focusTimerRef.current)
     focusTimerRef.current = window.setTimeout(() => setFocusedKey(null), 2400)
@@ -362,12 +362,10 @@ export function TaskDetail() {
 
   useEffect(() => {
     const len = displayItems.length
-    if (scrollAfterLocalSendRef.current && len > prevDisplayLenRef.current && virtuosoRef.current) {
-      const handle = virtuosoRef.current
+    if (scrollAfterLocalSendRef.current && len > prevDisplayLenRef.current && listRef.current) {
+      const handle = listRef.current
       scrollAfterLocalSendRef.current = false
-      // 用 requestAnimationFrame 延后一帧：等 Virtuoso 把刚插入的乐观评论布局/测量完，
-      // 再计算 'LAST' + align:'end' 的终点，避免高度未测准时滚不到绝对底。
-      // 与 react-virtuoso 内部 followOutput 的 rAF 延迟一致。
+      // 等乐观评论插入后再开始平滑滚动。
       requestAnimationFrame(() => {
         handle?.scrollToIndex({ index: 'LAST', align: 'end', behavior: 'smooth' })
       })
@@ -405,10 +403,10 @@ export function TaskDetail() {
       if (index < 0) return
       // 收起后这一行缩回两行：把它的顶部钉在视口顶部，视线落在「这条从哪开始」，
       // 而不是让列表在高度骤减后把滚动位置丢掉（实测会归零）。
-      // 两次 rAF：等 Virtuoso 量完新高度再定位，避免又被重排覆盖。
+      // 等待收起后的行高生效，再对齐这条消息。
       requestAnimationFrame(() => {
         requestAnimationFrame(() => {
-          virtuosoRef.current?.scrollToIndex({ index, align: 'start', offset: -8 })
+          listRef.current?.scrollToIndex({ index, align: 'start', offset: -8 })
         })
       })
     },
@@ -483,7 +481,7 @@ export function TaskDetail() {
             <AgentButtonRow taskId={id ?? 0} onAgentClick={handleAgentClick} />
 
             <TaskEventList
-              virtuosoRef={virtuosoRef}
+              listRef={listRef}
               items={displayItems}
               heightEstimates={heightEstimates}
               focusedKey={focusedKey}
