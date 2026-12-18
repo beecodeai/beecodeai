@@ -1982,7 +1982,7 @@ const server = http
             reviewerAgentId: null,
             workflowStage: 'developing',
             privilegedMode: false,
-            lastEventId: null,
+            lastEventId: 8020 + index,
             createdAt: 1,
             updatedAt: 1_700_000_000_000 + index,
             closedAt: null,
@@ -2085,14 +2085,28 @@ const server = http
         reviewerAgentId: null,
         workflowStage: 'developing',
         privilegedMode: false,
-        lastEventId: null,
+        lastEventId: 8020 + index,
         createdAt: 1,
         updatedAt: 1_700_000_000_000 + index,
         closedAt: null,
       })
     }
-    if (taskSearch && req.url === '/api/task/getEvents')
-      return send(res, 200, taskEventPage([], params))
+    if (taskSearch && req.url === '/api/task/getEvents') {
+      const target = 8000 + Number(params.taskId) - 7101
+      const events = Array.from({ length: 41 }, (_, index) => ({
+        id: target + index - 20,
+        taskId: params.taskId,
+        type: 'comment',
+        authorId: 61,
+        authorType: 'agent',
+        authorTaskId: params.taskId,
+        createdAt: 1_700_000_000_000 + index,
+        // 命中的过程消息展开后，行高超过整份列表的初始估高。
+        content:
+          index === 20 ? '包含中文的事件正文' + '\n\n后续段落'.repeat(160) : `普通评论 ${index}`,
+      }))
+      return send(res, 200, taskEventPage(events, params))
+    }
     if (acceptance && req.url === '/api/task/get' && params.id === 601) {
       return send(res, 200, {
         id: 601,

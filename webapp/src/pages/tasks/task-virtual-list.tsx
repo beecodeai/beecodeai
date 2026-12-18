@@ -52,12 +52,15 @@ interface Anchor {
   top: number
   end?: number
   scrollTop?: number
+  measureTarget?: boolean
 }
 
 export function TaskVirtualList({ ref, data, heightEstimates, itemContent }: Props) {
   const viewport = useRef<HTMLDivElement>(null)
   const threshold = useBackToLatestThreshold()
   const [showLatest, setShowLatest] = useState(false)
+  // 图片可能在高亮消退后才加载。用户滚离前，定位行始终以上沿排版。
+  const [targetKey, setTargetKey] = useState<string | null>(null)
   const anchor = useRef<Anchor | null>(null)
   const sending = useRef(false)
   const resizing = useRef<string | null>(null)
@@ -92,6 +95,7 @@ export function TaskVirtualList({ ref, data, heightEstimates, itemContent }: Pro
     sending.current = false
     // 自动定位触发的 scroll 不能覆盖目标。用户滚离后才改用当前阅读位置。
     if (anchor.current?.scrollTop === el.scrollTop) return
+    setTargetKey(null)
     const row = list.getVirtualItemForOffset(el.clientHeight - el.scrollTop - 1)
     anchor.current = row
       ? { key: row.key, end: row.end, top: el.clientHeight - el.scrollTop - row.end }
@@ -99,6 +103,7 @@ export function TaskVirtualList({ ref, data, heightEstimates, itemContent }: Pro
   }
   const latest = (behavior: ScrollBehavior = 'auto') => {
     anchor.current = null
+    setTargetKey(null)
     sending.current = behavior === 'smooth'
     viewport.current?.scrollTo({ top: 0, behavior })
     if (viewport.current?.scrollTop === 0) remember()
@@ -113,6 +118,12 @@ export function TaskVirtualList({ ref, data, heightEstimates, itemContent }: Pro
         data.length - 1 - data.findIndex((item) => taskDisplayItemKey(item) === key)
       ]
     if (!row || point.end === row.end) return
+    // 搜索命中折叠行时，展开后的目标可能超出保留的滚动范围。
+    // 先扩到实测总长，再定位，避免把被浏览器截断的位置当成已对齐。
+    if (row.end + top > height && total > height) {
+      setScrollHeight(total)
+      return
+    }
     point.end = row.end
     const next = Math.min(
       0,
@@ -140,13 +151,32 @@ export function TaskVirtualList({ ref, data, heightEstimates, itemContent }: Pro
       sending.current = false
       const item = data[target.index]
       if (!item) return
-      anchor.current = { key: taskDisplayItemKey(item), top: -target.offset }
+      anchor.current = { key: taskDisplayItemKey(item), top: -target.offset, measureTarget: true }
+      setTargetKey(anchor.current.key)
       align(anchor.current)
     },
   }))
 
   useLayoutEffect(() => {
     if (scrollHeight !== height) setScrollHeight(height)
+    // 跳转时库会延后测量新挂载的行。绘制前先量目标及其下方的缓冲行，
+    // 否则展开长消息的第一帧会显示正文中段。
+    const point = anchor.current
+    if (point?.measureTarget && list.elementsCache.has(point.key)) {
+      let changed = false
+      for (const row of rows) {
+        const node = list.elementsCache.get(row.key)
+        const size = node?.offsetHeight
+        if (size && size !== row.size) {
+          list.resizeItem(row.index, size)
+          changed = true
+        }
+        if (row.key === point.key) break
+      }
+      // 长卡片也会在布局阶段折叠，用更新后的行高对齐。
+      if (changed) return
+      point.measureTarget = false
+    }
     // 主动收放在绘制前量完，避免先画出底边不动的长卡、下一帧才调回原位。
     const key = resizing.current
     if (key !== null) {
@@ -186,7 +216,8 @@ export function TaskVirtualList({ ref, data, heightEstimates, itemContent }: Pro
                   key={row.key}
                   data-index={row.index}
                   className="absolute w-full"
-                  style={{ bottom: row.start }}
+                  // 搜索定位时固定卡片上沿，图片和图表异步变高时向下延伸。
+                  style={row.key === targetKey ? { top: height - row.end } : { bottom: row.start }}
                 >
                   {itemContent(index, data[index]!)}
                 </div>

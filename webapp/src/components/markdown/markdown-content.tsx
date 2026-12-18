@@ -91,12 +91,13 @@ export const ImageSizeContext = createContext<Map<
   { width: number; height: number }
 > | null>(null)
 
+const IMAGE_MAX_HEIGHT = 200
+
 function MarkdownImage({
   src,
   fileRef,
   alt,
   className,
-  style,
   unavailableOnError,
   filename,
   fileAccessPaths,
@@ -107,7 +108,6 @@ function MarkdownImage({
   fileRef?: string
   alt?: string
   className: string
-  style: React.CSSProperties
   unavailableOnError: boolean
   filename?: string
   fileAccessPaths?: Record<string, string>
@@ -195,8 +195,6 @@ function MarkdownImage({
   const image = (
     <img
       src={resolvedSrc}
-      width={size?.width}
-      height={size?.height}
       onLoad={
         fileRef && sizes
           ? (event) => {
@@ -207,7 +205,12 @@ function MarkdownImage({
       }
       alt={resolvedSrc ? alt : '文件加载中…'}
       className={className}
-      style={style}
+      // 高度受限时宽度也要等比收缩。窄屏再由 max-w-full 和 h-auto 一起缩放。
+      style={{
+        maxHeight: IMAGE_MAX_HEIGHT,
+        width: size && size.width * Math.min(1, IMAGE_MAX_HEIGHT / size.height),
+        aspectRatio: size && `auto ${size.width} / ${size.height}`,
+      }}
       onError={unavailableOnError ? handleError : undefined}
     />
   )
@@ -579,7 +582,6 @@ function createMarkdownComponents(read: () => MarkdownRenderContext) {
               onPreviewRequest &&
               'cursor-pointer hover:opacity-80 transition-opacity',
           )}
-          style={{ maxHeight: '200px' }}
           unavailableOnError={isFileResourceUrl(props.src)}
           onResolvedClick={
             enableImagePreview && onPreviewRequest
