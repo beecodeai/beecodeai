@@ -387,31 +387,18 @@ export function TaskDetail() {
   const handleExpandProcess = useCallback((itemId: number) => {
     setExpandedProcess((prev) => new Set(prev).add(itemId))
   }, [])
-  const handleCollapseProcess = useCallback(
-    (itemId: number) => {
-      const index = displayItems.findIndex((item) => item.id === itemId)
-      setExpandedProcess((prev) => {
-        const next = new Set(prev)
-        next.delete(itemId)
-        return next
-      })
-      setExpandedComments((prev) => {
-        const next = new Set(prev)
-        next.delete(itemId)
-        return next
-      })
-      if (index < 0) return
-      // 收起后这一行缩回两行：把它的顶部钉在视口顶部，视线落在「这条从哪开始」，
-      // 而不是让列表在高度骤减后把滚动位置丢掉（实测会归零）。
-      // 等待收起后的行高生效，再对齐这条消息。
-      requestAnimationFrame(() => {
-        requestAnimationFrame(() => {
-          listRef.current?.scrollToIndex({ index, align: 'start', offset: -8 })
-        })
-      })
-    },
-    [displayItems],
-  )
+  const handleCollapseProcess = useCallback((itemId: number) => {
+    setExpandedProcess((prev) => {
+      const next = new Set(prev)
+      next.delete(itemId)
+      return next
+    })
+    setExpandedComments((prev) => {
+      const next = new Set(prev)
+      next.delete(itemId)
+      return next
+    })
+  }, [])
 
   // Agent 评论折叠/展开切换（页面级状态保持）
   const handleToggleCommentExpand = useCallback((commentId: number) => {

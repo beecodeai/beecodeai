@@ -61,7 +61,7 @@ export function TaskEventList({
           ref={listRef}
           data={items}
           heightEstimates={heightEstimates}
-          itemContent={(_index, item) => {
+          itemContent={(index, item) => {
             const process = isProcessItem(item)
             // 最后一条不走「两行」：它按完整卡片的规则渲染（默认铺开、超过 160vh 才出现「展开全文」）。
             // 其余过程项只有「两行 / 全文」两种形态，展开后不套 160vh。
@@ -79,11 +79,20 @@ export function TaskEventList({
                 onRetry={onRetry}
                 focused={focusedKey === taskDisplayItemKey(item)}
                 processRow={process && !isLast && !processExpanded}
-                onExpandProcess={() => onExpandProcess(item.id)}
+                onExpandProcess={() => {
+                  listRef.current?.prepareResize(index)
+                  onExpandProcess(item.id)
+                }}
                 processExpanded={processExpanded}
-                onCollapseProcess={() => onCollapseProcess(item.id)}
+                onCollapseProcess={() => {
+                  listRef.current?.prepareResize(index, 8)
+                  onCollapseProcess(item.id)
+                }}
                 expanded={expandedNow}
-                onToggleExpand={() => onToggleCommentExpand(item.id)}
+                onToggleExpand={() => {
+                  listRef.current?.prepareResize(index)
+                  onToggleCommentExpand(item.id)
+                }}
                 onPullRequestClick={onPullRequestClick}
                 onPreviewRequest={onPreviewRequest}
               />

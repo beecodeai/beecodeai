@@ -31,6 +31,7 @@ const scrollFromBottom: Options['scrollToFn'] = (
 }
 
 export interface TaskListHandle {
+  prepareResize(index: number, top?: number): void
   scrollToIndex(
     target:
       | { index: 'LAST'; align: 'end'; behavior?: ScrollBehavior }
@@ -58,6 +59,8 @@ export function TaskVirtualList({ ref, data, heightEstimates, itemContent }: Pro
   const threshold = useBackToLatestThreshold()
   const [showLatest, setShowLatest] = useState(false)
   const anchor = useRef<Anchor | null>(null)
+  const sending = useRef(false)
+  const resizing = useRef<string | null>(null)
   const keys = useCallback((i: number) => taskDisplayItemKey(data[data.length - 1 - i]!), [data])
   const list = useVirtualizer<HTMLDivElement, HTMLDivElement, string>({
     count: data.length,
@@ -68,22 +71,25 @@ export function TaskVirtualList({ ref, data, heightEstimates, itemContent }: Pro
     scrollToFn: scrollFromBottom,
     // 两行摘要每条约 66px，多渲染约一屏。
     overscan: 10,
-    // WebKit 惯性滚动中更改总高度会打断手势。这里只推迟滚动条总长更新。
-    isScrollingResetDelay: 500,
   })
   list.shouldAdjustScrollPositionOnItemSizeChange = () => false
   const rows = list.getVirtualItems()
   const total = list.getTotalSize()
-  const [settledHeight, setSettledHeight] = useState(total)
-  const hold =
-    list.isScrolling &&
-    rows.at(-1)?.index !== data.length - 1 &&
-    (list.scrollOffset ?? 0) + (list.scrollRect?.height ?? 0) < settledHeight
-  const height = hold ? settledHeight : total
+  // WebKit 会把反向容器的高度差计入下一步滚动，停顿后继续滚动也会触发。
+  // 回看期间保留滚动条的估算总长，行高和行位置始终用最新测量。
+  // 到底、抵达首条或用完旧估长时再更新。裁掉超出估长的缓冲行，避免它们撑高容器。
+  const [scrollHeight, setScrollHeight] = useState(total)
+  const offset = list.scrollOffset ?? 0
+  const atEdge =
+    offset === 0 || offset + (list.scrollRect?.height ?? 0) >= Math.min(total, scrollHeight)
+  const height = atEdge ? total : scrollHeight
   const remember = () => {
     const el = viewport.current
     if (!el) return
     setShowLatest(-el.scrollTop > threshold)
+    // 平滑到底途中，末条首次测量也会改变高度。此时写 scrollTop 会中断浏览器动画。
+    if (sending.current && el.scrollTop < 0) return
+    sending.current = false
     // 自动定位触发的 scroll 不能覆盖目标。用户滚离后才改用当前阅读位置。
     if (anchor.current?.scrollTop === el.scrollTop) return
     const row = list.getVirtualItemForOffset(el.clientHeight - el.scrollTop - 1)
@@ -93,6 +99,7 @@ export function TaskVirtualList({ ref, data, heightEstimates, itemContent }: Pro
   }
   const latest = (behavior: ScrollBehavior = 'auto') => {
     anchor.current = null
+    sending.current = behavior === 'smooth'
     viewport.current?.scrollTo({ top: 0, behavior })
     if (viewport.current?.scrollTop === 0) remember()
   }
@@ -115,11 +122,21 @@ export function TaskVirtualList({ ref, data, heightEstimates, itemContent }: Pro
     point.scrollTop = el.scrollTop
   }
   useImperativeHandle(ref, () => ({
+    prepareResize(index, top) {
+      const row = list.measurementsCache[data.length - 1 - index]
+      const el = viewport.current
+      if (!el || !row) return
+      // 展开向下延伸。过程行收起时调用方指定顶部间距。
+      sending.current = false
+      resizing.current = row.key
+      anchor.current = { key: row.key, top: top ?? el.clientHeight - el.scrollTop - row.end }
+    },
     scrollToIndex(target) {
       if (target.index === 'LAST') {
         latest(target.behavior)
         return
       }
+      sending.current = false
       const item = data[target.index]
       if (!item) return
       anchor.current = { key: taskDisplayItemKey(item), top: -target.offset }
@@ -128,7 +145,22 @@ export function TaskVirtualList({ ref, data, heightEstimates, itemContent }: Pro
   }))
 
   useLayoutEffect(() => {
-    if (!hold && settledHeight !== total) setSettledHeight(total)
+    if (scrollHeight !== height) setScrollHeight(height)
+    // 主动收放在绘制前量完，避免先画出底边不动的长卡、下一帧才调回原位。
+    const key = resizing.current
+    if (key !== null) {
+      resizing.current = null
+      const node = list.elementsCache.get(key)
+      if (node && anchor.current) {
+        const size = node.offsetHeight
+        // 当前阅读的段落已折起时保留卡片底边，不能把读者带到更新的消息。
+        if (anchor.current.top + size <= 0) anchor.current = null
+        list.resizeItem(list.indexFromElement(node), size)
+        setScrollHeight(list.getTotalSize())
+        return
+      }
+    }
+    if (!list.isScrolling) sending.current = false
     if (anchor.current) align(anchor.current)
     else remember()
   })
@@ -141,7 +173,7 @@ export function TaskVirtualList({ ref, data, heightEstimates, itemContent }: Pro
         className="flex min-h-0 flex-1 flex-col-reverse overflow-y-auto bg-muted/30 [overflow-anchor:none]"
         onScroll={remember}
       >
-        <div className="relative mb-auto shrink-0" style={{ height }}>
+        <div className="relative mb-auto shrink-0 overflow-clip" style={{ height }}>
           {rows
             .slice()
             .reverse()

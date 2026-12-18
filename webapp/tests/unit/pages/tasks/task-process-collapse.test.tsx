@@ -3,7 +3,11 @@ import { MemoryRouter, Route, Routes, useNavigate } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { TaskConfig, TaskEvent } from '@/lib/schemas/task-events'
 
-const taskList = vi.hoisted(() => ({ scrollToIndex: vi.fn(), estimates: [] as unknown[] }))
+const taskList = vi.hoisted(() => ({
+  prepareResize: vi.fn(),
+  scrollToIndex: vi.fn(),
+  estimates: [] as unknown[],
+}))
 
 vi.mock('@/pages/tasks/task-virtual-list', async () => {
   const { forwardRef, useImperativeHandle } = await import('react')
@@ -16,7 +20,10 @@ vi.mock('@/pages/tasks/task-virtual-list', async () => {
     }
   >(({ data = [], heightEstimates, itemContent }, ref) => {
     taskList.estimates.push(heightEstimates)
-    useImperativeHandle(ref, () => ({ scrollToIndex: taskList.scrollToIndex }))
+    useImperativeHandle(ref, () => ({
+      prepareResize: taskList.prepareResize,
+      scrollToIndex: taskList.scrollToIndex,
+    }))
     return (
       <div data-testid="taskList">
         {data.map((item, index) => (
@@ -300,12 +307,10 @@ describe('过程行与最后一条', () => {
 
     renderTask('/home/tasks/101')
     fireEvent.click(await screen.findByRole('button', { name: '展开 产品架构师 的消息' }))
-    taskList.scrollToIndex.mockClear()
+    expect(taskList.prepareResize).toHaveBeenLastCalledWith(0)
     fireEvent.click(await screen.findByRole('button', { name: '收起' }))
     // 收起后定位到这条（index 0），对到视口顶部。
-    await waitFor(() =>
-      expect(taskList.scrollToIndex).toHaveBeenCalledWith({ index: 0, align: 'start', offset: -8 }),
-    )
+    await waitFor(() => expect(taskList.prepareResize).toHaveBeenLastCalledWith(0, 8))
   })
 
   it('展开、收起不重建高度预估数组（否则虚拟列表会把滚动位置重置）', async () => {

@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { TaskConfig, TaskEvent } from '@/lib/schemas/task-events'
 
 const taskList = vi.hoisted(() => ({
+  prepareResize: vi.fn(),
   scrollToIndex: vi.fn(),
   mountCount: 0,
 }))
@@ -18,7 +19,10 @@ vi.mock('@/pages/tasks/task-virtual-list', async () => {
     unknown,
     { data?: unknown[]; itemContent?: (index: number, item: unknown) => React.ReactNode }
   >(({ data = [], itemContent }, ref) => {
-    useImperativeHandle(ref, () => ({ scrollToIndex: taskList.scrollToIndex }))
+    useImperativeHandle(ref, () => ({
+      prepareResize: taskList.prepareResize,
+      scrollToIndex: taskList.scrollToIndex,
+    }))
     useEffect(() => {
       taskList.mountCount += 1
     }, [])

@@ -165,3 +165,41 @@ test('cross-task source tag on a folded process row expands first, then navigate
   await expect(page).toHaveURL(/\/home\/tasks\/32$/)
   await expect(eventList.getByText('central event one')).toBeVisible()
 })
+
+test('展开末条多屏评论保留阅读位置，从末尾收起后仍可见同一张卡片', async ({ page }) => {
+  await page.route('**/api/task/getEvents', async (route) => {
+    const response = await route.fetch()
+    const body = await response.json()
+    const last = body.items.at(-1)
+    Object.assign(last, {
+      authorType: 'agent',
+      authorId: 12,
+      authorTaskId: 31,
+      content: Array.from(
+        { length: 120 },
+        (_, i) => `第 ${i + 1} 段。检查展开前后的阅读位置。`,
+      ).join('\n\n'),
+    })
+    await route.fulfill({ response, json: body })
+  })
+  await page.goto('/')
+  await page.evaluate(() => {
+    history.pushState({}, '', '/home/tasks/31')
+    window.dispatchEvent(new PopStateEvent('popstate'))
+  })
+  const list = page.getByTestId('task-event-list')
+  const expand = list.getByRole('button', { name: '展开全文' })
+  const collapse = list.getByRole('button', { name: '收起' })
+  const start = list.getByText('第 1 段。检查展开前后的阅读位置。', { exact: true })
+  await expect(expand).toBeInViewport()
+  const top = await start.evaluate((el) => el.getBoundingClientRect().top)
+  await expand.click()
+  await expect(collapse).toBeAttached()
+  await expect
+    .poll(async () =>
+      Math.abs((await start.evaluate((el) => el.getBoundingClientRect().top)) - top),
+    )
+    .toBeLessThan(2)
+  await collapse.click()
+  await expect(expand).toBeInViewport()
+})
