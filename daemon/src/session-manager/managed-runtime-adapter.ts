@@ -89,6 +89,7 @@ export interface OpenManagedRuntimeOptions {
     modelApi?: 'anthropic.messages' | 'openai.chat' | 'openai.responses' | 'google.generative-ai'
     modelProviderId?: number
     originalBaseUrl?: string
+    builtinModel?: string
     reasoningEffort?: string
     toolsMode?: 'native' | 'ptc' | 'codemode'
     contextCompactionPercent?: number | null
@@ -255,6 +256,7 @@ export async function openManagedRuntime(
       modelApi: modelConfig.modelApi,
       modelProviderId: modelConfig.modelProviderId,
       originalBaseUrl: originalBaseUrl ?? undefined,
+      ...(modelConfig.builtinModel ? { builtinModel: modelConfig.builtinModel } : {}),
       reasoningEffort: modelConfig.reasoningEffort,
       toolsMode: modelConfig.toolsMode,
       contextCompactionPercent,

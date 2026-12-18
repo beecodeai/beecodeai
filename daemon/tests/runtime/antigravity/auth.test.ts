@@ -2,6 +2,13 @@ import { chmod, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
+import {
+  antigravityModelCacheKey,
+  clearAntigravityModelCache,
+  readAntigravityModelCache,
+  writeAntigravityModelCache,
+} from '../../../src/runtime/antigravity/model-cache'
+import type { BuiltinModels } from '../../../src/schemas/wire-outbound/runtime'
 
 const runAntigravityCommandMock = vi.hoisted(() => vi.fn())
 
@@ -82,6 +89,36 @@ describe('AntigravityAuthManager', () => {
     await manager.start(attemptId)
     expect(manager.cancel(attemptId)).toBe(true)
     expect(await manager.submitCode(attemptId, 'good-code')).toEqual({ status: 'cancelled' })
+  })
+
+  it('clears the Antigravity model catalog cache on login success and logout', async () => {
+    const cachedModels: BuiltinModels = {
+      supported: true,
+      loggedIn: true,
+      status: 'ok',
+      account: null,
+      items: [{ value: '', displayName: '默认模型', description: '' }],
+      emptyMessage: '',
+    }
+    const key = antigravityModelCacheKey(process.env.FAKE_AGY_PATH as string, 'a@b.c')
+    const manager = new AntigravityAuthManager()
+    writeAntigravityModelCache(key, cachedModels, 1)
+    const attemptId = '55555555-5555-4555-8555-555555555555'
+    await manager.start(attemptId)
+    expect(await manager.submitCode(attemptId, 'good-code')).toEqual({ status: 'succeeded' })
+    expect(readAntigravityModelCache(key, 1)).toBeUndefined()
+
+    writeAntigravityModelCache(key, cachedModels, 1)
+    runAntigravityCommandMock.mockResolvedValueOnce({
+      exitCode: 0,
+      signal: null,
+      stdout: 'Signed out',
+      stderr: '',
+      timedOut: false,
+    })
+    expect(await manager.logout()).toBe(true)
+    expect(readAntigravityModelCache(key, 1)).toBeUndefined()
+    clearAntigravityModelCache()
   })
 
   it('treats already signed-out logout as success and real logout failures as false', async () => {

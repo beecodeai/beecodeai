@@ -14,7 +14,15 @@ const builtinModelsResponse = inbound({
     email: z.string().optional(),
     organization: z.string().optional(),
   }).nullable(),
-  items: z.array(inbound({ value: z.string(), displayName: z.string(), description: z.string() })),
+  items: z.array(
+    inbound({
+      value: z.string(),
+      displayName: z.string(),
+      description: z.string(),
+      // 老 Daemon 不返回该字段；缺省/空数组表示无强度选项。
+      reasoningEffortOptions: z.array(z.string()).optional(),
+    }),
+  ),
   emptyMessage: z.string(),
 })
 export const agentModelOptionsResponse = inbound({

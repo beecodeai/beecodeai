@@ -3,7 +3,10 @@ import {
   parseAntigravityModelSelection,
   resolveAntigravityEnvironment,
 } from '../../../src/runtime/antigravity/config'
-import { applyAntigravityModelConfig } from '../../../src/runtime/antigravity/worker-adapter'
+import {
+  applyAntigravityModelConfig,
+  resolveAntigravityRequestedModel,
+} from '../../../src/runtime/antigravity/worker-adapter'
 
 const MODEL_OPTIONS = [
   {
@@ -83,7 +86,63 @@ describe('antigravity config', () => {
   })
 })
 
+describe('resolveAntigravityRequestedModel', () => {
+  it('uses provider plan model first, otherwise builtinModel, and keeps effort only with a model', () => {
+    expect(resolveAntigravityRequestedModel('gemini-4-xhigh', 'gemini-4-carbon', 'medium')).toEqual(
+      { modelId: 'gemini-4-xhigh', reasoningEffort: 'medium' },
+    )
+    expect(resolveAntigravityRequestedModel(undefined, ' gemini-4-carbon ', ' medium ')).toEqual({
+      builtinModel: 'gemini-4-carbon',
+      reasoningEffort: 'medium',
+    })
+    expect(resolveAntigravityRequestedModel(undefined, 'gemini-4-carbon', undefined)).toEqual({
+      builtinModel: 'gemini-4-carbon',
+    })
+    expect(resolveAntigravityRequestedModel(undefined, '', 'medium')).toEqual({})
+    expect(resolveAntigravityRequestedModel(undefined, undefined, undefined)).toEqual({})
+  })
+})
+
 describe('applyAntigravityModelConfig', () => {
+  it('skips model and thought_level requests when using defaults', async () => {
+    const conn = { setSessionConfigOption: vi.fn() }
+    const result = await applyAntigravityModelConfig(conn, 's', MODEL_OPTIONS, {})
+    expect(conn.setSessionConfigOption).not.toHaveBeenCalled()
+    expect(result).toEqual({ family: 'gemini-3.1-pro' })
+  })
+
+  it('uses builtinModel as an exact ACP model family without variant slug parsing', async () => {
+    const conn = {
+      setSessionConfigOption: vi.fn(async () => ({
+        configOptions: [
+          {
+            id: 'model',
+            currentValue: 'family-high',
+            options: [{ value: 'family-high' }, { value: 'other' }],
+          },
+        ],
+      })),
+    }
+    const result = await applyAntigravityModelConfig(
+      conn,
+      's',
+      [
+        {
+          id: 'model',
+          currentValue: 'other',
+          options: [{ value: 'family-high' }, { value: 'other' }],
+        },
+      ],
+      { builtinModel: 'family-high' },
+    )
+    expect(conn.setSessionConfigOption).toHaveBeenCalledWith({
+      sessionId: 's',
+      configId: 'model',
+      value: 'family-high',
+    })
+    expect(result).toEqual({ family: 'family-high' })
+  })
+
   it('sets model then effort, validating against configOptions', async () => {
     const calls: Array<{ sessionId: string; configId: string; value: string }> = []
     const conn = {

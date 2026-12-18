@@ -3,6 +3,7 @@ import { spawn } from 'node:child_process'
 import { getBeecodeaiDir } from '../../env-config'
 import { buildExternalProductSpawnInvocation } from '../external-product'
 import { resolveAntigravityCliContext, runAntigravityCommand } from './cli'
+import { clearAntigravityModelCache } from './model-cache'
 
 export type AntigravityAuthStatus = 'pending' | 'succeeded' | 'failed' | 'expired' | 'cancelled'
 
@@ -204,7 +205,9 @@ export class AntigravityAuthManager {
         killProcess(attempt.proc)
         this.#scheduleCleanup(attempt)
       }
-      return this.#result(attempt)
+      const result = this.#result(attempt)
+      if (result.status === 'succeeded') clearAntigravityModelCache()
+      return result
     } finally {
       clearTimeout(timer)
     }
@@ -232,10 +235,17 @@ export class AntigravityAuthManager {
     const context = await resolveAntigravityCliContext()
     if (!context) throw new Error('Google Antigravity 未安装或无法启动')
     const result = await runAntigravityCommand(context.executable, ['logout'], context.env, 20_000)
-    if (result.exitCode === 0) return true
+    if (result.exitCode === 0) {
+      clearAntigravityModelCache()
+      return true
+    }
     const output = stripAnsi(`${result.stderr}\n${result.stdout}`)
     // 已经未登录：产品语义上没有会话，算退出成功。
-    return /not signed in/iu.test(output)
+    if (/not signed in/iu.test(output)) {
+      clearAntigravityModelCache()
+      return true
+    }
+    return false
   }
 
   #scheduleCleanup(attempt: AuthAttempt): void {

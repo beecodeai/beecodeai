@@ -2,6 +2,11 @@ import { and, asc, eq, isNull } from 'drizzle-orm'
 import { z } from 'zod'
 import { softDeleteAgents } from './agent-deletion.js'
 import { assertOrdinaryAgentMayUseModelSelection } from './agent-model-guard.js'
+import {
+  buildCreateModelSelection,
+  buildUpdateModelSelection,
+  type ModelSelection,
+} from './agent-model-selection.js'
 import { type AuditFields, type AuditScalar, recordAudit, requireAuditActor } from './audit.js'
 import {
   assertComputer,
@@ -15,7 +20,7 @@ import {
 } from './business-shared.js'
 import type { ServerDbHandle } from './db/database.js'
 import { agents, computers, modelProviders, users } from './db/schema.js'
-import { type ModelApi, ModelApiSchema, providerModelApis } from './model-config.js'
+import { ModelApiSchema, providerModelApis } from './model-config.js'
 import { mapPostgresError } from './postgres-errors.js'
 import {
   assertAgentControl,
@@ -60,14 +65,6 @@ function assertToolsModeRuntime(
     throw new RpcError('InvalidParams', '当前编程引擎不支持该工具模式')
 }
 
-interface ModelSelection {
-  providerId: number | null
-  builtinModel: string
-  modelId: string | null
-  modelApi: ModelApi | null
-  reasoningEffort: string | null
-}
-
 async function validateModelSelection(
   orm: ServerDbHandle,
   selection: ModelSelection,
@@ -75,9 +72,11 @@ async function validateModelSelection(
   runtimeType: string,
 ): Promise<void> {
   if (selection.providerId === null) {
-    // Builtin default model only. CodeBuddy is the single runtime that exposes a
-    // concrete builtin model list; every other engine only has the default entry.
-    if (runtimeType !== 'codebuddy' && selection.builtinModel !== '')
+    // Builtin concrete model is supported by CodeBuddy and Google Antigravity;
+    // every other engine only has the default entry.
+    const supportsConcreteBuiltinModel =
+      runtimeType === 'codebuddy' || runtimeType === 'antigravity'
+    if (!supportsConcreteBuiltinModel && selection.builtinModel !== '')
       throw new RpcError('InvalidParams', '该编程引擎只支持默认模型')
     if (selection.modelId !== null || selection.modelApi !== null)
       throw new RpcError('InvalidParams', '填写模型字段时必须选择模型')
@@ -155,13 +154,14 @@ async function createAgent(ctx: Parameters<RpcHandler>[0], raw: unknown) {
   const orm = db(ctx)
   const time = now()
   const actor = await requireResourceActor(ctx)
-  const selection: ModelSelection = {
-    providerId: p.providerId ?? null,
-    builtinModel: p.providerId ? '' : (p.builtinModel ?? ''),
-    modelId: p.providerId ? (p.modelId ?? null) : null,
-    modelApi: p.providerId ? (p.modelApi ?? null) : null,
-    reasoningEffort: p.reasoningEffort ?? null,
-  }
+  const selection: ModelSelection = buildCreateModelSelection({
+    providerId: p.providerId,
+    runtimeType: p.runtimeType,
+    builtinModel: p.builtinModel,
+    modelId: p.modelId,
+    modelApi: p.modelApi,
+    reasoningEffort: p.reasoningEffort,
+  })
   const ownAgent = ctx.agentPrincipal
     ? await ordinaryAgent(orm, ctx.agentPrincipal.agentId)
     : undefined
@@ -184,8 +184,8 @@ async function createAgent(ctx: Parameters<RpcHandler>[0], raw: unknown) {
           builtinModel: selection.builtinModel,
           modelId: selection.modelId,
           modelApi: selection.modelApi,
-          // Builtin mode never stores reasoning effort (no per-agent knob there).
-          reasoningEffort: selection.providerId === null ? null : selection.reasoningEffort,
+          // 内置默认模型 / 非 Antigravity 内置模式归属为 null；Antigravity 具体模型保留用户选择。
+          reasoningEffort: selection.reasoningEffort,
           toolsMode: p.toolsMode ?? null,
           contextCompactionPercent: p.contextCompactionPercent ?? null,
           order: p.order ?? null,
@@ -377,22 +377,13 @@ const agentUpdate: RpcHandler = async (ctx, raw) => {
     p.modelApi !== undefined ||
     p.reasoningEffort !== undefined
   ) {
-    const providerId = p.providerId === undefined ? current.providerId : p.providerId
-    const currentModelApi =
-      current.modelApi === null ? null : ModelApiSchema.parse(current.modelApi)
-    modelSelection = {
-      providerId,
-      builtinModel: providerId === null ? (p.builtinModel ?? current.builtinModel) : '',
-      modelId: providerId === null ? null : p.modelId === undefined ? current.modelId : p.modelId,
-      modelApi:
-        providerId === null ? null : p.modelApi === undefined ? currentModelApi : p.modelApi,
-      reasoningEffort:
-        providerId === null
-          ? null
-          : p.reasoningEffort === undefined
-            ? current.reasoningEffort
-            : p.reasoningEffort,
-    }
+    modelSelection = buildUpdateModelSelection(current, {
+      providerId: p.providerId,
+      builtinModel: p.builtinModel,
+      modelId: p.modelId,
+      modelApi: p.modelApi,
+      reasoningEffort: p.reasoningEffort,
+    })
     const computer = await assertComputer(orm, current.computerId)
     await validateModelSelection(
       orm,

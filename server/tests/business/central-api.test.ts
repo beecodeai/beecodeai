@@ -932,6 +932,102 @@ describe('central business HTTP API', () => {
     expect(updated.body.reasoningEffort).toBeNull()
   })
 
+  it('supports Antigravity concrete builtin model and normalizes builtin reasoning effort', async () => {
+    const computer = (await rpc('computer/create', { name: 'C' })).body.computerId as number
+
+    const rejectedNullBuiltin = await rpc('agent/create', {
+      name: 'Fixture agent antigravity null builtin',
+      computerId: computer,
+      runtimeType: 'antigravity',
+      providerId: null,
+      builtinModel: null,
+    })
+    expect(rejectedNullBuiltin.response.status).toBe(400)
+
+    const created = await rpc('agent/create', {
+      name: 'Fixture agent antigravity builtin',
+      computerId: computer,
+      runtimeType: 'antigravity',
+      providerId: null,
+      builtinModel: 'gemini-4-carbon',
+      reasoningEffort: 'medium',
+    })
+    expect(created.response.status).toBe(200)
+    expect(created.body).toMatchObject({
+      builtinModel: 'gemini-4-carbon',
+      reasoningEffort: 'medium',
+    })
+
+    const defaultModel = await rpc('agent/create', {
+      name: 'Fixture agent antigravity default',
+      computerId: computer,
+      runtimeType: 'antigravity',
+      providerId: null,
+      builtinModel: '',
+      reasoningEffort: 'medium',
+    })
+    expect(defaultModel.response.status).toBe(200)
+    expect(defaultModel.body.reasoningEffort).toBeNull()
+
+    const blankEffort = await rpc('agent/create', {
+      name: 'Fixture agent antigravity blank effort',
+      computerId: computer,
+      runtimeType: 'antigravity',
+      providerId: null,
+      builtinModel: 'gemini-4-carbon',
+      reasoningEffort: '   ',
+    })
+    expect(blankEffort.response.status).toBe(200)
+    expect(blankEffort.body.reasoningEffort).toBeNull()
+
+    const codebuddy = await rpc('agent/create', {
+      name: 'Fixture agent codebuddy effort',
+      computerId: computer,
+      runtimeType: 'codebuddy',
+      providerId: null,
+      builtinModel: 'model-a',
+      reasoningEffort: 'high',
+    })
+    expect(codebuddy.response.status).toBe(200)
+    expect(codebuddy.body.reasoningEffort).toBeNull()
+
+    const id = created.body.id
+    const effortOnly = await rpc('agent/update', { id, reasoningEffort: 'high' })
+    expect(effortOnly.response.status).toBe(200)
+    expect(effortOnly.body).toMatchObject({
+      builtinModel: 'gemini-4-carbon',
+      reasoningEffort: 'high',
+    })
+
+    const blankUpdate = await rpc('agent/update', { id, reasoningEffort: '  ' })
+    expect(blankUpdate.response.status).toBe(200)
+    expect(blankUpdate.body.reasoningEffort).toBeNull()
+
+    const toDefault = await rpc('agent/update', { id, builtinModel: '' })
+    expect(toDefault.response.status).toBe(200)
+    expect(toDefault.body.builtinModel).toBe('')
+    expect(toDefault.body.reasoningEffort).toBeNull()
+
+    const toConcrete = await rpc('agent/update', {
+      id,
+      builtinModel: 'gemini-4-neon',
+      reasoningEffort: 'medium',
+    })
+    expect(toConcrete.response.status).toBe(200)
+    expect(toConcrete.body).toMatchObject({
+      builtinModel: 'gemini-4-neon',
+      reasoningEffort: 'medium',
+    })
+
+    const modelChangedWithoutEffort = await rpc('agent/update', {
+      id,
+      builtinModel: 'gemini-4-carbon',
+    })
+    expect(modelChangedWithoutEffort.response.status).toBe(200)
+    expect(modelChangedWithoutEffort.body.builtinModel).toBe('gemini-4-carbon')
+    expect(modelChangedWithoutEffort.body.reasoningEffort).toBeNull()
+  })
+
   it('enforces immutable Agent and canonical Repo identities', async () => {
     const computer = (await rpc('computer/create', { name: 'C' })).body.computerId as number
     expect(

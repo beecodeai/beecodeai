@@ -72,6 +72,7 @@ function baseConfig(
     providerEnv: options.providerEnv,
     ...(options.modelApi ? { modelApi: options.modelApi } : {}),
     ...(options.originalBaseUrl ? { originalBaseUrl: options.originalBaseUrl } : {}),
+    ...(options.builtinModel ? { builtinModel: options.builtinModel } : {}),
     ...(options.reasoningEffort ? { reasoningEffort: options.reasoningEffort } : {}),
     ...(options.contextWindow ? { contextWindow: options.contextWindow } : {}),
     ...(options.contextCompactionPercent !== undefined

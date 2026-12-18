@@ -190,6 +190,59 @@ describe('ModelSelectField — 模型列表', () => {
     expect(within(drawer).getByText('Hy4 preview')).toBeInTheDocument()
   })
 
+  it('read-failed 且带默认模型：列表内显示错误+重试，同时默认模型仍可选', () => {
+    const onRetry = vi.fn()
+    const failedModels: BuiltinModels = {
+      ...baseModels,
+      status: 'read-failed',
+      items: [baseModels.items[0]!],
+      emptyMessage: '暂时无法连接 Google Antigravity，请重试',
+    }
+    render(
+      <MemoryRouter>
+        <ModelSelectField
+          value={{ type: 'builtin', providerId: null, modelId: null, builtinModel: '' }}
+          onChange={vi.fn()}
+          providers={[]}
+          builtinModels={failedModels}
+          onRetry={onRetry}
+        />
+      </MemoryRouter>,
+    )
+    fireEvent.click(screen.getByRole('button', { name: /内置.*默认模型/ }))
+    const drawer = screen.getByRole('dialog')
+    expect(within(drawer).getByText('暂时无法连接 Google Antigravity，请重试')).toBeInTheDocument()
+    expect(within(drawer).getByText('默认模型')).toBeInTheDocument()
+    fireEvent.click(within(drawer).getByRole('button', { name: '重试' }))
+    expect(onRetry).toHaveBeenCalledTimes(1)
+  })
+
+  it('read-failed 时显示已保存模型原值，不提示已不在可用列表', () => {
+    const failedModels: BuiltinModels = {
+      ...baseModels,
+      status: 'read-failed',
+      items: [baseModels.items[0]!],
+      emptyMessage: '暂时无法连接 Google Antigravity，请重试',
+    }
+    render(
+      <MemoryRouter>
+        <ModelSelectField
+          value={{
+            type: 'builtin',
+            providerId: null,
+            modelId: null,
+            builtinModel: 'gemini-4-carbon',
+          }}
+          onChange={vi.fn()}
+          providers={[]}
+          builtinModels={failedModels}
+        />
+      </MemoryRouter>,
+    )
+    expect(screen.getByText('gemini-4-carbon')).toBeInTheDocument()
+    expect(screen.queryByText(/已不在可用列表/)).toBeNull()
+  })
+
   it('openSignal 打开选择器并落在指定 tab', async () => {
     const { rerender } = render(
       <MemoryRouter>

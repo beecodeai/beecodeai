@@ -45,6 +45,49 @@ describe('resolveRuntimeModelConfig — tools mode', () => {
     expect(config.toolsMode).toBe('ptc')
   })
 
+  it('maps Antigravity builtin concrete model + effort, and omits both for default or other runtimes', () => {
+    expect(
+      resolveRuntimeModelConfig(
+        materialization({
+          runtimeType: 'antigravity',
+          builtinModel: ' gemini-4-carbon ',
+          reasoningEffort: ' medium ',
+        }),
+      ),
+    ).toEqual({
+      providerEnv: {},
+      builtinModel: 'gemini-4-carbon',
+      reasoningEffort: 'medium',
+    })
+    expect(
+      resolveRuntimeModelConfig(
+        materialization({
+          runtimeType: 'antigravity',
+          builtinModel: '',
+          reasoningEffort: 'medium',
+        }),
+      ),
+    ).toEqual({ providerEnv: {} })
+    expect(
+      resolveRuntimeModelConfig(
+        materialization({
+          runtimeType: 'antigravity',
+          builtinModel: 'gemini-4-carbon',
+          reasoningEffort: '  ',
+        }),
+      ),
+    ).toEqual({ providerEnv: {}, builtinModel: 'gemini-4-carbon' })
+    expect(
+      resolveRuntimeModelConfig(
+        materialization({
+          runtimeType: 'claude',
+          builtinModel: 'gemini-4-carbon',
+          reasoningEffort: 'medium',
+        }),
+      ),
+    ).toEqual({ providerEnv: {} })
+  })
+
   it('injects CODEBUDDY_MODEL only for a CodeBuddy builtin model', () => {
     expect(
       resolveRuntimeModelConfig(
