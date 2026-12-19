@@ -211,7 +211,8 @@ manifest 由同一次 `build-all` 的 dist 事实自动生成，不手写 buildI
 
 `quick` 运行前四题（首轮 / 跟随+工具 / 中断 / 关闭并恢复）；`full` 在 `formal-target` 运行八题，在 `run --local`（POSIX 控制机）额外运行 `interrupt-during-tool`（共九题）。每题使用 `1000`–`9999` 的随机数字；需要回忆的后续
 轮次不会再次给出答案。回复只检查是否包含正确数字，不要求固定业务前缀；文件题仍要求恰好一个
-canonical Workfile 引用。同一题对所有 Runtime 使用相同的 Runtime-neutral 题面。一次运行只允许
+canonical Workfile 引用（同一引用在评论里重复出现按一个计，多个不同引用仍失败）。
+同一题对所有 Runtime 使用相同的 Runtime-neutral 题面。一次运行只允许
 一个 target、一个 Computer 和一个 profile，不跨 SHA、制品或考卷拼接结果。
 
 ### 考卷变更约定

@@ -12,10 +12,12 @@ import {
 
 export const name = 'follow-up-and-tool'
 
-function workfileReference(content) {
-  const references = content.match(/mention:\/\/workfile\/\d+\/\d+\.[a-z0-9]+/giu) ?? []
-  if (references.length !== 1) throw new Error('Agent did not publish one canonical Workfile reference')
-  return references[0]
+export function workfileReference(content) {
+  // 模型可能在同一评论里把同一个 canonical 引用写两次（内联 + 单独一行），
+  // 仍是交付了一个 Workfile 引用；按唯一引用计数，不同引用仍判失败。
+  const references = new Set(content.match(/mention:\/\/workfile\/\d+\/\d+\.[a-z0-9]+/giu) ?? [])
+  if (references.size !== 1) throw new Error('Agent did not publish one canonical Workfile reference')
+  return [...references][0]
 }
 
 export async function run(context, prompts) {
