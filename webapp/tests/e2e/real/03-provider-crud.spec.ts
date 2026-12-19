@@ -88,6 +88,7 @@ interface ProviderListRow {
 interface ProviderDetailRow extends ProviderListRow {
   anthropicUrl: string | null
   openaiUrl: string | null
+  geminiUrl: string | null
   isSupportResponsesApi: boolean
   hasApiKey: boolean
 }
@@ -198,6 +199,7 @@ test('Provider create, detail, update, persistence, consumers, and delete use th
     apiKey,
     anthropicUrl,
     openaiUrl,
+    geminiUrl: null,
     isSupportResponsesApi: true,
     modelId: models[1]!.id,
   })
@@ -258,6 +260,7 @@ test('Provider create, detail, update, persistence, consumers, and delete use th
     apiKey,
     anthropicUrl,
     openaiUrl,
+    geminiUrl: null,
     isSupportResponsesApi: true,
     models,
     order: 11,
@@ -275,6 +278,7 @@ test('Provider create, detail, update, persistence, consumers, and delete use th
     order: 11,
     anthropicUrl,
     openaiUrl,
+    geminiUrl: null,
     isSupportResponsesApi: true,
     hasApiKey: true,
     createdAt: expect.any(Number),
@@ -292,6 +296,7 @@ test('Provider create, detail, update, persistence, consumers, and delete use th
     order: 11,
     anthropicUrl,
     openaiUrl,
+    geminiUrl: null,
     isSupportResponsesApi: true,
     hasApiKey: true,
   })
@@ -383,6 +388,7 @@ test('Provider create, detail, update, persistence, consumers, and delete use th
     name,
     anthropicUrl,
     openaiUrl,
+    geminiUrl: null,
     isSupportResponsesApi: true,
     models: [models[0]],
     order: 7,
@@ -405,6 +411,7 @@ test('Provider create, detail, update, persistence, consumers, and delete use th
     order: 7,
     anthropicUrl,
     openaiUrl,
+    geminiUrl: null,
     isSupportResponsesApi: true,
     hasApiKey: true,
   })
